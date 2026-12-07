@@ -563,6 +563,50 @@ impl<'b, 'i, 's> Routes<'b, 'i, 's> {
         .is_break()
     }
 
+    /// Resolve a direct call expression to a single workspace function whose body's sole
+    /// tail expression is a struct literal, returning the helper's module scope, its
+    /// block-level imports, and that struct literal. Refuses local bindings, builders,
+    /// conditionals, second-level calls, or any other statement.
+    pub(super) fn resolve_table_helper(
+        &mut self,
+        scope: usize,
+        imports: &[&UseTree],
+        call: &syn::ExprCall,
+    ) -> Option<(usize, Vec<UseTree>, syn::ExprStruct)> {
+        let path = function_path(&call.func)?;
+        let Found::Item(id) = self.resolve(scope, path, imports)? else {
+            return None;
+        };
+        let Item::Fn(helper) = self.index.item(id) else {
+            return None;
+        };
+        if !self.build.enabled(&helper.attrs) {
+            return None;
+        }
+        let mut helper_imports = Vec::new();
+        let mut tail_struct: Option<syn::ExprStruct> = None;
+        for stmt in &helper.block.stmts {
+            match stmt {
+                Stmt::Item(Item::Use(item)) => {
+                    if self.build.enabled(&item.attrs) {
+                        helper_imports.push(item.tree.clone());
+                    }
+                }
+                Stmt::Expr(expr, None) if tail_struct.is_none() => {
+                    let Expr::Struct(table) = ungroup(expr) else {
+                        return None;
+                    };
+                    if !self.build.enabled(&table.attrs) {
+                        return None;
+                    }
+                    tail_struct = Some(table.clone());
+                }
+                _ => return None,
+            }
+        }
+        Some((id.module, helper_imports, tail_struct?))
+    }
+
     pub(super) fn callback_reaches(
         &mut self,
         scope: usize,

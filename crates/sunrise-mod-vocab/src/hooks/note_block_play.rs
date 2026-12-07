@@ -16,8 +16,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "NoteBlockEvent.Play",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::note_block_play::GameLevel<'_>::native_note_block_play"
+        cancellable = true
     )]
     fn note_block_play(
         dimension: LevelDimension,

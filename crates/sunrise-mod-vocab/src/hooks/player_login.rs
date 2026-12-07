@@ -15,7 +15,6 @@ pub trait Hooks {
     /// the proxy's forwarding) refuse earlier, on the connection, and this
     /// hook does not hear those players.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_login",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

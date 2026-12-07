@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A hopper selected a container while searching for items to push or
     /// pull. Exactly one of `container` and `entity` identifies the target.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_hopper_inventory_search",
         dispatch = "flat",
         side = "server",
         contract = "listen",

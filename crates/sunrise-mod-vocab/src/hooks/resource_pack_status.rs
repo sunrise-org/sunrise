@@ -12,7 +12,6 @@ pub trait Hooks {
     /// player has joined, and those answers are not heard. Once for each
     /// answer, on a server.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_resource_pack_status",
         dispatch = "flat",
         side = "server",
         contract = "listen",

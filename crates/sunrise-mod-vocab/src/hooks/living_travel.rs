@@ -61,8 +61,7 @@ pub trait Hooks {
         context = "loop",
         cancellable = true,
         version = 5,
-        neoforge = "none (fork addition, #2308)",
-        target = "sunrise_sim::travel_gate::native_living_travel"
+        neoforge = "none (fork addition, #2308)"
     )]
     fn living_travel(
         entity: u32,

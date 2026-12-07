@@ -29,7 +29,6 @@ pub trait Hooks {
         scope = "block",
         key = "state",
         version = 2,
-        target = "sunrise_gameplay_common::game::native_hooks::connects_to::GameLevel<'_>::native_connects_to",
         neoforge = "none (vanilla FenceBlock.connectsTo / WallBlock.connectsTo / IronBarsBlock.attachsTo)"
     )]
     fn connects_to(

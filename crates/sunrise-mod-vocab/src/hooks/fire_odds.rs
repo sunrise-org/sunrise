@@ -15,14 +15,16 @@ pub trait Hooks {
     /// isn't asked. Answer only for your own blocks and leave `odds` empty
     /// otherwise; the level is read-only. Asked hundreds of times per fire
     /// tick: keep it short.
-    #[hook(receiver = "read", dispatch = "flat", side = "both",
+    #[hook(
+        receiver = "read",
+        dispatch = "flat",
+        side = "both",
         version = 2,
         contract = "replace",
         out = "odds",
         scope = "block",
         key = "state",
         host = "level",
-        target = "sunrise_gameplay_common::game::native_hooks::fire_odds::FireOddsLevel<'_>::native_fire_odds",
         neoforge = [
             "IBlockExtension.getFlammability",
             "IBlockExtension.getFireSpreadSpeed",

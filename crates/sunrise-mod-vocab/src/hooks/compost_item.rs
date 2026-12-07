@@ -12,7 +12,6 @@ pub trait Hooks {
     /// the click is spent and nothing is composted. A hopper or dropper is asked before the item
     /// leaves its slot, and moves nothing if the listener changed that slot or its block. Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_compost_item",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

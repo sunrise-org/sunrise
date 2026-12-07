@@ -17,7 +17,6 @@ pub trait Hooks {
     /// input (including a control-socket click sent through the window), not a
     /// gamepad's or keyboard focus's synthesized click.
     #[hook(
-        target = "sunrise_client_gameplay::game::native_hooks::base::ClientGame<'_>::native_screen_mouse_button_pressed_pre",
         dispatch = "flat",
         side = "client",
         contract = "cancel",

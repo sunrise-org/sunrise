@@ -1,3 +1,373 @@
+base_hooks = [
+    "anvil_craft_post",
+    "anvil_craft_pre",
+    "anvil_damaged",
+    "armor_stand_manipulate",
+    "arrow_loose",
+    "attack_entity",
+    "beacon_state_change",
+    "biome_colors",
+    "block_break_progress_update",
+    "block_cook",
+    "block_damage_abort",
+    "block_dispense_armor",
+    "block_entity_render_bounding_box",
+    "block_entity_submit",
+    "block_failed_dispense",
+    "block_highlight",
+    "block_lock_check",
+    "block_receive_game",
+    "block_shear_entity",
+    "blocks",
+    "break_block",
+    "brewing_fuel",
+    "brewing_start",
+    "broadcast_message",
+    "bucket_empty",
+    "camera_distance",
+    "campfire_start",
+    "can_eat",
+    "can_take_item_through_face",
+    "chunk_load",
+    "client_level_load",
+    "client_level_unload",
+    "client_resources_reloaded",
+    "component_types",
+    "compost_item",
+    "compute_fog_color",
+    "compute_fov",
+    "consume_effect",
+    "container_opened",
+    "crafter_craft",
+    "creative_slot",
+    "creeper_ignite",
+    "creeper_power",
+    "critical_hit",
+    "data_pack_files",
+    "datapack_sync",
+    "difficulty_changed",
+    "dispense_item",
+    "emissive",
+    "enchant_item",
+    "ender_pearl_teleport",
+    "entities_load",
+    "entities_unload",
+    "entity_break_door",
+    "entity_breed",
+    "entity_change_block",
+    "entity_drop_item",
+    "entity_enter_block",
+    "entity_enter_love_mode",
+    "entity_interact",
+    "entity_join_level",
+    "entity_mount",
+    "entity_portal",
+    "entity_pose_change",
+    "entity_tame",
+    "entity_teleport",
+    "entity_tick_post",
+    "entity_tick_pre",
+    "entity_toggle_glide",
+    "entity_unleash",
+    "exp_bottle",
+    "experience_orb_can_merge",
+    "experience_orb_merge",
+    "explosion_prime",
+    "fill_bucket",
+    "firework_explode",
+    "food_level_changed",
+    "framerate_limit",
+    "furnace_burn",
+    "furnace_smelt",
+    "furnace_start_smelt",
+    "gui_layer_post",
+    "gui_layer_pre",
+    "hanging_break",
+    "hanging_place",
+    "hopper_inventory_search",
+    "hurt_enemy",
+    "inventory_block_start",
+    "inventory_move_item",
+    "inventory_tick",
+    "item_bar",
+    "item_consumption_teleport",
+    "item_decorations",
+    "item_expire",
+    "item_spawn",
+    "items",
+    "left_click_block",
+    "level_load",
+    "level_tick_post",
+    "level_tick_pre",
+    "level_unload",
+    "lightning_strike",
+    "living_entity_use_item_finish",
+    "living_entity_use_item_start",
+    "living_entity_use_item_stop",
+    "living_entity_use_item_tick",
+    "living_equipment_change",
+    "loot_drops",
+    "map_decorations",
+    "menu_button_valid",
+    "menu_clicked",
+    "mod_container_viewers",
+    "mouse_button_post",
+    "mouse_button_pre",
+    "mouse_scrolling",
+    "music",
+    "music_layers",
+    "on_use_tick",
+    "panel_event",
+    "pickup_xp",
+    "player_advancement_done",
+    "player_advancement_progress",
+    "player_arm_swing",
+    "player_attack_cooldown_reset",
+    "player_bed_enter",
+    "player_bucket_entity",
+    "player_bundle_item_select",
+    "player_change_beacon_effect",
+    "player_changed_dimension",
+    "player_client_loaded_world",
+    "player_clone",
+    "player_command",
+    "player_commands_sent",
+    "player_container_close",
+    "player_container_open",
+    "player_deep_sleep",
+    "player_edit_book",
+    "player_egg_throw",
+    "player_elytra_boost",
+    "player_exp_cooldown_change",
+    "player_fish",
+    "player_flower_pot_manipulate",
+    "player_handshake",
+    "player_input",
+    "player_insert_lectern_book",
+    "player_item_cooldown",
+    "player_item_frame_change",
+    "player_item_mend",
+    "player_kicked",
+    "player_lectern_page_change",
+    "player_level_change",
+    "player_load_from_file",
+    "player_logged_in",
+    "player_logged_out",
+    "player_login",
+    "player_login_profile",
+    "player_loom_pattern_select",
+    "player_map_filled",
+    "player_name_entity",
+    "player_open_sign",
+    "player_pick_item",
+    "player_pickup_arrow",
+    "player_recipe_book_click",
+    "player_recipe_book_settings_change",
+    "player_recipe_discovered",
+    "player_respawn_position",
+    "player_respawned",
+    "player_riptide",
+    "player_save_to_file",
+    "player_shear_entity",
+    "player_shield_disable",
+    "player_sprint",
+    "player_start_tracking",
+    "player_stat_award",
+    "player_stonecutter_recipe_select",
+    "player_stop_spectating_entity",
+    "player_stop_tracking",
+    "player_swap_with_equipment_slot",
+    "player_switch_hotbar_slot_post",
+    "player_switch_hotbar_slot_pre",
+    "player_take_lectern_book",
+    "player_teleport_end_gateway",
+    "player_teleported",
+    "player_tick_post",
+    "player_tick_pre",
+    "player_toggle_entity_age_lock",
+    "player_toggle_flight",
+    "player_toggle_sneak",
+    "player_unleash_entity",
+    "player_velocity",
+    "portal_create",
+    "potion_splash",
+    "prepare_hopper_transfer",
+    "prepare_item_craft",
+    "prepare_item_enchant",
+    "prepare_smithing",
+    "projectile_impact",
+    "raid_spawn_wave",
+    "raid_state_change",
+    "recipes_received",
+    "register_client_commands",
+    "register_commands",
+    "release_using",
+    "render_fog",
+    "resource_pack_status",
+    "right_click_block",
+    "screen_char_typed_pre",
+    "screen_files_dropped",
+    "screen_key_pressed_pre",
+    "screen_key_released_pre",
+    "screen_mouse_button_pressed_pre",
+    "screen_mouse_button_released_pre",
+    "screen_mouse_dragged_pre",
+    "screen_mouse_moved_pre",
+    "screen_mouse_scrolled_pre",
+    "screen_pointer_motion",
+    "screen_render_post",
+    "sculk_bloom",
+    "server_about_to_start",
+    "server_started",
+    "server_starting",
+    "server_stopped",
+    "server_stopping",
+    "server_tick",
+    "setting_changed",
+    "sign_changed",
+    "sleep_finished_time",
+    "sleep_skip_night",
+    "spawn_change",
+    "tab_complete",
+    "target_hit",
+    "time_skip",
+    "tnt_primed",
+    "tooltip",
+    "tooltip_image",
+    "trade_select",
+    "trade_with_villager",
+    "use_animation",
+    "use_duration",
+    "use_item",
+    "use_on",
+    "vault_change_state",
+    "vault_loot",
+    "vehicle_create",
+    "vehicle_damage",
+    "vehicle_destroy",
+    "vehicle_moved",
+    "visuals",
+    "weather_change",
+    "whitelist_state_update",
+    "world_border_bounds_change_finish",
+    "world_border_bounds_changed",
+    "world_border_center_changed",
+    "world_save_start",
+    "world_saved",
+]
+
+game_level_hooks = [
+    "affect_neighbors_after_removal",
+    "block_drops",
+    "block_entity_save_additional",
+    "block_grow_feature",
+    "can_be_connected_to",
+    "can_be_hydrated",
+    "can_drop_from_explosion",
+    "can_stick_to",
+    "connects_to",
+    "container_loot_filled",
+    "create_fluid_source",
+    "crop_grow_post",
+    "crop_grow_pre",
+    "enchanted_block_loot",
+    "exp_drop",
+    "explosion_resistance",
+    "fence_gate_in_wall",
+    "fluid_passage",
+    "fluid_place_block",
+    "fluid_rules",
+    "fluid_tick",
+    "ignited_by_lava",
+    "is_fertile",
+    "is_fire_source",
+    "is_slime_block",
+    "is_sticky_block",
+    "must_survive",
+    "neighbor_notify",
+    "note_block_change",
+    "note_block_play",
+    "on_block_state_change",
+    "on_caught_fire",
+    "on_destroyed_by_push_reaction",
+    "on_place",
+    "piston_carries_block_entity",
+    "place_liquid",
+    "placement_context",
+    "portal_spawn",
+    "pre_remove_side_effects",
+    "remove_block",
+    "should_check_weak_power",
+    "should_redstone_wire_connect_to",
+]
+
+game_level_base_hooks = [
+    "analog_output",
+    "bell_ring",
+    "block_burn",
+    "block_changed",
+    "block_entity",
+    "block_fade",
+    "block_form",
+    "block_ignite",
+    "block_signal",
+    "block_spread",
+    "cauldron_level_changed",
+    "fluid_level_change",
+    "has_analog_output",
+    "hopper_pickup_item",
+    "is_bonemeal_success",
+    "is_signal_source",
+    "is_valid_bonemeal_target",
+    "leaves_decay",
+    "moisture_change",
+    "neighbor_changed",
+    "perform_bonemeal",
+    "piston_post",
+    "piston_pre",
+    "random_tick",
+    "smoke_source",
+    "sponge_absorb",
+    "tick_block",
+    "update_shape",
+]
+
+common_free_hooks = [
+    "add_section_geometry",
+    "add_server_reload_listeners",
+    "block_entity_load_additional",
+    "can_place_item",
+    "create_skull_models",
+    "extend_poi_types",
+    "menu_slot_take",
+    "register_block_state_models",
+    "register_block_tint_sources",
+    "register_cauldron_fluid_content",
+    "register_color_resolvers",
+    "register_debug_entries",
+    "register_debug_renderers",
+    "register_dimension_transition_screen",
+    "register_entity_renderers",
+    "register_entity_spectator_shaders",
+    "register_fluid_models",
+    "register_item_models",
+    "register_item_tint_sources",
+    "register_json_animation_types",
+    "register_layer_definitions",
+    "register_model_loaders",
+    "register_particle_groups",
+    "register_particle_providers",
+    "register_preset_editors",
+    "register_range_select_item_model_property",
+    "register_render_controls",
+    "register_render_pipelines",
+    "register_select_item_model_property",
+    "register_special_model_renderer",
+    "register_sprite_sources",
+    "register_texture_atlases",
+    "register_villager_professions",
+]
+
 [host.client."DatafixHost::upgrade_nbt"]
 borrow = "none"
 kind = "static"
@@ -3063,3 +3433,261 @@ owner = "::sunrise_gameplay_common::game::native_level_signals::native_survive::
 borrow = "shared"
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_level_signals::native_survive::NativeSurviveGameExt<'_>"
+
+[hooks.add_destroy_effects]
+target = "sunrise_client_gameplay::game::native_hooks::block_particle_effects::ClientGame<'_>::native_add_destroy_effects"
+
+[hooks.add_hit_effects]
+target = "sunrise_client_gameplay::game::native_hooks::block_particle_effects::ClientGame<'_>::native_add_hit_effects"
+
+[hooks.block_entity_update_tag]
+target = "sunrise_gameplay_common::game::native_hooks::base::native_block_entity_update_tag"
+
+[hooks.block_interaction_range]
+target = "sunrise_sim::lan::guest::native_block_interaction_range"
+
+[hooks.block_jump_factor]
+target = "sunrise_sim::motion::surface::native_block_jump_factor"
+
+[hooks.block_path_type]
+target = "sunrise_gameplay_common::game::native_hooks::block_path_type::ReadLevel<'_, '_>::native_block_path_type"
+
+[hooks.block_speed_factor]
+target = "sunrise_sim::motion::surface::native_block_speed_factor"
+
+[hooks.bounce_on]
+target = "sunrise_gameplay_common::game::native_hooks::block_landing::HitLevel<'_>::native_bounce_on"
+
+[hooks.bounce_restitution]
+target = "sunrise_gameplay_common::game::native_hooks::bounce_restitution::FrictionView<'_>::native_bounce_restitution"
+
+[hooks.can_equip]
+target = "sunrise_gameplay_common::game::native_hooks::can_equip::NativeHookHost<'_>::native_can_equip"
+
+[hooks.can_fit_inside_container_items]
+target = "sunrise_sim::menu::container_items::native_can_fit_inside_container_items"
+
+[hooks.can_grindstone_repair]
+target = "sunrise_sim::stations::native_can_grindstone_repair"
+
+[hooks.can_place_liquid]
+target = "sunrise_gameplay_common::game::native_hooks::place_liquid::GameLevel<'_>::native_can_place_liquid"
+
+[hooks.can_rider_interact]
+target = "sunrise_client_gameplay::game::native_hooks::client_pick::native_can_rider_interact"
+
+[hooks.can_survive]
+target = "sunrise_gameplay_common::game::native_hooks::base::LevelView<'_>::native_can_survive"
+
+[hooks.can_sustain_plant]
+target = "sunrise_gameplay_common::game::native_hooks::can_sustain_plant::LevelView<'_>::native_can_sustain_plant"
+
+[hooks.chunk_unload]
+target = "sunrise_gameplay::game::native_hooks::on_chunk_unloaded::ServerGame<'_>::native_chunk_unload"
+
+[hooks.client_identity]
+target = "sunrise_client_lib::net::native_client_identity"
+
+[hooks.collision_shape]
+target = "sunrise_sim::collision_parts::native_collision_shape"
+
+[hooks.dragon_fight_tick]
+target = "sunrise_gameplay::game::native_hooks::dragon_fight::ServerGame<'_>::native_dragon_fight_tick"
+
+[hooks.dragon_fight_won]
+target = "sunrise_gameplay::game::native_hooks::dragon_fight::ServerGame<'_>::native_dragon_fight_won"
+
+[hooks.dragon_respawn_stage]
+target = "sunrise_gameplay::game::native_hooks::dragon_fight::ServerGame<'_>::native_dragon_respawn_stage"
+
+[hooks.end_crystal_destroyed]
+target = "sunrise_gameplay::game::native_hooks::dragon_fight::ServerGame<'_>::native_end_crystal_destroyed"
+
+[hooks.ender_entity_teleport]
+target = "sunrise_sim::mobs::enderman::native_ender_entity_teleport"
+
+[hooks.entity_inside]
+target = "sunrise_gameplay_common::game::native_hooks::entity_inside::HitLevel<'_>::native_entity_inside"
+
+[hooks.entity_invulnerability_check]
+target = "sunrise_gameplay_common::game::native_hooks::entity_invulnerability_check::HitLevel<'_>::native_entity_invulnerability_check"
+
+[hooks.entity_move]
+target = "sunrise_sim::move_gate::native_entity_move"
+
+[hooks.fall_on]
+target = "sunrise_gameplay_common::game::native_hooks::block_landing::HitLevel<'_>::native_fall_on"
+
+[hooks.fire_odds]
+target = "sunrise_gameplay_common::game::native_hooks::fire_odds::FireOddsLevel<'_>::native_fire_odds"
+
+[hooks.fluid_flow]
+target = "sunrise_sim::motion::native_fluid_flow"
+
+[hooks.friction]
+target = "sunrise_gameplay_common::game::native_hooks::friction::FrictionView<'_>::native_friction"
+
+[hooks.ingredient]
+target = "sunrise_sim::crafting::native_hooks::native_ingredient"
+
+[hooks.interaction_key_mapping_triggered]
+target = "sunrise_client_gameplay::game::native_hooks::interaction::ClientGame<'_>::native_interaction_key_mapping_triggered"
+
+[hooks.is_combine_repairable]
+target = "sunrise_sim::crafting::native_hooks::native_is_combine_repairable"
+
+[hooks.is_ladder]
+target = "sunrise_sim::motion::surface::native_is_ladder"
+
+[hooks.is_scaffolding]
+target = "sunrise_sim::motion::surface::native_is_scaffolding"
+
+[hooks.item_name]
+target = "sunrise_sim::stations::native_item_name"
+
+[hooks.item_picked_up_post]
+target = "sunrise_gameplay::game::native_hooks::item_picked_up::ServerGame<'_>::native_item_picked_up_post"
+
+[hooks.living_change_target]
+target = "sunrise_gameplay_common::game::native_hooks::living_change_target::NativeHookHost<'_>::native_living_change_target"
+
+[hooks.living_damage_post]
+target = "sunrise_gameplay_common::game::native_hooks::living_damage_post::HitLevel<'_>::native_living_damage_post"
+
+[hooks.living_damage_pre]
+target = "sunrise_gameplay_common::game::native_hooks::living_damage_pre::HitLevel<'_>::native_living_damage_pre"
+
+[hooks.living_death_protection]
+target = "sunrise_gameplay_common::game::native_hooks::living_death_protection::HitLevel<'_>::native_living_death_protection"
+
+[hooks.living_drown]
+target = "sunrise_sim::breathing::native_living_drown"
+
+[hooks.living_fall]
+target = "sunrise_sim::landing::native_living_fall"
+
+[hooks.living_flying_speed]
+target = "sunrise_sim::motion::native_living_flying_speed"
+
+[hooks.living_heal]
+target = "sunrise_sim::hunger::native_living_heal"
+
+[hooks.living_incoming_damage]
+target = "sunrise_gameplay_common::game::native_hooks::base::HitLevel<'_>::native_living_incoming_damage"
+
+[hooks.living_jump]
+target = "sunrise_sim::motion::native_living_jump"
+
+[hooks.living_jump_power]
+target = "sunrise_sim::motion::native_living_jump_power"
+
+[hooks.living_knockback]
+target = "sunrise_gameplay_common::game::native_hooks::base::HitLevel<'_>::native_living_knockback"
+
+[hooks.living_model_posed]
+target = "sunrise_client_lib::mobs::render::native_living_model_posed"
+
+[hooks.living_shield_block]
+target = "sunrise_gameplay_common::game::native_hooks::living_shield_block::HitLevel<'_>::native_living_shield_block"
+
+[hooks.living_speed]
+target = "sunrise_sim::motion::native_living_speed"
+
+[hooks.living_travel]
+target = "sunrise_sim::travel_gate::native_living_travel"
+
+[hooks.living_travel_moved]
+target = "sunrise_sim::travel_gate::native_living_travel_moved"
+
+[hooks.living_use_totem]
+target = "sunrise_gameplay_common::game::native_hooks::living_use_totem::HitLevel<'_>::native_living_use_totem"
+
+[hooks.loot_table_load]
+target = "sunrise_world::loot::native_loot_table_load"
+
+[hooks.makes_open_trapdoor_above_climbable]
+target = "sunrise_sim::motion::ladder::native_makes_open_trapdoor_above_climbable"
+
+[hooks.may_place_on]
+target = "sunrise_gameplay_common::game::native_hooks::base::LevelView<'_>::native_may_place_on"
+
+[hooks.menu_button]
+target = "sunrise_gameplay_common::game::native_hooks::base::native_menu_button"
+
+[hooks.menu_quick_move]
+target = "sunrise_gameplay_common::game::native_hooks::base::native_menu_quick_move"
+
+[hooks.menu_still_valid]
+target = "sunrise_sim::lan::menu::native_menu_still_valid"
+
+[hooks.mob_despawn]
+target = "sunrise_gameplay_common::game::native_hooks::living_change_target::NativeHookHost<'_>::native_mob_despawn"
+
+[hooks.modify_default_components]
+target = "sunrise_world::item_defaults::native_modify_default_components"
+
+[hooks.movement_input_update]
+target = "sunrise_client_gameplay::game::native_hooks::movement_input::ClientGame<'_>::native_movement_input_update"
+
+[hooks.on_effect_added]
+target = "sunrise_gameplay::game::native_hooks::mob_effect_events::ServerGame<'_>::native_on_effect_added"
+
+[hooks.on_neighbor_change]
+target = "sunrise_gameplay_common::game::native_hooks::block_entity_neighbors::GameLevel<'_>::native_on_neighbor_change"
+
+[hooks.play_sound]
+target = "sunrise_client_gameplay::game::native_hooks::play_sound::ClientGame<'_>::native_play_sound"
+
+[hooks.play_sound_source]
+target = "sunrise_client_render::sound_engine::hooks::native_play_sound_source"
+
+[hooks.play_streaming_source]
+target = "sunrise_client_render::sound_engine::hooks::native_play_streaming_source"
+
+[hooks.player_name_format]
+target = "sunrise_sim::lan::hub::native_player_name_format"
+
+[hooks.player_stays_on_ground_surface]
+target = "sunrise_sim::motion::native_player_stays_on_ground_surface"
+
+[hooks.player_tab_list_name_format]
+target = "sunrise_sim::lan::hub::native_player_tab_list_name_format"
+
+[hooks.rail_can_make_slopes]
+target = "sunrise_gameplay_common::game::native_hooks::rails::GameLevel<'_>::native_rail_can_make_slopes"
+
+[hooks.rail_direction]
+target = "sunrise_gameplay_common::game::native_hooks::rails::GameLevel<'_>::native_rail_direction"
+
+[hooks.rail_flexible]
+target = "sunrise_gameplay_common::game::native_hooks::rails::GameLevel<'_>::native_rail_flexible"
+
+[hooks.rail_valid_shape]
+target = "sunrise_gameplay_common::game::native_hooks::rails::GameLevel<'_>::native_rail_valid_shape"
+
+[hooks.recipe_property_sets]
+target = "sunrise_sim::crafting::native_hooks::native_recipe_property_sets"
+
+[hooks.register_behaviors]
+target = "sunrise_gameplay::game::native_hooks::register_mob_parts::ServerGame<'_>::native_register_behaviors"
+
+[hooks.register_goals]
+target = "sunrise_gameplay::game::native_hooks::register_mob_parts::ServerGame<'_>::native_register_goals"
+
+[hooks.sound_engine_load]
+target = "sunrise_client_render::sound_engine::hooks::native_sound_engine_load"
+
+[hooks.sound_type]
+target = "sunrise_gameplay_common::game::native_hooks::sound_type::FrictionView<'_>::native_sound_type"
+
+[hooks.standalone_models]
+target = "sunrise_gameplay_common::game::native_hooks::base::native_standalone_models"
+
+[hooks.state_for_placement]
+target = "sunrise_gameplay_common::game::native_hooks::base::LevelView<'_>::native_state_for_placement"
+
+[hooks.step_on]
+target = "sunrise_gameplay_common::game::native_hooks::bounce_restitution::StepOnView<'_>::native_step_on"
+
+[hooks.weak_changes]
+target = "sunrise_gameplay_common::game::native_hooks::block_entity_neighbors::GameLevel<'_>::native_weak_changes"

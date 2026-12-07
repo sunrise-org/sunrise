@@ -14,7 +14,6 @@ pub trait Hooks {
     /// The client half of `MapDecorationType` and `addDecoration`: a type
     /// registered on the server and saved in the map's data is not here.
     #[hook(
-        target = "sunrise_client_gameplay::game::native_hooks::base::ClientGame<'_>::native_map_decorations",
         receiver = "read",
         dispatch = "flat",
         side = "client",

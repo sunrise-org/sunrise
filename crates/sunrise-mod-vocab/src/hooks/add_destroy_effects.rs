@@ -11,7 +11,6 @@ pub trait Hooks {
         out = "cancel",
         scope = "block",
         key = "state",
-        target = "sunrise_client_gameplay::game::native_hooks::block_particle_effects::ClientGame<'_>::native_add_destroy_effects",
         neoforge = "IClientBlockExtensions.addDestroyEffects"
     )]
     fn add_destroy_effects(

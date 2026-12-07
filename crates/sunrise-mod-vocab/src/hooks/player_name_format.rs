@@ -13,8 +13,7 @@ pub trait Hooks {
         context = "loop",
         neoforge = "PlayerEvent.NameFormat",
         cancellable = false,
-        version = 2,
-        target = "sunrise_sim::lan::hub::native_player_name_format"
+        version = 2
     )]
     fn player_name_format(username: &Text, displayname: &mut Text);
 }

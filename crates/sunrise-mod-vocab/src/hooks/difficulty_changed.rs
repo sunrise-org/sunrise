@@ -8,7 +8,6 @@ pub trait Hooks {
     /// go through, and it is told only when the difficulty is another one. It
     /// only hears: the change has already happened. Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_difficulty_changed",
         dispatch = "flat",
         side = "server",
         contract = "listen",

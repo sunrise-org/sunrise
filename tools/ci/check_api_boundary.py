@@ -19,13 +19,44 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
-ENGINE = {
-    "sunrise_world", "sunrise_client", "sunrise_client_lib",
-    "sunrise_game_data", "sunrise_client_render", "sunrise_items",
-    "sunrise_assets", "sunrise_mod_package", "sunrise_mods", "sunrise_core",
-    # The gameplay split (#6527): the server, client and shared halves of the game.
-    "sunrise_gameplay", "sunrise_client_gameplay", "sunrise_gameplay_common",
+# The allowed mod-API seam crates (plus sunrise-core, which stays in ENGINE so only LEAVES
+# below are permitted in public signatures). Every other workspace crate is derived as ENGINE
+# from Cargo.toml so new engine crates cannot slip past a stale hand-kept list (#3711 S3).
+SEAM_CRATES = {
+    "sunrise_mod_vocab",
+    "sunrise_mod_api",
+    "sunrise_mod_api_macros",
+    "sunrise_mod_render",
+    "sunrise_mod_runtime",
+    "sunrise_mod_surface",
+    "sunrise_mod_api_gen",
+    "sunrise_mod_source",
+    "sunrise_mod_deps",
+    "sunrise_dependency_rule",
+    "sunrise_mod_host",
+    "sunrise_stage",
+    "sunrise_native_build",
+    "cargo_sunrise_mod",
 }
+
+
+def _workspace_engine_crates() -> set[str]:
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
+    crates: set[str] = {"sunrise_core", "sunrise_mods"}
+    for member in workspace.get("workspace", {}).get("members", []):
+        manifest = ROOT / member / "Cargo.toml"
+        if not manifest.is_file():
+            continue
+        pkg = tomllib.loads(manifest.read_text()).get("package", {}).get("name")
+        if not pkg:
+            continue
+        normalized = pkg.replace("-", "_")
+        if normalized not in SEAM_CRATES:
+            crates.add(normalized)
+    return crates
+
+
+ENGINE = _workspace_engine_crates()
 # Shared Minecraft vocabulary: plain, engine-independent values, parity RNG,
 # and the JSON/NBT format converter (JavaString is the key and string type of
 # nbt::Compound and nbt::Tag, a plain UTF-16 vector). Never allow all of sunrise-core.

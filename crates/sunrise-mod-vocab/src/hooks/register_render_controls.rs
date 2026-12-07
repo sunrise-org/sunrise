@@ -8,7 +8,6 @@ pub trait Hooks {
     /// apply only when at least one enabled mod answers this hook, before the worker pool and
     /// renderer are created; otherwise engine defaults apply. Answering the hook is the claim.
     #[hook(
-        target = "sunrise_gameplay_common::game::native_hooks::register_render_controls::native_register_render_controls",
         receiver = "associated",
         dispatch = "flat",
         side = "client",

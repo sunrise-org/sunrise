@@ -113,6 +113,8 @@ LOOPS = "loops.json"
 FUNCTIONS = "functions.json"
 # The SDK's build data: each file opens with `schema` and `build.commit`.
 BUILD_DATA = (FUNCTIONS, INTERNALS, LOOPS)
+# Build data that must be identical across every OS and side (`internals.json` is per side).
+SHARED_BUILD_DATA = (FUNCTIONS, LOOPS)
 # The build data the API route reads, in the `api` slice.
 API_BUILD_DATA = (INTERNALS, LOOPS)
 BUILD_DATA_SCHEMA = 1
@@ -240,9 +242,11 @@ def sync_stage(source: Path, destination: Path) -> None:
                     dest.chmod(expected)
 
 
-def stage(target_dir: Path, stage_tool: Path | None = None, *, sdk_dylibs: bool = False) -> Path:
+def stage(target_dir: Path, stage_tool: Path | None = None, *, sdk_dylibs: bool = False,
+          cargo_flags: list[str] | tuple[str, ...] = ()) -> Path:
     """Stage HEAD's tracked files on an exclusively owned target. Run the staging pass (#589) on a fresh copy so
-    it can edit the source and emit build data, then sync the result. SDK builds also stage dylib manifests."""
+    it can edit the source and emit build data, then sync the result. SDK builds also stage dylib manifests and
+    pass the leg's cargo feature flags so `internals.json` matches the crates built for that side."""
     setup_started = time.monotonic()
     faulthandler.dump_traceback_later(COPY_WATCH_SECONDS, repeat=True)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -256,7 +260,7 @@ def stage(target_dir: Path, stage_tool: Path | None = None, *, sdk_dylibs: bool 
             path.write_bytes(data)
             if os.name == "posix" and mode & 0o111:
                 path.chmod(stat.S_IMODE(path.stat().st_mode) | (mode & 0o111))
-        arguments = [str(scratch), str(scratch / INTERNALS), commit]
+        arguments = [str(scratch), str(scratch / INTERNALS), commit, *cargo_flags]
         if stage_tool is None:
             # Build the tool from a stable copy of the unmodified commit, not the disposable rewrite tree.
             source = target_dir / "stage-in"
@@ -835,7 +839,8 @@ def runtime_feature_fields(root: Path, metadata: dict, artifacts: list[dict], ta
 
 def _build_locked(out: Path, server: bool, target_dir: Path) -> None:
     layout = package_format(ROOT)
-    staged = stage(target_dir, sdk_dylibs=True)
+    features = cargo_features(server, PLATFORM)
+    staged = stage(target_dir, sdk_dylibs=True, cargo_flags=features)
     host = CROSS_TARGET or rustc_host()
 
     # One std for the game, every mod and the executable: the game links std dynamically, as mods will.
@@ -843,7 +848,6 @@ def _build_locked(out: Path, server: bool, target_dir: Path) -> None:
     # On macOS this also gives both dylibs an @rpath install name instead of an absolute build path.
     if PLATFORM == "darwin":
         rustflags += " -C rpath"
-    features = cargo_features(server, PLATFORM)
     # Linux's executable RUNPATH doesn't cover transitive dependencies, so the dylibs must find
     # their dependencies beside themselves. macOS's @rpath install names use the executable's rpath.
     if PLATFORM == "linux":
@@ -1689,43 +1693,69 @@ def members(archive: Path, names: tuple[str, ...]) -> dict[str, str]:
 
 def gather(legs: Path, dist: Path) -> None:
     """The release folder DIST from the packing legs' folders under LEGS (one per OS and side, each `pack`'s DIST):
-    every slice archive once, and one `build-data.tar.xz` and `surface.json`, after checking that every copy of the
-    build data is the same: each leg's `build-data.tar.xz`, and the copy inside each leg's `api` slice. A leg whose
-    surface or build data differs, or two legs with the same archive, stop it before anything is signed."""
+    every slice archive once, and one `build-data.tar.xz` and `surface.json`. Shared build data (`functions.json`,
+    `loops.json`) and `surface.json` must match across every leg; `internals.json` is per side and must match
+    among legs of the same side and equal each leg's `api` slice copy. `dist/build-data.tar.xz` takes the client
+    side's copy when present (falling back to the only side gathered)."""
     folders = sorted(path for path in legs.iterdir() if path.is_dir())
     if not folders:
         sys.exit(f"{legs} holds no packing leg")
     dist.mkdir(parents=True, exist_ok=True)
-    reference = None
+    reference_surface: tuple[str, str] | None = None
+    reference_shared: tuple[str, dict[str, str]] | None = None
+    side_internals: dict[str, tuple[str, str]] = {}
+    copied_build_data_side: str | None = None
     for folder in folders:
         data = folder / BUILD_DATA_ARCHIVE
         surface = folder / SURFACE
         if not data.is_file() or not surface.is_file():
             sys.exit(f"{folder.name} has no {BUILD_DATA_ARCHIVE} or {SURFACE}")
-        copies = {BUILD_DATA_ARCHIVE: members(data, BUILD_DATA)}
-        if set(copies[BUILD_DATA_ARCHIVE]) != set(BUILD_DATA):
+        data_hashes = members(data, BUILD_DATA)
+        if set(data_hashes) != set(BUILD_DATA):
             sys.exit(f"{folder.name}'s {BUILD_DATA_ARCHIVE} does not hold {', '.join(BUILD_DATA)}")
-        for archive in sorted(folder.glob("api-*.tar.xz")):
-            copies[archive.name] = members(archive, API_BUILD_DATA)
-        seen = (hashlib.sha256(surface.read_bytes()).hexdigest(), copies[BUILD_DATA_ARCHIVE])
-        if reference is None:
-            reference = (folder.name, *seen)
-            shutil.copy2(data, dist / BUILD_DATA_ARCHIVE)
+        api_archives = sorted(folder.glob("api-*.tar.xz"))
+        api_sides = {"server" if archive.name.endswith("-server.tar.xz") else "client"
+                     for archive in api_archives}
+        if len(api_sides) > 1:
+            sys.exit(f"{folder.name} mixes client and server api slices")
+        side = next(iter(api_sides), "client")
+        surface_hash = hashlib.sha256(surface.read_bytes()).hexdigest()
+        shared_hashes = {file: data_hashes[file] for file in SHARED_BUILD_DATA}
+        if reference_surface is None:
+            reference_surface = (folder.name, surface_hash)
+            reference_shared = (folder.name, shared_hashes)
             shutil.copy2(surface, dist / SURFACE)
-        if seen[0] != reference[1]:
-            sys.exit(f"{folder.name}'s {SURFACE} differs from {reference[0]}'s")
-        for name, hashes in copies.items():
-            differ = sorted(file for file in (BUILD_DATA if name == BUILD_DATA_ARCHIVE else API_BUILD_DATA)
-                            if hashes.get(file) != reference[2][file])
-            if differ:
-                sys.exit(f"{folder.name}/{name}: {', '.join(differ)} differ from {reference[0]}'s build data")
+        if surface_hash != reference_surface[1]:
+            sys.exit(f"{folder.name}'s {SURFACE} differs from {reference_surface[0]}'s")
+        differ_shared = sorted(file for file in SHARED_BUILD_DATA
+                               if data_hashes.get(file) != reference_shared[1][file])
+        if differ_shared:
+            sys.exit(f"{folder.name}/{BUILD_DATA_ARCHIVE}: {', '.join(differ_shared)} differ from {reference_shared[0]}'s build data")
+        if side not in side_internals:
+            side_internals[side] = (folder.name, data_hashes[INTERNALS])
+        elif data_hashes[INTERNALS] != side_internals[side][1]:
+            sys.exit(f"{folder.name}/{BUILD_DATA_ARCHIVE}: {INTERNALS} differ from {side_internals[side][0]}'s {side} build data")
+        for archive in api_archives:
+            api_hashes = members(archive, API_BUILD_DATA)
+            differ_api = []
+            if api_hashes.get(LOOPS) != reference_shared[1][LOOPS]:
+                differ_api.append(LOOPS)
+            if api_hashes.get(INTERNALS) != side_internals[side][1]:
+                differ_api.append(INTERNALS)
+            if differ_api:
+                sys.exit(f"{folder.name}/{archive.name}: {', '.join(sorted(differ_api))} differ from {side_internals[side][0]}'s build data")
+        if copied_build_data_side is None or (copied_build_data_side != "client" and side == "client"):
+            shutil.copy2(data, dist / BUILD_DATA_ARCHIVE)
+            copied_build_data_side = side
         for archive in sorted(folder.glob("*.tar.xz")):
             if archive.name == BUILD_DATA_ARCHIVE:
                 continue
             if (dist / archive.name).exists():
                 sys.exit(f"{archive.name} comes from two legs")
             shutil.copy2(archive, dist / archive.name)
-    print(f"gather: {len(folders)} legs, one build data ({', '.join(f'{name} {digest[:12]}' for name, digest in sorted(reference[2].items()))})")
+    shared_summary = ", ".join(f"{name} {digest[:12]}" for name, digest in sorted(reference_shared[1].items()))
+    internals_summary = ", ".join(f"{side} {digest[:12]}" for side, (_, digest) in sorted(side_internals.items()))
+    print(f"gather: {len(folders)} legs, shared build data ({shared_summary}), internals ({internals_summary})")
 
 
 def index(dist: Path, nightly: str | None, previous: tuple[str, Path] | None = None) -> None:

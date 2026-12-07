@@ -8,7 +8,6 @@ pub trait Hooks {
     /// target is not asked about. A chest
     /// boat or minecart is reported at the block it is in.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_inventory_move_item",
         receiver = "read",
         dispatch = "flat",
         side = "server",

@@ -16,7 +16,6 @@ pub trait Hooks {
         version = 3,
         contract = "listen",
         host = "read",
-        target = "sunrise_gameplay_common::game::native_hooks::living_change_target::NativeHookHost<'_>::native_mob_despawn",
         neoforge = "MobDespawnEvent",
         cancellable = false
     )]

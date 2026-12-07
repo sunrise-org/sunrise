@@ -17,7 +17,6 @@ pub trait Hooks {
     /// remove or teleport entities from here. No player's state is swapped in.
     /// Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_start_tracking",
         dispatch = "flat",
         side = "server",
         contract = "listen",

@@ -21,17 +21,50 @@ pub(super) fn check(
     sources: &Sources<'_>,
     build: &Build,
 ) -> Result<(), String> {
-    if !routing.hooks.is_empty() {
+    let has_hook_routes = !routing.hooks.is_empty()
+        || !routing.base_hooks.is_empty()
+        || !routing.game_level_hooks.is_empty()
+        || !routing.game_level_base_hooks.is_empty()
+        || !routing.common_free_hooks.is_empty();
+    if has_hook_routes {
         let canonical = Catalog::load(root).map_err(|error| error.to_string())?;
+        let mut routed = HashSet::new();
+        for (group, names) in [
+            ("base_hooks", &routing.base_hooks),
+            ("game_level_hooks", &routing.game_level_hooks),
+            ("game_level_base_hooks", &routing.game_level_base_hooks),
+            ("common_free_hooks", &routing.common_free_hooks),
+        ] {
+            for name in names {
+                let hook = canonical
+                    .hooks
+                    .iter()
+                    .find(|hook| &hook.name == name)
+                    .ok_or_else(|| format!("{name}: unused hook route in {group}"))?;
+                if !routed.insert(name.as_str()) {
+                    return Err(format!(
+                        "{name}: duplicate hook route across groups ({group})"
+                    ));
+                }
+                if hook.default_module.is_none() {
+                    return Err(format!(
+                        "{name}: {group} route contradicts explicit vocabulary target"
+                    ));
+                }
+            }
+        }
         for (name, route) in &routing.hooks {
-            let mut hook = canonical
+            let hook = canonical
                 .hooks
                 .iter()
                 .find(|hook| &hook.name == name)
-                .cloned()
                 .ok_or_else(|| format!("{name}: unused hook route"))?;
-            hook.apply_gameplay_default();
-            if hook.target != route.target || hook.receiver_type != route.receiver_type {
+            if !routed.insert(name.as_str()) {
+                return Err(format!("{name}: duplicate hook route in [hooks.{name}]"));
+            }
+            if hook.default_module.is_none()
+                && (hook.target != route.target || hook.receiver_type != route.receiver_type)
+            {
                 return Err(format!(
                     "{name}: hook route contradicts the vocabulary declaration"
                 ));

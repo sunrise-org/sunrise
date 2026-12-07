@@ -14,8 +14,7 @@ pub trait Hooks {
         dispatch = "flat",
         side = "server",
         contract = "listen",
-        neoforge = "CreateFluidSourceEvent",
-        target = "sunrise_gameplay_common::game::native_hooks::create_fluid_source::GameLevel<'_>::native_create_fluid_source"
+        neoforge = "CreateFluidSourceEvent"
     )]
     fn create_fluid_source(
         dimension: LevelDimension,

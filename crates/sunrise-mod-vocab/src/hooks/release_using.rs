@@ -12,7 +12,6 @@ pub trait Hooks {
     /// (`LivingEntityUseItemEvent.Stop` is `living_entity_use_item_stop`);
     /// `on_stop_using` hears every stop, this one included.
     #[hook(
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameHooks::native_release_using",
         dispatch = "flat",
         side = "both",
         contract = "listen",

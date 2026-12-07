@@ -21,7 +21,6 @@ pub trait Hooks {
     /// release or its separate characters: see `screen_key_released_pre` and
     /// `screen_char_typed_pre`.
     #[hook(
-        target = "sunrise_client_gameplay::game::native_hooks::base::ClientGame<'_>::native_screen_key_pressed_pre",
         dispatch = "flat",
         side = "client",
         version = 3,

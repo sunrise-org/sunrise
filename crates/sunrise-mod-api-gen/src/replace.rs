@@ -1125,13 +1125,11 @@ pub(crate) fn stage_with_context(
 }
 
 fn client_slot_package(name: &str) -> bool {
-    matches!(
-        name,
-        "sunrise-client-gameplay"
-            | "sunrise-client-lib"
-            | "sunrise-client-render"
-            | "sunrise-mod-render"
-    )
+    name == crate::GameplayPackage::Client.domain().package
+        || matches!(
+            name,
+            "sunrise-client-lib" | "sunrise-client-render" | "sunrise-mod-render"
+        )
 }
 
 #[cfg(test)]

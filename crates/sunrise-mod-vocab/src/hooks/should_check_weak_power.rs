@@ -13,8 +13,7 @@ pub trait Hooks {
         out = "check",
         scope = "block",
         key = "state",
-        neoforge = "IBlockExtension.shouldCheckWeakPower",
-        target = "sunrise_gameplay_common::game::native_hooks::should_check_weak_power::GameLevel<'_>::native_should_check_weak_power"
+        neoforge = "IBlockExtension.shouldCheckWeakPower"
     )]
     fn should_check_weak_power(
         dimension: LevelDimension,

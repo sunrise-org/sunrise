@@ -1,7 +1,11 @@
 use crate::catalog::{Catalog, Hook, Side};
 use crate::source::{GameDomain, SourceLayout};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -73,6 +77,10 @@ pub(crate) const GOAL: &str = "mod_api_goal_view_generated.rs";
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Routing {
+    pub(crate) base_hooks: BTreeSet<String>,
+    pub(crate) game_level_hooks: BTreeSet<String>,
+    pub(crate) game_level_base_hooks: BTreeSet<String>,
+    pub(crate) common_free_hooks: BTreeSet<String>,
     pub(crate) hooks: BTreeMap<String, HookRoute>,
     pub(crate) host: BTreeMap<GameplayPackage, BTreeMap<String, HostRoute>>,
     pub(crate) items: BTreeMap<GameplayPackage, HostRoute>,
@@ -206,6 +214,14 @@ impl Routing {
         self.host.get(&package)?.get(key)
     }
 
+    pub(crate) fn load_catalog(root: &Path) -> Result<Catalog, String> {
+        if root.join(ROUTING).is_file() {
+            Self::load(root)?.catalog(root)
+        } else {
+            Catalog::load(root).map_err(|error| error.to_string())
+        }
+    }
+
     pub(crate) fn catalog(&self, root: &Path) -> Result<Catalog, String> {
         self.catalog_tracked(root, &mut crate::Inputs::default())
     }
@@ -220,6 +236,14 @@ impl Routing {
             if let Some(route) = self.hooks.get(&hook.name) {
                 hook.target.clone_from(&route.target);
                 hook.receiver_type.clone_from(&route.receiver_type);
+            } else if self.base_hooks.contains(&hook.name) {
+                hook.apply_gameplay_module("base");
+            } else if self.game_level_hooks.contains(&hook.name) {
+                hook.apply_game_level_default();
+            } else if self.game_level_base_hooks.contains(&hook.name) {
+                hook.apply_game_level_module("base");
+            } else if self.common_free_hooks.contains(&hook.name) {
+                hook.apply_common_free_default();
             } else {
                 hook.apply_gameplay_default();
             }

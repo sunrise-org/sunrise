@@ -14,8 +14,7 @@ pub trait Hooks {
         host = "hit",
         neoforge = "LivingUseTotemEvent",
         cancellable = true,
-        version = 4,
-        target = "sunrise_gameplay_common::game::native_hooks::living_use_totem::HitLevel<'_>::native_living_use_totem"
+        version = 4
     )]
     fn living_use_totem(
         entity: i32,

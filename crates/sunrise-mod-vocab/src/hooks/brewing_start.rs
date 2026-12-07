@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A brewing stand at `pos` began brewing `ingredient`, after fuel and the timer were set. Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_brewing_start",
         dispatch = "flat",
         side = "server",
         contract = "listen",

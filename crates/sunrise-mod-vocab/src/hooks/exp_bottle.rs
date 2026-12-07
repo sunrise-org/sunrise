@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// An experience bottle broke and its experience was awarded.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_exp_bottle",
         dispatch = "flat",
         side = "server",
         contract = "listen",

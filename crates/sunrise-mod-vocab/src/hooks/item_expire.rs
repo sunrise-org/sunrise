@@ -17,7 +17,6 @@ pub trait Hooks {
     /// event cannot exceed a total lifespan of 32766 ticks; use unlimited or
     /// extended lifetime (`ItemDrop::UNLIMITED_LIFETIME`) for longer lifetimes.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_item_expire",
         dispatch = "flat",
         side = "server",
         contract = "listen",

@@ -9,8 +9,7 @@ pub trait Hooks {
         contract = "cancel",
         out = "cancel",
         neoforge = "none (NeoForge has no direct equivalent; Bukkit's InventoryPickupItemEvent)",
-        cancellable = true,
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameLevel<'_>::native_hopper_pickup_item"
+        cancellable = true
     )]
     fn hopper_pickup_item(
         dimension: LevelDimension,

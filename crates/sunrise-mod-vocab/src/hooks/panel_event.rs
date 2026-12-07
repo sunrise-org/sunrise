@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// Panel event on mod `mod_id` (clicks, drags, keys, search, tabs, pages, actions, and v4 `SlotClicked` with `Option<Stack>` for extra wells); act on it when yours.
     #[hook(
-        target = "sunrise_client_gameplay::game::native_hooks::base::ClientGame<'_>::native_panel_event",
         dispatch = "flat",
         side = "client",
         version = 4,

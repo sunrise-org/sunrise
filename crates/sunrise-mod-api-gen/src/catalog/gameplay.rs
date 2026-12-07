@@ -150,9 +150,13 @@ impl Hook {
     }
 
     pub(crate) fn apply_gameplay_default(&mut self) {
-        let Some(module) = &self.default_module else {
+        let Some(module) = self.default_module.clone() else {
             return;
         };
+        self.apply_gameplay_module(&module);
+    }
+
+    pub(crate) fn apply_gameplay_module(&mut self, module: &str) {
         let package = GameplayPackage::for_side(self.side);
         let library = package.domain().key;
         if self.receiver == Receiver::Associated {
@@ -171,5 +175,29 @@ impl Hook {
                 self.name
             );
         }
+    }
+
+    pub(crate) fn apply_game_level_default(&mut self) {
+        let Some(module) = self.default_module.clone() else {
+            return;
+        };
+        self.apply_game_level_module(&module);
+    }
+
+    pub(crate) fn apply_game_level_module(&mut self, module: &str) {
+        self.target = format!(
+            "sunrise_gameplay_common::game::native_hooks::{module}::GameLevel<'_>::native_{}",
+            self.name
+        );
+    }
+
+    pub(crate) fn apply_common_free_default(&mut self) {
+        let Some(module) = self.default_module.clone() else {
+            return;
+        };
+        self.target = format!(
+            "sunrise_gameplay_common::game::native_hooks::{module}::native_{}",
+            self.name
+        );
     }
 }

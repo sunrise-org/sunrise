@@ -15,7 +15,6 @@ pub trait Hooks {
         out = "components",
         context = "data_load",
         version = 2,
-        target = "sunrise_world::item_defaults::native_modify_default_components",
         neoforge = "ModifyDefaultComponentsEvent"
     )]
     fn modify_default_components(item: &str, components: &mut Map<String, Value>);

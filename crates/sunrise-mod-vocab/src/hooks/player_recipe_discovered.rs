@@ -4,7 +4,6 @@ pub trait Hooks {
     /// A recipe is about to be unlocked for a server player. Set `cancel` to keep it locked. The
     /// player's state is not swapped in. Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_recipe_discovered",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

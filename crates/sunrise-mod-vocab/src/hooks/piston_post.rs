@@ -16,8 +16,7 @@ pub trait Hooks {
         side = "server",
         contract = "cancel",
         out = "canceled",
-        neoforge = "PistonEvent.Pre",
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameLevel<'_>::native_piston_pre"
+        neoforge = "PistonEvent.Pre"
     )]
     fn piston_pre(
         dimension: LevelDimension,
@@ -40,8 +39,7 @@ pub trait Hooks {
         dispatch = "flat",
         side = "server",
         contract = "listen",
-        neoforge = "PistonEvent.Post",
-        target = "sunrise_gameplay_common::game::native_hooks::base::GameLevel<'_>::native_piston_post"
+        neoforge = "PistonEvent.Post"
     )]
     fn piston_post(
         dimension: LevelDimension,

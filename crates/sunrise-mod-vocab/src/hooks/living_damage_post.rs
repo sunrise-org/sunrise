@@ -36,8 +36,7 @@ pub trait Hooks {
         contract = "listen",
         host = "hit",
         neoforge = "LivingDamageEvent.Post",
-        version = 5,
-        target = "sunrise_gameplay_common::game::native_hooks::living_damage_post::HitLevel<'_>::native_living_damage_post"
+        version = 5
     )]
     fn living_damage_post(
         entity: i32,

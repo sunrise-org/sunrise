@@ -3,7 +3,6 @@
 pub trait Hooks {
     /// A dropped item entity was successfully added to the server level.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_item_spawn",
         dispatch = "flat",
         side = "server",
         contract = "listen",

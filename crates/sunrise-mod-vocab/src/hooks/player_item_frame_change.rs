@@ -17,7 +17,6 @@ pub trait Hooks {
     /// `put`, that the held stack is unchanged; if not, the click or hit is spent and nothing
     /// moves. Server-side.
     #[hook(
-        target = "sunrise_gameplay::game::native_hooks::base::ServerGame<'_>::native_player_item_frame_change",
         dispatch = "flat",
         side = "server",
         contract = "cancel",

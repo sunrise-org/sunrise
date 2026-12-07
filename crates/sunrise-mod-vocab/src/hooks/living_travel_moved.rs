@@ -47,8 +47,7 @@ pub trait Hooks {
         cancellable = false,
         version = 1,
         output_validator = "crate::entity::types::refused_velocity_output",
-        neoforge = "none (fork addition, #5074)",
-        target = "sunrise_sim::travel_gate::native_living_travel_moved"
+        neoforge = "none (fork addition, #5074)"
     )]
     fn living_travel_moved(
         entity: u32,

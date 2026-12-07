@@ -31,7 +31,6 @@ pub trait Hooks {
         context = "loop",
         scope = "item",
         key = "stack",
-        target = "sunrise_sim::stations::native_item_name",
         version = 2,
         neoforge = "Item.getName"
     )]

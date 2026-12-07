@@ -7,7 +7,7 @@ fn only_container_loot_filled_changes_when_stack_count_marker_is_removed() {
         .stack_size(16 * 1024 * 1024)
         .spawn(|| {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let mut catalog = Catalog::load(&root).unwrap();
+            let mut catalog = crate::gameplay::Routing::load_catalog(&root).unwrap();
             let generate = |catalog: &Catalog| {
                 emit(
                     catalog.hooks.iter().filter(|hook| !is_render(hook)),

@@ -13,8 +13,7 @@ pub trait Hooks {
         context = "loop",
         neoforge = "PlayerEvent.TabListNameFormat",
         cancellable = false,
-        version = 2,
-        target = "sunrise_sim::lan::hub::native_player_tab_list_name_format"
+        version = 2
     )]
     fn player_tab_list_name_format(player: u128, name: &str, display_name: &mut Option<Text>);
 }
