@@ -1413,8 +1413,8 @@ mod mixin or use it replaces in its design or PR."#]
   arrival through a portal into another level). The entity is already in the level's lists when the hook runs; `canceled` takes it back
   out, and a `/summon` of it fails with vanilla's "duplicate UUIDs" message. It tells every kind in the game's entity
   lists (items, orbs, mobs, boats, minecarts, armor stands, primed TNT, falling blocks, projectiles, rockets, tridents),
-  once each, in creation order, so check `kind`. A drop, an orb, a mob, a `/summon` and a chunk's entities are told at
-  once. Arrow and throwable spawns, and fresh falling blocks, are also told at insertion. Other gameplay spawns are
+  and a cast fishing hook, once each, in creation order, so check `kind`. A drop, an orb, a mob, a `/summon` and a chunk's entities are told at
+  once. Arrow and throwable spawns, fresh falling blocks, and cast fishing hooks are also told at insertion (or root commit in an open transaction). Other gameplay spawns are
   offered between tick phases, before they tick again.
 
 - [A block's items](#a-blocks-items) are available to server mods through the item capability and
