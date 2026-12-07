@@ -1610,7 +1610,7 @@ impl crate::game::ServerGame<'_> {
         self.fire_block_failed_dispense(dimension, pos, item);
     }
     /// A guest's block inventory lock check at `pos`. `locked` is the
-    /// vanilla result and may be changed. The guest's state is not swapped in.
+    /// vanilla result and may be changed. The guest's state is swapped in.
     pub(in crate::game) fn native_block_lock_check(
         &mut self,
         player: u128,

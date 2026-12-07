@@ -30,6 +30,9 @@ pub(in crate::game) struct ServerPendingGuestUi {
     pub lectern: Option<(i32, i32, i32)>,
     pub command_block: Option<(i32, i32, i32)>,
     pub mount: Option<u32>,
+    /// The block and menu type the turn's use already had authorized
+    /// (`block_use_may_open`), for the menu install that ends the turn.
+    pub block_open: Option<((i32, i32, i32), &'static str)>,
 }
 
 impl ServerGame<'_> {

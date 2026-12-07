@@ -297,6 +297,300 @@ fn player_open_uses_admitted_guest_luck_and_entity() {
     });
 }
 
+/// Asks `container_opened`, counts the asks and cancels while `cancel` is set. `lock`
+/// locks every container through `block_lock_check`; `meddle` takes the asked block away
+/// and lets the open through.
+#[derive(Clone, Default)]
+struct OpenGate {
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    asked: Arc<std::sync::atomic::AtomicUsize>,
+    lock: Arc<std::sync::atomic::AtomicBool>,
+    lock_checks: Arc<std::sync::atomic::AtomicUsize>,
+    unlock: Arc<std::sync::atomic::AtomicBool>,
+    lock_meddle: Arc<std::sync::atomic::AtomicBool>,
+    meddle: Arc<std::sync::atomic::AtomicBool>,
+}
+#[mod_api::__subscriptions]
+impl mod_api::Hooks for OpenGate {
+    #[listener(receive_cancelled)]
+    fn block_lock_check(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::BlockLockCheckEvent<'_>,
+    ) -> mod_api::Flow {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.lock_checks.fetch_add(1, Relaxed);
+        if self.lock_meddle.load(Relaxed) {
+            take_block(host, event.pos);
+            event.cancelled = false;
+        }
+        if self.unlock.load(Relaxed) {
+            event.cancelled = false;
+        }
+        if self.lock.load(Relaxed) {
+            mod_api::Flow::Cancel
+        } else {
+            mod_api::Flow::Continue
+        }
+    }
+
+    fn container_opened(
+        &self,
+        host: &mut dyn mod_api::ServerHost,
+        event: &mut mod_api::ContainerOpenedEvent<'_>,
+    ) -> mod_api::Flow {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.asked.fetch_add(1, Relaxed);
+        if self.meddle.load(Relaxed) {
+            take_block(host, event.pos.unwrap());
+        }
+        if self.cancel.load(Relaxed) {
+            mod_api::Flow::Cancel
+        } else {
+            mod_api::Flow::Continue
+        }
+    }
+}
+
+fn take_block(host: &mut dyn mod_api::ServerHost, pos: [i32; 3]) {
+    use mod_api::HostBlockStates as _;
+    let level = host.level("minecraft:overworld").unwrap();
+    let air = mod_api::BlockState::of(
+        &host.block_states(),
+        mod_api::__private::block_key("minecraft:air").unwrap(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        level.set_block(host, pos, air, mod_api::BlockUpdateFlags::NEIGHBORS),
+        Ok(true)
+    );
+}
+
+/// A vanilla lock reads the opener's own hand and a mod may lift it, in the use and in a
+/// direct menu install; a lock listener that takes the block away opens nothing.
+fn block_lock_reads_the_openers_hand_and_a_mod_may_lift_it() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let gate = OpenGate::default();
+    let (unlock, lock_meddle) = (gate.unlock.clone(), gate.lock_meddle.clone());
+    with_game(|g| {
+        mod_platform::testing::with_mods(
+            vec![mod_api::ModEntry::new("gate", Box::new(gate))].into(),
+            || {
+                let menu_open = |g: &sunrise_gameplay::game::ServerGame<'_>| {
+                    g.server.lan.as_ref().unwrap().hub.guests[0].menu.is_some()
+                };
+                let opened = |g: &mut sunrise_gameplay::game::ServerGame<'_>| {
+                    g.as_guest(12, |g| g.stats.get("custom", "minecraft:open_chest"))
+                        .unwrap()
+                };
+                let keyed = |g: &mut sunrise_gameplay::game::ServerGame<'_>, x: i32| {
+                    assert!(g.run_command(&format!(
+                        "setblock {x} 64 8 minecraft:chest{{lock:{{items:\"minecraft:diamond\"}},                         LootTable:\"{TABLE}\",LootTableSeed:37L}}"
+                    )));
+                    (x, 64, 8)
+                };
+                let hold = |g: &mut sunrise_gameplay::game::ServerGame<'_>, key: bool| {
+                    g.as_guest(12, |g| {
+                        let at = g.selected;
+                        g.inventory[at] = key.then(|| ItemStack::new("minecraft:diamond", 1));
+                    })
+                    .unwrap();
+                };
+
+                hold(g, true);
+                let pos = keyed(g, 6);
+                open(g, pos, 0.0);
+                consumed(g, pos);
+                assert!(menu_open(g), "the key in hand opens the lock");
+                g.guest_close_all(12);
+                assert_eq!(
+                    g.open_block_menu(12, pos),
+                    sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
+                );
+                g.guest_close_all(12);
+
+                hold(g, false);
+                unlock.store(true, Relaxed);
+                let pos = keyed(g, 10);
+                open(g, pos, 0.0);
+                consumed(g, pos);
+                assert!(menu_open(g), "a mod lifted the vanilla lock");
+                g.guest_close_all(12);
+                unlock.store(false, Relaxed);
+
+                let before = opened(g);
+                let pos = keyed(g, 12);
+                lock_meddle.store(true, Relaxed);
+                open(g, pos, 0.0);
+                assert_eq!(opened(g), before);
+                assert!(!menu_open(g), "the asked chest is gone");
+            },
+        );
+    });
+}
+
+/// `container_opened` is asked in the block's use, before `unpackLootTable`: a cancelled open
+/// leaves the table waiting and the chest empty, and an allowed one rolls it, asking once.
+fn cancelled_block_open_rolls_nothing_and_asks_once() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+    let cancel = Arc::new(AtomicBool::new(true));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let gate = OpenGate {
+        cancel: cancel.clone(),
+        asked: asked.clone(),
+        ..Default::default()
+    };
+    with_game(|g| {
+        mod_platform::testing::with_mods(
+            vec![mod_api::ModEntry::new("gate", Box::new(gate))].into(),
+            || {
+                place(g, POS, TABLE, 37);
+                let menu_open = |g: &sunrise_gameplay::game::ServerGame<'_>| {
+                    g.server.lan.as_ref().unwrap().hub.guests[0].menu.is_some()
+                };
+                open(g, POS, 0.0);
+                assert_eq!(asked.load(Relaxed), 1, "the use asks the mods");
+                pending(g, POS);
+                assert!(!menu_open(g), "a cancelled use opens no menu");
+                open(g, POS, 0.0);
+                assert_eq!(asked.load(Relaxed), 2);
+                pending(g, POS);
+
+                // An open the handoff would refuse (a guest not simulated) is not asked or rolled.
+                cancel.store(false, Relaxed);
+                let set_kind = |g: &mut sunrise_gameplay::game::ServerGame<'_>, kind| {
+                    g.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(0, |guest| {
+                            guest.kind = kind;
+                        });
+                };
+                set_kind(g, sunrise_sim::lan::guest::GuestKind::Fake);
+                assert!(
+                    g.as_guest(12, |g| g.open_block_effect_menu([POS.0, POS.1, POS.2]))
+                        .is_some()
+                );
+                set_kind(g, sunrise_sim::lan::guest::GuestKind::Network);
+                assert_eq!(asked.load(Relaxed), 2, "a refused open is not asked");
+                pending(g, POS);
+
+                open(g, POS, 0.0);
+                assert_eq!(asked.load(Relaxed), 3);
+                consumed(g, POS);
+                assert_eq!(count(g, POS, "minecraft:diamond"), 1);
+                // The handoff that ends the use installs the menu without asking again.
+                assert!(menu_open(g), "an allowed use opens the menu");
+                assert_eq!(asked.load(Relaxed), 3, "one ask for one open");
+            },
+        );
+    });
+}
+
+/// One gate for every block container's open: a lock refuses before `container_opened` is
+/// asked; a cancel leaves no statistic, loot or menu on a barrel, a shulker box and an
+/// ender chest; an ender chest with no block entity opens as it does unmodded; and a
+/// listener that takes the block away and answers `Continue` opens nothing.
+fn block_open_gate_orders_locks_covers_containers_and_rechecks() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let gate = OpenGate::default();
+    let (cancel, asked, lock, lock_checks, meddle) = (
+        gate.cancel.clone(),
+        gate.asked.clone(),
+        gate.lock.clone(),
+        gate.lock_checks.clone(),
+        gate.meddle.clone(),
+    );
+    with_game(|g| {
+        mod_platform::testing::with_mods(
+            vec![mod_api::ModEntry::new("gate", Box::new(gate))].into(),
+            || {
+                let stat = |g: &mut sunrise_gameplay::game::ServerGame<'_>, name: &str| {
+                    g.as_guest(12, |g| g.stats.get("custom", name)).unwrap()
+                };
+                let menu_open = |g: &sunrise_gameplay::game::ServerGame<'_>| {
+                    g.server.lan.as_ref().unwrap().hub.guests[0].menu.is_some()
+                };
+
+                lock.store(true, Relaxed);
+                place(g, POS, TABLE, 37);
+                open(g, POS, 0.0);
+                assert_eq!(asked.load(Relaxed), 0, "a locked chest is not asked");
+                assert_eq!(lock_checks.load(Relaxed), 1, "one refusal, one notice");
+                pending(g, POS);
+                // `ChestBlock.useWithoutItem` counts the use although the lock kept the menu.
+                assert_eq!(stat(g, "minecraft:open_chest"), 1);
+                assert!(!menu_open(g));
+                lock.store(false, Relaxed);
+
+                let keyed = (6, 64, 8);
+                assert!(g.run_command(&format!(
+                    "setblock 6 64 8 minecraft:chest{{lock:{{items:\"minecraft:diamond\"}},                     LootTable:\"{TABLE}\",LootTableSeed:37L}}"
+                )));
+                open(g, keyed, 0.0);
+                pending_seed(g, keyed, &[37]);
+                assert_eq!(
+                    stat(g, "minecraft:open_chest"),
+                    2,
+                    "a vanilla lock counts too"
+                );
+                assert!(!menu_open(g));
+
+                for (pos, block, counted) in [
+                    ((10, 64, 8), "minecraft:barrel", "minecraft:open_barrel"),
+                    (
+                        (12, 64, 8),
+                        "minecraft:shulker_box",
+                        "minecraft:open_shulker_box",
+                    ),
+                ] {
+                    assert!(g.run_command(&format!(
+                        "setblock {} {} {} {block}{{LootTable:\"{TABLE}\",LootTableSeed:37L}}",
+                        pos.0, pos.1, pos.2
+                    )));
+                    cancel.store(true, Relaxed);
+                    open(g, pos, 0.0);
+                    pending_seed(g, pos, &[37]);
+                    assert_eq!(stat(g, counted), 0, "{block}");
+                    assert!(!menu_open(g), "{block}");
+                    cancel.store(false, Relaxed);
+                    open(g, pos, 0.0);
+                    consumed(g, pos);
+                    assert_eq!(stat(g, counted), 1, "{block}");
+                    assert!(menu_open(g), "{block}");
+                    g.guest_close_all(12);
+                }
+
+                let ender = (14, 64, 8);
+                assert!(g.run_command("setblock 14 64 8 minecraft:ender_chest"));
+                g.world.block_entities.remove(&ender);
+                cancel.store(true, Relaxed);
+                open(g, ender, 0.0);
+                assert_eq!(stat(g, "minecraft:open_enderchest"), 0);
+                assert!(!menu_open(g));
+                cancel.store(false, Relaxed);
+                let before = asked.load(Relaxed);
+                open(g, ender, 0.0);
+                assert_eq!(asked.load(Relaxed), before + 1);
+                assert_eq!(stat(g, "minecraft:open_enderchest"), 1);
+                assert!(menu_open(g));
+                g.guest_close_all(12);
+
+                let taken = (8, 64, 12);
+                place(g, taken, TABLE, 37);
+                meddle.store(true, Relaxed);
+                open(g, taken, 0.0);
+                assert_eq!(stat(g, "minecraft:open_chest"), 2, "no third use counted");
+                assert!(!menu_open(g), "the asked chest is gone");
+            },
+        );
+    });
+}
+
 fn hopper_pull_unpacks_source_once() {
     with_game(|g| {
         assert!(g.run_command("setblock 8 63 8 minecraft:hopper"));
@@ -1374,6 +1668,18 @@ fn player_and_world_triggers() {
         (
             "player_open_uses_admitted_guest_luck_and_entity",
             player_open_uses_admitted_guest_luck_and_entity as fn(),
+        ),
+        (
+            "cancelled_block_open_rolls_nothing_and_asks_once",
+            cancelled_block_open_rolls_nothing_and_asks_once as fn(),
+        ),
+        (
+            "block_open_gate_orders_locks_covers_containers_and_rechecks",
+            block_open_gate_orders_locks_covers_containers_and_rechecks as fn(),
+        ),
+        (
+            "block_lock_reads_the_openers_hand_and_a_mod_may_lift_it",
+            block_lock_reads_the_openers_hand_and_a_mod_may_lift_it as fn(),
         ),
         (
             "comparator_first_read_unpacks_and_measures",

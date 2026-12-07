@@ -654,6 +654,7 @@ impl crate::game::ServerGame<'_> {
             lectern: guest_lectern,
             command_block: guest_command_block,
             mount: guest_mount,
+            block_open: guest_block_open,
         } = self.server_replace_pending_guest_ui(outer_ui);
         self.server_set_acting_input(outer_input);
         let new_mode = self.common.mode_id();
@@ -898,7 +899,7 @@ impl crate::game::ServerGame<'_> {
         turn_probe(self, TurnCut::Stats);
         self.stat_criteria_changed(&name, stat_events);
         if let Some(pos) = opened {
-            self.lan_open_container(conn, pos);
+            self.lan_open_used_container(conn, pos, guest_block_open);
         }
         if let Some(station) = opened_station {
             self.lan_station_opened(conn, station);

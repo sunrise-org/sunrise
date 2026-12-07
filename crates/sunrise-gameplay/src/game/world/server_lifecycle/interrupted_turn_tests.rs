@@ -1439,6 +1439,7 @@ mod exit_contract {
                     lectern: Some((2, 64, 5)),
                     command_block: Some((3, 64, 5)),
                     mount: Some(99),
+                    block_open: None,
                 };
                 game.server.pending_guest_ui = outer_ui.clone();
                 game.swings_started = 40;
@@ -1482,6 +1483,7 @@ mod exit_contract {
                         lectern: Some((7, 64, 5)),
                         command_block: Some((8, 64, 5)),
                         mount: Some(12),
+                        block_open: None,
                     };
                     game.server.pending_guest_ui = guest_ui.clone();
                     assert_eq!(game.server.known_movement, Vec3::new(2.0, 0.0, 0.0));

@@ -1,3 +1,4 @@
+use crate::game::server_side::lan_actions_server::menus_host::BlockUse;
 use std::sync::Arc;
 use sunrise_core::{geometry::Aabb, position::BlockPos};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
@@ -778,9 +779,16 @@ impl crate::game::ServerGame<'_> {
             // The use still succeeds, but no menu, stat or piglin anger.
             return;
         }
-        // BaseContainerBlockEntity.createMenu: a lock the opener cannot
-        // unlock refuses the menu with vanilla's action bar and sound.
-        if self.refuse_locked_container(key, &name) {
+        let fences = &self.common.world.carrier_fences;
+        if fences.locks_cell(&[key.0, key.1, key.2]) {
+            return;
+        }
+        // A guest's lock is `authorize_block_open`'s to ask; with no guest's turn it is asked here.
+        if self.server.lan_acting.is_none() && self.refuse_locked_container(key, &name) {
+            if !sunrise_gameplay_common::chests::is_shulker_box(&name) || self.shulker_can_open(pos)
+            {
+                self.count_container_use(&name);
+            }
             return;
         }
         if &*name == "minecraft:lectern" {
@@ -812,6 +820,9 @@ impl crate::game::ServerGame<'_> {
             self.common.craft_size = 3;
             self.server.craft_table = Some(pos);
         } else if &*name == "minecraft:ender_chest" {
+            if self.block_use_may_open(key) != BlockUse::Open {
+                return;
+            }
             self.open_ender_chest(key);
             // EnderChestBlock.useWithoutItem
             self.award_custom_stat("open_enderchest", 1);
@@ -846,6 +857,16 @@ impl crate::game::ServerGame<'_> {
                 .world
                 .block_entities
                 .get_or_insert_with(key, || entity);
+            match self.block_use_may_open(key) {
+                BlockUse::Open => {}
+                // A lock keeps the loot table and the menu shut; the use still counts.
+                BlockUse::Locked => {
+                    self.count_container_use(&name);
+                    return;
+                }
+                // A mod refused the open: no loot rolled, no stat, no piglin anger.
+                BlockUse::Stop => return,
+            }
             sunrise_level::spans::time("open_loot", || self.unpack_opened_loot(key, &name));
             let centre = [
                 f64::from(key.0) + 0.5,
@@ -868,23 +889,7 @@ impl crate::game::ServerGame<'_> {
                     None,
                 );
             }
-            let stat = match &*name {
-                "minecraft:chest" => "open_chest",
-                "minecraft:trapped_chest" => "trigger_trapped_chest",
-                "minecraft:barrel" => "open_barrel",
-                "minecraft:hopper" => "inspect_hopper",
-                "minecraft:dropper" => "inspect_dropper",
-                "minecraft:dispenser" => "inspect_dispenser",
-                n if sunrise_gameplay_common::chests::is_shulker_box(n) => "open_shulker_box",
-                _ => "",
-            };
-            if !stat.is_empty() {
-                self.award_custom_stat(stat, 1);
-            }
-            // Opening a piglin-guarded container angers the piglins who see it.
-            if self.guarded_by_piglins(&name) {
-                self.anger_piglins(true);
-            }
+            self.count_container_use(&name);
             if first {
                 self.container_edge_sound(key, true);
             }
@@ -904,6 +909,26 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.server_set_acting_use(false);
+    }
+    /// What `ChestBlock.useWithoutItem` and its kind do after `Player.openMenu`, whether or
+    /// not a lock refused the menu: the statistic, and piglin anger for a guarded container.
+    fn count_container_use(&mut self, name: &str) {
+        let stat = match name {
+            "minecraft:chest" => "open_chest",
+            "minecraft:trapped_chest" => "trigger_trapped_chest",
+            "minecraft:barrel" => "open_barrel",
+            "minecraft:hopper" => "inspect_hopper",
+            "minecraft:dropper" => "inspect_dropper",
+            "minecraft:dispenser" => "inspect_dispenser",
+            n if sunrise_gameplay_common::chests::is_shulker_box(n) => "open_shulker_box",
+            _ => "",
+        };
+        if !stat.is_empty() {
+            self.award_custom_stat(stat, 1);
+        }
+        if self.guarded_by_piglins(name) {
+            self.anger_piglins(true);
+        }
     }
     /// `ExperienceOrb.followNearbyPlayer`'s candidates: each orb goes for the
     /// nearest living player within 8 blocks, the host's own or a guest. Each
