@@ -229,6 +229,9 @@ pub enum Event {
     /// `ClientboundServerLinksPacket`: the links the pause menu's "Server
     /// Links..." lists (ClientCommonPacketListenerImpl.handleServerLinks).
     ServerLinks(Vec<cfg::ServerLink>),
+    /// `ClientboundCustomReportDetailsPacket`: what the server adds to this client's reports
+    /// (ClientCommonPacketListenerImpl.handleCustomReportDetails).
+    CustomReportDetails(Vec<(String, String)>),
     /// The connection ended. `from_server`: the server gave the reason (or
     /// the connection was refused for good), rather than the connection
     /// failing. `after_login`: the protocol already left handshake/login for
@@ -240,6 +243,10 @@ pub enum Event {
         /// The reason's translation key, when it had one.
         key: Option<String>,
         from_server: bool,
+        /// The error a configuration or play connection failed with
+        /// (`ClientCommonPacketListenerImpl.createDisconnectionInfo`'s cause):
+        /// the game writes its disconnect report.
+        fault: Option<String>,
         after_login: bool,
     },
 }
@@ -265,6 +272,7 @@ impl Event {
             | Self::ClearDialog
             | Self::CodeOfConduct(_)
             | Self::ServerLinks(_)
+            | Self::CustomReportDetails(_)
             | Self::Reconfiguring(_)
             | Self::FinishConfiguration(_) => true,
             Self::Bundle(_)
@@ -343,12 +351,17 @@ impl Event {
                 .saturating_add(dynamic(registries)),
             Self::Transfer(task) => size_of::<TransferTask>() + task.packet.host.capacity(),
             Self::ServerLinks(links) => links.owned_heap_bytes(),
+            Self::CustomReportDetails(details) => details.owned_heap_bytes(),
             Self::Disconnected {
                 reason,
                 key,
                 from_server: _,
+                fault,
                 after_login: _,
-            } => reason.capacity().saturating_add(key.owned_heap_bytes()),
+            } => reason
+                .capacity()
+                .saturating_add(key.owned_heap_bytes())
+                .saturating_add(fault.owned_heap_bytes()),
         };
         owned.saturating_add(Self::INGRESS_RECORD_OVERHEAD)
     }
@@ -394,6 +407,7 @@ impl crate::raw_payloads::Output for PayloadOutput {
             reason: reason.plain(),
             key: None,
             from_server: false,
+            fault: None,
             after_login: true,
         });
         if let Some(writer) = writer.as_ref() {
@@ -481,6 +495,8 @@ pub struct Session {
     serial: u64,
     /// The one payload output this session shares with every endpoint it hands out.
     payload_output: std::sync::OnceLock<Arc<dyn crate::raw_payloads::Output>>,
+    /// `Connection.isMemoryConnection`: joined through memory (a world's own server), not a socket.
+    memory: bool,
 }
 /// The next [`Session::serial`].
 static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -532,6 +548,21 @@ struct StartRequest<'a> {
 }
 
 impl Session {
+    /// `PacketListener.fillCrashReport`'s `Protocol` and `Flow`, and
+    /// `fillListenerSpecificCrashDetails`' `Is Local` (`Connection.isMemoryConnection`). The game
+    /// adds `Server type` and `Server brand`, which it knows.
+    pub fn crash_details(&self) -> Vec<(String, String)> {
+        let protocol = if self.configuring.load(Ordering::Acquire) {
+            "configuration"
+        } else {
+            "play"
+        };
+        vec![
+            ("Protocol".into(), protocol.into()),
+            ("Flow".into(), "CLIENTBOUND".into()),
+            ("Is Local".into(), self.memory.to_string()),
+        ]
+    }
     /// A number of its own for each connection, never 0: entity ids are per connection, so what
     /// is kept by id goes when it changes.
     pub fn serial(&self) -> u64 {
@@ -663,6 +694,7 @@ impl Session {
             pings: Arc::default(),
             serial: next_serial(),
             payload_output: std::sync::OnceLock::new(),
+            memory: false,
         }
     }
     fn start(req: StartRequest<'_>) -> Self {
@@ -679,6 +711,7 @@ impl Session {
             inventory,
             lan,
         } = req;
+        let memory = local.is_some();
         let (send, events) = event_channel();
         let payload_events = send.clone();
         let captured_payloads = crate::raw_payloads::Transport::capture(
@@ -736,7 +769,7 @@ impl Session {
                 // The physical close is immediate. Session::disconnect retires
                 // the payload epoch when main drops the listener, so a bundle
                 // already in its member loop still has its handler table.
-                report_connection_end(result, &thread_writer, &send, after_login);
+                report_connection_end(result, &thread_writer, &lang, &send, after_login);
             })
             .inspect_err(|error| {
                 // No reader runs to report the end: say it here, or the session waits forever.
@@ -744,6 +777,7 @@ impl Session {
                     reason: format!("network thread: {error}"),
                     key: None,
                     from_server: false,
+                    fault: None,
                     after_login: false,
                 });
             })
@@ -765,6 +799,7 @@ impl Session {
             pings,
             serial: next_serial(),
             payload_output: std::sync::OnceLock::new(),
+            memory,
         }
     }
     /// Validate an untrusted mod packet once, reserve its physical writer credit,
@@ -1125,6 +1160,15 @@ pub struct Reason {
     pub text: String,
     pub key: Option<String>,
     from_server: bool,
+    /// `Connection.exceptionCaught`'s cause, which a configuration or play connection keeps for
+    /// its disconnect report (`createDisconnectionInfo`): a failed read or write, or a packet that
+    /// would not decode. A timeout, a closed stream, a local refusal and the server's own reason
+    /// have none.
+    fault: Option<String>,
+    /// The connection itself ended it (a stream that closed, timed out or failed), as opposed to a
+    /// refusal this client chose or the server's reason: a write that failed first names the
+    /// cause instead ([`connection_end`]).
+    transport: bool,
 }
 impl Reason {
     fn ended(self, from_server: bool, after_login: bool) -> Event {
@@ -1132,6 +1176,7 @@ impl Reason {
             reason: self.text,
             key: self.key,
             from_server,
+            fault: self.fault,
             after_login,
         }
     }
@@ -1140,6 +1185,8 @@ impl Reason {
             text: text.into(),
             key: None,
             from_server: false,
+            fault: None,
+            transport: false,
         }
     }
     /// A vanilla key's text in the session's language, with the key.
@@ -1148,6 +1195,16 @@ impl Reason {
             text: tr(lang, key),
             key: Some(key.to_owned()),
             from_server: false,
+            fault: None,
+            transport: false,
+        }
+    }
+    /// `ClientCommonPacketListenerImpl.onPacketError`: `disconnect.packetError`, with the
+    /// handler's error kept for the disconnect report.
+    fn packet_error(fault: impl Into<String>, lang: &Language) -> Self {
+        Self {
+            fault: Some(fault.into()),
+            ..Self::keyed("disconnect.packetError", lang)
         }
     }
     /// A Sunrise key's text with a `%s` argument filled.
@@ -1175,12 +1232,16 @@ impl Reason {
                 },
                 key: v["translate"].as_str().map(str::to_owned),
                 from_server: true,
+                fault: None,
+                transport: false,
             },
             Err(_) => Self::plain(reason_json),
         }
     }
-    /// `Connection.exceptionCaught`: `disconnect.genericReason` with `"Internal Exception: ..."`.
+    /// `Connection.exceptionCaught`: `disconnect.genericReason` with `"Internal Exception: ..."`,
+    /// the cause kept for the disconnect report.
     fn generic_exception(detail: impl std::fmt::Display, lang: &Language) -> Self {
+        let detail = detail.to_string();
         Self {
             text: plain(
                 &translatable(
@@ -1191,6 +1252,8 @@ impl Reason {
             ),
             key: Some("disconnect.genericReason".to_owned()),
             from_server: false,
+            fault: Some(detail),
+            transport: false,
         }
     }
     /// The play/configuration phases' disconnect: the reason arrives as
@@ -1219,6 +1282,8 @@ impl Reason {
             },
             key,
             from_server: true,
+            fault: None,
+            transport: false,
         }
     }
 }
@@ -1272,12 +1337,16 @@ fn connect_tcp(
 /// ("Internal Exception: ..."); a stream the server closed ends with
 /// `disconnect.endOfStream` (`Connection.channelInactive`).
 fn connection_lost(e: sunrise_protocol::Error, lang: &Language) -> Reason {
-    if e.is_timed_out() {
+    let why = if e.is_timed_out() {
         Reason::keyed("disconnect.timeout", lang)
     } else if e.is_end_of_stream() {
         Reason::keyed("disconnect.endOfStream", lang)
     } else {
         Reason::generic_exception(e, lang)
+    };
+    Reason {
+        transport: true,
+        ..why
     }
 }
 
@@ -1651,6 +1720,8 @@ fn run(
                                     ),
                                     key,
                                     from_server: false,
+                                    fault: None,
+                                    transport: false,
                                 }
                             })
                         });
@@ -1757,22 +1828,42 @@ fn run(
 fn report_connection_end(
     result: Result<Reason, Reason>,
     writer: &Mutex<Option<QueuedWriter>>,
+    lang: &Language,
     events: &ingress::Producer<Event>,
     after_login: bool,
 ) {
-    let (why, from_server) = match result {
-        Ok(why) => (why, true),
-        Err(why) => {
-            let from_server = why.from_server;
-            (why, from_server)
-        }
-    };
-    if let Some(w) = writer.lock().unwrap().take()
+    let writer = writer.lock().unwrap().take();
+    let failure = writer.as_ref().and_then(QueuedWriter::failure);
+    let (why, from_server) = connection_end(result, failure, lang);
+    if let Some(w) = writer
         && !w.is_terminal()
     {
         w.shutdown();
     }
     let _ = events.send_terminal(why.ended(from_server, after_login));
+}
+
+/// Why the connection ended and whether the server said so. `Connection.exceptionCaught`: a write
+/// that failed first (`failure`) is the cause of a transport end, whatever the reader saw after it
+/// (the stream's end, a timeout, or the closed writer a reply then met). A local refusal and the
+/// server's own reason stay as they are.
+fn connection_end(
+    result: Result<Reason, Reason>,
+    failure: Option<sunrise_protocol::Error>,
+    lang: &Language,
+) -> (Reason, bool) {
+    match result {
+        Ok(why) => (why, true),
+        Err(why) => match failure {
+            Some(failure) if why.transport && !why.from_server => {
+                (connection_lost(failure, lang), false)
+            }
+            _ => {
+                let from_server = why.from_server;
+                (why, from_server)
+            }
+        },
+    }
 }
 
 /// `Connection.setupOutboundProtocol`, run by the ordered main phase task.
@@ -2252,6 +2343,9 @@ fn receive_play(
             play::Clientbound::ServerLinks(p) => {
                 let _ = send.send_wait(Event::ServerLinks(p.links));
             }
+            play::Clientbound::CustomReportDetails(p) => {
+                let _ = send.send_wait(Event::CustomReportDetails(p.details));
+            }
             play::Clientbound::Transfer(p) => io.common.queue_transfer(send, p)?,
             play::Clientbound::Disconnect(d) => {
                 io.close_after_pending();
@@ -2553,7 +2647,10 @@ fn configure(
                 config.queue(
                     &io,
                     send,
-                    ConfigurationAction::PostEffects(Reason::keyed("disconnect.packetError", lang)),
+                    ConfigurationAction::PostEffects(Reason::packet_error(
+                        "Cannot set player post effects before the player is created.",
+                        lang,
+                    )),
                 )?;
             }
             // The game shows it immediately, before Joined/Reconfigured installs
@@ -2573,6 +2670,9 @@ fn configure(
             }
             cfg::Clientbound::ServerLinks(p) => {
                 let _ = send.send_wait(Event::ServerLinks(p.links));
+            }
+            cfg::Clientbound::CustomReportDetails(p) => {
+                let _ = send.send_wait(Event::CustomReportDetails(p.details));
             }
             cfg::Clientbound::Transfer(p) => {
                 io.queue_transfer(send, p)?;
@@ -2604,7 +2704,12 @@ fn configure(
                 })))
                 .map_err(|error| Reason::plain(error.to_string()))?;
                 let (registries, datapacks, custom_registries) = match ready.recv() {
-                    Ok(result) => result?,
+                    Ok(result) => result.map_err(|failure| match failure {
+                        configuration::FinishFailure::Reason(reason) => reason,
+                        configuration::FinishFailure::Transport(error) => {
+                            connection_lost(error, lang)
+                        }
+                    })?,
                     Err(_) => {
                         if let Some(reason) = config.take_packet_error() {
                             return Err(reason);
@@ -4034,6 +4139,50 @@ mod tests {
     }
 
     #[test]
+    fn only_a_failed_connection_carries_its_cause_to_the_report() {
+        // Connection.exceptionCaught: a failure other than a timeout reaches
+        // createDisconnectionInfo (the report); channelInactive, a timeout or the
+        // server's own reason end with the reason alone.
+        let lang = disconnect_language();
+        let reset = || sunrise_protocol::Error::new("Connection reset by peer");
+        let end = |result, failure| connection_end(result, failure, &lang);
+        let (why, by_server) = end(Err(connection_lost(reset(), &lang)), None);
+        assert_eq!(why.fault.as_deref(), Some("Connection reset by peer"));
+        assert!(!by_server);
+        for quiet in [
+            sunrise_protocol::Error::timed_out(),
+            sunrise_protocol::Error::end_of_stream(),
+        ] {
+            assert_eq!(end(Err(connection_lost(quiet, &lang)), None).0.fault, None);
+        }
+        // A write that failed first: the reader then only saw the stream end.
+        let eof = connection_lost(sunrise_protocol::Error::end_of_stream(), &lang);
+        let (why, by_server) = end(Err(eof), Some(reset()));
+        assert_eq!(why.fault.as_deref(), Some("Connection reset by peer"));
+        assert_eq!(why.text, "Internal Exception: Connection reset by peer");
+        assert!(!by_server);
+        // A reply that then met the closed writer is a transport end too: the first write's
+        // error still names the cause, not the closed writer's.
+        let closed = connection_lost(sunrise_protocol::Error::new("Disconnected"), &lang);
+        let (why, _) = end(Err(closed), Some(reset()));
+        assert_eq!(why.fault.as_deref(), Some("Connection reset by peer"));
+        // A refusal this client chose is no failure, whatever the writer saw after it: no report.
+        let refused = Reason::keyed("disconnect.packetError", &lang);
+        let (why, by_server) = end(Err(refused), Some(reset()));
+        assert_eq!(
+            (why.key.as_deref(), why.fault, by_server),
+            (Some("disconnect.packetError"), None, false)
+        );
+        // The server's own reason is not a failure, whatever the writer saw after it.
+        let kicked = Reason::component(r#"{"text":"Kicked"}"#, &lang);
+        let (why, by_server) = end(Ok(kicked), Some(reset()));
+        assert_eq!(
+            (why.text.as_str(), why.fault, by_server),
+            ("Kicked", None, true)
+        );
+    }
+
+    #[test]
     fn lost_connections_read_like_vanillas_disconnect_reasons() {
         let lang = disconnect_language();
         let lost = |e| {
@@ -4700,6 +4849,7 @@ mod tests {
                 pings: Arc::default(),
                 serial: next_serial(),
                 payload_output: std::sync::OnceLock::new(),
+                memory: false,
             };
             let started = std::time::Instant::now();
             if explicit_disconnect {
@@ -4832,6 +4982,7 @@ mod tests {
             pings: Arc::default(),
             serial: next_serial(),
             payload_output: std::sync::OnceLock::new(),
+            memory: false,
         };
         let (configuring, cookies) = (session.configuring.clone(), session.cookies.clone());
         let recorder = session.recorder.clone();
@@ -4851,7 +5002,7 @@ mod tests {
                 &Arc::default(),
                 &LocalInventory::default(),
             );
-            report_connection_end(result, &writer, &send, true);
+            report_connection_end(result, &writer, &Language::new(), &send, true);
         });
         let server = Connection::local(server);
         server
@@ -5391,6 +5542,7 @@ mod tests {
             pings: Arc::default(),
             serial: next_serial(),
             payload_output: std::sync::OnceLock::new(),
+            memory: false,
         };
         let mut server = Connection::local(server);
         let payload = |size| {
@@ -5452,6 +5604,7 @@ mod tests {
             pings: Arc::default(),
             serial: next_serial(),
             payload_output: std::sync::OnceLock::new(),
+            memory: false,
         };
         let (thread_writer, thread_configuring, thread_recorder) = (
             session.writer.clone(),
@@ -5608,6 +5761,7 @@ mod tests {
             pings: Arc::default(),
             serial: next_serial(),
             payload_output: std::sync::OnceLock::new(),
+            memory: false,
         };
         let (thread_writer, thread_configuring, thread_recorder, thread_cookies) = (
             session.writer.clone(),
@@ -5946,6 +6100,7 @@ mod tests {
             pings: Arc::default(),
             serial: next_serial(),
             payload_output: std::sync::OnceLock::new(),
+            memory: false,
         };
         let recorder = TestRecorder::default();
         session.start_recording(recorder.clone(), |_| {});
@@ -6785,7 +6940,15 @@ mod tests {
                 );
                 let got = match ended {
                     Ok(_) => "none".to_owned(),
-                    Err(reason) => reason.key.unwrap_or(reason.text),
+                    Err(reason) => {
+                        if reason.key.as_deref() == Some("disconnect.packetError") {
+                            assert!(
+                                reason.fault.is_some(),
+                                "config post_effects ({case_name}): the report needs the handler's error"
+                            );
+                        }
+                        reason.key.unwrap_or(reason.text)
+                    }
                 };
                 assert_eq!(got, expected_key, "config post_effects ({case_name})");
             },

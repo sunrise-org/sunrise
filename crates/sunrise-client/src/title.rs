@@ -368,6 +368,17 @@ pub struct TooltipFocus {
     pub keyboard_input: bool,
 }
 
+/// The account fetches' result (`Title::poll_account`), once they finish.
+static ACCOUNT_STATUS: std::sync::OnceLock<crate::ban_notice::AccountStatus> =
+    std::sync::OnceLock::new();
+
+/// `Minecraft.allowsMultiplayer()`: true until the account's attributes say otherwise.
+pub fn account_allows_multiplayer() -> bool {
+    ACCOUNT_STATUS
+        .get()
+        .is_none_or(crate::ban_notice::AccountStatus::allows_multiplayer)
+}
+
 pub struct Title {
     rule_registry: std::sync::Arc<crate::gamerules::RuleRegistry>,
     /// The screen shown. Code here changes it through `set_mode` or `activate_mode`.
@@ -2497,6 +2508,24 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     lan,
                     realm: false,
                 },
+                // ConfirmLinkScreen's callback: the browser or the clipboard, then the screen
+                // that asked.
+                crate::multiplayer::Outcome::OpenUri(uri, back) => {
+                    self.open_multiplayer(*back);
+                    Action::OpenUri(uri)
+                }
+                crate::multiplayer::Outcome::Copy(text, back) => {
+                    self.open_multiplayer(*back);
+                    Action::CopyText(text)
+                }
+                // A Realm's Disconnected screen: `createDisconnectScreen`'s callback is the
+                // Realms screen the connection came from.
+                crate::multiplayer::Outcome::Realms => {
+                    self.activate_mode(Mode::Realms(crate::realms::Screen::from_title(Some(
+                        self.saves.clone(),
+                    ))));
+                    Action::None
+                }
                 crate::multiplayer::Outcome::None | crate::multiplayer::Outcome::Open(_) => {
                     Action::None
                 }
@@ -3719,12 +3748,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// `allowsMultiplayer` and queues `Gui.addInitialScreens`' ban notices, which open
     /// as soon as the title is showing.
     fn poll_account(&mut self) {
-        use crate::ban_notice::{AccountStatus, initial_notices};
-        use std::sync::{
-            OnceLock,
-            atomic::{AtomicBool, Ordering},
-        };
-        static STATUS: OnceLock<AccountStatus> = OnceLock::new();
+        use crate::ban_notice::initial_notices;
+        use std::sync::atomic::{AtomicBool, Ordering};
         static STARTED: AtomicBool = AtomicBool::new(false);
         static QUEUED: AtomicBool = AtomicBool::new(false);
         let Some(session) = crate::auth::current() else {
@@ -3735,13 +3760,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             let spawned = std::thread::Builder::new()
                 .name("Account status".into())
                 .spawn(move || {
-                    let _ = STATUS.set(crate::auth::fetch_account_status(&session));
+                    let _ = ACCOUNT_STATUS.set(crate::auth::fetch_account_status(&session));
                 });
             if spawned.is_err() {
                 log::warn!("Sunrise: could not start the account status fetch");
             }
         }
-        let Some(status) = STATUS.get() else {
+        let Some(status) = ACCOUNT_STATUS.get() else {
             return;
         };
         self.allows_multiplayer = status.allows_multiplayer();
@@ -3779,11 +3804,16 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             return;
         }
         self.remember_direct_address();
-        if let Mode::Multiplayer(screen) = &self.mode
-            && let crate::multiplayer::Outcome::Open(next) = screen.escape(&self.saves)
-        {
-            self.set_mode(Mode::Multiplayer(*next));
-            return;
+        if let Mode::Multiplayer(screen) = &self.mode {
+            match screen.escape(&self.saves) {
+                crate::multiplayer::Outcome::Open(next) => {
+                    self.set_mode(Mode::Multiplayer(*next));
+                    return;
+                }
+                // `shouldCloseOnEsc` false: the screen stays.
+                crate::multiplayer::Outcome::None => return,
+                _ => {}
+            }
         }
         if let Mode::Realms(screen) = &mut self.mode
             && !screen.escape()
