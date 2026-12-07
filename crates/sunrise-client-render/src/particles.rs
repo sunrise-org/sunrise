@@ -1038,6 +1038,8 @@ pub struct ParticleEngine {
     /// The item particles' sprites (`BreakingItemParticle`'s slime ball, snowball
     /// and cobweb models, resolved for the ground), one per model layer.
     pub item_sprites: HashMap<ParticleType, Vec<String>>,
+    /// Types bound to vanilla's item-fragment provider (`ParticleProviders::register_special_item`).
+    item_fragments: HashSet<ParticleKey>,
 }
 /// `ElderGuardianParticle.lifetime`.
 pub const ELDER_GUARDIAN_LIFETIME: i32 = 30;
@@ -1102,7 +1104,7 @@ fn below_half_pixel(radius: f64, distance_squared: f64, pixel_focal_length: f32)
 impl ParticleEngine {
     /// Build the particle tables without loading any presentation resources.
     pub fn without_sprites() -> Self {
-        Self::with_factories(&[], HashMap::new())
+        Self::with_factories(&[], &mod_api::ParticleProviderTable::default())
     }
 
     pub fn new(
@@ -1110,7 +1112,7 @@ impl ParticleEngine {
         atlas: &HashMap<String, Rect>,
         translucent: &HashSet<String>,
     ) -> Self {
-        let mut engine = Self::with_factories(groups::registered(), native::registered().clone());
+        let mut engine = Self::with_factories(groups::registered(), native::registered());
         engine.reload(root, atlas, translucent);
         engine
     }
@@ -1121,7 +1123,7 @@ impl ParticleEngine {
         atlas: &HashMap<String, Rect>,
         translucent: &HashSet<String>,
     ) -> Self {
-        let mut engine = Self::with_factories(&[], HashMap::new());
+        let mut engine = Self::with_factories(&[], &mod_api::ParticleProviderTable::default());
         engine.reload(root, atlas, translucent);
         engine
     }
@@ -1133,7 +1135,7 @@ impl ParticleEngine {
         atlas: &HashMap<String, Rect>,
         providers: mod_api::ParticleProviderRegistry,
     ) -> Self {
-        let mut engine = Self::with_factories(&[], providers.into_providers());
+        let mut engine = Self::with_factories(&[], &providers.into_providers());
         engine.reload(root, atlas, &HashSet::new());
         engine
     }
@@ -1145,14 +1147,15 @@ impl ParticleEngine {
         translucent: &HashSet<String>,
         factories: &[groups::Factory],
     ) -> Self {
-        let mut engine = Self::with_factories(factories, HashMap::new());
+        let mut engine =
+            Self::with_factories(factories, &mod_api::ParticleProviderTable::default());
         engine.reload(root, atlas, translucent);
         engine
     }
 
     fn with_factories(
         factories: &[groups::Factory],
-        providers: HashMap<ParticleKey, Arc<ParticleProviderFactory>>,
+        providers: &mod_api::ParticleProviderTable,
     ) -> Self {
         Self {
             particles: Vec::new(),
@@ -1172,7 +1175,8 @@ impl ParticleEngine {
             sets: HashMap::new(),
             mod_sets: HashMap::new(),
             typed_sets: HashMap::new(),
-            providers,
+            providers: providers.providers().clone(),
+            item_fragments: providers.item_fragments().clone(),
             block_state_source: || None,
             mod_hooks: crate::mod_hooks::ModHooks::default(),
             provided_live: Arc::default(),
@@ -1205,6 +1209,10 @@ impl ParticleEngine {
     /// The mods' hooks this engine calls; see [`crate::mod_hooks`].
     pub fn set_mod_hooks(&mut self, hooks: crate::mod_hooks::ModHooks) {
         self.mod_hooks = hooks;
+    }
+    /// Whether `key` is bound to vanilla's item-fragment provider.
+    pub fn is_item_fragment(&self, key: ParticleKey) -> bool {
+        self.item_fragments.contains(&key)
     }
     /// `onResourceManagerReload`: sprite rects and sets come from the
     /// reloaded atlas and pack; a live particle keeps drawing its sprite by
@@ -1576,16 +1584,12 @@ impl ParticleEngine {
         override_limiter: bool,
         always_show: bool,
     ) -> bool {
-        let type_override = options
-            .typed_particle
-            .as_ref()
-            .map_or_else(|| options.ty.override_limiter(), |(_, flag)| *flag);
         self.do_add_particle(
             level,
             options,
             p,
             v,
-            override_limiter || type_override,
+            override_limiter || options.override_limiter,
             always_show,
         )
     }
@@ -2029,6 +2033,55 @@ impl ParticleEngine {
             }
         }
         q
+    }
+
+    fn make_breaking_item(
+        &mut self,
+        ty: ParticleType,
+        layers: &[String],
+        tint: Option<[f32; 4]>,
+        p: [f64; 3],
+        v: [f64; 3],
+        r: &mut LegacyRandom,
+    ) -> Particle {
+        let sprite = if ty == ParticleType::SulfurCubeGoo {
+            self.first(ty)
+        } else if layers.is_empty() {
+            Sprite::Index(u32::MAX)
+        } else {
+            let i = self.random.next_int_bound(layers.len() as i32).unwrap_or(0);
+            Sprite::Named(layers[i as usize].clone())
+        };
+        let mut q = Particle::moving(r, ty, p, [0.0; 3]);
+        q.sprite = sprite;
+        q.gravity = 1.0;
+        q.size /= 2.0;
+        let uo = r.next_float() * 3.0;
+        let vo = r.next_float() * 3.0;
+        q.uv = [(uo + 1.0) / 4.0, vo / 4.0, uo / 4.0, (vo + 1.0) / 4.0];
+        if let Some(color) = tint {
+            for i in 0..3 {
+                q.rgba[i] *= color[i];
+            }
+        }
+        if ty == ParticleType::Item {
+            for i in 0..3 {
+                q.velocity[i] = q.velocity[i] * f64::from(0.1f32) + v[i];
+            }
+        }
+        q
+    }
+
+    pub(super) fn make_item_fragment(
+        &mut self,
+        o: &ParticleOptions,
+        p: [f64; 3],
+        v: [f64; 3],
+        seed: i64,
+    ) -> Option<Particle> {
+        let layers = o.item.as_deref()?;
+        let mut local = LegacyRandom::new(seed);
+        Some(self.make_breaking_item(ParticleType::Item, layers, None, p, v, &mut local))
     }
 
     #[allow(clippy::too_many_lines)]
@@ -3275,40 +3328,13 @@ impl ParticleEngine {
             }
             // BreakingItemParticle: a crumb of the item's sprite.
             T::Item | T::ItemSlime | T::ItemSnowball | T::ItemCobweb | T::SulfurCubeGoo => {
-                let sprite = if ty == T::SulfurCubeGoo {
-                    self.first(ty)
-                } else {
-                    // ItemStackRenderState.pickParticleMaterial.
-                    let layers = match ty {
-                        T::Item => o.item.clone().unwrap_or_default(),
-                        _ => self.item_sprites.get(&ty).cloned().unwrap_or_default(),
-                    };
-                    if layers.is_empty() {
-                        Sprite::Index(u32::MAX)
-                    } else {
-                        let i = self.random.next_int_bound(layers.len() as i32).unwrap_or(0);
-                        Sprite::Named(layers[i as usize].clone())
-                    }
+                let layers = match ty {
+                    T::SulfurCubeGoo => Vec::new(),
+                    T::Item => o.item.clone().unwrap_or_default(),
+                    _ => self.item_sprites.get(&ty).cloned().unwrap_or_default(),
                 };
-                let mut q = Particle::moving(r, ty, p, [0.0; 3]);
-                q.sprite = sprite;
-                q.gravity = 1.0;
-                q.size /= 2.0;
-                let uo = r.next_float() * 3.0;
-                let vo = r.next_float() * 3.0;
-                q.uv = [(uo + 1.0) / 4.0, vo / 4.0, uo / 4.0, (vo + 1.0) / 4.0];
-                // The spawn's colour, white unless a mod gave one (`ParticleOptions::with_color`).
-                if ty.is_item_crumb() {
-                    for i in 0..3 {
-                        q.rgba[i] *= o.color[i];
-                    }
-                }
-                if ty == T::Item {
-                    for i in 0..3 {
-                        q.velocity[i] = q.velocity[i] * f64::from(0.1f32) + v[i];
-                    }
-                }
-                q
+                let tint = ty.is_item_crumb().then_some(o.color);
+                self.make_breaking_item(ty, &layers, tint, p, v, r)
             }
             // FireworkParticles.OverlayParticle: the flash of an explosion.
             T::Flash => {
