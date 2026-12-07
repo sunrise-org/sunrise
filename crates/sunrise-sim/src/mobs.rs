@@ -1256,6 +1256,8 @@ pub struct Mob {
     /// `DamageSource.getDirectEntity` of `last_damage` when [`Damage`] cannot name it (a
     /// thrown potion, an area effect cloud): its entity type.
     pub last_direct: Option<&'static str>,
+    /// Causing and direct entity provenance committed atomically with `last_damage`.
+    pub last_damage_provenance: Option<crate::health::DamageProvenance>,
     /// `LivingEntity.combatTracker`: the hits taken lately.
     pub combat: combat::Tracker,
     /// Set by `remove`: the mob disappears without dying (conversion, despawn, pickup).
@@ -3642,6 +3644,7 @@ impl Mob {
             hurt_paused: false,
             death_canceled: false,
             last_direct: None,
+            last_damage_provenance: None,
             combat: combat::Tracker::default(),
             removed: false,
             despawn: mod_api::Despawn::Default,
@@ -4334,7 +4337,9 @@ impl Mob {
         // effects' `onMobHurt` only for a success.
         let success = blocked <= 0.0 || incoming > 0.0;
         if success {
-            self.last_damage = Some((source, i64::from(self.age)));
+            let committed = (source, i64::from(self.age));
+            self.last_damage = Some(committed);
+            self.last_damage_provenance = Some(level.attack().capture_provenance(committed));
         }
         self.last_direct = None;
         hurt_by::resolve(self, &source);
@@ -4587,12 +4592,25 @@ impl Mob {
         hurt
     }
 
+    /// Commit an entity-free blow (such as `/kill`) and clear any prior hit provenance atomically.
+    pub fn commit_entity_free_damage(&mut self, source: Damage) {
+        self.last_damage = Some((source, i64::from(self.age)));
+        self.last_damage_provenance = None;
+        self.last_direct = None;
+        self.accepted_hit = None;
+    }
+
     fn finish_damage_by(&mut self, hurt: bool, source: &Damage, direct: &'static str, cloud: bool) {
         if cloud {
             enderman::teleport_chance(self, source);
         }
         if hurt {
             self.last_direct = Some(direct);
+            if let Some(provenance) = self.last_damage_provenance.as_mut()
+                && provenance.direct_type.is_none()
+            {
+                provenance.direct_type = Some(direct.to_owned());
+            }
         }
     }
     /// `Wolf.canArmorAbsorb`: it wears wolf armor and the damage type is not

@@ -139,6 +139,10 @@ pub struct CombatTracker {
     /// exploding now, by entity id and type (`Explosion.getDirectSourceEntity`;
     /// a mob's is `explosion_source`).
     pub explosion_direct: Option<(u32, &'static str)>,
+    /// Retained scoreboard holder of `explosion_direct` across blast removal.
+    pub explosion_direct_holder: Option<String>,
+    /// Retained scoreboard holder of `explosion_source` across blast removal.
+    pub explosion_source_holder: Option<String>,
     /// The exploding mob as predicates see it (`ServerExplosion.source`,
     /// `ServerPlayer.currentExplosionCause`), for a mob already out of the list.
     pub(in crate::game) explosion_cause: Option<sunrise_sim::advancements::EntityView>,
