@@ -3249,11 +3249,19 @@ impl<'a> MobWorld<'a> {
         self.variant_tables
     }
 }
-/// The read-only decision from a registered effect's native tick Parts.
+/// The answer a content mod effect's tick gave without needing the mob.
 pub struct ModEffectTick {
     /// False ends the effect before its countdown, after applying its actions.
     pub keep: bool,
     pub actions: Vec<MobEffectAction>,
+}
+
+/// What `MobEffectInstance.tickServer` learns from a content mod's effect Parts.
+pub enum ModEffectAnswer {
+    /// The game answered without the mob: keep the effect and apply these writes.
+    Answered(ModEffectTick),
+    /// Pause the pass so the owning game dispatches Parts with a writable host (`ai::ModEffectPause`).
+    NeedsHost,
 }
 
 /// A write to the ticking mob, with damage resolved by the owning registry.
@@ -3263,9 +3271,7 @@ pub enum MobEffectAction {
     Hurt(DamageKind, f32),
 }
 
-/// `MobEffectInstance.tickServer` for a content mod's effect: its
-/// `shouldApplyEffectTickThisTick` and `applyEffectTick`, which the game's
-/// native mods answer. The mob's tick applies their queued actions.
+/// Content mod effect tick hooks (`NeedsHost` pauses for a writable host; hostless passes use `Answered`).
 pub trait ModEffectTicks {
     fn tick_mod_effect(
         &self,
@@ -3273,7 +3279,7 @@ pub trait ModEffectTicks {
         mob: &Mob,
         tick_count: i32,
         amplifier: i32,
-    ) -> ModEffectTick;
+    ) -> ModEffectAnswer;
     /// `MobEffectEvent.Expired`: `mob`'s `effect` (`amplifier` from 0)
     /// counted down to nothing. A mod that cancels refuses the expiry: the
     /// effect stays at no ticks and asks again next tick.
@@ -4869,17 +4875,16 @@ impl Mob {
     /// One of `extra.effects` as vanilla's `MobEffectInstance` (`getActiveEffects`): its ambient
     /// and particle flags, without the hidden instances behind it.
     pub fn active_effect(&self, stored: &StoredEffect) -> crate::effects::EffectInstance {
-        crate::effects::EffectInstance {
-            id: stored.id,
-            registry_index: stored.registry_index,
-            duration: stored.duration,
-            amplifier: stored.amplifier,
-            ambient: self.extra.ambient_effects.contains(&stored.id),
-            visible: !self.extra.hidden_effects.contains(&stored.id),
-            show_icon: stored.show_icon,
-            client_blend: (false, false),
-            hidden: None,
-        }
+        let mut effect = crate::effects::EffectInstance::from_resolved(
+            stored.id,
+            stored.registry_index,
+            stored.duration,
+            stored.amplifier,
+        );
+        effect.ambient = self.extra.ambient_effects.contains(&stored.id);
+        effect.visible = !self.extra.hidden_effects.contains(&stored.id);
+        effect.show_icon = stored.show_icon;
+        effect
     }
 
     /// Apply an already resolved effect instance through the same update path as content input.

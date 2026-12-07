@@ -1159,6 +1159,8 @@ pub enum Pause {
     },
     /// A hit needs its owning level before the tick goes on.
     AfterDamage(DamageResume),
+    /// A content mod effect's `applyEffectTick` pauses so the game answers it with a writable host.
+    ModEffect(ModEffectPause),
     /// A landing's farmland decision, before its superclass hurt.
     Trample(sunrise_world::block_landing::FarmlandTrample),
     /// A vehicle must propagate the selected fall before this move continues.
@@ -1213,6 +1215,47 @@ enum BreedingPhase {
 pub struct DamageResume {
     join: crate::join_seq::JoinSeq,
     tail: DamageTail,
+}
+
+/// Paused content mod effect tick inputs (`MobEffectInstance.tickServer`) handed to the owning game.
+#[derive(Clone, Copy, Debug)]
+pub struct ModEffectRequest {
+    /// The effect's resolved registry index (`StoredEffect::registry_index`).
+    pub effect: usize,
+    /// The remaining duration, or the mob's age for an infinite effect.
+    pub tick_count: i32,
+    pub amplifier: i32,
+}
+
+/// Paused content mod effect tick resumed after [`ModEffectPause::answered`] files the host answer.
+#[derive(Debug)]
+pub struct ModEffectPause {
+    join: crate::join_seq::JoinSeq,
+    request: ModEffectRequest,
+    pass: EffectPass,
+    detached_if_expiring: Option<(usize, i32)>,
+    detached_if_refused: Option<(usize, i32)>,
+    /// `Entity.computeSpeed`, read before the tick moved the mob.
+    known_speed: Vec3,
+}
+
+impl ModEffectPause {
+    /// What the game answers: the effect, its tick count and amplifier.
+    pub fn request(&self) -> ModEffectRequest {
+        self.request
+    }
+    /// File `applyEffectTick`'s `keep` answer and queued actions before resuming the pass.
+    pub fn answered(&mut self, keep: bool, actions: Vec<super::MobEffectAction>) {
+        if let Some(suspended) = self.pass.interrupted.as_mut() {
+            suspended.tick.expired = !keep;
+            suspended.tick.changes = actions.into_iter();
+            suspended.tick.detached_expiry = if keep {
+                self.detached_if_expiring
+            } else {
+                self.detached_if_refused
+            };
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1455,6 +1498,7 @@ fn settle_hostless(
         | Pause::RegisterBehaviors { .. }
         | Pause::Breeding { .. } => unreachable!("a hostless tick cannot reach this pause"),
         Pause::InsideEffects(_) => unreachable!("hostless inside-block flush cannot pause"),
+        Pause::ModEffect(_) => unreachable!("a hostless pass keeps a mod effect that has no owner"),
     }
 }
 
@@ -1536,6 +1580,10 @@ fn finish_base_progress(
             join: m.core.join,
             tail: DamageTail::Base { next, known_speed },
         })),
+        BaseTick::ModEffect(mut paused) => {
+            paused.known_speed = known_speed;
+            TickProgress::Paused(Pause::ModEffect(paused))
+        }
     }
 }
 
@@ -1566,6 +1614,26 @@ pub fn resume_after_breathing(
         continue_base_tick(m, w, level, events, BaseStage::Effects)
     };
     finish_base_progress(m, w, level, events, progress, known_speed, movement)
+}
+
+/// Resume the effect pass after the owning game answered a paused content mod effect tick.
+pub(super) fn resume_after_mod_effect(
+    m: &mut Mob,
+    w: &MobWorld,
+    level: &mut DamageLevel<'_>,
+    events: &mut Vec<MobEvent>,
+    paused: ModEffectPause,
+    movement: Option<&mut Option<MobMovement>>,
+) -> TickProgress {
+    if m.removed {
+        return TickProgress::Complete(false);
+    }
+    if m.core.join != paused.join {
+        return TickProgress::Complete(true);
+    }
+    hurt_teleports(m, w, events);
+    let progress = continue_base_tick(m, w, level, events, BaseStage::EffectCountdown(paused.pass));
+    finish_base_progress(m, w, level, events, progress, paused.known_speed, movement)
 }
 
 /// Continue the exact tick site after the owning game settled the hit.
@@ -3297,7 +3365,11 @@ fn make_oxygen_bonus(m: &mut Mob, w: &MobWorld) {
 enum BaseTick {
     Done,
     Air(AirPause),
-    AfterDamage { next: BaseStage },
+    AfterDamage {
+        next: BaseStage,
+    },
+    /// The effect pass stopped at a content mod effect that answers with a host.
+    ModEffect(ModEffectPause),
 }
 
 fn base_tick(
@@ -3544,7 +3616,7 @@ fn continue_base_tick(
                     }
                 };
                 // LivingEntity.baseTick runs tickEffects after the timers count down.
-                if let Some(cursor) = tick_effects_until_hurt(
+                if let Some(paused) = tick_effects_until_hurt(
                     m,
                     w.loop_context,
                     level,
@@ -3553,8 +3625,11 @@ fn continue_base_tick(
                     true,
                     cursor,
                 ) {
-                    return BaseTick::AfterDamage {
-                        next: BaseStage::EffectCountdown(cursor),
+                    return match paused {
+                        EffectPassPause::Hurt(cursor) => BaseTick::AfterDamage {
+                            next: BaseStage::EffectCountdown(cursor),
+                        },
+                        EffectPassPause::ModEffect(paused) => BaseTick::ModEffect(paused),
                     };
                 }
                 BaseStage::Finish
@@ -6203,8 +6278,7 @@ pub fn forgive_dead_player(m: &mut Mob) {
         _ => super::tame::forgive_dead_player(m),
     }
 }
-/// Run the effect pass without pausing for a damage owner, for the effect tests.
-/// A hurt it deals leaves its teleport pending.
+/// Run the effect pass without pausing for tests; hurts keep teleports pending and host-needing mod effects stay untouched.
 #[cfg(any(test, feature = "test-support"))]
 pub fn tick_effects(
     m: &mut Mob,
@@ -6224,7 +6298,7 @@ fn tick_effects_hurting(
     after_effect: &mut dyn FnMut(&mut Mob),
 ) {
     let pass = EffectPass::new(m);
-    tick_effects_until_hurt(m, context, level, mods, after_effect, false, pass);
+    let _ = tick_effects_until_hurt(m, context, level, mods, after_effect, false, pass);
 }
 
 #[derive(Debug)]
@@ -6270,9 +6344,8 @@ impl EffectPass {
     }
 
     fn suspend(mut self, m: &mut Mob, i: usize, end: usize, mut tick: EffectTick) -> Self {
-        // Removing the active effect does not stop its in-flight tickServer.
-        // Keep the expiry inputs in case there is no longer a live row to finish.
-        if tick.detached_expiry.is_none() {
+        // Refresh detached expiry inputs while the live row is still present; preserve already-detached inputs.
+        if m.extra.effects.get(i).is_some_and(|e| e.id == tick.effect) {
             tick.detached_expiry = Self::detached_expiry_of(m, i, tick.effect, tick.expired);
         }
         let effects = &mut m.extra.effects;
@@ -6307,6 +6380,14 @@ struct EffectTick {
     changes: std::vec::IntoIter<super::MobEffectAction>,
     detached_expiry: Option<(usize, i32)>,
 }
+
+/// Where the effect pass stopped for the owning game.
+enum EffectPassPause {
+    /// A hurt the pass dealt needs its owning level (`can_pause`).
+    Hurt(EffectPass),
+    /// A content mod effect's Parts answer with a writable host.
+    ModEffect(ModEffectPause),
+}
 /// `LivingEntity.tickEffects`: each active effect's `MobEffectInstance.tickServer`.
 /// `after_effect` runs after each effect's tick, before its countdown, so a
 /// hurt the tick dealt finishes there: `Enderman.hurtServer` teleports inside
@@ -6317,9 +6398,9 @@ fn tick_effects_until_hurt(
     level: &mut DamageLevel<'_>,
     mods: Option<&dyn super::ModEffectTicks>,
     after_effect: &mut dyn FnMut(&mut Mob),
-    pause_hurt: bool,
+    can_pause: bool,
     mut pass: EffectPass,
-) -> Option<EffectPass> {
+) -> Option<EffectPassPause> {
     // LivingEntity.tickEffects ticks each active effect with the mob's list
     // still in place: the damage a Poison or Wither tick deals reads the
     // list it finds (Resistance softens the hit, Infested spawns silverfish,
@@ -6461,9 +6542,41 @@ fn tick_effects_until_hurt(
                     if let Some(mods) = mods
                         && let Some(index) = m.extra.effects[i].registry_index
                     {
-                        let tick = mods.tick_mod_effect(index, m, count, amp);
-                        expired = !tick.keep;
-                        changes = tick.actions;
+                        match mods.tick_mod_effect(index, m, count, amp) {
+                            super::ModEffectAnswer::Answered(answer) => {
+                                expired = !answer.keep;
+                                changes = answer.actions;
+                            }
+                            // Hand the mob back so `applyEffectTick` runs with a writable host.
+                            super::ModEffectAnswer::NeedsHost if can_pause => {
+                                let suspended = EffectTick {
+                                    effect,
+                                    expired: false,
+                                    changes: Vec::new().into_iter(),
+                                    detached_expiry: detached_if_expiring,
+                                };
+                                let pass = pass.suspend(m, i, first, suspended);
+                                return Some(EffectPassPause::ModEffect(ModEffectPause {
+                                    join: m.core.join,
+                                    request: ModEffectRequest {
+                                        effect: index,
+                                        tick_count: count,
+                                        amplifier: amp,
+                                    },
+                                    pass,
+                                    detached_if_expiring,
+                                    detached_if_refused,
+                                    known_speed: Vec3::ZERO,
+                                }));
+                            }
+                            // A pass without an owning game keeps the effect untouched.
+                            super::ModEffectAnswer::NeedsHost => {
+                                debug_assert!(
+                                    false,
+                                    "a content mod effect that answers with a host needs a pausing pass"
+                                );
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -6479,9 +6592,9 @@ fn tick_effects_until_hurt(
                     detached_if_expiring
                 },
             };
-            if pause_hurt && m.hurt_needs_owner() {
+            if can_pause && m.hurt_needs_owner() {
                 reconcile_tick_edit(m, &mut pass, &mut i, tick_edit);
-                return Some(pass.suspend(m, i, first, tick));
+                return Some(EffectPassPause::Hurt(pass.suspend(m, i, first, tick)));
             }
             tick
         };
@@ -6497,9 +6610,9 @@ fn tick_effects_until_hurt(
                 super::MobEffectAction::Hurt(kind, amount) => {
                     m.damage(level, amount, Damage::of(kind));
                     after_effect(m);
-                    if pause_hurt && m.hurt_needs_owner() {
+                    if can_pause && m.hurt_needs_owner() {
                         reconcile_tick_edit(m, &mut pass, &mut i, tick_edit);
-                        return Some(pass.suspend(
+                        return Some(EffectPassPause::Hurt(pass.suspend(
                             m,
                             i,
                             first,
@@ -6509,7 +6622,7 @@ fn tick_effects_until_hurt(
                                 changes,
                                 detached_expiry,
                             },
-                        ));
+                        )));
                     }
                 }
             }
@@ -11175,15 +11288,15 @@ mod hidden_speed_causal_tests {
                 m: &Mob,
                 count: i32,
                 amp: i32,
-            ) -> crate::mobs::ModEffectTick {
+            ) -> crate::mobs::ModEffectAnswer {
                 let (id, mob) = (m.extra.effects[0].id, m.core.id);
                 assert_eq!((id, mob, amp), ("h202:cancel", 202, 1));
                 assert!(count == 1 || count == 17);
                 self.0.set(self.0.get() + 1);
-                crate::mobs::ModEffectTick {
+                crate::mobs::ModEffectAnswer::Answered(crate::mobs::ModEffectTick {
                     keep: false,
                     actions: Vec::new(),
-                }
+                })
             }
         }
         for duration in [1, -1] {
@@ -11193,17 +11306,8 @@ mod hidden_speed_causal_tests {
             if duration == -1 {
                 // A loaded subtree can accompany an infinite active instance.
                 m.extra.effects[0].duration = -1;
-                let h = crate::effects::EffectInstance {
-                    id: "h202:cancel",
-                    registry_index: Some(0),
-                    client_blend: (false, false),
-                    duration: 200,
-                    amplifier: 0,
-                    ambient: false,
-                    visible: true,
-                    show_icon: true,
-                    hidden: None,
-                };
+                let h =
+                    crate::effects::EffectInstance::from_resolved("h202:cancel", Some(0), 200, 0);
                 m.extra.effects[0].amplifier = 1;
                 m.extra.effect_chains.push(h);
             } else {
@@ -11221,6 +11325,173 @@ mod hidden_speed_causal_tests {
             assert_eq!(cancel.0.get(), 1);
             assert!(m.extra.effects.is_empty() && m.extra.effect_chains.is_empty());
         }
+    }
+
+    #[test]
+    fn effect_pass_pauses_only_for_subscribed_mod_effects_in_same_tick() {
+        const UNSUBSCRIBED_BEFORE: usize = 10;
+        const SUBSCRIBED: usize = 11;
+        const UNSUBSCRIBED_AFTER: usize = 12;
+
+        struct MixedEffects(std::cell::RefCell<Vec<usize>>);
+        impl crate::mobs::ModEffectTicks for MixedEffects {
+            fn effect_expired(&self, _: u32, _: usize, _: i32, _: &mut bool) {}
+            fn tick_mod_effect(
+                &self,
+                effect: usize,
+                _: &Mob,
+                _: i32,
+                _: i32,
+            ) -> crate::mobs::ModEffectAnswer {
+                self.0.borrow_mut().push(effect);
+                if effect == SUBSCRIBED {
+                    crate::mobs::ModEffectAnswer::NeedsHost
+                } else {
+                    crate::mobs::ModEffectAnswer::Answered(crate::mobs::ModEffectTick {
+                        keep: true,
+                        actions: Vec::new(),
+                    })
+                }
+            }
+        }
+
+        let mut m = mob();
+        m.add_effect("h202:unsubscribed_before", 40, 0);
+        m.add_effect("h202:subscribed", 40, 0);
+        m.add_effect("h202:unsubscribed_after", 40, 0);
+        m.extra.effects[0].registry_index = Some(UNSUBSCRIBED_BEFORE);
+        m.extra.effects[1].registry_index = Some(SUBSCRIBED);
+        m.extra.effects[2].registry_index = Some(UNSUBSCRIBED_AFTER);
+
+        let mixed = MixedEffects(std::cell::RefCell::new(Vec::new()));
+        let mut level = crate::health::TestLevel::new(0);
+        let mut dmg = level.level();
+        let pass = EffectPass::new(&m);
+        let paused = tick_effects_until_hurt(
+            &mut m,
+            crate::test_resources::server_loop_context(),
+            &mut dmg,
+            Some(&mixed),
+            &mut |_| {},
+            true,
+            pass,
+        );
+        let Some(EffectPassPause::ModEffect(mut pause)) = paused else {
+            panic!("expected Pause::ModEffect only for the subscribed effect");
+        };
+        assert_eq!(pause.request().effect, SUBSCRIBED);
+        assert_eq!(
+            *mixed.0.borrow(),
+            vec![UNSUBSCRIBED_BEFORE, SUBSCRIBED],
+            "unsubscribed effect ran on the fast path before pausing at the subscribed one"
+        );
+        assert_eq!(m.extra.effects[0].duration, 39);
+        assert_eq!(m.extra.effects[1].duration, 40);
+        assert_eq!(m.extra.effects[2].duration, 40);
+
+        pause.answered(true, Vec::new());
+        let second = tick_effects_until_hurt(
+            &mut m,
+            crate::test_resources::server_loop_context(),
+            &mut dmg,
+            Some(&mixed),
+            &mut |_| {},
+            true,
+            pause.pass,
+        );
+        assert!(
+            second.is_none(),
+            "the trailing unsubscribed effect must stay on the fast path without pausing"
+        );
+        assert_eq!(
+            *mixed.0.borrow(),
+            vec![UNSUBSCRIBED_BEFORE, SUBSCRIBED, UNSUBSCRIBED_AFTER]
+        );
+        assert_eq!(m.extra.effects[0].duration, 39);
+        assert_eq!(m.extra.effects[1].duration, 39);
+        assert_eq!(m.extra.effects[2].duration, 39);
+    }
+
+    #[test]
+    fn paused_mod_effect_detaching_and_replacing_itself_with_keep_false_notifies_expiry() {
+        const EFFECT: usize = 17;
+
+        struct RecordingMod(std::cell::RefCell<Vec<(u32, usize, i32)>>);
+        impl crate::mobs::ModEffectTicks for RecordingMod {
+            fn effect_expired(&self, mob: u32, effect: usize, amplifier: i32, _: &mut bool) {
+                self.0.borrow_mut().push((mob, effect, amplifier));
+            }
+            fn tick_mod_effect(
+                &self,
+                effect: usize,
+                _: &Mob,
+                _: i32,
+                _: i32,
+            ) -> crate::mobs::ModEffectAnswer {
+                assert_eq!(effect, EFFECT);
+                crate::mobs::ModEffectAnswer::NeedsHost
+            }
+        }
+
+        let mut m = mob();
+        m.add_effect("h202:replace_refuse", 10, 2);
+        m.extra.effects[0].registry_index = Some(EFFECT);
+        m.add_effect("minecraft:slowness", 10, 0);
+
+        let mods = RecordingMod(std::cell::RefCell::new(Vec::new()));
+        let mut level = crate::health::TestLevel::new(0);
+        let mut dmg = level.level();
+        let pass = EffectPass::new(&m);
+        let paused = tick_effects_until_hurt(
+            &mut m,
+            crate::test_resources::server_loop_context(),
+            &mut dmg,
+            Some(&mods),
+            &mut |_| {},
+            true,
+            pass,
+        );
+        let Some(EffectPassPause::ModEffect(mut pause)) = paused else {
+            panic!("expected Pause::ModEffect for subscribed effect");
+        };
+        // Simulate the writable host callback removing and replacing the effect under its own key with keep = false.
+        m.retain_effects(|e| e.id != "h202:replace_refuse");
+        m.add_effect("h202:replace_refuse", 500, 0);
+        m.extra
+            .effects
+            .iter_mut()
+            .find(|e| e.id == "h202:replace_refuse")
+            .unwrap()
+            .registry_index = Some(EFFECT);
+        pause.answered(false, Vec::new());
+
+        let resumed = tick_effects_until_hurt(
+            &mut m,
+            crate::test_resources::server_loop_context(),
+            &mut dmg,
+            Some(&mods),
+            &mut |_| {},
+            true,
+            pause.pass,
+        );
+        assert!(resumed.is_none());
+        assert_eq!(
+            *mods.0.borrow(),
+            vec![(m.core.id, EFFECT, 2)],
+            "detached original instance must still dispatch MobEffectEvent.Expired when keep = false"
+        );
+        assert_eq!(
+            m.extra
+                .effects
+                .iter()
+                .map(|e| (e.id, e.duration, e.amplifier))
+                .collect::<Vec<_>>(),
+            vec![
+                ("minecraft:slowness", 10, 0),
+                ("h202:replace_refuse", 500, 0),
+            ],
+            "replacement instance must remain untouched and invalidated pass must stop"
+        );
     }
 }
 
@@ -11342,11 +11613,11 @@ mod effect_pass_structural_tests {
                 _: &Mob,
                 _: i32,
                 _: i32,
-            ) -> crate::mobs::ModEffectTick {
-                crate::mobs::ModEffectTick {
+            ) -> crate::mobs::ModEffectAnswer {
+                crate::mobs::ModEffectAnswer::Answered(crate::mobs::ModEffectTick {
                     keep: false,
                     actions: Vec::new(),
-                }
+                })
             }
         }
         let mut m = mob();

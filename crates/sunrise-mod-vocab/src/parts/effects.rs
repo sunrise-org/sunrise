@@ -199,82 +199,135 @@ pub(crate) fn optional_provider_lost(
         && !provider_admitted(namespace)
 }
 
-/// Run each effect Part's cadence and action as one pair, sharing the holder snapshots.
-/// Queued writes remain deferred until this entire dispatch returns.
-pub fn dispatch_mob_effect_tick<'a>(
-    host: &dyn Host,
+/// Whether the resolved Parts attached to `key` subscribe to `hook`.
+pub fn effect_key_listens(hook: HookId, key: crate::EffectKey) -> bool {
+    if !has_part_hook(hook) {
+        return false;
+    }
+    let Some(resolved) = installed().and_then(|installed| installed.effect_ticks.0.get()) else {
+        return false;
+    };
+    match hook {
+        HookId::ShouldApplyEffectTickThisTick => resolved
+            .ticks
+            .get(key.0 as usize)
+            .is_some_and(|parts| !parts.is_empty()),
+        HookId::ApplyEffectTick => resolved.ticks.get(key.0 as usize).is_some_and(|parts| {
+            parts.iter().any(|part| {
+                part.part
+                    .effect_subscribed()
+                    .iter()
+                    .flatten()
+                    .any(|subscribed| *subscribed as usize == HookId::ApplyEffectTick as usize)
+            })
+        }),
+        HookId::OnEffectAdded => resolved
+            .added
+            .get(key.0 as usize)
+            .is_some_and(|parts| !parts.is_empty()),
+        _ => false,
+    }
+}
+
+/// Run each effect Part's cadence and action in one pass with a journaled writable server host per Part.
+pub fn dispatch_mob_effect_tick(
+    host: &mut dyn crate::ServerHost,
     tick_count: i32,
-    effect: crate::EffectKey,
-    amplifier: i32,
-    make_call: impl FnOnce(crate::EffectKey, i32) -> crate::__private::ApplyEffectTickCall<'a>,
+    call: crate::__private::ApplyEffectTickCall<'_>,
 ) {
     let Some(resolved) = installed().and_then(|installed| installed.effect_ticks.0.get()) else {
         return;
     };
     let Some(attached) = resolved
         .ticks
-        .get(effect.0 as usize)
+        .get(call.effect.0 as usize)
         .filter(|parts| !parts.is_empty())
     else {
         return;
     };
-    let mut due = crate::entered_parts(
+    let crate::__private::ApplyEffectTickCall {
+        effect,
+        dimension,
+        entity,
+        amplifier,
+        holder,
+        health,
+        max_health,
+        food,
+        active_effects,
+        changes,
+        keep,
+    } = call;
+    for (mod_id, part) in crate::entered_parts(
         HookId::ShouldApplyEffectTickThisTick,
         attached,
         "should_apply_effect_tick_this_tick",
-    )
-    .filter(|&(mod_id, part)| {
+    ) {
         let mut should = crate::ShouldApplyEffectTickThisTickEvent {
             effect,
             tick_count,
             amplifier,
             apply: false,
         };
-        crate::runtime::invoke(
+        let apply = crate::runtime::invoke(
             HookId::ShouldApplyEffectTickThisTick,
             "should_apply_effect_tick_this_tick",
             mod_id,
             || {
-                part.should_apply_effect_tick_this_tick(host, &mut should);
+                part.should_apply_effect_tick_this_tick(&*host, &mut should);
                 should.apply
             },
         )
-        .unwrap_or_default()
-    });
-    let Some(first) = due.next() else {
-        return;
-    };
-    let call = make_call(effect, amplifier);
-    for (mod_id, part) in std::iter::once(first).chain(due) {
+        .unwrap_or_default();
+        if !apply {
+            continue;
+        }
         if crate::runtime::poisoned(HookId::ApplyEffectTick, mod_id) {
             continue;
         }
-        let changes_len = call.changes.len();
+        let changes_len = changes.len();
+        // Open the host transaction inside invoke so any unwind rolls back host writes before the panic fence.
         match crate::runtime::invoke(HookId::ApplyEffectTick, "apply_effect_tick", mod_id, || {
-            let mut event = crate::ApplyEffectTickEvent {
-                effect: call.effect,
-                dimension: call.dimension,
-                entity: call.entity,
-                amplifier: call.amplifier,
-                holder: call.holder,
-                health: call.health,
-                max_health: call.max_health,
-                food: call.food,
-                active_effects: call.active_effects,
-                changes: &mut *call.changes,
-                keep: *call.keep,
-            };
-            part.apply_effect_tick(host, &mut event);
-            event.keep
+            match crate::HostTransaction::transaction(
+                &mut *host,
+                |host, _| -> Result<bool, core::convert::Infallible> {
+                    let mut event = crate::ApplyEffectTickEvent {
+                        effect,
+                        dimension,
+                        entity,
+                        amplifier,
+                        holder,
+                        health,
+                        max_health,
+                        food,
+                        active_effects,
+                        changes: &mut *changes,
+                        keep: *keep,
+                    };
+                    part.apply_effect_tick(host, &mut event);
+                    Ok(event.keep)
+                },
+            ) {
+                Ok(answered) => Some(answered),
+                Err(crate::TransactionError::Aborted(never)) => match never {},
+                Err(
+                    error @ (crate::TransactionError::InvalidContext
+                    | crate::TransactionError::Unavailable
+                    | crate::TransactionError::CommitRefused),
+                ) => {
+                    log::warn!("mod {mod_id}: apply_effect_tick callback refused: {error:?}");
+                    None
+                }
+            }
         }) {
-            Some(keep) => {
-                *call.keep = keep;
-                if !*call.keep {
+            Some(Some(answered)) => {
+                *keep = answered;
+                if !*keep {
                     break;
                 }
             }
-            None => {
-                call.changes.truncate(changes_len);
+            Some(None) | None => {
+                changes.truncate(changes_len);
             }
         }
     }
