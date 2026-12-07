@@ -433,6 +433,7 @@ impl crate::game::ServerGame<'_> {
                     );
                     falling.saved = Some(Box::new((uuid, tag.clone())));
                 });
+                self.common.persist.needs_sync_entities.insert(id);
             }
             Target::Tnt(id) => {
                 // Entity.load and PrimedTnt.readAdditionalSaveData mutate the
@@ -464,7 +465,7 @@ impl crate::game::ServerGame<'_> {
                 tnt.core.position = position;
                 tnt.previous = position;
                 tnt.core.velocity = entity_nbt::motion(&tag);
-                tnt.rotation = entity_nbt::rotation(&tag);
+                tnt.rotation = entity_nbt::loaded_rotation(&tag);
                 tnt.fuse = fuse;
                 tnt.ground.on_ground = entity_nbt::flag(&tag, "OnGround");
                 tnt.fall_distance =
@@ -478,6 +479,7 @@ impl crate::game::ServerGame<'_> {
                 if block_changed {
                     self.common.persist.force_meta(id, 9);
                 }
+                self.common.persist.needs_sync_entities.insert(id);
                 // Runtime id/join, owner binding and guest attribution stay live.
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
