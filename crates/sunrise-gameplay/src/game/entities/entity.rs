@@ -157,13 +157,28 @@ impl sunrise_sim::block_contact::InsideWalk for ItemInside<'_, '_> {
         )
     }
     fn collided_with_fluid(&self, at: BlockPos, from: Vec3, to: Vec3) -> bool {
-        sunrise_sim::entities::swept_fluid_contact(
-            &self.game.common.world,
-            &self.game.common.res.motion().fluids,
-            at,
-            self.bounds_at(from),
-            to.subtract(from),
-        )
+        let kind = self
+            .game
+            .common
+            .res
+            .motion()
+            .fluids
+            .fluid(self.block(at))
+            .kind();
+        let listens = match kind.declared_mod_fluid() {
+            Some(fluid) => sunrise_sim::block_contact::HOOKS
+                .get()
+                .is_some_and(|hooks| (hooks.fluid_inside_listens)(fluid)),
+            None => kind != sunrise_world::fluid::FluidKind::Empty,
+        };
+        listens
+            && sunrise_sim::entities::swept_fluid_contact(
+                &self.game.common.world,
+                &self.game.common.res.motion().fluids,
+                at,
+                self.bounds_at(from),
+                to.subtract(from),
+            )
     }
     fn fluid_inside(
         &mut self,
@@ -171,16 +186,21 @@ impl sunrise_sim::block_contact::InsideWalk for ItemInside<'_, '_> {
         _: i32,
         effects: &mut mod_api::InsideEffects,
     ) -> Result<(), ()> {
-        sunrise_sim::block_contact::queue_fluid_effects(
-            effects,
+        let kind = self
+            .game
+            .common
+            .res
+            .motion()
+            .fluids
+            .fluid(self.block(at))
+            .kind();
+        // A mod fluid's own parts, where vanilla runs `FluidState.entityInside`.
+        if let Some(fluid) = kind.declared_mod_fluid() {
+            let id = self.item.core.id;
             self.game
-                .common
-                .res
-                .motion()
-                .fluids
-                .fluid(self.block(at))
-                .kind(),
-        );
+                .fire_batch_fluid_inside(id as i32, "minecraft:item", fluid, at, effects);
+        }
+        sunrise_sim::block_contact::queue_fluid_effects(effects, kind);
         Ok(())
     }
     fn entity_inside(
@@ -213,6 +233,7 @@ pub(in crate::game) struct ProjectileInside<'a, 'g> {
     pub(in crate::game) game: &'a mut crate::game::ServerGame<'g>,
     pub(in crate::game) shot: &'a mut Projectile,
     pub(in crate::game) builtins: bool,
+    pub(in crate::game) fluid_parts: bool,
 }
 
 impl sunrise_sim::block_contact::InsideWalk for ProjectileInside<'_, '_> {
@@ -258,7 +279,24 @@ impl sunrise_sim::block_contact::InsideWalk for ProjectileInside<'_, '_> {
         )
     }
     fn collided_with_fluid(&self, at: BlockPos, from: Vec3, to: Vec3) -> bool {
-        self.builtins
+        let kind = self
+            .game
+            .common
+            .res
+            .motion()
+            .fluids
+            .fluid(self.block(at))
+            .kind();
+        let listens = match kind.declared_mod_fluid() {
+            Some(fluid) => {
+                self.fluid_parts
+                    && sunrise_sim::block_contact::HOOKS
+                        .get()
+                        .is_some_and(|hooks| (hooks.fluid_inside_listens)(fluid))
+            }
+            None => self.builtins && kind != sunrise_world::fluid::FluidKind::Empty,
+        };
+        listens
             && sunrise_sim::entities::swept_fluid_contact(
                 &self.game.common.world,
                 &self.game.common.res.motion().fluids,
@@ -273,16 +311,25 @@ impl sunrise_sim::block_contact::InsideWalk for ProjectileInside<'_, '_> {
         _: i32,
         effects: &mut mod_api::InsideEffects,
     ) -> Result<(), ()> {
-        sunrise_sim::block_contact::queue_fluid_effects(
-            effects,
+        let kind = self
+            .game
+            .common
+            .res
+            .motion()
+            .fluids
+            .fluid(self.block(at))
+            .kind();
+        // Dispatch mod fluid parts where vanilla runs `FluidState.entityInside`, independent of builtin fluid effects.
+        if self.fluid_parts
+            && let Some(fluid) = kind.declared_mod_fluid()
+        {
+            let (id, name) = (self.shot.core.id, self.shot.entity_type());
             self.game
-                .common
-                .res
-                .motion()
-                .fluids
-                .fluid(self.block(at))
-                .kind(),
-        );
+                .fire_batch_fluid_inside(id as i32, name, fluid, at, effects);
+        }
+        if self.builtins {
+            sunrise_sim::block_contact::queue_fluid_effects(effects, kind);
+        }
         Ok(())
     }
     fn entity_inside(
@@ -611,12 +658,18 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
 
     #[inline]
     fn fire_ticks(&self) -> i32 {
-        self.shot.fire_ticks
+        self.shot
+            .arrow
+            .as_ref()
+            .map_or(self.shot.fire_ticks, |arrow| arrow.fire_ticks)
     }
 
     #[inline]
     fn is_on_fire(&self) -> bool {
-        self.shot.burning()
+        self.shot
+            .arrow
+            .as_ref()
+            .map_or_else(|| self.shot.burning(), |arrow| arrow.fire_ticks > 0)
     }
 
     #[inline]
@@ -676,7 +729,11 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
 
     #[inline]
     fn set_remaining_fire_ticks(&mut self, ticks: i32) {
-        self.shot.fire_ticks = ticks;
+        if let Some(arrow) = self.shot.arrow.as_mut() {
+            arrow.fire_ticks = ticks;
+        } else {
+            self.shot.fire_ticks = ticks;
+        }
     }
 
     #[inline]
@@ -746,20 +803,25 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
 
     #[inline]
     fn apply_effect(&mut self, effect: mod_api::InsideEffect) {
+        let fire_ticks = self
+            .shot
+            .arrow
+            .as_mut()
+            .map_or(&mut self.shot.fire_ticks, |arrow| &mut arrow.fire_ticks);
         match effect {
             mod_api::InsideEffect::Extinguish => {
-                self.shot.fire_ticks = self.shot.fire_ticks.min(0);
+                *fire_ticks = (*fire_ticks).min(0);
             }
             mod_api::InsideEffect::FireIgnite => {
-                if self.shot.fire_ticks < 0 {
-                    self.shot.fire_ticks += 1;
+                if *fire_ticks < 0 {
+                    *fire_ticks += 1;
                 }
-                if self.shot.fire_ticks >= 0 {
-                    self.shot.fire_ticks = self.shot.fire_ticks.max(160);
+                if *fire_ticks >= 0 {
+                    *fire_ticks = (*fire_ticks).max(160);
                 }
             }
             mod_api::InsideEffect::LavaIgnite => {
-                self.shot.fire_ticks = self.shot.fire_ticks.max(300);
+                *fire_ticks = (*fire_ticks).max(300);
             }
             mod_api::InsideEffect::Freeze | mod_api::InsideEffect::ClearFreeze => {}
         }
@@ -1809,10 +1871,19 @@ impl crate::game::ServerGame<'_> {
     /// item's is: the shared walk over its move, the staged fire over a lent
     /// level, and the flush into this projectile's own tick.
     pub fn sweep_projectile_inside(&mut self, shot: &mut Projectile, sources: InsideSources<'_>) {
+        if shot.arrow.as_ref().is_some_and(|arrow| arrow.no_physics) {
+            return;
+        }
         // A client's copy takes no block effects of its own: its fire is the
         // server's flag, and the blocks are the server's.
         let builtins = shot.applies_block_effects() && self.is_logical_server();
+        let fluid_parts = self.is_logical_server()
+            && (builtins || shot.arrow.is_some())
+            && sunrise_sim::block_contact::HOOKS
+                .get()
+                .is_some_and(|hooks| (hooks.any_fluid_inside)());
         if !builtins
+            && !fluid_parts
             && !sunrise_sim::block_contact::HOOKS
                 .get()
                 .is_some_and(|hooks| (hooks.any_inside)())
@@ -1825,6 +1896,7 @@ impl crate::game::ServerGame<'_> {
             game: self,
             shot,
             builtins,
+            fluid_parts,
         };
         let movement = sunrise_world::entity_move::MovementRecord {
             from: inside.shot.previous,
@@ -2006,6 +2078,49 @@ impl crate::game::ServerGame<'_> {
                 &mut level, dimension, entity, kind, state, at, precise, effects,
             );
         }
+        lent.give_back(&mut self.common.world);
+    }
+
+    /// A `fluid_entity_inside` part's contact for a batch-ticked entity, staged and lent like [`Self::fire_batch_inside`].
+    pub(in crate::game::server_side) fn fire_batch_fluid_inside(
+        &mut self,
+        entity: i32,
+        kind: &'static str,
+        fluid: &'static str,
+        at: sunrise_core::position::BlockPos,
+        effects: &mut mod_api::InsideEffects,
+    ) {
+        let Some(dimension) = sunrise_sim::block_contact::current_level() else {
+            return;
+        };
+        let Some(hooks) = sunrise_sim::block_contact::HOOKS.get() else {
+            return;
+        };
+        if !(hooks.fluid_inside_listens)(fluid) {
+            return;
+        }
+        let mut lent = sunrise_sim::health::LentLevel::take(&mut self.common.world);
+        let mut level = sunrise_sim::health::DamageLevel::lent(
+            &self.common.world,
+            self.common.pack.assets.registry,
+            &mut lent,
+            Some(server_world_items!(self)),
+            Some(&self.common.pack.block_registries),
+            &self.common.damage_hooks,
+        )
+        .with_effects(crate::game::entity_server::hit_effects_of!(self, None))
+        .with_reads(crate::game::entity_server::hit_reads_of!(self));
+        (hooks.fluid_inside_fire)(
+            sunrise_sim::block_contact::StepLevel::Server(&mut level),
+            dimension,
+            sunrise_sim::block_contact::FluidInside {
+                entity,
+                kind,
+                fluid,
+                position: at,
+            },
+            effects,
+        );
         lent.give_back(&mut self.common.world);
     }
 }
