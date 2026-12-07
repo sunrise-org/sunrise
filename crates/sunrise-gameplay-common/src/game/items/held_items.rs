@@ -643,6 +643,140 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
     }
 
+    /// `LivingEntity.getItemBlockingWith`'s item rule once the component's block delay has passed.
+    fn raised_blocking_component<'__loan>(
+        &'__loan self,
+        stack: &ItemStack,
+        ticks: u32,
+    ) -> Option<std::borrow::Cow<'__loan, sunrise_items::items::BlocksAttacks>>
+    where
+        '__sg: '__loan,
+    {
+        self.blocks_attacks(stack)
+            .filter(|component| block_delay_passed(component, ticks))
+    }
+
+    fn damage_type_matches(&self, damage_type: &str, spec: &str) -> bool {
+        let tags = &self.stations().enchantments.damage_tags;
+        match spec.strip_prefix('#') {
+            Some(tag) => tags.get(tag).is_some_and(|t| t.contains(damage_type)),
+            None => spec == damage_type,
+        }
+    }
+
+    fn blocking_bypassed(
+        &self,
+        component: &sunrise_items::items::BlocksAttacks,
+        damage_type: &str,
+    ) -> bool {
+        component
+            .bypassed_by
+            .as_deref()
+            .is_some_and(|spec| self.damage_type_matches(damage_type, spec))
+    }
+
+    /// `LivingEntity.applyItemBlocking` resolution inputs for `component`.
+    fn blocking_inputs(
+        &self,
+        component: &sunrise_items::items::BlocksAttacks,
+        damage_type: &str,
+        position: sunrise_core::geometry::Vec3,
+        head_yaw: f32,
+        from: Option<[f64; 3]>,
+        pierce: bool,
+    ) -> sunrise_sim::health::Blocking {
+        use sunrise_world::blocking_rules::{BlockingRules, DamageReduction};
+        // LivingEntity.applyItemBlocking: angle from calculateViewVector(0, yHeadRot) or (float)Math.PI.
+        let angle = blocking_angle_for(position, head_yaw, from);
+        sunrise_sim::health::Blocking {
+            rules: BlockingRules {
+                delay_seconds: component.delay_seconds,
+                disable_scale: component.disable_scale,
+                reductions: component
+                    .reductions
+                    .iter()
+                    .map(|r| DamageReduction {
+                        horizontal_angle: r.horizontal_angle,
+                        types: r
+                            .types
+                            .as_ref()
+                            .map(|t| t.iter().any(|s| self.damage_type_matches(damage_type, s))),
+                        base: r.base,
+                        factor: r.factor,
+                    })
+                    .collect(),
+                item_damage: self.item_damage_function(component),
+            },
+            bypassed: self.blocking_bypassed(component, damage_type),
+            pierce,
+            angle,
+        }
+    }
+
+    /// Zero-allocation `LivingEntity.applyItemBlocking` + `BlocksAttacks.resolveBlockedDamage`:
+    /// returns `None` when `damage <= 0`, `bypassed_by`, or `pierce` skips the item before wear.
+    fn resolve_blocking_component(
+        &self,
+        component: &sunrise_items::items::BlocksAttacks,
+        damage_type: &str,
+        damage: f32,
+        position: sunrise_core::geometry::Vec3,
+        head_yaw: f32,
+        from: Option<[f64; 3]>,
+        pierce: bool,
+    ) -> Option<(f32, i32)> {
+        if !damage.is_finite()
+            || damage <= 0.0
+            || pierce
+            || self.blocking_bypassed(component, damage_type)
+        {
+            return None;
+        }
+        struct Matched;
+        impl sunrise_world::blocking_rules::TypeMatchWorld for Matched {
+            type Error = core::convert::Infallible;
+            type Set = bool;
+            fn source_in_set(&mut self, set: bool) -> std::result::Result<bool, Self::Error> {
+                Ok(set)
+            }
+        }
+        let angle = blocking_angle_for(position, head_yaw, from);
+        let reductions =
+            component
+                .reductions
+                .iter()
+                .map(|r| sunrise_world::blocking_rules::DamageReduction {
+                    horizontal_angle: r.horizontal_angle,
+                    types: r
+                        .types
+                        .as_ref()
+                        .map(|t| t.iter().any(|s| self.damage_type_matches(damage_type, s))),
+                    base: r.base,
+                    factor: r.factor,
+                });
+        let Ok(blocked) = sunrise_world::blocking_rules::resolve_reductions(
+            reductions,
+            &mut Matched,
+            damage,
+            angle,
+        );
+        let item_damage = self.item_damage_function(component).apply(blocked).max(0);
+        Some((blocked, item_damage))
+    }
+
+    /// `BlocksAttacks.ItemDamageFunction` from the component's raw numbers.
+    fn item_damage_function(
+        &self,
+        component: &sunrise_items::items::BlocksAttacks,
+    ) -> sunrise_world::blocking_rules::ItemDamageFunction {
+        let (threshold, base, factor) = component.item_damage;
+        sunrise_world::blocking_rules::ItemDamageFunction {
+            threshold,
+            base,
+            factor,
+        }
+    }
+
     /// Whether `kind` belongs to `#minecraft:redirectable_projectile`, reading the server's synced
     /// entity-type tags on a remote client when present, else the resolved flag of the bound
     /// entity tags. A type outside the tag, or a level with no such tag bound, is not in it.
@@ -1614,6 +1748,22 @@ pub fn held_attack_item(inventory: &[Option<ItemStack>], selected: usize) -> Opt
 /// used for `BlocksAttacks.blockDelayTicks` (`Math.round(seconds * 20)`) ticks.
 pub fn block_delay_passed(component: &sunrise_items::items::BlocksAttacks, ticks: u32) -> bool {
     ticks as i32 >= (component.delay_seconds * 20.0).round() as i32
+}
+
+/// `LivingEntity.applyItemBlocking` angle from `calculateViewVector(0, head_yaw)` or `(float)Math.PI`.
+fn blocking_angle_for(
+    position: sunrise_core::geometry::Vec3,
+    head_yaw: f32,
+    from: Option<[f64; 3]>,
+) -> f64 {
+    match from {
+        Some(src) => sunrise_world::view_direction::blocking_angle(
+            sunrise_core::geometry::Vec3::new(src[0], src[1], src[2]),
+            position,
+            head_yaw,
+        ),
+        None => sunrise_world::view_direction::BLOCKING_FALLBACK_ANGLE,
+    }
 }
 
 /// The point a `ServerboundInteractPacket` carries: `EntityHitResult.getLocation()
