@@ -153,6 +153,8 @@ impl ClientGame<'_> {
     /// One key event, the window's after it handled it or the control socket's: the mods'
     /// mappings bound to it hear it (`KeyMapping.set`, `KeyMapping.click`), then `input_key`
     /// fires. `key` is vanilla's name for it; the rest is what `native_input_key` takes.
+    /// A release retires the mapping only when no hold still owns it (the releasing hold is
+    /// already out of the table by the time this runs); a press or repeat always acquires.
     pub fn key_input(
         &mut self,
         key: Option<&'static str>,
@@ -162,12 +164,16 @@ impl ClientGame<'_> {
         modifiers: u32,
     ) {
         if let Some(name) = key {
-            let action = match action {
-                mod_api::KeyAction::Release => KeyAction::Release,
-                mod_api::KeyAction::Repeat => KeyAction::Repeat,
-                _ => KeyAction::Press,
-            };
-            self.mod_mappings_input(name, action, false);
+            match action {
+                mod_api::KeyAction::Release => self.retire_mod_mapping(name),
+                _ => {
+                    let action = match action {
+                        mod_api::KeyAction::Repeat => KeyAction::Repeat,
+                        _ => KeyAction::Press,
+                    };
+                    self.mod_mappings_input(name, action, false);
+                }
+            }
         }
         if !self.client.synthetic_input.get() {
             let key = key.unwrap_or("key.keyboard.unknown");
@@ -223,7 +229,12 @@ impl ClientGame<'_> {
             .mod_keys
             .button(button, action, screen_open, held);
     }
-    fn mod_mappings_input(&mut self, input: &str, action: KeyAction, mouse: bool) {
+    pub(in crate::game::client_side) fn mod_mappings_input(
+        &mut self,
+        input: &str,
+        action: KeyAction,
+        mouse: bool,
+    ) {
         let screen_open = self.mod_mappings_screen_open();
         let held = glfw_modifiers(self.client.modifiers);
         self.client

@@ -18,6 +18,7 @@
 use super::Screen;
 use super::event_loop::EventLoopCtl;
 use super::input_trace::{InputOrigin, TraceEvent, TraceKind};
+use super::{HeldKey, HeldKeyIdentity};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -1266,9 +1267,69 @@ impl crate::game::ClientGame<'_> {
                 self.replay_line(&line, event_loop);
                 true
             }
-            TraceKind::Key { key, action } => {
-                // Through the control line, so its release guard runs too.
-                self.replay_line(&format!("key {key} {action}"), event_loop);
+            TraceKind::Key {
+                key,
+                action,
+                cleanup,
+                raw_key,
+                retired,
+            } => {
+                if cleanup {
+                    // A vetoed release: retire the hold without delivering the key, and without the debug/screen handling or `input_key` an ordinary release would run. The accepted press came through the control line, so it holds as `Agent` and the mapping heard the dispatch name; the cleanup retires every dispatch identity the hold acquired, and resets the simulated modifier bits. The hold is the one the replayed press took, found by the raw key the trace recorded — so shared dispatch and mapping state survives when another hold still owns it, exactly as live. A recording without a matching press (an old trace, or a vetoed release whose press was never replayed) falls back to the names the trace carries.
+                    if keybinds::key_code(&key).is_none() {
+                        return false;
+                    }
+                    let raw = raw_key
+                        .as_deref()
+                        .and_then(keybinds::key_code)
+                        .or_else(|| keybinds::key_code(&key));
+                    let hold = raw
+                        .and_then(|raw| {
+                            self.client.held_keys.remove(&(
+                                winit::keyboard::PhysicalKey::Code(raw),
+                                sunrise_client::held::Source::Agent,
+                            ))
+                        })
+                        .unwrap_or_else(|| {
+                            let identities = std::iter::once(key.as_str())
+                                .chain(retired.iter().map(String::as_str))
+                                .filter_map(|name| {
+                                    keybinds::key_code(name).map(|code| HeldKeyIdentity {
+                                        dispatch: code,
+                                        mapping: keybinds::key_name(code),
+                                    })
+                                })
+                                .collect::<Vec<_>>();
+                            HeldKey {
+                                identities,
+                                source: sunrise_client::held::Source::Agent,
+                            }
+                        });
+                    for identity in &hold.identities {
+                        self.press_modifier_key(identity.dispatch, false);
+                    }
+                    if let Err(error) = self.cancelled_key_release(&hold) {
+                        self.common.error = Some(error);
+                    }
+                    return true;
+                }
+                // Through the control socket's key path, so its release guard runs too — but with the trace's raw key apart from the dispatch name, so the hold the down takes matches the live window path's (a replayed CapsLock-as-F3 holds as CapsLock, not as F3). The mappings and `input_key` hear it through `socket_key_input`, as the socket's own lines do.
+                let Some(dispatch) = keybinds::key_code(&key) else {
+                    log::warn!("Sunrise: replay: unknown key {key}");
+                    return true;
+                };
+                let raw = raw_key
+                    .as_deref()
+                    .and_then(keybinds::key_code)
+                    .unwrap_or(dispatch);
+                if let Err(error) = self.control_key(raw, dispatch, &key, &action, event_loop) {
+                    log::warn!("Sunrise: replay: key {key} {action}: {error}");
+                }
+                self.settle_title_mode();
+                self.socket_key_input(dispatch, &action);
+                if action == "up" {
+                    self.press_modifier_key(dispatch, false);
+                }
                 true
             }
             TraceKind::Mouse { button, action } => {
@@ -1347,6 +1408,26 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn release_replay_inputs(&mut self) {
         self.clear_device_keys();
         self.client.physical_keys.clear();
+        // A reset drops every replay hold, so retire what each one acquired instead of orphaning it: a later release finds no hold and cannot retire its mapping. One hold at a time, so the ownership guards still see the holds that remain — a keyboard hold from before the replay survives it, and a mapping the keyboard still owns is never retired by the replay's reset.
+        let agent_keys: Vec<winit::keyboard::PhysicalKey> = self
+            .client
+            .held_keys
+            .keys()
+            .filter(|(_, source)| *source == sunrise_client::held::Source::Agent)
+            .map(|(raw, _)| *raw)
+            .collect();
+        for raw in agent_keys {
+            let Some(hold) = self
+                .client
+                .held_keys
+                .remove(&(raw, sunrise_client::held::Source::Agent))
+            else {
+                continue;
+            };
+            if let Err(error) = self.cancelled_key_release(&hold) {
+                self.common.error = Some(error);
+            }
+        }
         self.client.physical_buttons.clear();
         self.set_mapping_held("key.attack", false);
         self.set_mapping_held("key.use", false);
@@ -1912,6 +1993,9 @@ pub(in crate::game) mod tests {
             kind: TraceKind::Key {
                 key: "key.keyboard.w".into(),
                 action: "down".into(),
+                cleanup: false,
+                raw_key: None,
+                retired: Vec::new(),
             },
         };
         let line = serde_json::to_string(&event).unwrap();
@@ -1931,14 +2015,33 @@ pub(in crate::game) mod tests {
             r#"{"seq":5,"tick":5,"ms":40,"origin":"user","kind":"motion","x":10.0,"y":-2.0}"#,
             r#"{"seq":6,"tick":6,"ms":50,"origin":"agent","kind":"pad","button":"south","action":"down"}"#,
             r#"{"seq":7,"tick":7,"ms":60,"origin":"agent","kind":"command","line":"key w down"}"#,
+            r#"{"seq":8,"tick":8,"ms":70,"origin":"user","kind":"key","key":"key.keyboard.escape","action":"up","cleanup":true,"raw_key":"key.keyboard.caps.lock"}"#,
         ];
         let events: Vec<TraceEvent> = lines
             .iter()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        assert_eq!(events.len(), 7);
+        assert_eq!(events.len(), 8);
         // Each kind keeps what the replay needs.
         assert!(matches!(events[0].kind, TraceKind::Key { .. }));
+        // An older trace with no cleanup fields is an ordinary key event.
+        assert!(matches!(
+            events[0].kind,
+            TraceKind::Key {
+                cleanup: false,
+                raw_key: None,
+                ..
+            }
+        ));
+        // A vetoed release keeps its cleanup disposition and raw identity.
+        assert!(matches!(
+            events[7].kind,
+            TraceKind::Key {
+                cleanup: true,
+                raw_key: Some(_),
+                ..
+            }
+        ));
         assert!(matches!(events[1].kind, TraceKind::Mouse { .. }));
         assert!(matches!(
             events[2].kind,

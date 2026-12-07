@@ -428,8 +428,14 @@ impl crate::game::ClientGame<'_> {
 
     /// Real events word the modifiers by their own `ModifiersChanged`; a
     /// control socket's `key` is synthesized, so it words the bit directly
-    /// and every reader can ask the one live state.
+    /// and every reader can ask the one live state. A release words the bit
+    /// down only when no hold still owns the key: the socket and the keyboard
+    /// can hold the same modifier at once, and the first release must not
+    /// drop the bit the other still holds.
     pub(in crate::game::client_side) fn press_modifier_key(&mut self, key: KeyCode, down: bool) {
+        if !down && self.dispatch_owned_by_other_hold(key) {
+            return;
+        }
         sunrise_client_input::modifiers::set_key(
             &mut self.client.modifiers,
             &mut self.client.physical_keys,

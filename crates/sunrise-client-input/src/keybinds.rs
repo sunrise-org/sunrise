@@ -241,21 +241,21 @@ pub use sunrise_game_data::key_display::{
     reset_action_bindings, set_action_binding, set_action_resolver,
 };
 
-/// A key event: what the layout writes on its key, without modifiers, names
-/// that key from now on (`key_display::learn_layout`), so an AZERTY player's
-/// Q key shows A.
-pub fn learn_layout(event: &winit::event::KeyEvent) {
+/// Learn the layout from a key's parts: what the layout writes on its key, without modifiers, names that key from now on (`key_display::learn_layout`), so an AZERTY player's Q key shows A. The window-key seam calls it on the accepted path, never for a vetoed press.
+pub fn learn_layout_from_parts(
+    physical: winit::keyboard::PhysicalKey,
+    logical: &winit::keyboard::Key,
+) {
     use winit::keyboard::{Key, PhysicalKey};
-    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-    let PhysicalKey::Code(code) = event.physical_key else {
+    let PhysicalKey::Code(code) = physical else {
         return;
     };
     let Some(name) = key_name(code) else {
         return;
     };
     let learn = sunrise_game_data::key_display::learn_layout;
-    match event.key_without_modifiers() {
-        Key::Character(text) => learn(name, &text),
+    match logical {
+        Key::Character(text) => learn(name, text),
         Key::Dead(Some(c)) => learn(name, c.encode_utf8(&mut [0; 4])),
         _ => {}
     }

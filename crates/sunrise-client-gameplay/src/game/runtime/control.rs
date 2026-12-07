@@ -485,6 +485,201 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
+    /// One control-socket (or replayed) key: `raw` is the physical key the hold is keyed by,
+    /// `dispatch` the code the screens, mappings and debug keys see, `name` the name as typed
+    /// (for the shortcut letter). The socket types on QWERTY, so its raw and dispatch are the
+    /// same key; a replay passes the trace's raw key and dispatch name apart, so its holds
+    /// match the live window path's. The hold is the ownership table's Agent entry for the
+    /// key: a press acquires it, a release retires it, and shared dispatch and mapping state
+    /// retires only when the last owning hold releases. The mappings and `input_key` hear
+    /// the key through `socket_key_input`, called by the caller after this returns.
+    pub(in crate::game::client_side) fn control_key(
+        &mut self,
+        raw: KeyCode,
+        dispatch: KeyCode,
+        name: &str,
+        action: &str,
+        event_loop: &dyn EventLoopCtl,
+    ) -> Result<Option<Value>> {
+        use crate::game::client_side::{HeldKey, HeldKeyIdentity};
+        use winit::keyboard::PhysicalKey;
+        // A release retires its hold even when the world is gone: a lost release keeps the key down. A tap's down half re-acquires below, and its up half retires that fresh hold.
+        if action == "up" || action == "tap" {
+            let hold = self
+                .client
+                .held_keys
+                .remove(&(PhysicalKey::Code(raw), Source::Agent));
+            if action == "up"
+                && let Some(hold) = hold
+            {
+                // The accepted press's hold is over: retire the identities dispatch won't cover (the release edge's own code is dispatched below), so a changed symbol doesn't leave state latched.
+                let extra: Vec<HeldKeyIdentity> = hold
+                    .identities
+                    .iter()
+                    .filter(|identity| identity.dispatch != dispatch)
+                    .cloned()
+                    .collect();
+                if !extra.is_empty() {
+                    let extra_hold = HeldKey {
+                        identities: extra,
+                        source: Source::Agent,
+                    };
+                    if let Err(error) = self.cancelled_key_release(&extra_hold) {
+                        self.common.error = Some(error);
+                    }
+                }
+            }
+        }
+        if self.observed_screen_view().is_none()
+            && !self.title_input_active()
+            && !self.dialog_open()
+            && !self.prompt_open()
+        {
+            self.require_world()?;
+        }
+        // A press acquires a hold for the table: the dispatch it acquired and the native mapping name that edge registers (the dispatch name, as `socket_key_input` hears it). A fresh down retires a hold the key already owns first; a repeat adds its dispatch identity when it is new.
+        if action == "down" || action == "tap" {
+            if let Some(old) = self
+                .client
+                .held_keys
+                .remove(&(PhysicalKey::Code(raw), Source::Agent))
+                && let Err(error) = self.cancelled_key_release(&old)
+            {
+                self.common.error = Some(error);
+            }
+            self.client.held_keys.insert(
+                (PhysicalKey::Code(raw), Source::Agent),
+                HeldKey {
+                    identities: vec![HeldKeyIdentity {
+                        dispatch,
+                        mapping: sunrise_client::keybinds::key_name(dispatch),
+                    }],
+                    source: Source::Agent,
+                },
+            );
+        } else if action == "repeat" {
+            let hold = self
+                .client
+                .held_keys
+                .entry((PhysicalKey::Code(raw), Source::Agent))
+                .or_insert_with(|| HeldKey {
+                    identities: Vec::new(),
+                    source: Source::Agent,
+                });
+            if !hold
+                .identities
+                .iter()
+                .any(|identity| identity.dispatch == dispatch)
+            {
+                hold.identities.push(HeldKeyIdentity {
+                    dispatch,
+                    mapping: sunrise_client::keybinds::key_name(dispatch),
+                });
+            }
+        }
+        super::narrator::narrate_key(&mut self.client.narration, dispatch, action != "up");
+        // KeyboardHandler.keyPress: the debug keys see the physical key first.
+        let physical = dispatch;
+        let repeat = action == "repeat";
+        let menu_active = self.context_menu_key_active();
+        let menu_modal = menu_active
+            && (self.context_menu_open()
+                || ((action == "up" || repeat)
+                    && self.context_menu_owns_key(Source::Agent, physical)));
+        {
+            use sunrise_client::debug_keys::KeyAction;
+            if action == "up" {
+                self.press_modifier_key(physical, false);
+                if !self.dispatch_owned_by_other_hold(physical)
+                    && (!menu_active
+                        || !self
+                            .client
+                            .screen_state
+                            .0
+                            .context_menu_input
+                            .holds_other_source(Source::Agent, physical))
+                {
+                    self.client.physical_keys.remove(&physical);
+                }
+                if menu_modal {
+                    self.debug_key_release_cleanup(physical);
+                } else if !self.dispatch_owned_by_other_hold(physical) {
+                    self.debug_key(physical, KeyAction::Release);
+                }
+            } else {
+                self.press_modifier_key(physical, true);
+                self.client.physical_keys.insert(physical);
+                if !menu_modal && self.debug_key(physical, KeyAction::Press) {
+                    if action == "tap" {
+                        // The tap's press was consumed: retire its fresh hold before the release steps, or it leaks.
+                        self.client
+                            .held_keys
+                            .remove(&(PhysicalKey::Code(raw), Source::Agent));
+                        self.press_modifier_key(physical, false);
+                        if !self.dispatch_owned_by_other_hold(physical)
+                            && !self
+                                .client
+                                .screen_state
+                                .0
+                                .context_menu_input
+                                .holds_other_source(Source::Agent, physical)
+                        {
+                            self.client.physical_keys.remove(&physical);
+                        }
+                        if !self.dispatch_owned_by_other_hold(physical) {
+                            self.debug_key(physical, KeyAction::Release);
+                        }
+                    }
+                    return Ok(Some(json!({ "ok": true })));
+                }
+            }
+        }
+        if action != "up" {
+            if self.screenshot_shortcut(physical, repeat) {
+                if action == "tap" {
+                    // The tap's press was consumed: retire its fresh hold before the release steps, or it leaks.
+                    self.client
+                        .held_keys
+                        .remove(&(PhysicalKey::Code(raw), Source::Agent));
+                    self.finish_control_tap_release(physical);
+                }
+                return Ok(Some(json!({ "ok": true })));
+            }
+            let letter = name.chars().next().filter(|_| name.len() == 1);
+            let shortcut = self.edit_shortcut_for_letter(letter);
+            if !self.dispatch_screen_key(
+                event_loop,
+                physical,
+                true,
+                repeat,
+                shortcut,
+                Source::Agent,
+            )? && !self.key_press_canceled(physical, true, repeat)
+            {
+                self.native_panel_key_event(physical, true, repeat);
+                self.mapped_key_event_from(physical, true, repeat, Source::Agent)?;
+            }
+        }
+        if action == "up" || action == "tap" {
+            // The tap's down half acquired a fresh hold above; retire it here. A plain up already retired its hold at the top, so this is a no-op for it.
+            self.client
+                .held_keys
+                .remove(&(PhysicalKey::Code(raw), Source::Agent));
+            if action == "tap" {
+                self.settle_title_mode();
+                self.finish_control_tap_release(physical);
+            }
+            if !self.dispatch_screen_key(event_loop, physical, false, false, None, Source::Agent)?
+                && !self.key_press_canceled(physical, false, false)
+            {
+                self.native_panel_key_event(physical, false, false);
+                self.mapped_key_event_from(physical, false, false, Source::Agent)?;
+                self.release_control_keyboard_standin(physical);
+            }
+        }
+        Ok(Some(json!({ "ok": true })))
+    }
+
     pub(in crate::game::client_side) fn control_command_inner(
         &mut self,
         line: &str,
@@ -827,109 +1022,12 @@ impl crate::game::ClientGame<'_> {
                     )
                     .into());
                 }
-                if self.observed_screen_view().is_none()
-                    && !self.title_input_active()
-                    && !self.dialog_open()
-                    && !self.prompt_open()
-                {
-                    self.require_world()?;
-                }
-                super::narrator::narrate_key(&mut self.client.narration, key, action != "up");
-                // KeyboardHandler.keyPress: the debug keys see the physical key first.
-                let physical = key;
-                let repeat = action == "repeat";
-                let menu_active = self.context_menu_key_active();
-                let menu_modal = menu_active
-                    && (self.context_menu_open()
-                        || ((action == "up" || repeat)
-                            && self.context_menu_owns_key(Source::Agent, physical)));
-                {
-                    use sunrise_client::debug_keys::KeyAction;
-                    if action == "up" {
-                        self.press_modifier_key(key, false);
-                        if !menu_active
-                            || !self
-                                .client
-                                .screen_state
-                                .0
-                                .context_menu_input
-                                .holds_other_source(Source::Agent, key)
-                        {
-                            self.client.physical_keys.remove(&key);
-                        }
-                        if menu_modal {
-                            self.debug_key_release_cleanup(key);
-                        } else {
-                            self.debug_key(key, KeyAction::Release);
-                        }
-                    } else {
-                        self.press_modifier_key(key, true);
-                        self.client.physical_keys.insert(key);
-                        if !menu_modal && self.debug_key(key, KeyAction::Press) {
-                            if action == "tap" {
-                                self.press_modifier_key(key, false);
-                                if !self
-                                    .client
-                                    .screen_state
-                                    .0
-                                    .context_menu_input
-                                    .holds_other_source(Source::Agent, key)
-                                {
-                                    self.client.physical_keys.remove(&key);
-                                }
-                                self.debug_key(key, KeyAction::Release);
-                            }
-                            return ok();
-                        }
-                    }
-                }
-                if action != "up" {
-                    if self.screenshot_shortcut(physical, repeat) {
-                        if action == "tap" {
-                            self.finish_control_tap_release(physical);
-                        }
-                        return ok();
-                    }
-                    let name = arg(1)?;
-                    let letter = name.chars().next().filter(|_| name.len() == 1);
-                    let shortcut = self.edit_shortcut_for_letter(letter);
-                    if !self.dispatch_screen_key(
-                        event_loop,
-                        physical,
-                        true,
-                        repeat,
-                        shortcut,
-                        Source::Agent,
-                    )? && !self.key_press_canceled(physical, true, repeat)
-                    {
-                        self.native_panel_key_event(physical, true, repeat);
-                        self.mapped_key_event_from(physical, true, repeat, Source::Agent)?;
-                    }
-                }
-                if action == "up" || action == "tap" {
-                    if action == "tap" {
-                        self.settle_title_mode();
-                        self.finish_control_tap_release(physical);
-                    }
-                    if !self.dispatch_screen_key(
-                        event_loop,
-                        physical,
-                        false,
-                        false,
-                        None,
-                        Source::Agent,
-                    )? && !self.key_press_canceled(physical, false, false)
-                    {
-                        self.native_panel_key_event(physical, false, false);
-                        self.mapped_key_event_from(physical, false, false, Source::Agent)?;
-                        self.release_control_keyboard_standin(physical);
-                    }
-                }
-                ok()
+                self.control_key(key, key, arg(1)?, action, event_loop)
             }
             "release" => {
                 self.clear_device_keys();
                 self.client.physical_keys.clear();
+                self.client.held_keys.clear();
                 self.client.screen_state.0.context_menu_input.clear_agent();
                 self.client.mod_keys.set_all_up();
                 self.client.modifiers = winit::keyboard::ModifiersState::empty();
@@ -1217,7 +1315,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 self.client.narration.keyboard_action();
                 if self.context_menu_open() {
-                    return ok();
+                    return Ok(Some(json!({ "ok": true })));
                 }
                 if text == "\\b" {
                     if self.preset_editor_title().is_some() {
@@ -1232,7 +1330,7 @@ impl crate::game::ClientGame<'_> {
                     } else {
                         self.type_into_screen(text)?;
                     }
-                    return ok();
+                    return Ok(Some(json!({ "ok": true })));
                 }
                 let mut typed = Ok(());
                 if self.observed_screen_view().is_some() {
@@ -1487,13 +1585,14 @@ impl crate::game::ClientGame<'_> {
     fn finish_control_tap_release(&mut self, physical: KeyCode) {
         self.press_modifier_key(physical, false);
         let tap_menu = self.context_menu_key_active();
-        if !tap_menu
-            || !self
-                .client
-                .screen_state
-                .0
-                .context_menu_input
-                .holds_other_source(Source::Agent, physical)
+        if !self.dispatch_owned_by_other_hold(physical)
+            && (!tap_menu
+                || !self
+                    .client
+                    .screen_state
+                    .0
+                    .context_menu_input
+                    .holds_other_source(Source::Agent, physical))
         {
             self.client.physical_keys.remove(&physical);
         }
@@ -1501,7 +1600,7 @@ impl crate::game::ClientGame<'_> {
             && (self.context_menu_open() || self.context_menu_owns_key(Source::Agent, physical))
         {
             self.debug_key_release_cleanup(physical);
-        } else {
+        } else if !self.dispatch_owned_by_other_hold(physical) {
             self.debug_key(physical, sunrise_client::debug_keys::KeyAction::Release);
         }
     }
@@ -1519,6 +1618,10 @@ impl crate::game::ClientGame<'_> {
             .into_iter()
             .flatten()
         {
+            // The standin stands for a keyboard key: when a window hold still owns the dispatch, the keyboard genuinely holds it and the standin's release must not drop it.
+            if self.dispatch_owned_by_other_hold(key) {
+                continue;
+            }
             self.client.physical_keys.remove(&key);
             if !matches!(key, KeyCode::ShiftLeft | KeyCode::ControlLeft)
                 && self.client.keys.held_by(&key, Source::Keyboard)

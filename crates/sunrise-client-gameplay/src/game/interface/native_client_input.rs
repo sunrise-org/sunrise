@@ -509,4 +509,1309 @@ mod tests {
             );
         });
     }
+
+    #[test]
+    #[ignore = "daily"]
+    fn routed_keys_cancel_escape_and_release_held_movement() {
+        use crate::game::client_side::window_handler::WindowKeyParts;
+        use crate::game::input_trace::InputOrigin;
+        use crate::game::native_entity_refs::tests::{test_window, with_game_role_client};
+        use crate::prepared_test_root::prepared_root;
+        use mod_api::{
+            ClientHost, Flow, Hooks, InputKeyEvent, KeyPreEvent, ModEntry, ScreenKeyPressedPreEvent,
+        };
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use sunrise_client::keymapping::{MappingContext, ModBinding};
+        use sunrise_core::prepared_test_support::{SERVER_INPUTS, STREAMING_INPUTS};
+        use sunrise_gameplay_common::game::{Screen, execution_role::ExecutionRole};
+        use winit::{
+            event::ElementState,
+            keyboard::{Key, KeyCode, NamedKey, NativeKeyCode, PhysicalKey},
+        };
+
+        // A spy that counts the hooks on the window-key path, vetoes one (key, action) edge at a time, and records the names the hooks see.
+        struct Spy {
+            heard: Arc<AtomicUsize>,
+            input_keys: Arc<AtomicUsize>,
+            input_key_names: Arc<Mutex<Vec<String>>>,
+            input_key_payloads:
+                Arc<Mutex<Vec<(String, Option<String>, u32, mod_api::KeyAction, u32)>>>,
+            screen_keys: Arc<AtomicUsize>,
+            screen_key_names: Arc<Mutex<Vec<String>>>,
+            veto: Arc<Mutex<Option<(String, KeyAction)>>>,
+        }
+        #[mod_api::__subscriptions]
+        impl Hooks for Spy {
+            fn key_pre(&self, _: &mut dyn ClientHost, event: &mut KeyPreEvent<'_>) -> Flow {
+                self.heard.fetch_add(1, Ordering::Relaxed);
+                if let Some((key, action)) = self.veto.lock().unwrap().as_ref()
+                    && event.key == key.as_str()
+                    && event.action == *action
+                {
+                    return Flow::Cancel;
+                }
+                Flow::Continue
+            }
+            fn input_key(&self, _: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+                self.input_keys.fetch_add(1, Ordering::Relaxed);
+                self.input_key_names
+                    .lock()
+                    .unwrap()
+                    .push(event.key.to_owned());
+                self.input_key_payloads.lock().unwrap().push((
+                    event.key.to_owned(),
+                    event.layout_key.map(str::to_owned),
+                    event.raw_code,
+                    event.action,
+                    event.modifiers,
+                ));
+            }
+            fn screen_key_pressed_pre(
+                &self,
+                _: &mut dyn ClientHost,
+                event: &mut ScreenKeyPressedPreEvent<'_>,
+            ) -> Flow {
+                self.screen_keys.fetch_add(1, Ordering::Relaxed);
+                self.screen_key_names
+                    .lock()
+                    .unwrap()
+                    .push(event.key.to_owned());
+                Flow::Continue
+            }
+        }
+
+        // A key's parts, as the window path builds them: the raw physical key, the layout key without modifiers, and the active logical key. Most cases resolve the same key at both levels, so `parts` uses the logical key for both; `parts_active` sets them apart.
+        fn parts(
+            physical: PhysicalKey,
+            logical: Key,
+            state: ElementState,
+            repeat: bool,
+            text: Option<&str>,
+        ) -> WindowKeyParts<'_> {
+            let active = logical.clone();
+            parts_active(physical, logical, active, state, repeat, text)
+        }
+
+        fn parts_active(
+            physical: PhysicalKey,
+            logical: Key,
+            active: Key,
+            state: ElementState,
+            repeat: bool,
+            text: Option<&str>,
+        ) -> WindowKeyParts<'_> {
+            WindowKeyParts {
+                physical,
+                logical,
+                active,
+                state,
+                repeat,
+                is_synthetic: false,
+                text,
+            }
+        }
+
+        // A receiving screen needs a real window and renderer. The seam takes the key's parts, so the test drives press, repeat and release with a veto.
+        const FRESH: &str = "SUNRISE_KEY_PRE_FRESH_CASE";
+        if sunrise_gameplay_common::game::test_fixtures::run_fresh_cases_with_env(
+            "game::client_side::native_client_input::tests::routed_keys_cancel_escape_and_release_held_movement",
+            FRESH,
+            &["keys"],
+            1,
+            &[("WGPU_BACKEND", "vulkan")],
+        ) {
+            return;
+        }
+        let _gpu = sunrise_client_render::gfx::lock_test_gpu();
+        let root = prepared_root(&[STREAMING_INPUTS, SERVER_INPUTS, &["gameplay-facts.json"]]);
+        let heard = Arc::new(AtomicUsize::new(0));
+        let input_keys = Arc::new(AtomicUsize::new(0));
+        let input_key_names = Arc::new(Mutex::new(Vec::new()));
+        let input_key_payloads = Arc::new(Mutex::new(Vec::new()));
+        let screen_keys = Arc::new(AtomicUsize::new(0));
+        let screen_key_names = Arc::new(Mutex::new(Vec::new()));
+        let veto = Arc::new(Mutex::new(None));
+        let mods = vec![ModEntry::new(
+            "key_pre_spy",
+            Box::new(Spy {
+                heard: heard.clone(),
+                input_keys: input_keys.clone(),
+                input_key_names: input_key_names.clone(),
+                input_key_payloads: input_key_payloads.clone(),
+                screen_keys: screen_keys.clone(),
+                screen_key_names: screen_key_names.clone(),
+                veto: veto.clone(),
+            }),
+        )];
+        mod_platform::testing::with_mods(mods.into(), || {
+            with_game_role_client(root, ExecutionRole::Client, |game| {
+                game.common.options.offscreen = true;
+                let (_event_loop, window) = test_window([854, 480]);
+                game.client.settings.sunrise.api = sunrise_client::graphics::GraphicsApi::Vulkan;
+                let renderer = game.new_renderer(window.clone()).unwrap();
+                game.set_renderer(renderer);
+                game.client.window.0 = Some(window.clone());
+                game.client.focused = true;
+                let loop_ctl = DeferredEventLoop(Cell::new(false));
+
+                // The remap normalizes before anything reads the key: CapsLock remapped to Escape, and an unidentified key resolving to F2.
+                let mut physical = PhysicalKey::Code(KeyCode::CapsLock);
+                crate::game::client_side::key_codes::follow_named_keymap(
+                    &Key::Named(NamedKey::Escape),
+                    &mut physical,
+                );
+                assert_eq!(physical, PhysicalKey::Code(KeyCode::Escape));
+                let mut physical = PhysicalKey::Unidentified(NativeKeyCode::Xkb(1));
+                crate::game::client_side::key_codes::follow_named_keymap(
+                    &Key::Named(NamedKey::F2),
+                    &mut physical,
+                );
+                assert_eq!(physical, PhysicalKey::Code(KeyCode::F2));
+
+                // A vetoed Escape press never reaches dispatch: the pause menu stays shut, no hold is created, `input_key` never fires.
+                game.set_screen(Screen::Playing);
+                game.observe_screen();
+                *veto.lock().unwrap() = Some(("key.keyboard.escape".to_owned(), KeyAction::Press));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::Escape),
+                        Key::Named(NamedKey::Escape),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 1);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 0);
+                assert_eq!(screen_keys.load(Ordering::Relaxed), 0);
+                assert!(!game.client.physical_keys.contains(&KeyCode::Escape));
+                assert!(game.client.screen == Screen::Playing);
+
+                // A key over a receiving screen fires `screen_key_pressed_pre`: the pause menu is open, so it receives the key.
+                *veto.lock().unwrap() = None;
+                game.set_screen(Screen::Paused);
+                game.observe_screen();
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyA),
+                        Key::Character("a".into()),
+                        ElementState::Pressed,
+                        false,
+                        Some("a"),
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(screen_keys.load(Ordering::Relaxed), 1);
+                assert_eq!(
+                    screen_key_names.lock().unwrap().as_slice(),
+                    ["key.keyboard.a"]
+                );
+                assert_eq!(input_keys.load(Ordering::Relaxed), 1);
+                assert_eq!(
+                    input_key_names.lock().unwrap().as_slice(),
+                    ["key.keyboard.a"]
+                );
+
+                // In play there is no receiving screen, so the same hook stays silent and the key reaches the gameplay mappings instead.
+                game.set_screen(Screen::Playing);
+                game.observe_screen();
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyW),
+                        Key::Character("w".into()),
+                        ElementState::Pressed,
+                        false,
+                        Some("w"),
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(screen_keys.load(Ordering::Relaxed), 1);
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyW));
+                assert!(game.mapped_key_down("key.forward"));
+                assert_eq!(input_keys.load(Ordering::Relaxed), 2);
+                assert_eq!(
+                    input_key_names.lock().unwrap().as_slice(),
+                    ["key.keyboard.a", "key.keyboard.w"]
+                );
+
+                // A cancelled release retires the hold the accepted press left: the physical key, the device keys and movement all go, and `input_key` never fires for it.
+                *veto.lock().unwrap() = Some(("key.keyboard.w".to_owned(), KeyAction::Release));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyW),
+                        Key::Character("w".into()),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert!(!game.client.physical_keys.contains(&KeyCode::KeyW));
+                assert!(!game.mapped_key_down("key.forward"));
+                assert_eq!(input_keys.load(Ordering::Relaxed), 2);
+
+                // A remapped key keeps its raw identity for the hooks: CapsLock, reported as Escape, is caps.lock to `input_key` and escape to the screen.
+                *veto.lock().unwrap() = None;
+                game.set_screen(Screen::Paused);
+                game.observe_screen();
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::Escape),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(input_keys.load(Ordering::Relaxed), 3);
+                assert_eq!(
+                    input_key_names.lock().unwrap().as_slice(),
+                    ["key.keyboard.a", "key.keyboard.w", "key.keyboard.caps.lock"]
+                );
+                assert_eq!(screen_keys.load(Ordering::Relaxed), 2);
+                assert_eq!(
+                    screen_key_names.lock().unwrap().as_slice(),
+                    ["key.keyboard.a", "key.keyboard.escape"]
+                );
+
+                // An unmatched veto leaves independent state untouched: no accepted F3 press came before it, so there is no hold to retire and the latched debug state stays as it was. Matched cleanup is covered separately below, where the press armed the latch.
+                game.client.debug_keys.modifier_down = true;
+                game.client.debug_keys.used_debug_key_as_modifier = true;
+                game.client.debug_keys.crash_key_time = 5;
+                *veto.lock().unwrap() = Some(("key.keyboard.f3".to_owned(), KeyAction::Release));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::F3),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 6);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 3);
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.client.debug_keys.modifier_down);
+                assert!(game.client.debug_keys.used_debug_key_as_modifier);
+                assert_eq!(game.client.debug_keys.crash_key_time, 5);
+
+                // A vetoed repeat never fires `input_key` and leaves the hold the accepted press established alone.
+                *veto.lock().unwrap() = None;
+                game.set_screen(Screen::Playing);
+                game.observe_screen();
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyW),
+                        Key::Character("w".into()),
+                        ElementState::Pressed,
+                        false,
+                        Some("w"),
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 7);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 4);
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyW));
+                assert!(game.mapped_key_down("key.forward"));
+                {
+                    let payloads = input_key_payloads.lock().unwrap();
+                    let (key, layout_key, _, action, modifiers) = payloads.last().unwrap();
+                    assert_eq!(key, "key.keyboard.w");
+                    assert_eq!(layout_key.as_deref(), Some("key.keyboard.w"));
+                    assert_eq!(*action, KeyAction::Press);
+                    assert_eq!(*modifiers, 0);
+                }
+                *veto.lock().unwrap() = Some(("key.keyboard.w".to_owned(), KeyAction::Repeat));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyW),
+                        Key::Character("w".into()),
+                        ElementState::Pressed,
+                        true,
+                        Some("w"),
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 8);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 4);
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyW));
+                assert!(game.mapped_key_down("key.forward"));
+                *veto.lock().unwrap() = None;
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyW),
+                        Key::Character("w".into()),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 9);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 5);
+                assert!(!game.client.physical_keys.contains(&KeyCode::KeyW));
+                assert!(!game.mapped_key_down("key.forward"));
+                {
+                    let payloads = input_key_payloads.lock().unwrap();
+                    let (key, layout_key, _, action, modifiers) = payloads.last().unwrap();
+                    assert_eq!(key, "key.keyboard.w");
+                    assert_eq!(layout_key.as_deref(), Some("key.keyboard.w"));
+                    assert_eq!(*action, KeyAction::Release);
+                    assert_eq!(*modifiers, 0);
+                }
+
+                // One identity for the whole window path: the key is CapsLock at the base level and F3 at the modified level, so dispatch follows the active key (F3) while the hooks keep the raw identity (caps.lock).
+                *veto.lock().unwrap() = None;
+                game.set_screen(Screen::Playing);
+                game.observe_screen();
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 10);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 6);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert_eq!(
+                    input_key_names
+                        .lock()
+                        .unwrap()
+                        .last()
+                        .map(|name| name.as_str()),
+                    Some("key.keyboard.caps.lock")
+                );
+                {
+                    let payloads = input_key_payloads.lock().unwrap();
+                    let (key, layout_key, _, action, modifiers) = payloads.last().unwrap();
+                    assert_eq!(key, "key.keyboard.caps.lock");
+                    assert_eq!(layout_key.as_deref(), Some("key.keyboard.caps.lock"));
+                    assert_eq!(*action, KeyAction::Press);
+                    assert_eq!(*modifiers, 0);
+                }
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 11);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 7);
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+
+                // A key the platform doesn't identify still reaches the hooks as `key.keyboard.unknown`, with its native code as the raw code.
+                *veto.lock().unwrap() = None;
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Unidentified(NativeKeyCode::Xkb(1)),
+                        Key::Unidentified(NativeKeyCode::Xkb(1).into()),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 12);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 8);
+                assert_eq!(screen_keys.load(Ordering::Relaxed), 2);
+                {
+                    let payloads = input_key_payloads.lock().unwrap();
+                    let (key, layout_key, raw_code, action, modifiers) = payloads.last().unwrap();
+                    assert_eq!(key, "key.keyboard.unknown");
+                    assert_eq!(layout_key, &None);
+                    assert_eq!(*raw_code, 1);
+                    assert_eq!(*action, KeyAction::Press);
+                    assert_eq!(*modifiers, 0);
+                }
+
+                // `input_key` still fires after an accepted early return: the prepare step consumed the key, but the post hook runs anyway.
+                *veto.lock().unwrap() = None;
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyA),
+                        Key::Character("a".into()),
+                        ElementState::Pressed,
+                        false,
+                        Some("a"),
+                    ),
+                    InputOrigin::User,
+                    |_| true,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 13);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 9);
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyA));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyA),
+                        Key::Character("a".into()),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 14);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 10);
+                assert!(!game.client.physical_keys.contains(&KeyCode::KeyA));
+
+                // A synthetic key never reaches the hooks, though it still moves the physical state; its release cleans the hold up.
+                *veto.lock().unwrap() = None;
+                let mut synthetic = parts(
+                    PhysicalKey::Code(KeyCode::KeyA),
+                    Key::Character("a".into()),
+                    ElementState::Pressed,
+                    false,
+                    Some("a"),
+                );
+                synthetic.is_synthetic = true;
+                game.route_window_key(&loop_ctl, synthetic, InputOrigin::User, |_| false);
+                assert_eq!(heard.load(Ordering::Relaxed), 14);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 10);
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyA));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyA),
+                        Key::Character("a".into()),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 15);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 11);
+                assert!(!game.client.physical_keys.contains(&KeyCode::KeyA));
+
+                // An unclaimed window never reaches the hooks either; its release, once the window is claimed, cleans the hold up.
+                *veto.lock().unwrap() = None;
+                game.client.unclaimed_window = true;
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyA),
+                        Key::Character("a".into()),
+                        ElementState::Pressed,
+                        false,
+                        Some("a"),
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 15);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 11);
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyA));
+                game.client.unclaimed_window = false;
+                game.route_window_key(
+                    &loop_ctl,
+                    parts(
+                        PhysicalKey::Code(KeyCode::KeyA),
+                        Key::Character("a".into()),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 16);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 12);
+                assert!(!game.client.physical_keys.contains(&KeyCode::KeyA));
+
+                // A vetoed release retires the accepted press's dispatch identity, not the release edge's: CapsLock pressed as F3 (Shift held) leaves an F3 hold, and the release after Shift is released resolves to CapsLock but still retires F3, its debug latch, and the recorded cleanup entry. The native mapping the press acquired under the raw name retires with it, not the dispatch name's mapping.
+                game.client.settings.extras.repro_keys = true;
+                *veto.lock().unwrap() = None;
+                game.set_screen(Screen::Playing);
+                game.observe_screen();
+                game.client.mod_keys.bind([ModBinding {
+                    owner: "key_pre_spy",
+                    id: "remap_probe",
+                    input: "key.keyboard.caps.lock".into(),
+                    modifiers: 0,
+                    context: MappingContext::Universal,
+                }]);
+                let remap_probe = game
+                    .mod_key_mapping("key_pre_spy", "remap_probe")
+                    .expect("the remap probe mapping resolves");
+                assert!(!game.mod_key_mapping_is_down(remap_probe).unwrap());
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 17);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 13);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_probe).unwrap());
+                game.client.debug_keys.modifier_down = true;
+                game.client.debug_keys.used_debug_key_as_modifier = true;
+                game.client.debug_keys.crash_key_time = 5;
+                *veto.lock().unwrap() =
+                    Some(("key.keyboard.caps.lock".to_owned(), KeyAction::Release));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 18);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 13);
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(!game.mod_key_mapping_is_down(remap_probe).unwrap());
+                assert!(!game.client.debug_keys.modifier_down);
+                assert!(!game.client.debug_keys.used_debug_key_as_modifier);
+                assert_eq!(game.client.debug_keys.crash_key_time, -1);
+                let recorded = game
+                    .client
+                    .input_trace
+                    .0
+                    .last()
+                    .expect("the vetoed release is recorded");
+                assert!(matches!(
+                    &recorded.kind,
+                    crate::game::input_trace::TraceKind::Key {
+                        key,
+                        action,
+                        cleanup,
+                        raw_key,
+                        retired
+                    } if key == "key.keyboard.f3"
+                        && action == "up"
+                        && *cleanup
+                        && raw_key.as_deref() == Some("key.keyboard.caps.lock")
+                        && retired.is_empty()
+                ));
+
+                // A repeat that remaps differently than its press owns a second dispatch identity in the same hold: CapsLock pressed as F3, repeated as CapsLock, and a vetoed release retires both, with the trace carrying the second dispatch in `retired`.
+                *veto.lock().unwrap() = None;
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 19);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 14);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_probe).unwrap());
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        ElementState::Pressed,
+                        true,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 20);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 15);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_probe).unwrap());
+                *veto.lock().unwrap() =
+                    Some(("key.keyboard.caps.lock".to_owned(), KeyAction::Release));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 21);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 15);
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(!game.mod_key_mapping_is_down(remap_probe).unwrap());
+                let recorded = game
+                    .client
+                    .input_trace
+                    .0
+                    .last()
+                    .expect("the vetoed release is recorded");
+                assert!(matches!(
+                    &recorded.kind,
+                    crate::game::input_trace::TraceKind::Key {
+                        key,
+                        action,
+                        cleanup,
+                        raw_key,
+                        retired
+                    } if key == "key.keyboard.f3"
+                        && action == "up"
+                        && *cleanup
+                        && raw_key.as_deref() == Some("key.keyboard.caps.lock")
+                        && retired.len() == 1
+                        && retired[0] == "key.keyboard.caps.lock"
+                ));
+
+                // Two raw keys resolving to F3 share the dispatch: an ordinary release of one leaves the other's F3 state alone — the physical key, the debug latch and the F3 mapping all survive until the last owner releases.
+                *veto.lock().unwrap() = None;
+                game.client.mod_keys.bind([ModBinding {
+                    owner: "key_pre_spy",
+                    id: "f3_probe",
+                    input: "key.keyboard.f3".into(),
+                    modifiers: 0,
+                    context: MappingContext::Universal,
+                }]);
+                let f3_probe = game
+                    .mod_key_mapping("key_pre_spy", "f3_probe")
+                    .expect("the F3 probe mapping resolves");
+                assert!(!game.mod_key_mapping_is_down(f3_probe).unwrap());
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::F3),
+                        Key::Named(NamedKey::F3),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 22);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 16);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(f3_probe).unwrap());
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 23);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 17);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_probe).unwrap());
+                game.client.debug_keys.modifier_down = true;
+                game.client.debug_keys.used_debug_key_as_modifier = true;
+                game.client.debug_keys.crash_key_time = 5;
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 24);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 18);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(f3_probe).unwrap());
+                assert!(!game.mod_key_mapping_is_down(remap_probe).unwrap());
+                assert!(game.client.debug_keys.modifier_down);
+                assert!(game.client.debug_keys.used_debug_key_as_modifier);
+                assert_eq!(game.client.debug_keys.crash_key_time, 5);
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::F3),
+                        Key::Named(NamedKey::F3),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 25);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 19);
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.mod_key_mapping_is_down(f3_probe).unwrap());
+                assert!(!game.client.debug_keys.modifier_down);
+                assert!(!game.client.debug_keys.used_debug_key_as_modifier);
+
+                // An ordinary changed-symbol release retires the dispatch the press left: CapsLock pressed as F3, repeated as CapsLock, released as CapsLock, and F3 is gone.
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 26);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 20);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(remap_probe).unwrap());
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        ElementState::Pressed,
+                        true,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 27);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 21);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.client.physical_keys.contains(&KeyCode::CapsLock));
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        Key::Named(NamedKey::CapsLock),
+                        ElementState::Released,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 28);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 22);
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(!game.mod_key_mapping_is_down(remap_probe).unwrap());
+
+                // A synthetic release retires the mapping the real press acquired: the platform's up before focus loss must not leave the native binding down.
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::F3),
+                        Key::Named(NamedKey::F3),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 29);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 23);
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(f3_probe).unwrap());
+                let mut synthetic_up = parts_active(
+                    PhysicalKey::Code(KeyCode::F3),
+                    Key::Named(NamedKey::F3),
+                    Key::Named(NamedKey::F3),
+                    ElementState::Released,
+                    false,
+                    None,
+                );
+                synthetic_up.is_synthetic = true;
+                game.route_window_key(&loop_ctl, synthetic_up, InputOrigin::User, |_| false);
+                assert_eq!(heard.load(Ordering::Relaxed), 29);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 23);
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.mod_key_mapping_is_down(f3_probe).unwrap());
+
+                // Focus loss drains only the keyboard's holds: a socket hold on the same mapping survives it, and the mapping stays down.
+                game.route_window_key(
+                    &loop_ctl,
+                    parts_active(
+                        PhysicalKey::Code(KeyCode::F3),
+                        Key::Named(NamedKey::F3),
+                        Key::Named(NamedKey::F3),
+                        ElementState::Pressed,
+                        false,
+                        None,
+                    ),
+                    InputOrigin::User,
+                    |_| false,
+                );
+                assert_eq!(heard.load(Ordering::Relaxed), 30);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 24);
+                assert!(game.mod_key_mapping_is_down(f3_probe).unwrap());
+                game.client.held_keys.insert(
+                    (
+                        PhysicalKey::Code(KeyCode::CapsLock),
+                        sunrise_client::held::Source::Agent,
+                    ),
+                    crate::game::client_side::HeldKey {
+                        identities: vec![crate::game::client_side::HeldKeyIdentity {
+                            dispatch: KeyCode::F3,
+                            mapping: Some("key.keyboard.f3"),
+                        }],
+                        source: sunrise_client::held::Source::Agent,
+                    },
+                );
+                let _ = game.prepare_window_event(
+                    &loop_ctl,
+                    &winit::event::WindowEvent::Focused(false),
+                    None,
+                );
+                assert!(!game.client.held_keys.contains_key(&(
+                    PhysicalKey::Code(KeyCode::F3),
+                    sunrise_client::held::Source::Keyboard,
+                )));
+                assert!(game.client.held_keys.contains_key(&(
+                    PhysicalKey::Code(KeyCode::CapsLock),
+                    sunrise_client::held::Source::Agent,
+                )));
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(f3_probe).unwrap());
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn replayed_cleanup_release_retires_agent_hold() {
+        use crate::game::input_trace::{InputOrigin, TraceEvent, TraceKind};
+        use crate::game::native_entity_refs::tests::{test_window, with_game_role_client};
+        use crate::prepared_test_root::prepared_root;
+        use mod_api::{ClientHost, Flow, Hooks, InputKeyEvent, KeyPreEvent, ModEntry};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use sunrise_client::keymapping::{MappingContext, ModBinding};
+        use sunrise_core::prepared_test_support::{SERVER_INPUTS, STREAMING_INPUTS};
+        use sunrise_gameplay_common::game::{Screen, execution_role::ExecutionRole};
+        use winit::keyboard::KeyCode;
+
+        // A spy that counts the hooks, so the test can show a cleanup release fires neither `key_pre` nor `input_key`.
+        struct Spy {
+            heard: Arc<AtomicUsize>,
+            input_keys: Arc<AtomicUsize>,
+        }
+        #[mod_api::__subscriptions]
+        impl Hooks for Spy {
+            fn key_pre(&self, _: &mut dyn ClientHost, _: &mut KeyPreEvent<'_>) -> Flow {
+                self.heard.fetch_add(1, Ordering::Relaxed);
+                Flow::Continue
+            }
+            fn input_key(&self, _: &mut dyn ClientHost, _: &mut InputKeyEvent<'_>) {
+                self.input_keys.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        const FRESH: &str = "SUNRISE_KEY_PRE_REPLAY_FRESH_CASE";
+        if sunrise_gameplay_common::game::test_fixtures::run_fresh_cases_with_env(
+            "game::client_side::native_client_input::tests::replayed_cleanup_release_retires_agent_hold",
+            FRESH,
+            &["replay"],
+            1,
+            &[("WGPU_BACKEND", "vulkan")],
+        ) {
+            return;
+        }
+        let _gpu = sunrise_client_render::gfx::lock_test_gpu();
+        let root = prepared_root(&[STREAMING_INPUTS, SERVER_INPUTS, &["gameplay-facts.json"]]);
+        let heard = Arc::new(AtomicUsize::new(0));
+        let input_keys = Arc::new(AtomicUsize::new(0));
+        let mods = vec![ModEntry::new(
+            "key_pre_spy",
+            Box::new(Spy {
+                heard: heard.clone(),
+                input_keys: input_keys.clone(),
+            }),
+        )];
+        mod_platform::testing::with_mods(mods.into(), || {
+            with_game_role_client(root, ExecutionRole::Client, |game| {
+                game.common.options.offscreen = true;
+                let (_event_loop, window) = test_window([854, 480]);
+                game.client.settings.sunrise.api = sunrise_client::graphics::GraphicsApi::Vulkan;
+                let renderer = game.new_renderer(window.clone()).unwrap();
+                game.set_renderer(renderer);
+                game.client.window.0 = Some(window.clone());
+                game.client.focused = true;
+                let loop_ctl = DeferredEventLoop(Cell::new(false));
+                game.set_screen(Screen::Playing);
+                game.observe_screen();
+
+                // A replayed event, as the recording wrote it.
+                let trace_key = |seq: u64,
+                                 key: &str,
+                                 action: &str,
+                                 cleanup: bool,
+                                 raw_key: Option<&str>,
+                                 retired: &[&str]| {
+                    TraceEvent {
+                        seq,
+                        tick: seq,
+                        ms: seq * 10,
+                        origin: InputOrigin::User,
+                        kind: TraceKind::Key {
+                            key: key.to_owned(),
+                            action: action.to_owned(),
+                            cleanup,
+                            raw_key: raw_key.map(str::to_owned),
+                            retired: retired.iter().map(|name| (*name).to_owned()).collect(),
+                        },
+                    }
+                };
+
+                // An accepted replayed W press holds W as the agent's key and moves the player; the cleanup release retires it without delivering the key, and the movement stops.
+                assert!(game.replay_event(
+                    trace_key(1, "key.keyboard.w", "down", false, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyW));
+                assert!(game.mapped_key_down("key.forward"));
+                assert_eq!(heard.load(Ordering::Relaxed), 0);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 1);
+                assert!(game.replay_event(
+                    trace_key(2, "key.keyboard.w", "up", true, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(!game.client.physical_keys.contains(&KeyCode::KeyW));
+                assert!(!game.mapped_key_down("key.forward"));
+                assert_eq!(heard.load(Ordering::Relaxed), 0);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 1);
+
+                // A replayed modifier press sets the simulated modifier bit; the cleanup release resets it.
+                assert!(game.replay_event(
+                    trace_key(3, "key.keyboard.left.shift", "down", false, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::ShiftLeft));
+                assert!(game.client.modifiers.shift_key());
+                assert!(game.replay_event(
+                    trace_key(4, "key.keyboard.left.shift", "up", true, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(!game.client.physical_keys.contains(&KeyCode::ShiftLeft));
+                assert!(!game.client.modifiers.shift_key());
+                assert_eq!(heard.load(Ordering::Relaxed), 0);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 2);
+
+                // A remapped key engages the dispatch name on press and retires that same name on cleanup, never the raw one: A recorded with the raw CapsLock name holds the native mapping bound to the dispatch name, and the cleanup retires it, while the raw name's mapping never goes down.
+                game.client.mod_keys.bind([
+                    ModBinding {
+                        owner: "key_pre_spy",
+                        id: "remap_a",
+                        input: "key.keyboard.a".into(),
+                        modifiers: 0,
+                        context: MappingContext::Universal,
+                    },
+                    ModBinding {
+                        owner: "key_pre_spy",
+                        id: "remap_caps",
+                        input: "key.keyboard.caps.lock".into(),
+                        modifiers: 0,
+                        context: MappingContext::Universal,
+                    },
+                    ModBinding {
+                        owner: "key_pre_spy",
+                        id: "remap_f3",
+                        input: "key.keyboard.f3".into(),
+                        modifiers: 0,
+                        context: MappingContext::Universal,
+                    },
+                ]);
+                let remap_a = game
+                    .mod_key_mapping("key_pre_spy", "remap_a")
+                    .expect("the remap A mapping resolves");
+                let remap_caps = game
+                    .mod_key_mapping("key_pre_spy", "remap_caps")
+                    .expect("the remap CapsLock mapping resolves");
+                let remap_f3 = game
+                    .mod_key_mapping("key_pre_spy", "remap_f3")
+                    .expect("the remap F3 mapping resolves");
+                assert!(game.replay_event(
+                    trace_key(5, "key.keyboard.a", "down", false, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::KeyA));
+                assert!(game.mod_key_mapping_is_down(remap_a).unwrap());
+                assert!(!game.mod_key_mapping_is_down(remap_caps).unwrap());
+                assert!(game.replay_event(
+                    trace_key(
+                        6,
+                        "key.keyboard.a",
+                        "up",
+                        true,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(!game.client.physical_keys.contains(&KeyCode::KeyA));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(!game.mod_key_mapping_is_down(remap_a).unwrap());
+                assert!(!game.mod_key_mapping_is_down(remap_caps).unwrap());
+                assert_eq!(heard.load(Ordering::Relaxed), 0);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 3);
+
+                // A key whose active symbol changed between press and release retires the press's dispatch identity on replay: F3 pressed, then a cleanup release recorded with the raw CapsLock name, still retires F3 and never holds CapsLock.
+                assert!(game.replay_event(
+                    trace_key(7, "key.keyboard.f3", "down", false, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert!(game.replay_event(
+                    trace_key(
+                        8,
+                        "key.keyboard.f3",
+                        "up",
+                        true,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(!game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(heard.load(Ordering::Relaxed), 0);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 4);
+
+                // A hold that owns two dispatch identities retires both on replay: CapsLock pressed as F3, repeated as CapsLock, and a cleanup release carrying the second dispatch in `retired` retires F3 and CapsLock and both mappings. The trace carries the raw key on both events, so the replay takes one hold for the raw key, not one per dispatch.
+                assert!(game.replay_event(
+                    trace_key(
+                        9,
+                        "key.keyboard.f3",
+                        "down",
+                        false,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert!(game.replay_event(
+                    trace_key(
+                        10,
+                        "key.keyboard.caps.lock",
+                        "repeat",
+                        false,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert!(game.mod_key_mapping_is_down(remap_caps).unwrap());
+                assert!(game.replay_event(
+                    trace_key(
+                        11,
+                        "key.keyboard.f3",
+                        "up",
+                        true,
+                        Some("key.keyboard.caps.lock"),
+                        &["key.keyboard.caps.lock"],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(!game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert!(!game.mod_key_mapping_is_down(remap_caps).unwrap());
+                assert_eq!(heard.load(Ordering::Relaxed), 0);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 6);
+
+                // Two raw keys resolving to F3 share the dispatch in replay too: a cleanup release of one leaves the other's F3 state alone until the last owner releases.
+                assert!(game.replay_event(
+                    trace_key(12, "key.keyboard.f3", "down", false, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 7);
+                assert!(game.replay_event(
+                    trace_key(
+                        13,
+                        "key.keyboard.f3",
+                        "down",
+                        false,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 8);
+                assert!(game.replay_event(
+                    trace_key(
+                        14,
+                        "key.keyboard.f3",
+                        "up",
+                        true,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 8);
+                assert!(game.replay_event(
+                    trace_key(15, "key.keyboard.f3", "up", true, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 8);
+
+                // An ordinary changed-symbol release retires the dispatch the press left in replay: CapsLock pressed as F3, repeated as CapsLock, released as CapsLock, and F3 is gone.
+                assert!(game.replay_event(
+                    trace_key(
+                        16,
+                        "key.keyboard.f3",
+                        "down",
+                        false,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 9);
+                assert!(game.replay_event(
+                    trace_key(
+                        17,
+                        "key.keyboard.caps.lock",
+                        "repeat",
+                        false,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert!(game.mod_key_mapping_is_down(remap_caps).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 10);
+                assert!(game.replay_event(
+                    trace_key(
+                        18,
+                        "key.keyboard.caps.lock",
+                        "up",
+                        false,
+                        Some("key.keyboard.caps.lock"),
+                        &[],
+                    ),
+                    &loop_ctl
+                ));
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.client.physical_keys.contains(&KeyCode::CapsLock));
+                assert!(!game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert!(!game.mod_key_mapping_is_down(remap_caps).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 11);
+
+                // Stopping a replay with a native mapping held retires it: a replayed down, then the reset, and the mapping is up.
+                assert!(game.replay_event(
+                    trace_key(19, "key.keyboard.f3", "down", false, None, &[]),
+                    &loop_ctl
+                ));
+                assert!(game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(input_keys.load(Ordering::Relaxed), 12);
+                game.release_replay_inputs();
+                assert!(!game.client.physical_keys.contains(&KeyCode::F3));
+                assert!(!game.mod_key_mapping_is_down(remap_f3).unwrap());
+                assert_eq!(heard.load(Ordering::Relaxed), 0);
+                assert_eq!(input_keys.load(Ordering::Relaxed), 12);
+            });
+        });
+    }
 }

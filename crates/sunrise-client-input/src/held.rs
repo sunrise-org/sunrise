@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use winit::keyboard::KeyCode;
 
 /// Where a press came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Source {
     /// The keyboard and mouse.
     Keyboard,

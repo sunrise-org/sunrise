@@ -1203,6 +1203,22 @@ pub(in crate::game) enum ParentScreen {
 }
 
 #[cfg(feature = "client")]
+/// One dispatch identity a held raw key acquired: the remapped code the press or repeat dispatched under, and the native mod mapping name that edge registered (`None` when it registered none, e.g. a synthetic key). Live presses register under the raw name; a replay registers under the dispatch name.
+#[derive(Clone, Debug)]
+pub(in crate::game::client_side) struct HeldKeyIdentity {
+    pub dispatch: KeyCode,
+    pub mapping: Option<&'static str>,
+}
+
+#[cfg(feature = "client")]
+/// The exact hold one raw key owns across press and repeat: every dispatch identity it acquired, and the source that pressed it. A vetoed release retires all of these; an ordinary release, focus loss or replay reset drops the hold. The table is keyed by the raw key and its source, so the keyboard and the control socket can hold the same physical key at once and each retires only its own hold: shared dispatch and mapping state retires only when the last owning hold releases.
+#[derive(Clone, Debug)]
+pub(in crate::game::client_side) struct HeldKey {
+    pub identities: Vec<HeldKeyIdentity>,
+    pub source: sunrise_client::held::Source,
+}
+
+#[cfg(feature = "client")]
 pub struct ClientState {
     /// Single player's server while it loads its world (`Minecraft.doWorldLoad`).
     pub integrated_starting: Option<integrated_client::Starting>,
@@ -1327,6 +1343,9 @@ pub struct ClientState {
     pub keys: sunrise_client::held::HeldKeys,
     // Physical input is separate from remapped and toggled movement keys.
     pub physical_keys: HashSet<KeyCode>,
+    /// The exact identities each held raw key was accepted under: a vetoed release retires the press's identities, not the release edge's remap, when the active symbol changed between press and release. One raw key can own several dispatch codes (its press and a later repeat can remap differently) and the native-mapping name those edges registered. Keyed by the raw key and the source that pressed it, so the keyboard and the control socket (and its replays) each own their holds: every release, veto and reset retires through this table, and shared dispatch and mapping state retires only when the last owning hold releases.
+    pub(in crate::game::client_side) held_keys:
+        HashMap<(PhysicalKey, sunrise_client::held::Source), HeldKey>,
     /// Keys whose first press a mod cancelled (`key_mapping_pre`): their repeats are never held.
     pub rejected_keys: HashSet<KeyCode>,
     pub physical_buttons: HashSet<MouseButton>,
@@ -2086,6 +2105,7 @@ impl ClientState {
             clicks: Default::default(),
             keys: Default::default(),
             physical_keys: HashSet::new(),
+            held_keys: HashMap::new(),
             rejected_keys: HashSet::new(),
             physical_buttons: HashSet::new(),
             drag_button: None,

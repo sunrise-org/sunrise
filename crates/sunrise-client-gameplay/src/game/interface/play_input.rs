@@ -130,7 +130,7 @@ impl crate::game::ClientGame<'_> {
         self.mapped_key_event_from(key, pressed, repeat, Source::Keyboard)
     }
     /// Apply a physical key edge from `source` to every mapping bound to it, once per binding
-    /// (`KeyboardHandler.keyPress` -> `KeyMapping.set` / `KeyMapping.click`).
+    /// (`KeyboardHandler.keyPress` -> `KeyMapping.set` / `KeyMapping.click`). A release retires shared state only when no other hold owns the dispatch: the vanilla mapping is not source-tracked, so any other hold blocks it, while the device keys are source-tracked, so only a hold from the same source blocks those. A press always acquires.
     pub(in crate::game::client_side) fn mapped_key_event_from(
         &mut self,
         key: KeyCode,
@@ -143,7 +143,11 @@ impl crate::game::ClientGame<'_> {
             (_, false) => KeyAction::Press,
             (_, true) => KeyAction::Repeat,
         };
-        if let Some(name) = sunrise_client::keybinds::key_name(key) {
+        let shared = !pressed && self.dispatch_owned_by_other_hold(key);
+        let shared_source = !pressed && self.dispatch_owned_by_other_hold_with_source(key, source);
+        if let Some(name) = sunrise_client::keybinds::key_name(key)
+            && !shared
+        {
             let screen_open = self.mod_mappings_screen_open();
             self.client.vanilla_mappings.key_event(
                 &self.client.settings.keys,
@@ -163,6 +167,9 @@ impl crate::game::ClientGame<'_> {
             {
                 self.client.drop_stack_queued = true;
             }
+        }
+        if shared_source {
+            return Ok(());
         }
         for mapped in self.client.settings.keys.translate_all(key) {
             match mapped {
@@ -277,10 +284,15 @@ impl crate::game::ClientGame<'_> {
                 self.client.title.0.is_some(),
                 self.screen_over_playing(),
             );
-            self.client
-                .vanilla_mappings
-                .toggle_state_mut(slot)
-                .key(action, screen_open, option);
+            // The toggle latch is shared, not source-tracked: a release retires it only when no other hold owns the dispatch (`raw`).
+            let dispatch_held_elsewhere = !pressed && self.dispatch_owned_by_other_hold(raw);
+            if !dispatch_held_elsewhere {
+                self.client.vanilla_mappings.toggle_state_mut(slot).key(
+                    action,
+                    screen_open,
+                    option,
+                );
+            }
             if !pressed {
                 return Ok(());
             }
