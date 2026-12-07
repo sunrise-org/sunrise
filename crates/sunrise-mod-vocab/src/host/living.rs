@@ -661,6 +661,10 @@ pub trait LivingBackendMut {
     /// trident has no release of its own, as in vanilla.
     fn living_release_using_item(&mut self, living: LivingRef) -> bool;
     /// Side: server.
+    /// Ends active item use without release (`LivingEntity.stopUsingItem`), clearing state before `on_stop_using` and syncing living flags; returns `false` when unused or unavailable.
+    #[decline_unavailable]
+    fn living_stop_using_item(&mut self, living: LivingRef) -> bool;
+    /// Side: server.
     /// Sets the style of the entity's locator bar waypoint
     /// (`Waypoint.Icon.style`, a `waypoint_style` asset id such as
     /// `minecraft:default`), as `/waypoint modify <entity> style` does: the
