@@ -131,7 +131,7 @@ cargo = [
   { package = "sunrise-client", target = "lib", filter = "cut_layout::game::server_side::trial_spawner_ominous_tests::" },
 ]
 harnesses = [
-  "mob_*", "allay_*", "animal_love_cause", "armadillo_save_reload", "baby_pig_attachment", "breeze_hook",
+  "mob_*", "frog_swim", "allay_*", "animal_love_cause", "armadillo_save_reload", "baby_pig_attachment", "breeze_hook",
   "camel_*", "chicken_egg", "conversion_*", "dragon_*", "server_dragon", "forced_end", "elder_curse", "equine_temper",
   "finalize_spawn", "natural_spawn", "spawn_*", "spawner", "trial_spawner", "glow_squid_noai", "sulfur_cube_fuse", "noai_breather_air", "goat_voices",
   "golem_defense_guest", "happy_ghast_leash", "hoglin_repeat_attack", "piglin_anger_memory", "pufferfish_*",
