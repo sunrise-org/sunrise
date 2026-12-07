@@ -452,6 +452,98 @@ fn request(root: &Path) -> WorldRequest {
     request
 }
 
+/// A load reads its listeners and functions from its one merged view (#7105), as
+/// `ReloadableServerResources` does from one `ResourceManager`: a pack's filter hides the files
+/// below it, a mod's contributed files are in the view, and the mods are asked once per load.
+#[test]
+#[ignore = "daily"]
+fn listeners_and_functions_read_the_loads_one_filtered_view() {
+    use mod_api::{DataPackFilesEvent, ServerHost};
+    #[derive(Clone, Default)]
+    struct View {
+        seen: Arc<Mutex<Vec<String>>>,
+        asked: Arc<AtomicUsize>,
+    }
+    impl ServerReloadListener for View {
+        fn prepare(
+            &self,
+            context: &ServerReloadContext,
+        ) -> Result<Box<dyn FnOnce() + Send + 'static>, ReloadResourceError> {
+            *self.seen.lock().unwrap() = context.list().map(Identifier::to_string).collect();
+            Ok(Box::new(|| {}))
+        }
+    }
+    #[mod_api::__subscriptions]
+    impl Hooks for View {
+        fn add_server_reload_listeners(
+            &self,
+            _: &dyn mod_api::ReloadContext,
+            event: &mut AddServerReloadListenersEvent<'_>,
+        ) {
+            event
+                .listeners
+                .add_listener(
+                    Identifier::parse("reload_view:listener").unwrap(),
+                    FileToIdConverter::json("machines").unwrap(),
+                    Arc::new(self.clone()),
+                )
+                .unwrap();
+        }
+        fn data_pack_files(&self, _: &mut dyn ServerHost, event: &mut DataPackFilesEvent<'_>) {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            for name in ["contributed", "hidden_contributed"] {
+                event
+                    .files
+                    .push((format!("machines/reload_view:{name}"), b"1".to_vec()));
+            }
+        }
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let low = root.join("datapacks/low");
+    write(
+        &low.join("pack.mcmeta"),
+        r#"{"pack":{"description":"low"}}"#,
+    );
+    write(
+        &root.join("datapacks/high/pack.mcmeta"),
+        r#"{"pack":{"description":"high"},"filter":{"block":[
+            {"namespace":"^reload_view$","path":"^(machines|function)/hidden.*$"}]}}"#,
+    );
+    for name in ["shown", "hidden"] {
+        let data = low.join("data/reload_view");
+        write(&data.join(format!("machines/{name}.json")), "1");
+        write(&data.join(format!("function/{name}.mcfunction")), "say x");
+    }
+    write(
+        &root.join("datapacks.json"),
+        r#"{"enabled":["file/low","file/high"],"disabled":[]}"#,
+    );
+    let view = View::default();
+    mod_platform::testing::with_mods(
+        vec![ModEntry::new("reload_view", Box::new(view.clone()))].into(),
+        || {
+            with_game(|game| {
+                game.load_world(request(root)).unwrap();
+                for load in ["world open", "/reload"] {
+                    if load == "/reload" {
+                        assert!(game.run_command("reload"));
+                    }
+                    assert_eq!(view.asked.swap(0, Ordering::SeqCst), 1, "{load}");
+                    assert_eq!(
+                        std::mem::take(&mut *view.seen.lock().unwrap()),
+                        ["reload_view:contributed", "reload_view:shown"],
+                        "{load}"
+                    );
+                    let functions = &game.server.fns.0.store.functions;
+                    assert!(functions.contains_key("reload_view:shown"), "{load}");
+                    assert!(!functions.contains_key("reload_view:hidden"), "{load}");
+                }
+            });
+        },
+    );
+}
+
 #[test]
 #[ignore = "daily"]
 fn dedicated_world_open_publishes_crafting_item_tags() {

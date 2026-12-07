@@ -11,7 +11,7 @@ use mod_api::{
     HookId,
 };
 use sunrise_client::settings::Settings;
-use sunrise_gameplay_common::game::packs_common::reload_files;
+use sunrise_gameplay_common::game::packs_common::asset_reload_files;
 use sunrise_level::datapack::DataPack;
 pub(in crate::game) use texture_atlases::{
     collect_emissive_sprites, collect_texture_atlases, stage_texture_atlases,
@@ -185,12 +185,7 @@ pub fn stage_client_reload<V, E: From<ReloadStageError>>(
             Ok(())
         },
         |id, converter| {
-            <ClientReloadContext as ReloadContextNew>::new(reload_files(
-                "assets",
-                &[&pack],
-                id,
-                converter,
-            ))
+            <ClientReloadContext as ReloadContextNew>::new(asset_reload_files(&pack, id, converter))
         },
         ClientReloadListener::prepare,
     )?;
