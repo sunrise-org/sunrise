@@ -699,8 +699,25 @@ impl crate::game::ServerGame<'_> {
                     .collect(),
             );
         } else {
-            self.lan_place_back(lp, gi, carried.into_iter().collect());
-            self.merchant_drops(lp, conn, [a, b].into_iter().flatten().collect());
+            let carried: Vec<_> = carried.into_iter().collect();
+            let payments: Vec<_> = [a, b].into_iter().flatten().collect();
+            if !carried.is_empty() {
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.lan_place_back(lp, gi, carried);
+                }));
+                if let Err(payload) = res {
+                    if !payments.is_empty()
+                        && let Some(host) = self.server.lan.as_mut()
+                    {
+                        host.hub
+                            .requeue_closed_processing_inputs(conn, payments, true);
+                    }
+                    std::panic::resume_unwind(payload);
+                }
+            }
+            if !payments.is_empty() {
+                self.merchant_drops(lp, conn, payments);
+            }
         }
         true
     }

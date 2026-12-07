@@ -218,7 +218,16 @@ impl crate::game::ServerGame<'_> {
         let result = self.run_server_lifecycle(false, |game| {
             game.run_integrated_inner(launch, flags, tasks, ready, opening)
         });
-        self.with_turn(|g, lp| g.finish_server_capture(lp));
+        if self.server.profile.server.is_some()
+            && let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.with_turn(|g, lp| g.finish_server_capture(lp));
+            }))
+        {
+            log::error!(
+                "Sunrise: the server capture could not be closed after shutdown: {}",
+                super::dedicated::panic_message(payload.as_ref())
+            );
+        }
         result
     }
 
@@ -1096,7 +1105,28 @@ fn serve_inner(
         }
     };
     server.server.ticket_activation = ticket_activation;
-    let result = server.run_integrated(launch, flags.clone(), tasks, ready, opening);
+    run_integrated_with_retained_handoff(&mut server, &flags, ready, |server| {
+        server.run_integrated(launch, flags.clone(), tasks, ready, opening)
+    })
+}
+
+pub(in crate::game) fn run_integrated_with_retained_handoff<'a>(
+    server: &mut crate::game::ServerGame<'a>,
+    flags: &Flags,
+    ready: &Sender<Ready>,
+    run: impl FnOnce(&mut crate::game::ServerGame<'a>) -> Result<()>,
+) -> Result<()> {
+    let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(server))) {
+        Ok(result) => result,
+        Err(payload) => {
+            let message = super::dedicated::panic_message(payload.as_ref());
+            log::error!("Sunrise: integrated server panicked: {message}");
+            if server.has_retained_shutdown() {
+                server.server.session.0.set_retained_shutdown(true);
+            }
+            Err(format!("the integrated server panicked: {message}").into())
+        }
+    };
     if server.has_retained_shutdown() {
         let message = result
             .as_ref()
@@ -1109,14 +1139,14 @@ fn serve_inner(
         if let Ok(mut failure) = flags.failure.lock() {
             failure.get_or_insert_with(|| message.clone());
         }
-        let _ = ready.send(Err(message));
         let (tx, rx) = std::sync::mpsc::channel();
         let id = park_retained_integrated_server(tx);
         flags.retained_id.store(id, Ordering::Release);
         flags.retained_shutdown.store(true, Ordering::Release);
         flags.notify_ended();
+        let _ = ready.send(Err(message));
         while let Ok(reply) = rx.recv() {
-            let status = drive_retained_shutdown_pass(&mut server);
+            let status = drive_retained_shutdown_pass(server);
             let completed = matches!(status, RetainedShutdownReply::Completed);
             let _ = reply.send(status);
             if completed {

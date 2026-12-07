@@ -1110,7 +1110,11 @@ impl ServerGame<'_> {
             if let Some(gi) = host.hub.guests.connection_index(conn)
                 && let Some(carried) = self.close_guest_menu_cursor(lp, gi, lectern.window)
             {
-                self.lan_place_back(lp, gi, vec![carried]);
+                if removal.drops_items() {
+                    self.drop_guest_items_retained(lp, conn, vec![carried]);
+                } else {
+                    self.lan_place_back(lp, gi, vec![carried]);
+                }
             }
             if window.is_some() {
                 return true;
@@ -1131,11 +1135,30 @@ impl ServerGame<'_> {
         let carried = self.close_guest_menu_cursor(lp, gi, gs.window);
         let inputs = station_inputs(&gs);
         if removal.drops_items() {
-            self.drop_guest_items(lp, gi, inputs);
+            let stacks: Vec<_> = carried.into_iter().chain(inputs).collect();
+            if !stacks.is_empty() {
+                self.drop_guest_items_retained(lp, conn, stacks);
+            }
         } else if gs.kind == StationKind::Beacon {
             // BeaconMenu.removed drops the payment (player.drop).
-            self.lan_place_back(lp, gi, carried.into_iter().collect());
-            self.drop_guest_items(lp, gi, inputs);
+            let carried: Vec<_> = carried.into_iter().collect();
+            if !carried.is_empty() {
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.lan_place_back(lp, gi, carried);
+                }));
+                if let Err(payload) = res {
+                    if !inputs.is_empty()
+                        && let Some(host) = self.server.lan.as_mut()
+                    {
+                        host.hub
+                            .requeue_closed_processing_inputs(conn, inputs, true);
+                    }
+                    std::panic::resume_unwind(payload);
+                }
+            }
+            if !inputs.is_empty() {
+                self.drop_guest_items_retained(lp, conn, inputs);
+            }
         } else {
             self.lan_place_back(lp, gi, carried.into_iter().chain(inputs).collect());
         }

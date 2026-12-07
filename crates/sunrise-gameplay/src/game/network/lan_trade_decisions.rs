@@ -184,17 +184,13 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         stacks: Vec<sunrise_items::items::ItemStack>,
     ) {
+        if stacks.is_empty() {
+            return;
+        }
         if self.merchant_take_active() {
-            if !stacks.is_empty() {
-                self.after_commit(lp, After::Trade(Box::new(Effect::Drops(conn, stacks))));
-            }
-        } else if let Some(gi) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|h| h.hub.guests.iter().position(|g| g.conn == conn))
-        {
-            self.drop_guest_items(lp, gi, stacks);
+            self.after_commit(lp, After::Trade(Box::new(Effect::Drops(conn, stacks))));
+        } else {
+            self.drop_guest_items_retained(lp, conn, stacks);
         }
     }
 

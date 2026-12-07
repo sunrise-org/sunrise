@@ -2688,8 +2688,9 @@ use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
-/// What stays the fake's own while a scoped action runs on its temporary record: the ender chest, its presence, ride, death, carry, known movement, experience, score, advancements, data, permission, sleep and respawn fields.
+/// What stays the fake's own while a scoped action runs on its temporary record: its body state, ender chest, presence, ride, death, carry, known movement, experience, score, advancements, data, permission, sleep and respawn fields.
 fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
+    std::mem::swap(&mut a.common.player, &mut b.common.player);
     std::mem::swap(&mut a.server.permission, &mut b.server.permission);
     std::mem::swap(&mut a.common.sleeping, &mut b.common.sleeping);
     std::mem::swap(&mut a.common.sleep_timer, &mut b.common.sleep_timer);
@@ -2785,6 +2786,47 @@ pub(in crate::game) mod fake_action_tests {
         assert_eq!(b.server.adv_marks.fall, Some([2.0; 3]));
         assert_eq!(a.server.potion_enchant_modifiers.len(), 1);
         assert!(b.server.potion_enchant_modifiers.is_empty());
+    }
+
+    /// `swap_kept` moves `common.player` with the live slot so scoped actions keep the fake's body state, tags and collision exclusions.
+    #[test]
+    fn swap_kept_preserves_body_state_tags_and_collision_exclusions() {
+        use crate::game::server_side::PlayerRecord;
+        use sunrise_core::nbt::JavaString;
+        let mut fake = PlayerRecord::for_guest();
+        assert!(
+            fake.body_parts()
+                .body
+                .tags_mut()
+                .add(JavaString::from("kept_tag"))
+        );
+        fake.body_parts()
+            .body
+            .collision_exclusions_mut()
+            .set(&[[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]])
+            .unwrap();
+        let expected_boxes = fake
+            .body_view()
+            .body
+            .collision_exclusions()
+            .boxes()
+            .to_vec();
+        let mut play = std::mem::take(&mut fake);
+        super::swap_kept(&mut play, &mut fake);
+        assert!(fake.body_view().body.tags().contains("kept_tag"));
+        assert_eq!(
+            fake.body_view().body.collision_exclusions().boxes(),
+            expected_boxes.as_slice()
+        );
+        assert!(play.body_view().body.tags().is_empty());
+        assert!(play.body_view().body.collision_exclusions().is_empty());
+        super::swap_kept(&mut play, &mut fake);
+        fake = play;
+        assert!(fake.body_view().body.tags().contains("kept_tag"));
+        assert_eq!(
+            fake.body_view().body.collision_exclusions().boxes(),
+            expected_boxes.as_slice()
+        );
     }
 
     /// `attack_entity` runs at `Player.attack`'s start, before the blow and the
@@ -3058,6 +3100,167 @@ pub(in crate::game) mod fake_action_tests {
                     health(game, lp, 5001),
                     after_hit(7.0 * (0.2 + charge * charge * 0.8))
                 );
+            })
+        });
+    }
+
+    /// Repeated `perform_scoped` calls issue strictly advancing guards from the fake's persistent `BodyState` and restore its original guard, tags and collision exclusions after normal exit and unwind.
+    #[test]
+    #[ignore = "daily"]
+    fn scoped_fake_action_advances_body_guard_and_preserves_persistent_body_state() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use crate::game::server_side::players::turn_body_parts;
+        use crate::game::server_side::server_lifecycle::interrupted_turn_tests::{Cut, ProbeScope};
+        use mod_api::PlayerActionSetup;
+        use std::sync::{Arc, Mutex};
+        use sunrise_core::nbt::JavaString;
+        use sunrise_sim::lan::{BodyRef, HealthApply, player_record::BodyGuard};
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let (player, conn, _) = fake(game, lp, None, 0);
+                let key = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(conn)
+                    .unwrap()
+                    .player;
+                let exclusion = [0.0, 64.0, 0.0, 2.0, 66.0, 2.0];
+                {
+                    let mut body = game
+                        .server
+                        .players
+                        .get_mut(key)
+                        .expect("fake record at rest")
+                        .body_parts()
+                        .body;
+                    body.settle(HealthApply::Always);
+                    assert!(body.tags_mut().add(JavaString::from("persistent_a")));
+                    assert!(body.tags_mut().add(JavaString::from("persistent_b")));
+                    body.collision_exclusions_mut().set(&[exclusion]).unwrap();
+                }
+                game.as_player(lp, conn, |_, lp| lp.pl.attack_ticks = 3)
+                    .unwrap();
+                let orig_guard = game
+                    .server
+                    .players
+                    .get(key)
+                    .unwrap()
+                    .body_view()
+                    .body
+                    .current_guard()
+                    .expect("settled fake has a persistent body guard");
+                assert_eq!(orig_guard, BodyGuard::FIRST);
+                let orig_tags: Vec<Vec<u16>> = game
+                    .server
+                    .players
+                    .get(key)
+                    .unwrap()
+                    .body_view()
+                    .body
+                    .tags()
+                    .iter_utf16()
+                    .map(<[u16]>::to_vec)
+                    .collect();
+                assert_eq!(orig_tags.len(), 2);
+                let orig_boxes = game
+                    .server
+                    .players
+                    .get(key)
+                    .unwrap()
+                    .body_view()
+                    .body
+                    .collision_exclusions()
+                    .boxes()
+                    .to_vec();
+                assert_eq!(orig_boxes.len(), 1);
+                let targets = [
+                    zombie(game, lp, 5000, [2.0, 64.0, 0.5]),
+                    zombie(game, lp, 5001, [-1.5, 64.0, 0.5]),
+                    zombie(game, lp, 5002, [0.5, 64.0, 2.0]),
+                    zombie(game, lp, 5003, [0.5, 64.0, -1.5]),
+                ];
+                let make_setup = || {
+                    PlayerActionSetup::new(
+                        None,
+                        [0.5, 64.0 + f64::from(1.62_f32), 0.5],
+                        0.0,
+                        0.0,
+                        false,
+                    )
+                };
+                let seen_guards = Arc::new(Mutex::new(Vec::new()));
+                let seen_boxes = Arc::new(Mutex::new(Vec::new()));
+                let seen_tags_empty = Arc::new(Mutex::new(Vec::new()));
+                let probes = ProbeScope::new();
+                for (index, target) in targets.into_iter().enumerate() {
+                    let guards = seen_guards.clone();
+                    let boxes = seen_boxes.clone();
+                    let tags_empty = seen_tags_empty.clone();
+                    let should_panic = index == 2;
+                    probes.arm(Cut::Entry, move |game, lp| {
+                        assert_eq!(game.server.players.actor(), Some(key));
+                        let view = BodyRef::new(&lp.common.pl.player);
+                        guards.lock().unwrap().push(
+                            view.current_guard()
+                                .expect("scoped temporary body has a live guard"),
+                        );
+                        boxes
+                            .lock()
+                            .unwrap()
+                            .push(view.collision_exclusions().boxes().to_vec());
+                        tags_empty.lock().unwrap().push(view.tags().is_empty());
+                        let mut body = turn_body_parts(&mut lp.common.pl, &mut lp.pl).body;
+                        assert!(body.tags_mut().add(JavaString::from("scoped_temp_only")));
+                        if should_panic {
+                            panic!("scoped action unwind");
+                        }
+                    });
+                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        player.perform_action_scoped(
+                            &mut game.at(lp),
+                            PlayerAction::Attack { target },
+                            make_setup(),
+                        )
+                    }));
+                    if should_panic {
+                        assert!(outcome.is_err(), "panic inside scoped action unwinds");
+                    } else {
+                        assert_eq!(outcome.unwrap().unwrap().outcome, ActionOutcome::Consumed);
+                    }
+                    let rest = game.server.players.get(key).unwrap().body_view().body;
+                    assert_eq!(rest.current_guard(), Some(orig_guard));
+                    let rest_tags: Vec<Vec<u16>> =
+                        rest.tags().iter_utf16().map(<[u16]>::to_vec).collect();
+                    assert_eq!(rest_tags, orig_tags);
+                    assert!(rest.tags().contains("persistent_a"));
+                    assert!(rest.tags().contains("persistent_b"));
+                    assert!(!rest.tags().contains("scoped_temp_only"));
+                    assert_eq!(rest.collision_exclusions().boxes(), orig_boxes.as_slice());
+                    assert_eq!(
+                        game.as_player(lp, conn, |_, lp| lp.pl.attack_ticks)
+                            .unwrap(),
+                        3
+                    );
+                }
+                let guards = seen_guards.lock().unwrap().clone();
+                assert_eq!(guards.len(), 4);
+                assert!(guards.iter().all(|&guard| guard != BodyGuard::FIRST));
+                assert!(guards.iter().all(|&guard| guard != orig_guard));
+                assert!(orig_guard < guards[0]);
+                for pair in guards.windows(2) {
+                    assert!(
+                        pair[0] < pair[1],
+                        "guards must advance strictly: {guards:?}"
+                    );
+                }
+                let boxes = seen_boxes.lock().unwrap();
+                assert_eq!(boxes.len(), 4);
+                assert!(boxes.iter().all(|seen| seen == &orig_boxes));
+                let tags_empty = seen_tags_empty.lock().unwrap();
+                assert_eq!(tags_empty.as_slice(), [true; 4]);
             })
         });
     }

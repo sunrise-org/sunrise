@@ -2151,6 +2151,183 @@ fn resume_shutdown_panic_retains_server_and_continuation_until_recovery() {
     });
 }
 
+#[test]
+fn initial_shutdown_turn_rest_fault_retains_server_until_recovery() {
+    use sunrise_gameplay_common::game::integrated_link::RetainedShutdownReply;
+
+    with_guests(|game| {
+        let root = tempfile::tempdir().unwrap();
+        let pin = game.with_turn(|game, lp| {
+            game.server
+                .session
+                .0
+                .set_lock(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
+            game.server.world_adopted = true;
+            let id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Overworld);
+            game.server.levels.0.pin(lp, id).unwrap()
+        });
+
+        let err = game
+            .run_server_lifecycle(false, |game| {
+                game.server.console_lease_depth = 1;
+                Ok(super::ServerRunOutcome::Orderly)
+            })
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("the server shutdown panicked")
+                && err.to_string().contains("console body is still leased"),
+            "unexpected shutdown error: {err}"
+        );
+        assert!(game.has_retained_shutdown());
+        assert!(game.server.session.0.has_retained_shutdown());
+        assert!(game.server.session.0.locked());
+        assert!(game.server.session.0.release().is_err());
+        assert!(sunrise_sim::save::SessionLock::acquire(root.path()).is_err());
+
+        let faulted = crate::game::server_side::integrated::drive_retained_shutdown_pass(game);
+        assert!(matches!(faulted, RetainedShutdownReply::Failed(_)));
+        assert!(game.has_retained_shutdown());
+        assert!(game.server.session.0.has_retained_shutdown());
+        assert!(game.server.session.0.locked());
+
+        game.server.console_lease_depth = 0;
+
+        let still_held = crate::game::server_side::integrated::drive_retained_shutdown_pass(game);
+        assert_eq!(still_held, RetainedShutdownReply::Retained);
+        assert!(game.has_retained_shutdown());
+        assert!(game.server.session.0.has_retained_shutdown());
+        assert!(game.server.session.0.locked());
+
+        drop(pin);
+
+        let completed = crate::game::server_side::integrated::drive_retained_shutdown_pass(game);
+        assert_eq!(completed, RetainedShutdownReply::Completed);
+        assert!(!game.has_retained_shutdown());
+        assert!(!game.server.session.0.has_retained_shutdown());
+        assert!(!game.server.session.0.locked());
+        assert!(sunrise_sim::save::SessionLock::acquire(root.path()).is_ok());
+    });
+}
+
+#[test]
+fn initial_shutdown_turn_entry_refusal_retains_server_until_recovery() {
+    use sunrise_gameplay_common::game::integrated_link::RetainedShutdownReply;
+
+    with_guests(|game| {
+        let root = tempfile::tempdir().unwrap();
+        let err = game.with_turn(|game, lp| {
+            game.server
+                .session
+                .0
+                .set_lock(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
+            game.server.world_adopted = true;
+            let _ = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Overworld);
+            game.run_server_lifecycle(false, |_| Ok(super::ServerRunOutcome::Orderly))
+                .unwrap_err()
+        });
+        assert!(
+            err.to_string().contains("already inside a turn"),
+            "unexpected shutdown error: {err}"
+        );
+        assert!(game.has_retained_shutdown());
+        assert!(game.server.session.0.has_retained_shutdown());
+        assert!(game.server.session.0.locked());
+        assert!(game.server.session.0.release().is_err());
+        assert!(sunrise_sim::save::SessionLock::acquire(root.path()).is_err());
+
+        let completed = crate::game::server_side::integrated::drive_retained_shutdown_pass(game);
+        assert_eq!(completed, RetainedShutdownReply::Completed);
+        assert!(!game.has_retained_shutdown());
+        assert!(!game.server.session.0.has_retained_shutdown());
+        assert!(!game.server.session.0.locked());
+        assert!(sunrise_sim::save::SessionLock::acquire(root.path()).is_ok());
+    });
+}
+
+#[test]
+fn integrated_handoff_catches_unwind_and_recovers_retained_shutdown() {
+    use std::sync::{Arc, atomic::Ordering, mpsc::channel};
+    use std::time::Duration;
+    use sunrise_gameplay_common::game::integrated_link::{
+        Flags, RetainedShutdownReply, has_retained_integrated_server,
+        resume_retained_integrated_server,
+    };
+
+    with_guests(|game| {
+        let root = tempfile::tempdir().unwrap();
+        let root_path = root.path().to_path_buf();
+        let flags = Arc::new(Flags::default());
+        let driver_flags = flags.clone();
+        let (ready_tx, ready_rx) = channel();
+
+        let driver = std::thread::spawn(move || {
+            let ready_err: String = match ready_rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(Err(msg)) => msg,
+                Ok(Ok(_)) => panic!("retained handoff must not report ready"),
+                Err(error) => panic!("handoff did not notify ready: {error}"),
+            };
+            let finished = driver_flags.finished.load(Ordering::Acquire);
+            let retained = driver_flags.retained_shutdown.load(Ordering::Acquire);
+            let id = driver_flags.retained_id.load(Ordering::Acquire);
+            let registered_before = has_retained_integrated_server(id);
+            let failure_msg = driver_flags.failure.lock().unwrap().clone();
+            let lock_held_before = sunrise_sim::save::SessionLock::acquire(&root_path).is_err();
+            let reply = resume_retained_integrated_server(id);
+            let registered_after = has_retained_integrated_server(id);
+
+            assert!(
+                ready_err.contains("post-lifecycle unwind"),
+                "unexpected ready error: {ready_err}"
+            );
+            assert!(finished);
+            assert!(retained);
+            assert_ne!(id, 0);
+            assert!(registered_before);
+            assert!(
+                failure_msg
+                    .as_deref()
+                    .is_some_and(|msg| msg.contains("post-lifecycle unwind")),
+                "unexpected flags.failure: {failure_msg:?}"
+            );
+            assert!(lock_held_before);
+            assert_eq!(reply, Some(RetainedShutdownReply::Completed));
+            assert!(!registered_after);
+        });
+
+        let err = crate::game::server_side::integrated::run_integrated_with_retained_handoff(
+            game,
+            &flags,
+            &ready_tx,
+            |game| {
+                game.with_turn(|game, lp| {
+                    game.server
+                        .session
+                        .0
+                        .set_lock(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
+                    game.server.world_adopted = true;
+                    let _ = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Overworld);
+                    assert!(
+                        game.run_server_lifecycle(false, |_| Ok(super::ServerRunOutcome::Orderly))
+                            .is_err()
+                    );
+                });
+                panic!("post-lifecycle unwind");
+            },
+        )
+        .unwrap_err();
+
+        driver.join().unwrap();
+        assert!(
+            err.to_string().contains("post-lifecycle unwind"),
+            "unexpected handoff error: {err}"
+        );
+        assert!(!game.has_retained_shutdown());
+        assert!(!game.server.session.0.has_retained_shutdown());
+        assert!(!game.server.session.0.locked());
+        assert!(sunrise_sim::save::SessionLock::acquire(root.path()).is_ok());
+    });
+}
+
 pub(in crate::game) use exit_contract::{
     Cut, ProbeScope, indexed_return_probe, landing_probe, probe,
 };

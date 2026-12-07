@@ -81,13 +81,8 @@ impl crate::game::ServerGame<'_> {
         match effect {
             Effect::Orb(at, value) => self.add_orb(lp, at, value),
             Effect::Drops(conn, stacks) => {
-                if let Some(gi) = self
-                    .server
-                    .lan
-                    .as_ref()
-                    .and_then(|h| h.hub.guests.iter().position(|g| g.conn == conn))
-                {
-                    self.drop_guest_items(lp, gi, stacks);
+                if !stacks.is_empty() {
+                    self.drop_guest_items_retained(lp, conn, stacks);
                 }
             }
             Effect::Reward(uuid, advancement) => {

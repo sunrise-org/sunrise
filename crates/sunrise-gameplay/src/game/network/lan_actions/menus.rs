@@ -1,7 +1,30 @@
 use super::*;
 use crate::game::server_side::players::ServerPlayers;
+use std::cell::RefCell;
 use sunrise_gameplay_common::game::transactions::WindowGuard;
 use sunrise_sim::lan::{GuestView, PlayerRecords};
+
+thread_local! {
+    static DEFERRED_MENU_DROPS: RefCell<Option<Vec<(u32, Vec<sunrise_items::items::ItemStack>)>>> =
+        const { RefCell::new(None) };
+}
+
+fn push_deferred_menu_drop(
+    deferred: &mut Vec<(u32, Vec<sunrise_items::items::ItemStack>)>,
+    conn: u32,
+    items: Vec<sunrise_items::items::ItemStack>,
+) {
+    if items.is_empty() {
+        return;
+    }
+    if let Some((last_conn, last_items)) = deferred.last_mut()
+        && *last_conn == conn
+    {
+        last_items.extend(items);
+    } else {
+        deferred.push((conn, items));
+    }
+}
 
 fn guest_view<'a>(
     guest: &'a sunrise_sim::lan::guest::Guest,
@@ -870,6 +893,63 @@ impl crate::game::ServerGame<'_> {
         window
     }
 
+    /// Runs a menu-event drain pass, holding cross-dimension drop deferrals aside until the pass exits or unwinds.
+    pub(in crate::game) fn with_deferred_menu_drop_pass<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        run: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
+    ) -> R {
+        let prev = DEFERRED_MENU_DROPS.with(|slot| slot.borrow_mut().replace(Vec::new()));
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(self, lp)));
+        let deferred = DEFERRED_MENU_DROPS.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            let current = std::mem::replace(&mut *slot, prev).unwrap_or_default();
+            if let Some(outer) = slot.as_mut() {
+                for (conn, items) in current {
+                    push_deferred_menu_drop(outer, conn, items);
+                }
+                Vec::new()
+            } else {
+                current
+            }
+        });
+        if !deferred.is_empty()
+            && let Some(host) = self.server.lan.as_mut()
+        {
+            for (conn, items) in deferred {
+                host.hub.requeue_closed_processing_inputs(conn, items, true);
+            }
+        }
+        match res {
+            Ok(value) => value,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+
+    fn defer_unentered_guest_drop(
+        &mut self,
+        conn: u32,
+        items: Vec<sunrise_items::items::ItemStack>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let requeue = DEFERRED_MENU_DROPS.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if let Some(deferred) = slot.as_mut() {
+                push_deferred_menu_drop(deferred, conn, items);
+                None
+            } else {
+                Some(items)
+            }
+        });
+        if let Some(items) = requeue
+            && let Some(host) = self.server.lan.as_mut()
+        {
+            host.hub.requeue_closed_processing_inputs(conn, items, true);
+        }
+    }
+
     pub(in crate::game) fn drop_guest_items_retained(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -878,6 +958,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let mut remaining = stacks.into_iter();
         while let Some(stack) = remaining.next() {
+            let mut deferred_unentered = None;
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let Some(gi) = self.guest_index(conn) else {
                     return;
@@ -902,23 +983,22 @@ impl crate::game::ServerGame<'_> {
                                 g.drop_guest_items(lp, gi, vec![item]);
                             }
                         });
-                        if entered.is_err()
-                            && let Some(item) = pending.take()
-                            && let Some(host) = self.server.lan.as_mut()
-                        {
-                            host.hub
-                                .requeue_closed_processing_inputs(conn, vec![item], true);
+                        if entered.is_err() {
+                            deferred_unentered = pending.take();
                         }
-                    } else if let Some(item) = pending.take()
-                        && let Some(host) = self.server.lan.as_mut()
-                    {
-                        host.hub
-                            .requeue_closed_processing_inputs(conn, vec![item], true);
+                    } else {
+                        deferred_unentered = pending.take();
                     }
                     return;
                 }
                 self.drop_guest_items(lp, gi, vec![stack]);
             }));
+            if let Some(item) = deferred_unentered {
+                let mut batch = vec![item];
+                batch.extend(remaining);
+                self.defer_unentered_guest_drop(conn, batch);
+                return;
+            }
             if let Err(payload) = res {
                 let rest: Vec<_> = remaining.collect();
                 if !rest.is_empty()
@@ -1385,6 +1465,363 @@ mod menu_close_unwind_tests {
                             .dropped
                             .iter()
                             .any(|d| d.stack.item == third.item && d.stack.count == third.count)
+                    );
+                });
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn run_native_menu_events_defers_unloaded_dimension_drops_without_livelock() {
+        use crate::game::server_side::levels::LevelId;
+        use sunrise_gameplay_common::game::Dim;
+        use sunrise_sim::lan::menu::NativeMenuEvent;
+
+        struct PanicOnToss(Arc<AtomicBool>);
+        #[mod_api::__subscriptions]
+        impl Hooks for PanicOnToss {
+            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
+                if self.0.swap(false, Ordering::AcqRel) {
+                    panic!("item_toss unwind during native_menu_events");
+                }
+                Flow::Continue
+            }
+        }
+
+        let armed = Arc::new(AtomicBool::new(false));
+        let mods = vec![ModEntry::new(
+            "panic-toss-defer",
+            Box::new(PanicOnToss(armed.clone())),
+        )]
+        .into();
+        with_mods(mods, || {
+            with_resident_guests(|game| {
+                game.with_turn(|game, lp| {
+                    assert!(LevelId::loaded(lp, game, Dim::Nether).is_none());
+                    let (conn0, key0, conn1) = {
+                        let host = game.server.lan.as_mut().unwrap();
+                        let conn0 = host.hub.guests[0].conn;
+                        let key0 = host.hub.guests[0].player;
+                        let conn1 = host.hub.guests[1].conn;
+                        host.hub
+                            .update_guest(conn0, |g| {
+                                g.dimension = "minecraft:the_nether".to_owned();
+                            })
+                            .unwrap();
+                        (conn0, key0, conn1)
+                    };
+                    for slot in game
+                        .server
+                        .players
+                        .parts(key0)
+                        .unwrap()
+                        .items
+                        .inventory
+                        .iter_mut()
+                    {
+                        *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
+                    }
+
+                    let diamond = ItemStack::new("minecraft:diamond", 1);
+                    let emerald = ItemStack::new("minecraft:emerald", 2);
+                    let gold = ItemStack::new("minecraft:gold_ingot", 3);
+                    {
+                        let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                        hub.requeue_closed_processing_inputs(conn0, vec![diamond.clone()], true);
+                        hub.native_menu_events.push(NativeMenuEvent::ReturnCarried {
+                            conn: conn0,
+                            item: emerald.clone(),
+                        });
+                        hub.requeue_closed_processing_inputs(conn1, vec![gold.clone()], true);
+                    }
+
+                    game.run_native_menu_events(lp);
+                    assert!(
+                        lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|d| d.stack == gold)
+                    );
+                    assert!(
+                        !lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|d| d.stack == diamond || d.stack == emerald)
+                    );
+                    assert_eq!(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .native_menu_events
+                            .as_slice(),
+                        &[NativeMenuEvent::ReturnProcessingInputs {
+                            conn: conn0,
+                            items: vec![diamond.clone(), emerald.clone()],
+                            drop_instead: true,
+                        }]
+                    );
+
+                    let iron = ItemStack::new("minecraft:iron_ingot", 4);
+                    let coal = ItemStack::new("minecraft:coal", 5);
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .requeue_closed_processing_inputs(conn1, vec![iron, coal.clone()], true);
+                    armed.store(true, Ordering::Release);
+                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.run_native_menu_events(lp);
+                    }));
+                    assert!(unwound.is_err());
+                    assert!(!armed.load(Ordering::Acquire));
+                    assert_eq!(
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .take_closed_processing_inputs(conn1),
+                        (Vec::new(), vec![coal])
+                    );
+                    assert_eq!(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .native_menu_events
+                            .as_slice(),
+                        &[NativeMenuEvent::ReturnProcessingInputs {
+                            conn: conn0,
+                            items: vec![diamond.clone(), emerald.clone()],
+                            drop_instead: true,
+                        }]
+                    );
+
+                    game.set_root_dim(lp, Dim::Nether).unwrap();
+                    game.set_root_dim(lp, Dim::Overworld).unwrap();
+                    let nether = LevelId::loaded(lp, game, Dim::Nether).expect("nether loaded");
+                    game.run_native_menu_events(lp);
+                    assert!(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .native_menu_events
+                            .is_empty()
+                    );
+                    game.run_in_level(lp, nether, |_g, lp| {
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .dropped
+                                .iter()
+                                .any(|d| d.stack == diamond)
+                        );
+                        assert!(
+                            lp.common
+                                .lv
+                                .entities
+                                .dropped
+                                .iter()
+                                .any(|d| d.stack == emerald)
+                        );
+                    })
+                    .unwrap();
+                });
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn station_and_merchant_removal_retain_unattempted_stacks_on_drop_unwind() {
+        use sunrise_gameplay_common::game::{
+            stations_common::{Kind as StationKind, Station},
+            trading_common::MerchantState,
+        };
+        use sunrise_sim::merchant::Session;
+
+        struct PanicOnToss(Arc<AtomicBool>);
+        #[mod_api::__subscriptions]
+        impl Hooks for PanicOnToss {
+            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
+                if self.0.swap(false, Ordering::AcqRel) {
+                    panic!("item_toss unwind during station or merchant removal");
+                }
+                Flow::Continue
+            }
+        }
+
+        let armed = Arc::new(AtomicBool::new(false));
+        let mods = vec![ModEntry::new(
+            "panic-toss-station-merchant",
+            Box::new(PanicOnToss(armed.clone())),
+        )]
+        .into();
+        with_mods(mods, || {
+            with_resident_guests(|game| {
+                game.with_turn(|game, lp| {
+                    let (conn, key) = {
+                        let host = game.server.lan.as_ref().unwrap();
+                        (host.hub.guests[0].conn, host.hub.guests[0].player)
+                    };
+
+                    // Anvil death removal drops two inputs; unwinding on slot 0 retains slot 1.
+                    let anvil_a = ItemStack::new("minecraft:iron_sword", 1);
+                    let anvil_b = ItemStack::new("minecraft:iron_ingot", 2);
+                    assert!(game.lan_open_station(
+                        lp,
+                        conn,
+                        &Station::new(StationKind::Anvil, [1, 64, 1]),
+                    ));
+                    {
+                        let gs = game
+                            .guest_menus_mut(lp, conn)
+                            .and_then(|p| p.station.as_mut())
+                            .unwrap();
+                        gs.menu.load_slot(0, Some(anvil_a));
+                        gs.menu.load_slot(1, Some(anvil_b.clone()));
+                    }
+                    armed.store(true, Ordering::Release);
+                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
+                    }));
+                    assert!(unwound.is_err());
+                    assert!(!armed.load(Ordering::Acquire));
+                    assert_eq!(
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .take_closed_processing_inputs(conn),
+                        (Vec::new(), vec![anvil_b])
+                    );
+
+                    // Beacon live close returns carried before dropping payment; cursor unwind retains payment.
+                    let cursor = ItemStack::new("minecraft:emerald", 1);
+                    let payment = ItemStack::new("minecraft:diamond", 1);
+                    assert!(game.lan_open_station(
+                        lp,
+                        conn,
+                        &Station::new(StationKind::Beacon, [1, 64, 1]),
+                    ));
+                    {
+                        let gs = game
+                            .guest_menus_mut(lp, conn)
+                            .and_then(|p| p.station.as_mut())
+                            .unwrap();
+                        gs.menu.load_slot(0, Some(payment.clone()));
+                    }
+                    {
+                        let parts = game.server.players.parts(key).unwrap();
+                        for slot in parts.items.inventory.iter_mut() {
+                            *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
+                        }
+                        *parts.items.carried = Some(cursor.clone());
+                    }
+                    armed.store(true, Ordering::Release);
+                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                    }));
+                    assert!(unwound.is_err());
+                    assert!(!armed.load(Ordering::Acquire));
+                    assert_eq!(
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .take_closed_processing_inputs(conn),
+                        (Vec::new(), vec![payment])
+                    );
+
+                    // Merchant non-Live removal retains both payments if carried overflow unwinds.
+                    let pay_a = ItemStack::new("minecraft:emerald", 3);
+                    let pay_b = ItemStack::new("minecraft:book", 1);
+                    game.lan_open_merchant(
+                        lp,
+                        conn,
+                        MerchantState {
+                            session: Box::new(Session::new(Vec::new(), false)),
+                            scroll: 0,
+                            dragging: false,
+                            focused: None,
+                            mob: None,
+                            name: None,
+                        },
+                    );
+                    {
+                        let gm = game
+                            .guest_menus_mut(lp, conn)
+                            .and_then(|p| p.merchant.as_mut())
+                            .unwrap();
+                        gm.slots[0] = Some(pay_a.clone());
+                        gm.slots[1] = Some(pay_b.clone());
+                    }
+                    *game.server.players.parts(key).unwrap().items.carried = Some(cursor);
+                    armed.store(true, Ordering::Release);
+                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.guest_remove_menus(lp, conn, MenuRemoval::ChangedDimension, false);
+                    }));
+                    assert!(unwound.is_err());
+                    assert!(!armed.load(Ordering::Acquire));
+                    assert_eq!(
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .take_closed_processing_inputs(conn),
+                        (Vec::new(), vec![pay_a.clone(), pay_b.clone()])
+                    );
+
+                    // Merchant drop settlement retains slot 1 if slot 0 unwinds.
+                    game.lan_open_merchant(
+                        lp,
+                        conn,
+                        MerchantState {
+                            session: Box::new(Session::new(Vec::new(), false)),
+                            scroll: 0,
+                            dragging: false,
+                            focused: None,
+                            mob: None,
+                            name: None,
+                        },
+                    );
+                    {
+                        let gm = game
+                            .guest_menus_mut(lp, conn)
+                            .and_then(|p| p.merchant.as_mut())
+                            .unwrap();
+                        gm.slots[0] = Some(pay_a);
+                        gm.slots[1] = Some(pay_b.clone());
+                    }
+                    armed.store(true, Ordering::Release);
+                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
+                    }));
+                    assert!(unwound.is_err());
+                    assert!(!armed.load(Ordering::Acquire));
+                    assert_eq!(
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .take_closed_processing_inputs(conn),
+                        (Vec::new(), vec![pay_b])
                     );
                 });
             });

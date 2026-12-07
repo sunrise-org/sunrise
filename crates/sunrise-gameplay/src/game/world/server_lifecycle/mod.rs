@@ -38,15 +38,48 @@ impl ServerGame<'_> {
             Err(payload) => {
                 let message = super::dedicated::panic_message(payload.as_ref());
                 log::error!("The server thread panicked: {message}");
-                self.with_turn(|g, lp| g.prepare_server_crash(lp));
+                if let Err(crash_payload) = catch_unwind(AssertUnwindSafe(|| {
+                    self.with_turn(|g, lp| g.prepare_server_crash(lp));
+                })) {
+                    log::error!(
+                        "Preparing server crash save panicked: {}",
+                        super::dedicated::panic_message(crash_payload.as_ref())
+                    );
+                }
                 (
                     false,
                     Err(format!("the server thread panicked: {message}").into()),
                 )
             }
         };
-        let shutdown =
-            self.with_turn(|g, lp| g.shutdown_started_server(lp, dedicated, crashed, orderly));
+        let shutdown = match catch_unwind(AssertUnwindSafe(|| {
+            self.with_turn(|g, lp| g.shutdown_started_server(lp, dedicated, crashed, orderly))
+        })) {
+            Ok(shutdown) => shutdown,
+            Err(payload) => {
+                let message = shutdown_panic(payload.as_ref());
+                log::error!("{message}");
+                if let Some(mut parked) = self.server.levels.0.take_shutdown() {
+                    parked.failure.get_or_insert_with(|| message.clone());
+                    self.server.session.0.set_retained_shutdown(true);
+                    self.server.levels.0.park_shutdown(parked);
+                } else if self.server.world_adopted
+                    || self.server.levels.0.has_loaded_levels()
+                    || self.server.session.0.locked()
+                {
+                    self.stop_serving();
+                    self.stop_network_transport();
+                    self.native_lifecycle.begin_close();
+                    self.server.session.0.set_retained_shutdown(true);
+                    self.server.levels.0.park_shutdown(RetainedShutdown {
+                        levels: Vec::new(),
+                        dedicated,
+                        failure: Some(message.clone()),
+                    });
+                }
+                Err(message.into())
+            }
+        };
         let shutdown = self.settle_retained_shutdown(shutdown);
         result.and(shutdown)
     }
@@ -453,12 +486,10 @@ impl ServerGame<'_> {
             Err(payload) => {
                 let message = shutdown_panic(payload.as_ref());
                 log::error!("resuming retained shutdown panicked: {message}");
-                if let Some(mut saved) = parked {
+                if let Some(mut saved) = parked.or_else(|| self.server.levels.0.take_shutdown()) {
                     saved.failure.get_or_insert_with(|| message.clone());
                     self.server.session.0.set_retained_shutdown(true);
                     self.server.levels.0.park_shutdown(saved);
-                } else if self.server.levels.0.has_parked_shutdown() {
-                    self.server.session.0.set_retained_shutdown(true);
                 }
                 Resumed::Faulted(message)
             }

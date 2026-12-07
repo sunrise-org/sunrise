@@ -799,46 +799,47 @@ impl crate::game::ServerGame<'_> {
 
     /// The notices the hub collected, dispatched with the hub in `self.lan` and no guest turn active.
     pub fn run_native_menu_events(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        loop {
-            let Some(host) = self.server.lan.as_mut() else {
-                return;
-            };
-            if host.hub.native_menu_events.is_empty() {
-                return;
-            }
-            match host.hub.native_menu_events.remove(0) {
-                NativeMenuEvent::ReturnCarried { conn, item } => {
-                    if let Some(gi) = self.guest_index(conn) {
-                        self.lan_place_back(lp, gi, vec![item]);
-                    }
+        self.with_deferred_menu_drop_pass(lp, |game, lp| {
+            loop {
+                let Some(host) = game.server.lan.as_mut() else {
+                    return;
+                };
+                if host.hub.native_menu_events.is_empty() {
+                    return;
                 }
-                NativeMenuEvent::ReturnProcessingInputs {
-                    conn,
-                    items,
-                    drop_instead,
-                } => {
-                    if let Some(gi) = self.guest_index(conn) {
-                        let dead = self
-                            .server
-                            .lan
-                            .as_ref()
-                            .is_some_and(|host| self.guest_is_dead(lp, &host.hub.guests[gi]));
-                        if drop_instead || dead {
-                            self.drop_guest_items_retained(lp, conn, items);
-                        } else {
-                            self.lan_place_back(lp, gi, items);
+                match host.hub.native_menu_events.remove(0) {
+                    NativeMenuEvent::ReturnCarried { conn, item } => {
+                        if let Some(gi) = game.guest_index(conn) {
+                            game.lan_place_back(lp, gi, vec![item]);
                         }
                     }
-                }
-                event @ NativeMenuEvent::Closed { .. } => {
-                    self.deliver_menu_removed(lp, event);
-                }
-                // A write to a backed menu's storage (#3385): its slots looked at again.
-                NativeMenuEvent::PlacesChanged { uuid, window } => {
-                    self.menu_places_changed(lp, uuid, window)
+                    NativeMenuEvent::ReturnProcessingInputs {
+                        conn,
+                        items,
+                        drop_instead,
+                    } => {
+                        if let Some(gi) = game.guest_index(conn) {
+                            let dead =
+                                game.server.lan.as_ref().is_some_and(|host| {
+                                    game.guest_is_dead(lp, &host.hub.guests[gi])
+                                });
+                            if drop_instead || dead {
+                                game.drop_guest_items_retained(lp, conn, items);
+                            } else {
+                                game.lan_place_back(lp, gi, items);
+                            }
+                        }
+                    }
+                    event @ NativeMenuEvent::Closed { .. } => {
+                        game.deliver_menu_removed(lp, event);
+                    }
+                    // A write to a backed menu's storage (#3385): its slots looked at again.
+                    NativeMenuEvent::PlacesChanged { uuid, window } => {
+                        game.menu_places_changed(lp, uuid, window)
+                    }
                 }
             }
-        }
+        });
     }
 }
 
