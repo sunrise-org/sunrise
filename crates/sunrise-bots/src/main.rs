@@ -31,6 +31,7 @@ use std::{
     sync::{
         Arc, LazyLock, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -56,7 +57,9 @@ sunrise-bots: load-test bots for a Minecraft Java Edition 26.3 server (offline m
 
   --server HOST:PORT     default 127.0.0.1:25565
   --bots N               default 10
-  --behaviour B          idle, hotbar, walk, explore, fight or mixed (60 % walk, 20 % explore, 20 % idle); default mixed.
+  --behaviour B          idle, hotbar, walk, explore, fight, random or mixed (60 % walk, 20 % explore, 20 % idle); default mixed.
+                         random: every 4 to 16 s each bot picks one of wandering, flying off in a new direction, standing,
+                         switching hotbar slots, attacking the nearest mob, or attempting to place stone around itself.
                          fight needs gamemode=survival, force-gamemode=true and allow-flight=true.
                          stand: stays on the ground where the server puts it (/tp), for a survival test.
                          One abusive client, to test a server's limits (run it beside a normal crowd):
@@ -91,7 +94,9 @@ sunrise-bots: load-test bots for a Minecraft Java Edition 26.3 server (offline m
   --no-read              stop reading from the server once spawned (a client that lets the
                          server's replies pile up)
   --join-every SECONDS   default 1
+  --controlled           wait for start/stop on stdin instead of using a duration
   --seconds N            how long to run after the first bot joins; default 60
+                         (a `stop` line on stdin ends the run sooner, with the report)
   --view-distance N      what the bots ask for; default 10
   --seed N               default 12345
   --explore-speed B      blocks a second an explore bot flies; default 22 (as fast as chunks come)
@@ -104,6 +109,10 @@ sunrise-bots: load-test bots for a Minecraft Java Edition 26.3 server (offline m
   --brand B              the client brand sent in configuration (minecraft:brand); default none; with
                          sunrise, the bot also echoes a Sunrise server's mod list and content digest
   --height H             blocks above spawn the bots fly at (walk, explore, idle); default 24
+  --leash B              a random bot flying off turns back once it is B blocks from home, so the
+                         bots stay on terrain that exists already; default unlimited
+  --rehome               a server teleport of more than 32 blocks moves the bot's home there (where it walks,
+                         how high it flies), so a server can spread the bots (tools/bench.py --spread)
   --ground               claim the ground in every move (with --height 0 on a flat world: walking
                          on it; higher, or over water: a no-fall or jesus cheat, to test an anticheat)
   --give SLOT:ID:COUNT,...  creative-slot packets sent once joined (inventory menu slot, item
@@ -125,6 +134,7 @@ enum Behaviour {
     Walk,
     Explore,
     Fight,
+    Random,
     FloodMove,
     FloodAcks,
     FloodPackets,
@@ -146,6 +156,7 @@ impl Behaviour {
             Self::Walk => "walk",
             Self::Explore => "explore",
             Self::Fight => "fight",
+            Self::Random => "random",
             Self::FloodMove => "flood-move",
             Self::FloodAcks => "flood-acks",
             Self::FloodPackets => "flood-packets",
@@ -167,6 +178,7 @@ struct Options {
     behaviour: String,
     join_every: f64,
     seconds: u64,
+    controlled: bool,
     view_distance: i8,
     seed: u64,
     explore_speed: f64,
@@ -190,6 +202,10 @@ struct Options {
     no_loaded: bool,
     height: f64,
     ground: bool,
+    /// --rehome: a server teleport of more than `REHOME_BLOCKS` moves the bot's home there.
+    rehome: bool,
+    /// --leash: how far from home a random bot flies before it turns back.
+    leash: f64,
     /// --raw: (tick after joining, packet id, body).
     raw: Vec<(u64, i32, Vec<u8>)>,
     /// ServerboundSetCreativeModeSlotPackets to send once joined: (slot, item id, count).
@@ -212,6 +228,7 @@ fn options() -> Result<Options, String> {
         behaviour: "mixed".into(),
         join_every: 1.0,
         seconds: 60,
+        controlled: false,
         view_distance: 10,
         seed: 12345,
         explore_speed: 22.0,
@@ -230,6 +247,8 @@ fn options() -> Result<Options, String> {
         no_loaded: false,
         height: 24.0,
         ground: false,
+        rehome: false,
+        leash: f64::INFINITY,
         raw: Vec::new(),
         give: Vec::new(),
         click: None,
@@ -264,6 +283,14 @@ fn options() -> Result<Options, String> {
             o.no_loaded = true;
             continue;
         }
+        if arg == "--controlled" {
+            o.controlled = true;
+            continue;
+        }
+        if arg == "--rehome" {
+            o.rehome = true;
+            continue;
+        }
         if arg == "--ground" {
             o.ground = true;
             continue;
@@ -284,6 +311,12 @@ fn options() -> Result<Options, String> {
             "--seed" => o.seed = value.parse().map_err(|_| number("a number"))?,
             "--explore-speed" => {
                 o.explore_speed = value.parse().map_err(|_| number("blocks a second"))?;
+            }
+            "--leash" => {
+                o.leash = value.parse().map_err(|_| number("positive blocks"))?;
+                if !o.leash.is_finite() || o.leash <= 0.0 {
+                    return Err(number("positive blocks"));
+                }
             }
             "--explore-distance" => {
                 o.explore_distance = value.parse().map_err(|_| number("positive blocks"))?;
@@ -359,11 +392,12 @@ fn options() -> Result<Options, String> {
             _ => return Err(format!("unknown option {arg}; --help lists them")),
         }
     }
-    const BEHAVIOURS: [&str; 17] = [
+    const BEHAVIOURS: [&str; 18] = [
         "idle",
         "walk",
         "explore",
         "fight",
+        "random",
         "mixed",
         "stand",
         "hotbar",
@@ -380,9 +414,14 @@ fn options() -> Result<Options, String> {
     ];
     if !BEHAVIOURS.contains(&o.behaviour.as_str()) {
         return Err(format!(
-            "--behaviour {}: use idle, walk, explore, fight, mixed or a flood behaviour (--help lists them)",
+            "--behaviour {}: use idle, walk, explore, fight, random, mixed or a flood behaviour (--help lists them)",
             o.behaviour
         ));
+    }
+    if !o.join_every.is_finite() || o.join_every < 0.0 || o.bots == 0 {
+        return Err(
+            "--join-every must be finite and nonnegative and --bots must be positive".into(),
+        );
     }
     Ok(o)
 }
@@ -393,6 +432,13 @@ struct Bot {
     explore_complete: AtomicBool,
     server_time: Mutex<Option<i64>>,
     online: AtomicBool,
+    ready: AtomicBool,
+    moves: AtomicU64,
+    hotbar: AtomicU64,
+    placements: AtomicU64,
+    activity_ticks: [AtomicU64; 6],
+    debug: AtomicBool,
+    boundary: AtomicBool,
     chunks: AtomicU64,
     /// Chunks received while the bot already held them (no ForgetLevelChunk in between).
     resent: AtomicU64,
@@ -410,7 +456,7 @@ struct Bot {
     /// The chunks the bot holds (ClientChunkCache).
     held: Mutex<HashSet<(i32, i32)>>,
     /// Where the server last put the bot (a teleport), to start from.
-    teleport: Mutex<Option<[f64; 3]>>,
+    position: Mutex<Position>,
     error: Mutex<Option<String>>,
     joined_after_ms: AtomicU64,
     /// The connection's byte counters (wire bytes, after compression and encryption), set once it is open.
@@ -421,6 +467,45 @@ struct Bot {
     target: Mutex<Vec<(u128, Option<i32>)>>,
     /// The last SetHealth.
     health: Mutex<Option<f32>>,
+}
+
+#[derive(Default)]
+struct Position {
+    sent: [f64; 3],
+    acknowledged: Option<[f64; 3]>,
+    pending: Option<[f64; 3]>,
+}
+
+impl Position {
+    fn resolve(&self, position: [f64; 3], relatives: i32) -> [f64; 3] {
+        std::array::from_fn(|i| {
+            if relatives & (1 << i) != 0 {
+                self.sent[i] + position[i]
+            } else {
+                position[i]
+            }
+        })
+    }
+}
+
+#[derive(Default)]
+struct RunControl {
+    started: AtomicBool,
+    stopped: AtomicBool,
+    until: Mutex<Option<Instant>>,
+}
+
+impl RunControl {
+    fn finished(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+            || lock(&self.until).is_some_and(|u| Instant::now() >= u)
+    }
+    fn wait_for_join_slot(&self, next: Instant) -> bool {
+        while !self.finished() && Instant::now() < next {
+            thread::park_timeout(next.saturating_duration_since(Instant::now()));
+        }
+        !self.finished()
+    }
 }
 
 impl Bot {
@@ -659,6 +744,98 @@ fn fight_step(pos: &mut [f64; 3], at: [f64; 3]) {
         pos[2] += dz / horizontal * step;
     }
 }
+
+/// A server teleport farther than this from where the bot was moves its home (--rehome).
+const REHOME_BLOCKS: f64 = 32.0;
+
+/// Whether a teleport from `from` to `to` moved the bot far enough to count as a new home.
+fn rehomed(from: [f64; 3], to: [f64; 3]) -> bool {
+    distance(from, to) > REHOME_BLOCKS
+}
+
+/// The heading back home for a bot that is past its leash, if it is.
+fn heading_home(pos: [f64; 3], home: [f64; 3], leash: f64) -> Option<f64> {
+    let (dx, dz) = (home[0] - pos[0], home[2] - pos[2]);
+    (dx.hypot(dz) > leash).then(|| dz.atan2(dx))
+}
+
+/// What a `random` bot is doing right now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Activity {
+    Wander,
+    Travel,
+    Stand,
+    Hotbar,
+    Hunt,
+    Build,
+}
+
+impl Activity {
+    /// The next activity and how many ticks it lasts (4 to 16 s), from the bot's own random source.
+    fn pick(random: &mut Random) -> (Self, u64) {
+        let activity = match (random.unit() * 100.0) as u32 {
+            0..30 => Self::Wander,
+            30..50 => Self::Travel,
+            50..60 => Self::Stand,
+            60..70 => Self::Hotbar,
+            70..85 => Self::Hunt,
+            _ => Self::Build,
+        };
+        (activity, 80 + (random.unit() * 240.0) as u64)
+    }
+}
+
+struct ActivitySchedule {
+    random: Random,
+    activity: Activity,
+    until: u64,
+}
+
+impl ActivitySchedule {
+    fn new(seed: u64) -> Self {
+        Self {
+            random: Random(seed ^ 0xD1B5_4A32_D192_ED03),
+            activity: Activity::Stand,
+            until: 0,
+        }
+    }
+
+    fn advance(&mut self, tick: u64) -> bool {
+        if tick < self.until {
+            return false;
+        }
+        let (activity, duration) = Activity::pick(&mut self.random);
+        self.activity = activity;
+        self.until = tick + duration;
+        true
+    }
+}
+
+fn build_packet(pos: [f64; 3], sequence: i32, random: &mut Random) -> Option<play::UseItemOn> {
+    let [x, y, z] = pos;
+    if !(-29_999_996.0..29_999_996.0).contains(&x)
+        || !(-2044.0..2048.0).contains(&y)
+        || !(-29_999_996.0..29_999_996.0).contains(&z)
+    {
+        return None;
+    }
+    Some(play::UseItemOn {
+        hand: 0,
+        pos: [
+            x.floor() as i32 + (random.unit() * 7.0) as i32 - 3,
+            y.floor() as i32 - 1 - (random.unit() * 3.0) as i32,
+            z.floor() as i32 + (random.unit() * 7.0) as i32 - 3,
+        ],
+        face: 1,
+        cursor: [0.5, 1.0, 0.5],
+        inside: false,
+        world_border: false,
+        sequence,
+    })
+}
+
+/// How far a hunting bot goes for a mob.
+const HUNT_RANGE: f64 = 48.0;
 
 /// One tick of walking to random points around the spawn, at sprint speed (5.6 blocks a second).
 fn walk_step(
@@ -1028,10 +1205,9 @@ fn read(
     writer: Arc<Mutex<ConnWriter>>,
     bot: Arc<Bot>,
     track: bool,
+    observer: bool,
     ack_rate: Option<f32>,
-    hold: Option<std::path::PathBuf>,
-    mut capture: Option<Capture>,
-    scene_ticks: bool,
+    (hold, mut capture, scene_ticks): (Option<std::path::PathBuf>, Option<Capture>, bool),
 ) {
     use ids::play::clientbound as cb;
     use ids::play::serverbound as sb;
@@ -1085,7 +1261,7 @@ fn read(
                     if scene_ticks
                         && v < 0
                         && v & 1 == 1
-                        && let Some([x, y, z]) = *lock(&bot.teleport)
+                        && let Some([x, y, z]) = lock(&bot.position).acknowledged
                     {
                         send(
                             play::Serverbound::MovePlayerPos(play::MovePlayerPos {
@@ -1162,23 +1338,14 @@ fn read(
                 }
             }
             cb::PLAYER_POSITION => match play::Clientbound::decode(id, &body) {
-                Ok(play::Clientbound::PlayerPosition(p)) => (|| {
-                    let mut at = lock(&bot.teleport);
-                    let previous = at.unwrap_or([0.0; 3]);
-                    // Relative flags: X 1, Y 2, Z 4.
-                    let pos: [f64; 3] = std::array::from_fn(|i| {
-                        if p.relatives & (1 << i) != 0 {
-                            previous[i] + p.position[i]
-                        } else {
-                            p.position[i]
-                        }
-                    });
-                    *at = Some(pos);
+                Ok(play::Clientbound::PlayerPosition(p)) => {
+                    let mut at = lock(&bot.position);
+                    let pos = at.resolve(p.position, p.relatives);
                     teleports += 1;
                     if teleports > 1 {
                         bot.pulled_back.fetch_add(1, Ordering::Relaxed);
                     }
-                    send(
+                    let result = send(
                         play::Serverbound::AcceptTeleportation(play::AcceptTeleportation {
                             id: p.teleport,
                             x: pos[0],
@@ -1188,14 +1355,44 @@ fn read(
                             pitch: p.pitch,
                         })
                         .encode(),
-                    )?;
-                    if scene_ticks && teleports == 1 {
-                        send(raw(sb::PLAYER_LOADED, |_| {}))?;
+                    );
+                    if result.is_ok() {
+                        at.sent = pos;
+                        at.acknowledged = Some(pos);
+                        at.pending = Some(pos);
                     }
-                    Ok(())
-                })(),
+                    result.and_then(|()| {
+                        if scene_ticks && teleports == 1 {
+                            send(raw(sb::PLAYER_LOADED, |_| {}))
+                        } else {
+                            Ok(())
+                        }
+                    })
+                }
                 _ => Ok(()),
             },
+            cb::DEBUG_SAMPLE if observer => {
+                if let Ok(play::Clientbound::DebugSample(p)) = play::Clientbound::decode(id, &body)
+                    && let [_, method, _, _] = p.sample.as_slice()
+                {
+                    println!("{}", json!({"tick_method_ns": method}));
+                }
+                Ok(())
+            }
+            cb::SYSTEM_CHAT if observer => {
+                if let Ok(play::Clientbound::SystemChat(p)) = play::Clientbound::decode(id, &body) {
+                    let text = sunrise_protocol::text::plain_with(&p.content, |key| {
+                        (key == "commands.time.query.gametime").then_some("bench-gametime %s")
+                    });
+                    if let Some(tick) = text
+                        .strip_prefix("bench-gametime ")
+                        .and_then(|tick| tick.parse::<i64>().ok())
+                    {
+                        println!("{}", json!({"game_tick": tick}));
+                    }
+                }
+                Ok(())
+            }
             cb::MOVE_ENTITY_POS
             | cb::MOVE_ENTITY_POS_ROT
             | cb::ENTITY_POSITION_SYNC
@@ -1237,8 +1434,11 @@ fn run_bot(
     behaviour: Behaviour,
     bots: Arc<HashSet<u128>>,
     bot: Arc<Bot>,
-    until: Arc<Mutex<Option<Instant>>>,
+    control: Arc<RunControl>,
 ) {
+    if control.finished() {
+        return;
+    }
     let name = format!("{}{index}", o.name);
     let asked = Instant::now();
     let connection = match join(&o, &name) {
@@ -1260,10 +1460,11 @@ fn run_bot(
     bot.online.store(true, Ordering::SeqCst);
     let read_thread = {
         let (writer, bot) = (writer.clone(), bot.clone());
-        let track = behaviour == Behaviour::Fight;
+        let track = matches!(behaviour, Behaviour::Fight | Behaviour::Random);
         let capture = (index == 0)
             .then(|| o.capture.as_deref().and_then(Capture::create))
             .flatten();
+        let observer = o.controlled && index == 0;
         let scene_ticks = o.scene_ticks;
         let ack_rate = if scene_ticks { Some(9.0) } else { o.ack_rate };
         let hold = o.hold_acks.clone();
@@ -1273,29 +1474,37 @@ fn run_bot(
                 writer,
                 bot,
                 track,
+                observer,
                 ack_rate,
-                hold,
-                capture,
-                scene_ticks,
+                (hold, capture, scene_ticks),
             )
         })
     };
     use ids::play::serverbound as sb;
     // Wait for the spawn position.
-    let spawn = loop {
-        if let Some(at) = *lock(&bot.teleport) {
+    let mut spawn = loop {
+        if let Some(at) = lock(&bot.position).acknowledged {
             break at;
+        }
+        if control.finished() {
+            bot.online.store(false, Ordering::SeqCst);
+            lock(&writer).shutdown();
+            return;
         }
         if !bot.online.load(Ordering::SeqCst) || asked.elapsed() > Duration::from_secs(60) {
             if lock(&bot.error).is_none() {
                 *lock(&bot.error) = Some("no spawn position within 60 s".into());
             }
+            bot.online.store(false, Ordering::SeqCst);
+            lock(&writer).shutdown();
             return;
         }
         thread::sleep(Duration::from_millis(20));
     };
-    bot.joined_after_ms
-        .store(asked.elapsed().as_millis() as u64, Ordering::SeqCst);
+    bot.joined_after_ms.store(
+        (asked.elapsed().as_millis() as u64).max(1),
+        Ordering::SeqCst,
+    );
     if index == 0 {
         // Where the bots gather, for a client that comes to watch them (tools/perf_bench.py --server-bots).
         println!("{}", json!({ "spawn": spawn }));
@@ -1305,13 +1514,33 @@ fn run_bot(
         return;
     }
     let send = |body: Vec<u8>| lock(&writer).send(&body).is_ok();
+    let move_to = |pos: [f64; 3], flags| {
+        let mut at = lock(&bot.position);
+        if at.pending.is_some() {
+            return true;
+        }
+        let sent = send(
+            play::Serverbound::MovePlayerPos(play::MovePlayerPos {
+                x: pos[0],
+                y: pos[1],
+                z: pos[2],
+                flags,
+            })
+            .encode(),
+        );
+        if sent {
+            at.sent = pos;
+            bot.moves.fetch_add(1, Ordering::Relaxed);
+        }
+        sent
+    };
     if !o.no_loaded {
         send(raw(sb::PLAYER_LOADED, |_| {}));
     }
     bot.deaf.store(o.no_read, Ordering::Relaxed);
     // What the costly floods need in hand (creative: the server takes the bot's word for it).
     let tool = match behaviour {
-        Behaviour::FloodUse => Some(Stack::new(STONE, 64)),
+        Behaviour::FloodUse | Behaviour::Random => Some(Stack::new(STONE, 64)),
         Behaviour::FloodBook => Some(Stack::new(WRITABLE_BOOK, 1)),
         _ => None,
     };
@@ -1334,32 +1563,80 @@ fn run_bot(
         );
         send(play::Serverbound::SetCarriedItem(play::SetCarriedItem { slot: 0 }).encode());
     }
+    bot.ready.store(true, Ordering::SeqCst);
+    while !control.started.load(Ordering::SeqCst)
+        && !control.finished()
+        && bot.online.load(Ordering::SeqCst)
+    {
+        thread::sleep(Duration::from_millis(20));
+    }
     let mut sequence = 0;
     let mut rounds = 0;
     let mut random = Random(o.seed ^ (index as u64).wrapping_mul(0x2545_F491_4F6C_DD1D));
+    let mut schedule = ActivitySchedule::new(random.0);
     let mut pos = spawn;
     // Fight bots stay at their spawn height; the others climb to fly above the terrain.
-    let cruise = if behaviour == Behaviour::Fight {
+    let mut cruise = if behaviour == Behaviour::Fight {
         spawn[1]
     } else {
         spawn[1] + o.height
     };
     let mut since_attack = ATTACK_COOLDOWN_TICKS;
     let mut crits = Crits::default();
-    let heading = random.unit() * std::f64::consts::TAU;
+    let mut heading = random.unit() * std::f64::consts::TAU;
     let mut explored = 0.0_f64;
     let mut target = pos;
     let (mut hotbar_deadline, mut hotbar_step) = (None, 0usize);
     let mut next = Instant::now();
     let (joined, mut tick) = (Instant::now(), 0u64);
     loop {
-        if lock(&until).is_some_and(|u| Instant::now() >= u) || !bot.online.load(Ordering::SeqCst) {
+        if control.finished() || !bot.online.load(Ordering::SeqCst) {
             break;
         }
         // A teleport from the server wins over where the bot thought it was.
-        if let Some(at) = lock(&bot.teleport).take() {
+        if let Some(at) = lock(&bot.position).pending.take() {
+            if o.rehome && ((o.controlled && tick == 0) || rehomed(pos, at)) {
+                spawn = at;
+                target = at;
+                if behaviour != Behaviour::Fight {
+                    cruise = at[1] + o.height;
+                }
+            }
             pos = at;
         }
+        if bot.debug.swap(false, Ordering::SeqCst) {
+            send(
+                play::Serverbound::DebugSubscriptionRequest(play::DebugSubscriptionRequest {
+                    subscriptions: vec![0],
+                })
+                .encode(),
+            );
+        }
+        if bot.boundary.swap(false, Ordering::SeqCst) {
+            send(
+                play::Serverbound::ChatCommand(play::ChatCommand {
+                    command: "time query gametime".into(),
+                })
+                .encode(),
+            );
+        }
+        if behaviour == Behaviour::Random {
+            if schedule.advance(tick) {
+                if schedule.activity == Activity::Travel {
+                    heading = random.unit() * std::f64::consts::TAU;
+                }
+                if schedule.activity == Activity::Build
+                    && send(
+                        play::Serverbound::SetCarriedItem(play::SetCarriedItem { slot: 0 })
+                            .encode(),
+                    )
+                {
+                    bot.hotbar.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            bot.activity_ticks[schedule.activity as usize].fetch_add(1, Ordering::Relaxed);
+        }
+        let activity = schedule.activity;
         let here = ((pos[0].floor() as i32) >> 4, (pos[2].floor() as i32) >> 4);
         // The abusive client doesn't wait for its chunk, as a real client must.
         if behaviour == Behaviour::Hotbar {
@@ -1387,15 +1664,9 @@ fn run_bot(
                 let reach = 64.0 + random.unit() * 192.0;
                 pos[0] += angle.cos() * reach;
                 pos[2] += angle.sin() * reach;
-                send(
-                    play::Serverbound::MovePlayerPos(play::MovePlayerPos {
-                        x: pos[0],
-                        y: pos[1],
-                        z: pos[2],
-                        flags: 0,
-                    })
-                    .encode(),
-                );
+                if !move_to(pos, 0) {
+                    break;
+                }
             }
             let angle = random.unit() * std::f64::consts::TAU;
             pos[0] += angle.cos() * 128.0;
@@ -1411,11 +1682,82 @@ fn run_bot(
             }
         } else if !lock(&bot.held).contains(&here) {
             bot.waited.fetch_add(1, Ordering::Relaxed);
-        } else if pos[1] < cruise {
+        } else if pos[1] < cruise && !(behaviour == Behaviour::Random && activity == Activity::Hunt)
+        {
             pos[1] = (pos[1] + 0.5).min(cruise);
         } else {
             match behaviour {
                 Behaviour::Idle | Behaviour::Stand | Behaviour::Hotbar => {}
+                Behaviour::Random => {
+                    match activity {
+                        Activity::Stand => {}
+                        Activity::Wander => {
+                            walk_step(&mut pos, &mut target, spawn, cruise, &mut random);
+                        }
+                        Activity::Travel => {
+                            pos[0] += heading.cos() * o.explore_speed / 20.0;
+                            pos[2] += heading.sin() * o.explore_speed / 20.0;
+                            if let Some(back) = heading_home(pos, spawn, o.leash) {
+                                heading = back;
+                            }
+                        }
+                        Activity::Hotbar => {
+                            if tick.is_multiple_of(10) {
+                                let slot = (random.unit() * 9.0) as _;
+                                if send(
+                                    play::Serverbound::SetCarriedItem(play::SetCarriedItem {
+                                        slot,
+                                    })
+                                    .encode(),
+                                ) {
+                                    bot.hotbar.fetch_add(1, Ordering::Relaxed);
+                                }
+                            }
+                        }
+                        Activity::Hunt => {
+                            let near = lock(&bot.entities)
+                                .nearest(pos, false, &bots)
+                                .filter(|near| distance(pos, near.1) <= HUNT_RANGE);
+                            if let Some(near) = near {
+                                // Down (or up) to the mob, then hit it as a fight bot does.
+                                pos[1] += (near.1[1] - pos[1]).clamp(-0.5, 0.5);
+                                let hit = fight_tick(
+                                    &mut pos,
+                                    near,
+                                    &mut since_attack,
+                                    ATTACK_COOLDOWN_TICKS,
+                                );
+                                if let Some(victim) = hit {
+                                    let sent = send(
+                                        play::Serverbound::Attack(play::Attack { id: victim })
+                                            .encode(),
+                                    ) && send(play::Serverbound::Punch(Empty).encode());
+                                    if sent {
+                                        bot.attacks.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                }
+                            } else {
+                                since_attack = since_attack.saturating_add(1);
+                                if pos[1] < cruise {
+                                    pos[1] = (pos[1] + 0.5).min(cruise);
+                                } else {
+                                    walk_step(&mut pos, &mut target, spawn, cruise, &mut random);
+                                }
+                            }
+                        }
+                        Activity::Build => {
+                            if tick.is_multiple_of(4)
+                                && let Some(packet) = build_packet(pos, sequence + 1, &mut random)
+                            {
+                                sequence += 1;
+                                // The interaction ack does not prove ownership of a block to break.
+                                if send(play::Serverbound::UseItemOn(packet).encode()) {
+                                    bot.placements.fetch_add(1, Ordering::Relaxed);
+                                }
+                            }
+                        }
+                    }
+                }
                 Behaviour::Walk => walk_step(&mut pos, &mut target, spawn, cruise, &mut random),
                 Behaviour::Fight => {
                     let near = lock(&bot.entities).nearest(pos, o.pvp, &bots);
@@ -1542,20 +1884,12 @@ fn run_bot(
             }
         }
         tick += 1;
-        let ok = send(
-            play::Serverbound::MovePlayerPos(play::MovePlayerPos {
-                x: pos[0],
-                y: pos[1],
-                z: pos[2],
-                // Fight bots stand on the ground (but in a --crits jump); the others fly.
-                flags: u8::from(
-                    (matches!(behaviour, Behaviour::Fight | Behaviour::Stand) && !crits.airborne())
-                        || o.ground,
-                ),
-            })
-            .encode(),
-        ) && send(raw(sb::CLIENT_TICK_END, |_| {}));
+        let on_ground = (matches!(behaviour, Behaviour::Fight | Behaviour::Stand)
+            && !crits.airborne())
+            || o.ground;
+        let ok = move_to(pos, u8::from(on_ground)) && send(raw(sb::CLIENT_TICK_END, |_| {}));
         if !ok {
+            *lock(&bot.error) = Some("could not send movement or tick end".into());
             bot.online.store(false, Ordering::SeqCst);
             break;
         }
@@ -1580,6 +1914,7 @@ fn behaviour_of(mode: &str, index: usize) -> Behaviour {
         "walk" => Behaviour::Walk,
         "explore" => Behaviour::Explore,
         "fight" => Behaviour::Fight,
+        "random" => Behaviour::Random,
         "flood-move" => Behaviour::FloodMove,
         "flood-acks" => Behaviour::FloodAcks,
         "flood-packets" => Behaviour::FloodPackets,
@@ -1608,72 +1943,131 @@ fn main() {
         }
     };
     let start = Instant::now();
-    let until: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    let control = Arc::new(RunControl::default());
+    control.started.store(!o.controlled, Ordering::SeqCst);
     let bots: Vec<Arc<Bot>> = (0..o.bots).map(|_| Arc::new(Bot::default())).collect();
-    // The uuids of all bots, so that `--pvp false` leaves them alone.
     let bot_uuids: Arc<HashSet<u128>> = Arc::new(
         (0..o.bots)
             .map(|i| offline_uuid(&format!("{}{i}", o.name)))
             .collect(),
     );
     let launcher = {
-        let (o, bots, until) = (o.clone(), bots.clone(), until.clone());
-        let bot_uuids = bot_uuids.clone();
+        let (o, bots, control) = (o.clone(), bots.clone(), control.clone());
         thread::spawn(move || {
             let mut handles = Vec::new();
-            for (i, bot) in bots.iter().enumerate() {
-                let (o2, bot, until) = (o.clone(), bot.clone(), until.clone());
+            let mut next = Instant::now();
+            for (i, bot) in bots.into_iter().enumerate() {
+                if !control.wait_for_join_slot(next) {
+                    break;
+                }
+                let (o2, bot_control) = (o.clone(), control.clone());
                 let (behaviour, uuids) = (behaviour_of(&o.behaviour, i), bot_uuids.clone());
                 handles.push(thread::spawn(move || {
-                    run_bot(o2, i, behaviour, uuids, bot, until);
+                    run_bot(o2, i, behaviour, uuids, bot, bot_control);
                 }));
-                thread::sleep(Duration::from_secs_f64(o.join_every));
+                next += Duration::from_secs_f64(o.join_every);
             }
             handles
         })
     };
-    // The run lasts --seconds after the first bot is in.
+    let (tx, rx) = mpsc::channel();
+    let _keep_open = if o.controlled {
+        let (control, launcher) = (control.clone(), launcher.thread().clone());
+        thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                if line.trim() == "stop" || tx.send(line).is_err() {
+                    break;
+                }
+            }
+            control.stopped.store(true, Ordering::SeqCst);
+            launcher.unpark();
+        });
+        None
+    } else {
+        Some(tx)
+    };
     let mut previous_chunks = 0;
-    let mut first = None;
+    let mut next_sample = start + Duration::from_secs(1);
     loop {
-        thread::sleep(Duration::from_secs(1));
+        let command = rx.recv_timeout(next_sample.saturating_duration_since(Instant::now()));
+        let snapshot = match command.as_ref().map(String::as_str) {
+            Ok("start") => {
+                control.started.store(true, Ordering::SeqCst);
+                continue;
+            }
+            Ok("debug") => {
+                bots[0].debug.store(true, Ordering::SeqCst);
+                continue;
+            }
+            Ok("tick") => {
+                bots[0].boundary.store(true, Ordering::SeqCst);
+                continue;
+            }
+            Ok("snapshot") => true,
+            Ok(_) => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                next_sample = Instant::now() + Duration::from_secs(1);
+                false
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let online = bots
             .iter()
-            .filter(|b| b.online.load(Ordering::SeqCst))
+            .filter(|b| b.ready.load(Ordering::SeqCst) && b.online.load(Ordering::SeqCst))
             .count();
-        let chunks: u64 = bots.iter().map(|b| b.chunks.load(Ordering::Relaxed)).sum();
         let total = |f: fn(&Bot) -> &AtomicU64| -> u64 {
             bots.iter().map(|b| f(b).load(Ordering::Relaxed)).sum()
         };
+        let chunks = total(|b| &b.chunks);
         let failed = bots.iter().filter(|b| lock(&b.error).is_some()).count();
-        if first.is_none() && online > 0 {
-            first = Some(Instant::now());
-            *lock(&until) = Some(Instant::now() + Duration::from_secs(o.seconds));
+        if !o.controlled && online > 0 {
+            lock(&control.until)
+                .get_or_insert_with(|| Instant::now() + Duration::from_secs(o.seconds));
         }
-        println!(
-            "{}",
-            json!({
-                "t": start.elapsed().as_secs(),
-                "online": online,
-                "failed": failed,
-                "chunks": chunks,
-                "chunks_per_second": chunks - previous_chunks,
-                "unique": total(|b| &b.unique),
-                "forgotten": total(|b| &b.forgotten),
-                "resent": total(|b| &b.resent),
-                "pulled_back": total(|b| &b.pulled_back),
-                "waited_ticks": total(|b| &b.waited),
-                "attacks": total(|b| &b.attacks),
-            })
-        );
-        previous_chunks = chunks;
-        let over = lock(&until).is_some_and(|u| Instant::now() >= u);
-        let all_failed = failed == o.bots;
-        if over || all_failed || (first.is_none() && start.elapsed() > Duration::from_secs(120)) {
-            *lock(&until) = Some(Instant::now());
+        let mut sample = json!({
+            "t": start.elapsed().as_secs(),
+            "online": online,
+            "failed": failed,
+            "joined": bots.iter().filter(|b| b.ready.load(Ordering::SeqCst)).count(),
+            "chunks": chunks,
+            "chunks_per_second": chunks - previous_chunks,
+            "unique": total(|b| &b.unique),
+            "forgotten": total(|b| &b.forgotten),
+            "resent": total(|b| &b.resent),
+            "pulled_back": total(|b| &b.pulled_back),
+            "waited_ticks": total(|b| &b.waited),
+            "attacks": total(|b| &b.attacks),
+            "moves": total(|b| &b.moves),
+            "hotbar": total(|b| &b.hotbar),
+            "placements": total(|b| &b.placements),
+            "activity_ticks": (0..6).map(|i| bots.iter().map(|b| {
+                b.activity_ticks[i].load(Ordering::Relaxed)
+            }).sum::<u64>()).collect::<Vec<_>>(),
+        });
+        if snapshot {
+            sample["snapshot"] = json!(true);
+            sample["positions"] = json!(
+                bots.iter()
+                    .map(|b| {
+                        let pos = lock(&b.position).acknowledged?;
+                        let chunk = ((pos[0].floor() as i32) >> 4, (pos[2].floor() as i32) >> 4);
+                        Some((pos, lock(&b.held).contains(&chunk)))
+                    })
+                    .collect::<Vec<_>>()
+            );
+        } else {
+            previous_chunks = chunks;
+        }
+        println!("{sample}");
+        if control.finished()
+            || failed == o.bots
+            || (!o.controlled && online == 0 && start.elapsed() > Duration::from_secs(120))
+        {
             break;
         }
     }
+    control.stopped.store(true, Ordering::SeqCst);
+    launcher.thread().unpark();
     for handle in launcher.join().unwrap_or_default() {
         let _ = handle.join();
     }
@@ -1946,10 +2340,9 @@ mod tests {
                 Arc::new(Mutex::new(writer)),
                 bot,
                 false,
-                ack_rate,
-                None,
-                None,
                 false,
+                ack_rate,
+                (None, None, false),
             )
         });
         for (nonce, size) in [0, 1, 5].into_iter().enumerate() {
@@ -2202,5 +2595,127 @@ mod tests {
         counters.bytes_out.store(56, Ordering::Relaxed);
         let _ = bot.counters.set(counters);
         assert_eq!((bot.bytes_in(), bot.bytes_out()), (1234, 56));
+    }
+
+    #[test]
+    fn a_far_teleport_is_a_new_home_and_a_pull_back_is_not() {
+        let at = [10.0, 80.0, 10.0];
+        assert!(rehomed(at, [4000.0, 320.0, -2500.0]));
+        // The second step of a spread: straight down onto the ground.
+        assert!(rehomed([4000.0, 320.0, -2500.0], [4000.0, 71.0, -2500.0]));
+        // "Moved too quickly": back to a spot a few blocks away.
+        assert!(!rehomed(at, [14.0, 80.0, 7.0]));
+    }
+
+    #[test]
+    fn a_bot_past_its_leash_heads_home() {
+        let home = [100.0, 70.0, -40.0];
+        assert_eq!(heading_home([150.0, 94.0, -40.0], home, 96.0), None);
+        assert_eq!(
+            heading_home([150.0, 94.0, -40.0], home, f64::INFINITY),
+            None
+        );
+        let back = heading_home([300.0, 94.0, -40.0], home, 96.0).unwrap();
+        // Due west: home is at a smaller x and the same z.
+        assert!((back.cos() + 1.0).abs() < 1e-9 && back.sin().abs() < 1e-9);
+    }
+
+    #[test]
+    fn stop_cancels_the_next_join_slot() {
+        let control = Arc::new(RunControl::default());
+        let waiting = control.clone();
+        let (ready, receive) = mpsc::channel();
+        let launcher = thread::spawn(move || {
+            assert!(waiting.wait_for_join_slot(Instant::now()));
+            ready.send(()).unwrap();
+            waiting.wait_for_join_slot(Instant::now() + Duration::from_secs(1))
+        });
+        receive.recv().unwrap();
+        control.stopped.store(true, Ordering::SeqCst);
+        launcher.thread().unpark();
+        assert!(!launcher.join().unwrap());
+    }
+
+    #[test]
+    fn relative_teleport_uses_last_sent_location_with_an_empty_mailbox() {
+        let mut position = Position {
+            sent: [1825.5, 320.0, -4833.5],
+            acknowledged: Some([1824.5, 320.0, -4833.5]),
+            pending: Some([1824.5, 320.0, -4833.5]),
+        };
+        position.pending.take();
+        assert_eq!(
+            position.resolve([0.0, -257.0, 0.0], 7),
+            [1825.5, 63.0, -4833.5]
+        );
+        assert_eq!(
+            position.resolve([20.0, 70.0, -10.0], 0),
+            [20.0, 70.0, -10.0]
+        );
+    }
+
+    #[test]
+    fn random_activity_transitions_ignore_movement_draws_and_blocked_ticks() {
+        let (mut normal, mut blocked) =
+            (ActivitySchedule::new(12345), ActivitySchedule::new(12345));
+        let mut movement = Random(12345);
+        let mut transitions = Vec::new();
+        for tick in 0..2_000 {
+            if normal.advance(tick) {
+                transitions.push(tick);
+            }
+            blocked.advance(tick);
+            assert_eq!(normal.activity, blocked.activity);
+            assert_eq!(normal.until, blocked.until);
+            if tick % 3 == 0 {
+                movement.next();
+            }
+        }
+        assert!(transitions.len() > 5);
+        assert!(
+            transitions
+                .windows(2)
+                .all(|w| (80..320).contains(&(w[1] - w[0])))
+        );
+    }
+
+    #[test]
+    fn building_only_attempts_placement_at_safe_coordinates() {
+        let mut random = Random(12345);
+        for axis in 0..3 {
+            let mut position = [0.0, 72.0, 0.0];
+            position[axis] = f64::from(i32::MAX);
+            assert!(build_packet(position, 1, &mut random).is_none());
+        }
+        let packet = build_packet([-150.5, 71.0, 130.5], 7, &mut random).unwrap();
+        assert!((-154..=-148).contains(&packet.pos[0]));
+        assert!((68..=70).contains(&packet.pos[1]));
+        assert!((127..=133).contains(&packet.pos[2]));
+        assert_eq!(packet.sequence, 7);
+    }
+
+    #[test]
+    fn random_bots_do_every_activity_and_repeat_for_a_seed() {
+        let picks = |seed| {
+            let mut random = Random(seed);
+            (0..400)
+                .map(|_| Activity::pick(&mut random))
+                .collect::<Vec<_>>()
+        };
+        let first = picks(12345);
+        assert_eq!(first, picks(12345));
+        assert_ne!(first, picks(12346));
+        for activity in [
+            Activity::Wander,
+            Activity::Travel,
+            Activity::Stand,
+            Activity::Hotbar,
+            Activity::Hunt,
+            Activity::Build,
+        ] {
+            assert!(first.iter().any(|p| p.0 == activity), "{activity:?}");
+        }
+        assert!(first.iter().all(|p| (80..320).contains(&p.1)));
+        assert_eq!(behaviour_of("random", 3), Behaviour::Random);
     }
 }
