@@ -1505,7 +1505,7 @@ impl crate::game::ServerGame<'_> {
         );
         if let Some(h) = self.server.lan.as_mut() {
             let level = lp.lv.hub_level();
-            for event in h.hub.take_section_events(level) {
+            for event in h.hub.take_section_events(level, rule) {
                 lp.lv
                     .chunk_ticking
                     .tickets

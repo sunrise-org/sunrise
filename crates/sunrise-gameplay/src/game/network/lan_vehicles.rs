@@ -724,24 +724,28 @@ impl crate::game::ServerGame<'_> {
             corner(true),
             &self.server.lan.as_ref().unwrap().hub.encoder,
         );
-        self.server
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(gi, |g| {
-                // `ServerChunkCache.move` after `absSnapTo` of the accepted move.
-                g.release_tickets();
-                g.vehicle_good = Some([target.x, target.y, target.z]);
-                let rested = std::mem::replace(
-                    &mut g.vehicle_rests,
-                    wanted.y < 0.0 && resolved.y != wanted.y,
-                );
-                g.vehicle_floating =
-                    wanted.y >= -0.03125 && !rested && !allow_flight && !no_gravity && no_blocks;
-                g.vehicle_gravity = gravity;
-            });
+        let vehicle_chunk = (
+            (target.x.floor() as i32) >> 4,
+            (target.z.floor() as i32) >> 4,
+        );
+        let records = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let hub = &mut self.server.lan.as_mut().unwrap().hub;
+        // `ServerChunkCache.move` after `absSnapTo` of the accepted move.
+        hub.release_guest_tickets(gi, Some(vehicle_chunk), &records);
+        hub.guests.update(gi, |g| {
+            g.vehicle_good = Some([target.x, target.y, target.z]);
+            let rested = std::mem::replace(
+                &mut g.vehicle_rests,
+                wanted.y < 0.0 && resolved.y != wanted.y,
+            );
+            g.vehicle_floating =
+                wanted.y >= -0.03125 && !rested && !allow_flight && !no_gravity && no_blocks;
+            g.vehicle_gravity = gravity;
+        });
         if let Some(i) = mount {
             use sunrise_sim::mobs::living::MovementAction;
 

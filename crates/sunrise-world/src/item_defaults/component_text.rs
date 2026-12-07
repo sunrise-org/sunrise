@@ -309,7 +309,11 @@ fn dialog_body_tag(value: &Tag) -> Result<(), String> {
             sunrise_core::nbt::with_tree_stack(|| dialog_body_tag(value))?;
         }
     } else if kind_is(value, "item") {
-        super::validate_stack_tag(field(value, "item"))?;
+        let item = field(value, "item");
+        super::validate_stack_tag(item)?;
+        if !matches!(item, Tag::End) {
+            crate::component_value::source::template_from_tag(item)?;
+        }
         plain_message_tag(field(value, "description"))?;
     } else if kind_is(value, "plain_message") {
         validate_text_tag(field(value, "contents"))?;

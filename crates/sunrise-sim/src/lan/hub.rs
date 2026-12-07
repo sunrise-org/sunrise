@@ -527,8 +527,8 @@ pub struct Hub {
     level_ids: crate::fast_hash::FxHashMap<&'static str, HubLevelId>,
     /// The published clock rows every time packet reads (I-CLK.4).
     pub(in crate::lan) clocks: clock_sync::ClockWireSnapshot,
-    /// Complete clock snapshots of staged rows whose layout changed, installed by `commit_row`.
-    staged_clocks: Vec<(HubLevelId, Box<clock_sync::ClockWireSnapshot>)>,
+    /// Staged clock layout metadata and optional replacement snapshots, validated and installed by `commit_row`.
+    staged_clocks: Vec<(HubLevelId, registration::StagedClocks)>,
     sync_generation: u64,
     item_ids: std::collections::HashMap<Arc<str>, i32>,
     entity_types: std::collections::HashMap<String, i32>,
@@ -1916,6 +1916,7 @@ impl Hub {
                 }
             }
             self.guests.update(i, |guest| guest.placed = true);
+            self.record_guest_joined(i, players);
             self.lan.shared.place_player(conn, uuid, name.clone());
         } else {
             self.lan.shared.hold_player(conn);
@@ -2145,6 +2146,7 @@ impl Hub {
             g.level_entered = self.ticks;
             g.last_reported = (body.body.position(), [body.yaw, body.pitch]);
         });
+        self.record_guest_joined(i, players);
         self.lan.shared.place_player(conn, uuid, name.clone());
         // The player list entry of the newcomer, to everyone placed or held (itself included).
         let newcomer = C::PlayerInfoUpdate(play::PlayerInfoUpdate {

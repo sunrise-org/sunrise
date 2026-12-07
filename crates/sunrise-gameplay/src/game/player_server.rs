@@ -272,6 +272,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         body: Box<sunrise_sim::motion::PlayerMotion>,
     ) {
+        lp.common.pl.player.clear();
         lp.common.pl.player.set_live_boxed(body);
         if self.server.players.hold_console() {
             self.server.console_lease_depth += 1;

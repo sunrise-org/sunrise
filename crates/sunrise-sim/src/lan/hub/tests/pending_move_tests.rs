@@ -322,3 +322,71 @@ fn a_won_game_guests_move_survives_the_frozen_filter_once() {
         .collect();
     assert_eq!(kept, [true, false]);
 }
+
+#[test]
+fn interleaved_vehicle_walk_and_leave_capture_and_drain_in_commit_order() {
+    use crate::ticket_levels::{ChunkTickets, Occupant, PlayerSectionEvent, Sources};
+
+    let mut hub = standing(false, vec![]);
+    let level = overworld(&hub.hub);
+    let uuid = hub.guests[0].uuid;
+    let first = Occupant::Guest(uuid);
+    let key = hub.guests[0].player;
+    hub.slab
+        .body_parts(key)
+        .unwrap()
+        .body
+        .set_position([15.5, 64.0, 0.0]);
+    hub.guests.update(0, |g| {
+        g.first_good = [15.5, 64.0, 0.0];
+        g.last_reported = ([15.5, 64.0, 0.0], [0.0, 0.0]);
+    });
+    let _ = hub.hub.take_section_events(level, true);
+
+    let sources = || {
+        Some(Sources {
+            players: Vec::new(),
+            forced: Vec::new(),
+            portal: Vec::new(),
+            spawn: Vec::new(),
+            dragon: None,
+            viewed: Vec::new(),
+            view_distance: 4,
+            simulation_distance: 4,
+        })
+    };
+    let mut tickets = ChunkTickets::default();
+    tickets.update_occupied(&[(first, (0, 0))], sources());
+
+    // Vehicle move commits first, then an ordinary walk crosses into chunk (1, 0), then disconnect.
+    hub.hub.release_guest_tickets(0, Some((4, 0)), &hub.slab);
+    hub.guests
+        .update(0, |g| g.inbox.push_back(InboxItem::Packet(at(16.5), None)));
+    drain(&mut hub);
+    let _ = hub.hub.remove_guest(0, "disconnect", &mut hub.slab);
+
+    let events = hub.hub.take_section_events(level, true);
+    assert_eq!(
+        events,
+        [
+            PlayerSectionEvent {
+                occupant: first,
+                to: Some((4, 0)),
+            },
+            PlayerSectionEvent {
+                occupant: first,
+                to: Some((1, 0)),
+            },
+            PlayerSectionEvent {
+                occupant: first,
+                to: None,
+            },
+        ]
+    );
+    for event in events {
+        tickets.record_player_section_change(event.occupant, event.to);
+    }
+    tickets.update_occupied(&[], sources());
+    assert!(tickets.spawn_candidates().next().is_none());
+    assert!(hub.hub.take_section_events(level, true).is_empty());
+}

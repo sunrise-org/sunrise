@@ -32,6 +32,7 @@ pub enum RetargetRefusal {
     NotOpen,
     PendingDecision { commit: CommitId },
     StaleSource { durable: u64 },
+    SourceNotDurable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -243,6 +244,33 @@ fn check_lineage(
     Ok(())
 }
 
+fn occurrence_owner(trees: &TreeState, occ: &OccurrenceRef) -> OccurrenceOwner {
+    match trees.lineage.get(occ) {
+        None => OccurrenceOwner::Unmanaged,
+        Some(LineageState::Durable { .. }) => OccurrenceOwner::Durable,
+        Some(LineageState::Stale { .. }) => OccurrenceOwner::Stale,
+        Some(LineageState::Pending {
+            handoff,
+            assign,
+            dest,
+        }) => {
+            let active = trees
+                .handoffs
+                .get(handoff)
+                .is_some_and(|r| r.phase == HandoffPhase::Open && r.active == *assign);
+            if active {
+                OccurrenceOwner::Pending {
+                    handoff: *handoff,
+                    assign: *assign,
+                    dest: dest.clone(),
+                }
+            } else {
+                OccurrenceOwner::Stale
+            }
+        }
+    }
+}
+
 /// Tree-ownership behaviour over the handoff table; every lookup is by exact `OccurrenceRef`.
 pub struct HandoffTracker<'a> {
     trees: &'a mut TreeState,
@@ -351,6 +379,12 @@ impl<'a> HandoffTracker<'a> {
         if let Some(open) = self.trees.open_by_source.get(&source).copied() {
             let (assign, transition) = self.retarget(open, to)?;
             return Ok((open, assign, transition));
+        }
+        if !matches!(
+            occurrence_owner(self.trees, &source),
+            OccurrenceOwner::Unmanaged | OccurrenceOwner::Durable
+        ) {
+            return Err(RetargetRefusal::SourceNotDurable);
         }
         self.trees.last_handoff += 1;
         let handoff = HandoffGen::mint(self.trees.last_handoff);
@@ -580,10 +614,17 @@ impl OwnershipAuthority {
         }
         match self.publications.last_decided_seq(file) {
             Some(durable) if durable != source.r#gen.seq => {
-                Err(RetargetRefusal::StaleSource { durable })
+                return Err(RetargetRefusal::StaleSource { durable });
             }
-            _ => Ok(()),
+            _ => {}
         }
+        if !matches!(
+            occurrence_owner(&self.trees, source),
+            OccurrenceOwner::Unmanaged | OccurrenceOwner::Durable
+        ) {
+            return Err(RetargetRefusal::SourceNotDurable);
+        }
+        Ok(())
     }
 
     /// Refused without any change while an attempted decision of `handoff` awaits its log force.
@@ -599,31 +640,7 @@ impl OwnershipAuthority {
     }
 
     pub fn owner_of_occurrence(&self, occ: &OccurrenceRef) -> OccurrenceOwner {
-        match self.trees.lineage.get(occ) {
-            None => OccurrenceOwner::Unmanaged,
-            Some(LineageState::Durable { .. }) => OccurrenceOwner::Durable,
-            Some(LineageState::Stale { .. }) => OccurrenceOwner::Stale,
-            Some(LineageState::Pending {
-                handoff,
-                assign,
-                dest,
-            }) => {
-                let active = self
-                    .trees
-                    .handoffs
-                    .get(handoff)
-                    .is_some_and(|r| r.phase == HandoffPhase::Open && r.active == *assign);
-                if active {
-                    OccurrenceOwner::Pending {
-                        handoff: *handoff,
-                        assign: *assign,
-                        dest: dest.clone(),
-                    }
-                } else {
-                    OccurrenceOwner::Stale
-                }
-            }
-        }
+        occurrence_owner(&self.trees, occ)
     }
 
     /// Whether `(handoff, assign)` is the handoff's current active assignment.
@@ -735,5 +752,166 @@ impl OwnershipAuthority {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::ownership::{Generation, Location, RegionFolder};
+    use smallvec::smallvec;
+
+    fn chunk_file(x: i32, z: i32) -> SaveFile {
+        SaveFile::Region {
+            dimension: "minecraft:overworld".into(),
+            folder: RegionFolder::Entities,
+            chunk_x: x,
+            chunk_z: z,
+        }
+    }
+
+    fn occ(file: SaveFile, seq: u64, uuid: Uuid) -> OccurrenceRef {
+        OccurrenceRef {
+            r#gen: RecordGen { file, seq },
+            path: smallvec![0],
+            root_uuid: uuid,
+        }
+    }
+
+    fn absent_gen() -> Generation {
+        Generation {
+            at: Location::Absent,
+            digest: [0; 16],
+            len: 0,
+        }
+    }
+
+    fn commit_durable(
+        authority: &mut OwnershipAuthority,
+        target: RecordGen,
+        receives: SmallVec<[Receipt; 1]>,
+        holds: SmallVec<[HeldOccurrence; 2]>,
+    ) {
+        let id = authority.fresh_commit();
+        authority.acquire_fence(&target.file, id).unwrap();
+        authority
+            .submit(PublishIntent {
+                id,
+                target: target.clone(),
+                old: absent_gen(),
+                prepared: absent_gen(),
+                receives,
+                retires: SmallVec::new(),
+                holds,
+            })
+            .unwrap();
+        let prepared = authority
+            .prepare_decision(id, Decision::Durable(target))
+            .unwrap();
+        authority.apply_forced_decision(prepared.forced()).unwrap();
+        authority.retire_forced(id).unwrap();
+    }
+
+    #[test]
+    fn begin_refuses_stale_source_after_durable_receipt_but_allows_dest_and_open_composition() {
+        let mut authority = OwnershipAuthority::new();
+        let file_a = chunk_file(0, 0);
+        let file_b = chunk_file(1, 0);
+        let file_c = chunk_file(2, 0);
+        let uuid = [1, 2, 3, 4];
+
+        let gen_a = authority.reserve_target(&file_a);
+        commit_durable(
+            &mut authority,
+            gen_a.clone(),
+            SmallVec::new(),
+            SmallVec::new(),
+        );
+        let occ_a = occ(file_a.clone(), gen_a.seq, uuid);
+
+        // Open A -> B, then compose A -> C and A -> B while open.
+        let (h1, _a1, t1) = authority
+            .begin_with_transition(occ_a.clone(), smallvec![uuid], file_b.clone())
+            .unwrap();
+        assert_eq!(t1, HandoffTransition::Opened);
+        let (h1_retarget, _a2, t2) = authority
+            .begin_with_transition(occ_a.clone(), smallvec![uuid], file_c.clone())
+            .unwrap();
+        assert_eq!(h1_retarget, h1);
+        assert_eq!(t2, HandoffTransition::Retargeted);
+        let (h1_back, a3, t3) = authority
+            .begin_with_transition(occ_a.clone(), smallvec![uuid], file_b.clone())
+            .unwrap();
+        assert_eq!(h1_back, h1);
+        assert_eq!(t3, HandoffTransition::Retargeted);
+
+        // Durable receipt lands on B; A becomes Stale while A's record remains at gen_a.seq.
+        let gen_b = authority.reserve_target(&file_b);
+        let occ_b = occ(file_b.clone(), gen_b.seq, uuid);
+        commit_durable(
+            &mut authority,
+            gen_b,
+            smallvec![Receipt {
+                handoff: h1,
+                assign: a3,
+                dest_occurrence: occ_b.clone(),
+                subtree: [9; 16],
+            }],
+            SmallVec::new(),
+        );
+        assert_eq!(
+            authority.owner_of_occurrence(&occ_a),
+            OccurrenceOwner::Stale
+        );
+        assert_eq!(
+            authority.owner_of_occurrence(&occ_b),
+            OccurrenceOwner::Durable
+        );
+        let _ = authority.take_log();
+
+        // Late begin(A, C) must be refused and leave A Stale, B uniquely Durable, and log empty.
+        assert_eq!(
+            authority.begin_with_transition(occ_a.clone(), smallvec![uuid], file_c.clone()),
+            Err(RetargetRefusal::SourceNotDurable)
+        );
+        assert_eq!(
+            authority.owner_of_occurrence(&occ_a),
+            OccurrenceOwner::Stale
+        );
+        assert_eq!(
+            authority.owner_of_occurrence(&occ_b),
+            OccurrenceOwner::Durable
+        );
+        assert!(authority.take_log().is_empty());
+
+        // Starting the next handoff from durable destination B succeeds.
+        let (h2, a4, t4) = authority
+            .begin_with_transition(occ_b.clone(), smallvec![uuid], file_c.clone())
+            .unwrap();
+        assert_ne!(h2, h1);
+        assert_eq!(t4, HandoffTransition::Opened);
+
+        // A pending unreceipted destination copy on C cannot open its own handoff.
+        let gen_c = authority.reserve_target(&file_c);
+        let occ_c_pending = occ(file_c.clone(), gen_c.seq, uuid);
+        commit_durable(
+            &mut authority,
+            gen_c,
+            SmallVec::new(),
+            smallvec![HeldOccurrence {
+                handoff: h2,
+                assign: a4,
+                previous: occ_b,
+                occurrence: occ_c_pending.clone(),
+            }],
+        );
+        assert!(matches!(
+            authority.owner_of_occurrence(&occ_c_pending),
+            OccurrenceOwner::Pending { handoff, assign, .. } if handoff == h2 && assign == a4
+        ));
+        assert_eq!(
+            authority.begin_with_transition(occ_c_pending, smallvec![uuid], file_a),
+            Err(RetargetRefusal::SourceNotDurable)
+        );
     }
 }

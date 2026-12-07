@@ -911,11 +911,7 @@ impl ScopedPlayerState {
 fn held_exclusions(
     body: &mut sunrise_sim::lan::BodyState,
 ) -> &mut sunrise_world::collision_exclusions::CollisionExclusions {
-    match body {
-        sunrise_sim::lan::BodyState::Live(entity) => &mut entity.motion.collision_exclusions,
-        sunrise_sim::lan::BodyState::Staging { pending, .. }
-        | sunrise_sim::lan::BodyState::Bodyless(pending) => &mut pending.collision_exclusions,
-    }
+    body.collision_exclusions_mut()
 }
 
 thread_local! {

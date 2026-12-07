@@ -1096,7 +1096,36 @@ fn serve_inner(
         }
     };
     server.server.ticket_activation = ticket_activation;
-    server.run_integrated(launch, flags, tasks, ready, opening)
+    let result = server.run_integrated(launch, flags.clone(), tasks, ready, opening);
+    if server.has_retained_shutdown() {
+        let message = result
+            .as_ref()
+            .err()
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "the integrated server kept retained shutdown work".into());
+        log::error!(
+            "Sunrise: integrated server retained shutdown; keeping server alive for recovery: {message}"
+        );
+        if let Ok(mut failure) = flags.failure.lock() {
+            failure.get_or_insert_with(|| message.clone());
+        }
+        let _ = ready.send(Err(message));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let id =
+            sunrise_gameplay_common::game::integrated_link::park_retained_integrated_server(tx);
+        flags.retained_id.store(id, Ordering::Release);
+        flags.retained_shutdown.store(true, Ordering::Release);
+        flags.notify_ended();
+        while let Ok(reply) = rx.recv() {
+            let _ = server.resume_shutdown();
+            let settled = !server.has_retained_shutdown();
+            let _ = reply.send(settled);
+            if settled {
+                break;
+            }
+        }
+    }
+    result
 }
 
 /// What `serve` starts beside the server's own Game.

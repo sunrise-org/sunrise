@@ -182,6 +182,8 @@ impl Hub {
             let pose = BodyPose::of(self.body_of(i, players));
             self.guests.retain_body(i, pose);
         }
+        let leave_ticket = (self.guests[i].placed && !self.guests[i].is_fake())
+            .then(|| (self.guests[i].dimension.clone(), self.guests[i].uuid));
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         let id = self.guests.update(i, |g| {
             g.stop_riding(&mut body);
@@ -201,6 +203,9 @@ impl Hub {
             g.viewed.own.reset();
             g.entity_id
         });
+        if let Some((dim, uuid)) = leave_ticket {
+            self.record_section_leave(dim, uuid);
+        }
         self.respawned(id);
     }
 
@@ -336,6 +341,7 @@ impl Hub {
             g.center_sent = Some((cx, cz));
             // ServerPlayer.initInventoryMenu.
         });
+        self.record_guest_joined(i, players);
         self.send_inventory(i, players);
         // PlayerList.sendAllPlayerInfo: the replacement's held slot, which a respawn without
         // keep_inventory resets while the client still holds the old selection.
@@ -426,6 +432,12 @@ impl Hub {
             }
             g.place(&mut body, at);
         });
+        drop(body);
+        if self.guests[i].placed && !self.guests[i].is_fake() {
+            let uuid = self.guests[i].uuid;
+            self.record_section_leave(left.clone(), uuid);
+            self.record_guest_joined(i, players);
+        }
         // Its chunks, queues and entities left behind, or kept as a viewed level (#3716).
         let viewed_weather = self.leave_level(ctx.level, i, &left, view, players);
         if portal {

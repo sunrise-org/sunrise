@@ -98,14 +98,42 @@ impl merchant::MapMaker for GameMaps<'_> {
 }
 
 /// The world's `data/minecraft/random_sequences.dat`.
+#[cfg(test)]
 pub(in crate::game::server_side) fn random_sequences_file(
     world: &std::path::Path,
 ) -> std::path::PathBuf {
     world.join("data/minecraft/random_sequences.dat")
 }
+/// The relative path of `data/minecraft/random_sequences.dat`.
+pub(in crate::game::server_side) fn random_sequences_rel() -> sunrise_sim::save::root::RelPath {
+    sunrise_sim::save::root::RelPath::saved_data("random_sequences")
+        .expect("static random_sequences path")
+}
+/// Reads `RandomSequences` through a bound world root's reader fence.
+pub(in crate::game::server_side) fn read_random_sequences_bound(
+    root: &sunrise_sim::save::root::RootHandle,
+) -> std::result::Result<RandomSequences, sunrise_sim::save::root::RootReadError> {
+    let data = root.read_saved_data(&random_sequences_rel())?;
+    Ok(data
+        .map(|d| RandomSequences::from_nbt(&d))
+        .unwrap_or_else(RandomSequences::new_dirty))
+}
+/// Publishes dirty `RandomSequences` through a bound world root's ownership log.
+pub(in crate::game::server_side) fn write_random_sequences_bound(
+    root: &sunrise_sim::save::root::RootHandle,
+    data: &mut RandomSequences,
+) {
+    let Some(data) = data.take_dirty_nbt() else {
+        return;
+    };
+    if let Err(e) = root.write_saved_data(&random_sequences_rel(), data) {
+        log::warn!("the villager random sequences were not written: {e}");
+    }
+}
 /// `RandomSequences` as opening the world reads it. A world with no file gets new data,
 /// which `MinecraftServer`'s `savedDataStorage.computeIfAbsent(RandomSequences.TYPE)` stores
 /// dirty (`SavedDataStorage.set`): its first save writes it.
+#[cfg(test)]
 pub(in crate::game::server_side) fn read_random_sequences(
     world: &std::path::Path,
 ) -> RandomSequences {
@@ -117,6 +145,7 @@ pub(in crate::game::server_side) fn read_random_sequences(
 /// `SavedDataStorage.saveAndJoin` for `RandomSequences`: written only while dirty, with
 /// whatever it holds then, so the emptied map and the salt a `/random reset *` left reach
 /// the file after a draw, and not without one.
+#[cfg(test)]
 pub(in crate::game::server_side) fn write_random_sequences(
     world: &std::path::Path,
     data: &mut RandomSequences,
@@ -142,13 +171,7 @@ impl ServerGame<'_> {
         if self.common.is_logical_server()
             && let Ok(root) = self.server.session.0.root()
         {
-            let sequences = &mut self.server.rand_sequences;
-            if root
-                .with_dir(|world| write_random_sequences(world, sequences))
-                .is_err()
-            {
-                log::warn!("the villager random sequences were not written: the world is closed");
-            }
+            write_random_sequences_bound(root, &mut self.server.rand_sequences);
         }
     }
     /// `AbstractVillager.addOffersFromTradeSet` with the world's random
@@ -725,6 +748,35 @@ pub(in crate::game) mod tests {
         assert_eq!(scrolled(3, 5, 2.5), 0, "a two-and-a-half notch event");
         assert_eq!(scrolled(0, 5, 1.0), 0, "clamped at the top");
         assert_eq!(scrolled(5, 5, -1.0), 5, "clamped at the bottom");
+    }
+
+    #[test]
+    fn bound_random_sequences_publish_through_ownership_log() {
+        let dir = std::env::temp_dir().join(format!(
+            "sunrise-bound-random-sequences-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let ownership = sunrise_sim::save::ownership_log::WorldOwnership::open(&dir)
+            .unwrap()
+            .shared();
+        let root = sunrise_sim::save::root::RootHandle::bound(dir.clone(), ownership.clone());
+        let mut data = RandomSequences::new_dirty();
+        let _ =
+            sunrise_core::random::RandomSource::next_int_bound(data.get("minecraft:test", 42), 100);
+        write_random_sequences_bound(&root, &mut data);
+        let outcomes = ownership.lock().unwrap().drain_outcomes();
+        assert!(outcomes.iter().any(|outcome| matches!(
+            outcome,
+            sunrise_sim::save::ownership::WriteOutcome::Durable {
+                file: sunrise_sim::save::ownership::SaveFile::Data(rel),
+                ..
+            } if rel.as_ref() == "data/minecraft/random_sequences.dat"
+        )));
+        let reopened = read_random_sequences_bound(&root).unwrap();
+        assert_eq!(reopened.ids(), ["minecraft:test"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

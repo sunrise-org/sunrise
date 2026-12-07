@@ -1034,6 +1034,7 @@ impl crate::game::ClientGame<'_> {
             lang: init.lang,
             registries: Arc::new(Dynamic::default()),
             tag_generation: None,
+            configured_tags_published: false,
             fire_damage: None,
             variants: Arc::new(sunrise_sim::mobs::variants::VariantTables::default()),
             tags: None,

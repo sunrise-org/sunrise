@@ -196,14 +196,28 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
         p: play::Login,
-    ) {
-        // A client's parts, from the tags it plays with.
-        if let Err(e) = self.resolve_parts(lp) {
-            log::warn!("Sunrise: {e}");
+    ) -> Result<()> {
+        let already_published = self
+            .client
+            .remote
+            .as_mut()
+            .is_some_and(|r| std::mem::take(&mut r.configured_tags_published));
+        if !already_published {
+            let has_configured_registries = self.client.remote.as_ref().is_some_and(|r| {
+                !r.registries.registries.is_empty() || !r.registries.tags.is_empty()
+            });
+            if has_configured_registries {
+                if let Err(error) = self.try_install_remote_tags(lp) {
+                    return self.refuse_remote_input(lp, error);
+                }
+            } else {
+                if let Err(error) = self.resolve_parts(lp) {
+                    return self.refuse_remote_input(lp, error);
+                }
+                self.install_remote_tags(lp);
+            }
+            self.refresh_tag_meshing(lp);
         }
-        // Configuration's tags, over the block ids the parts just bound.
-        self.install_remote_tags(lp);
-        self.refresh_tag_meshing(lp);
         self.refresh_render_visibility(lp);
         self.client.test_highlights.clear();
         // handleLogin: `debugSubscriber.clear()`.
@@ -288,6 +302,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(remote) = &self.client.remote {
             self.native_client_player_logging_in(lp, p.player_id, remote.profile);
         }
+        Ok(())
     }
     /// `C::PlayerAbilities`: mutates `CommonPlayer.abilities` in arrival order, preserving `may_build`.
     pub(in crate::game) fn apply_player_abilities_packet(

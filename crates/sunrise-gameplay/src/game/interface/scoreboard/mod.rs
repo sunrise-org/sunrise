@@ -122,12 +122,14 @@ impl crate::game::ServerGame<'_> {
         {
             self.common.score.board = Scoreboard::unpack(data);
         }
-        self.common.score.storage = self
-            .with_world_dir(sunrise_sim::command_storage::CommandStorage::load)
-            .unwrap_or_default();
-        self.common.score.stopwatches = self
-            .with_world_dir(sunrise_sim::stopwatches::Stopwatches::load)
-            .unwrap_or_default();
+        if let Ok(root) = self.server.session.0.root() {
+            self.common.score.storage =
+                sunrise_sim::command_storage::CommandStorage::load_bound(root);
+            self.common.score.stopwatches = sunrise_sim::stopwatches::Stopwatches::load_bound(root);
+        } else {
+            self.common.score.storage = Default::default();
+            self.common.score.stopwatches = Default::default();
+        }
         self.sync_score_registries();
     }
     pub fn save_scoreboard(&mut self) {
@@ -136,15 +138,8 @@ impl crate::game::ServerGame<'_> {
         }
         if let Ok(root) = self.server.session.0.root() {
             let score = &mut self.common.score;
-            let saved = root.with_dir(|world| {
-                score.storage.save(world);
-                score.stopwatches.save(world);
-            });
-            if saved.is_err() {
-                log::warn!(
-                    "the command storage and stopwatches were not written: the world is closed"
-                );
-            }
+            score.storage.save_bound(root);
+            score.stopwatches.save_bound(root);
         }
         // The border is saved with its level (`save_level`).
         let rel = Self::scoreboard_rel();

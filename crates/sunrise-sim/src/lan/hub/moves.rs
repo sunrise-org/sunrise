@@ -703,12 +703,18 @@ impl Hub {
             .expect(NO_RECORD)
             .is_sleeping();
         let body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
+        let mut passenger_moved = None;
         let begin = self.guests.update(i, |g| {
             let owner = self.singleplayer_owner == Some(g.uuid);
             // A passenger only turns: its vehicle carries it (absSnapTo where it is).
             if body.vehicle.is_some() {
                 (*body.yaw, *body.pitch) = (yaw, pitch);
+                let was_in = g.ticket_chunk(body.view());
                 g.release_tickets();
+                let now_in = g.ticket_chunk(body.view());
+                if was_in != now_in {
+                    passenger_moved = Some(now_in);
+                }
                 return std::ops::ControlFlow::Break(false);
             }
             let d = reference.unwrap_or_else(|| [0, 1, 2].map(|k| to[k] - g.first_good[k]));
@@ -756,6 +762,10 @@ impl Hub {
         let start = match begin {
             std::ops::ControlFlow::Continue(start) => start,
             std::ops::ControlFlow::Break(resend) => {
+                drop(body);
+                if let Some(now_in) = passenger_moved {
+                    self.record_guest_section_move(i, now_in, players);
+                }
                 if resend {
                     // A carried player's refusal puts it back where the server has it on its
                     // collider, and is counted like any other.

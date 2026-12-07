@@ -199,6 +199,14 @@ impl HubRows {
         self.row_any_mut(id)
             .filter(|row| row.state == HubRowState::Live)
     }
+
+    pub(super) fn rows(&self) -> &[HubLevel] {
+        &self.rows
+    }
+
+    pub(super) fn rows_mut(&mut self) -> &mut [HubLevel] {
+        &mut self.rows
+    }
 }
 
 impl std::ops::Index<HubLevelId> for HubRows {

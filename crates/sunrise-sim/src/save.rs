@@ -458,7 +458,8 @@ impl RegionStorage<'_> {
             };
         }
         if let Some((cached, used)) = cache.regions.get_mut(&key)
-            && (cached.is_some() || !create)
+            && (cached.is_some()
+                || (!create && !region_path(self.root, self.folder.name(), rx, rz).exists()))
         {
             *used = now;
             return Ok(cached.clone());

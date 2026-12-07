@@ -1209,7 +1209,7 @@ fn world_rel(path: &str) -> Result<root::RelPath> {
 }
 
 fn saved_rel(name: &str) -> Result<root::RelPath> {
-    world_rel(&format!("data/minecraft/{name}.dat"))
+    Ok(root::RelPath::saved_data(name)?)
 }
 
 impl LevelFiles<'_> {
@@ -1273,8 +1273,8 @@ impl LevelFiles<'_> {
     fn read_saved(&self, name: &str) -> Result<Option<Tag>> {
         match self {
             Self::Dir(dir) => Ok(read_saved_data(dir, name)),
-            Self::Bound(root) => match root.read_dat(&saved_rel(name)?) {
-                Ok(tag) => Ok(tag.and_then(|tag| tag.get("data").cloned())),
+            Self::Bound(root) => match root.read_saved_data(&saved_rel(name)?) {
+                Ok(tag) => Ok(tag),
                 Err(root::RootReadError::Unreadable { .. }) => Ok(None),
                 Err(error) => Err(error.into()),
             },
@@ -1291,11 +1291,7 @@ impl LevelFiles<'_> {
     fn write_saved(&self, name: &str, data: Tag) -> Result<()> {
         match self {
             Self::Dir(dir) => write_saved_data(dir, name, data),
-            Self::Bound(root) => {
-                let wrapped =
-                    Tag::compound([("data", data), ("DataVersion", Tag::Int(DATA_VERSION))]);
-                Ok(root.write_dat(&saved_rel(name)?, wrapped)?)
-            }
+            Self::Bound(root) => Ok(root.write_saved_data(&saved_rel(name)?, data)?),
         }
     }
 }

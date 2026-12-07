@@ -317,6 +317,9 @@ impl ServerGame<'_> {
         // Every level reaches its terminal state whether or not the world save succeeded; each one is contained apart.
         let mut retained: Vec<super::levels::RetainedLevel> = Vec::new();
         if self.server.world_adopted || self.server.levels.0.has_loaded_levels() {
+            self.server
+                .leases
+                .reconcile_leaks(&mut self.server.levels.0);
             let outcome = self.stop_all_levels(lp);
             let failure = if outcome.retained.is_empty() {
                 outcome.failure()
@@ -367,6 +370,7 @@ impl ServerGame<'_> {
             levels.join("; ")
         );
         log::error!("{text}");
+        self.server.session.0.set_retained_shutdown(true);
         self.server.levels.0.park_shutdown(RetainedShutdown {
             levels: retained,
             dedicated,
@@ -375,19 +379,56 @@ impl ServerGame<'_> {
         Err(Box::new(ShutdownRetained(text)))
     }
 
+    pub fn has_retained_shutdown(&self) -> bool {
+        self.server.levels.0.has_parked_shutdown()
+    }
+
+    fn drive_shutdown_blockers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        failure: &mut Option<String>,
+    ) -> bool {
+        let released = self
+            .server
+            .leases
+            .reconcile_leaks(&mut self.server.levels.0);
+        let mut settled_tx = 0usize;
+        while !self.common.transactions.is_empty() {
+            let open = self.common.transactions.len();
+            if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+                self.abort_abandoned_transactions(lp, open - 1);
+            })) {
+                failure.get_or_insert_with(|| shutdown_panic(payload.as_ref()));
+            }
+            let after = self.common.transactions.len();
+            if after >= open {
+                break;
+            }
+            settled_tx += open - after;
+        }
+        if let Err(payload) =
+            catch_unwind(AssertUnwindSafe(|| self.finish_player_autosaves(lp, true)))
+        {
+            failure.get_or_insert_with(|| shutdown_panic(payload.as_ref()));
+        }
+        released > 0 || settled_tx > 0
+    }
+
     /// Runs the shutdown's stop again over the levels it left open; once none is left it finishes the world teardown and the final callbacks.
     pub fn resume_shutdown(&mut self) -> Resumed {
         let Some(parked) = self.server.levels.0.take_shutdown() else {
             return Resumed::Idle;
         };
         self.with_turn(|g, lp| {
-            let outcome = g.stop_all_levels(lp);
             let mut failure = parked.failure.clone();
+            let drove = g.drive_shutdown_blockers(lp, &mut failure);
+            let outcome = g.stop_all_levels(lp);
             if let Some(text) = &outcome.panic {
                 failure.get_or_insert_with(|| shutdown_text(text));
             }
             if !outcome.retained.is_empty() {
-                let progressed = outcome.retained != parked.levels;
+                let progressed = drove || outcome.retained != parked.levels;
+                g.server.session.0.set_retained_shutdown(true);
                 g.server.levels.0.park_shutdown(RetainedShutdown {
                     levels: outcome.retained,
                     failure,
@@ -395,6 +436,7 @@ impl ServerGame<'_> {
                 });
                 return Resumed::Open { progressed };
             }
+            g.server.session.0.set_retained_shutdown(false);
             let result = failure.map_or(Ok(()), |text| Err(text.into()));
             let mut failure = g.finish_world_teardown(lp, result).err();
             g.run_stopped_callbacks(lp, parked.dedicated, &mut failure);
@@ -460,13 +502,16 @@ impl ServerGame<'_> {
             {
                 result = Err(error);
             }
-        } else if result.is_ok() {
-            let levels: Vec<String> = retained.iter().map(ToString::to_string).collect();
-            result = Err(format!(
-                "the world session stays open for levels that still hold work: {}",
-                levels.join("; ")
-            )
-            .into());
+        } else {
+            self.server.session.0.set_retained_shutdown(true);
+            if result.is_ok() {
+                let levels: Vec<String> = retained.iter().map(ToString::to_string).collect();
+                result = Err(format!(
+                    "the world session stays open for levels that still hold work: {}",
+                    levels.join("; ")
+                )
+                .into());
+            }
         }
         result
     }

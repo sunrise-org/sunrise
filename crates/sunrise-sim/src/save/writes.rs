@@ -160,7 +160,6 @@ impl OwnershipBinding {
             }
             let saved = match held {
                 Some(region) => region.read(ChunkPos::new(x, z))?,
-                None if open => None,
                 None => saved_fresh(storage, x, z)?,
             };
             Ok(Snapshot::Saved(saved))
@@ -217,6 +216,29 @@ impl OwnershipBinding {
         let file = world.layout().data_file(path)?;
         world.settle_readers(&file)?;
         Ok(f())
+    }
+
+    /// Settles `path`, builds replacement NBT from the settled generation, and publishes it under one world lock.
+    pub(super) fn update_data(
+        &self,
+        path: &Path,
+        build: impl FnOnce(std::result::Result<Tag, DatIssue>) -> Result<Option<Tag>>,
+    ) -> Result<()> {
+        let mut world = self
+            .world
+            .lock()
+            .map_err(|_| "the ownership log is poisoned")?;
+        let file = world.layout().data_file(path)?;
+        world.settle_readers(&file)?;
+        let Some(tag) = build(try_read_dat(path))? else {
+            return Ok(());
+        };
+        let bytes = crate::lan::playerdata::encode_dat(tag)?;
+        durable_only(
+            world
+                .publish_file(&file, Some(bytes.as_slice()), None)
+                .outcome,
+        )
     }
 
     /// Moves an unreadable level data file aside: its bytes are kept at `aside`, then its removal is published.
@@ -1633,5 +1655,67 @@ mod tests {
             sync_data_calls.load(Ordering::Relaxed) - before_sync_data,
             1
         );
+    }
+
+    #[test]
+    fn first_region_write_does_not_disappear_from_admitted_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let root = root::RootHandle::bound(dir.path().to_path_buf(), ownership);
+        let level_storage = root
+            .level_storage(sunrise_core::level_key::LevelKey::OVERWORLD)
+            .unwrap();
+        let save = Arc::new(SaveDir::new_bound(
+            &level_storage,
+            LevelShape::OVERWORLD,
+            None,
+        ));
+        let binding = save.outstanding.binding().expect("bound save");
+        let file = binding.record(Folder::Region, (0, 0));
+        let tag = NamedTag {
+            name: "".into(),
+            tag: Tag::compound([("marker", Tag::Int(99))]),
+        };
+        let record = Record::Tag(Arc::new(tag));
+        let prepared = compress_records(&[((0, 0), &record)], 1)
+            .into_iter()
+            .next()
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let path = region::region_path(&save.root, Folder::Region.name(), 0, 0);
+
+        let mut world_guard = binding.world.lock().unwrap();
+        let reader_save = Arc::clone(&save);
+        let reader_binding = binding.clone();
+        let reader = std::thread::spawn(move || {
+            let storage = reader_save.region_storage(Folder::Region);
+            reader_binding
+                .admitted_snapshot(storage, &reader_save.pending, (0, 0), true)
+                .map_err(|e| e.to_string())
+        });
+        while !save.regions.lock().unwrap().regions.contains_key(&(0, 0)) {
+            std::thread::yield_now();
+        }
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut region = RegionFile::open_writable(&path, true).unwrap();
+        let published = world_guard.publish_region(
+            &file,
+            &mut region,
+            RegionChange::Put(&prepared.record),
+            None,
+        );
+        assert!(matches!(published.outcome, WriteOutcome::Durable { .. }));
+        drop(region);
+        drop(world_guard);
+
+        let snapshot = reader.join().unwrap().unwrap();
+        let Snapshot::Saved(Some(stored)) = snapshot else {
+            panic!("first region write disappeared from admitted snapshot");
+        };
+        let decoded = stored.nbt(Limits::saved()).unwrap();
+        assert_eq!(decoded.tag.get("marker"), Some(&Tag::Int(99)));
+        let storage = save.region_storage(Folder::Region);
+        assert!(storage.open_cached((0, 0), false).unwrap().is_some());
     }
 }

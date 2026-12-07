@@ -259,6 +259,8 @@ pub struct Remote {
     pub tags: Option<sunrise_items::items::Items>,
     /// The tag generation bound from the synced registries and tags, mods or none; replaced only by a candidate that passed its damage row check.
     pub(in crate::game) tag_generation: Option<Arc<sunrise_game_data::tags::TagGeneration>>,
+    /// True once configuration published registries, tag generation and mod tables atomically.
+    pub(in crate::game) configured_tags_published: bool,
     /// The game's enchantments and the server's that it lacks (a data
     /// pack's), from their synced data; `None` when the server has none.
     pub enchantments: Option<Arc<sunrise_items::enchant::Enchantments>>,

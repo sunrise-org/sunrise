@@ -205,9 +205,7 @@ impl WorldRequest {
             sunrise_sim::save::SessionLock::acquire(&save_root)?,
         )?;
         // RandomSequences: the world's data/minecraft/random_sequences.dat.
-        let rand_sequences = session
-            .root()
-            .with_dir(super::trading::read_random_sequences)?;
+        let rand_sequences = super::trading::read_random_sequences_bound(session.root())?;
         let existing = Level::read_with_registry(&save_root, rule_registry.clone());
         let created = existing.is_none();
         let level = existing.unwrap_or_else(|| Level {

@@ -2802,8 +2802,7 @@ impl<'g> crate::game::ServerGame<'g> {
         true
     }
 
-    /// `Inventory.placeItemBackInInventory` for the stacks a closing menu returned.
-    /// Drop overflow after restoring the active turn, since spawning an item can call mods.
+    /// `Inventory.placeItemBackInInventory` for the stacks a closing menu returned; overflow drops retain any remaining stacks on unwind.
     pub(in crate::game) fn lan_place_back(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2813,6 +2812,12 @@ impl<'g> crate::game::ServerGame<'g> {
         if inputs.is_empty() {
             return;
         }
+        let conn = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|lan| lan.hub.guests.get(gi))
+            .map(|g| g.conn);
         let overflow = self.with_lan_records(lp, |lan, players, items, _| {
             let key = lan.hub.guests[gi].player;
             let levels = players
@@ -2828,8 +2833,26 @@ impl<'g> crate::game::ServerGame<'g> {
             store_player(&mut menu, &mut player);
             Some(std::mem::take(&mut menu.dropped))
         });
-        if let Some(overflow) = overflow.filter(|stacks| !stacks.is_empty()) {
-            self.drop_guest_items(lp, gi, overflow);
+        if let Some(overflow) = overflow.filter(|stacks| !stacks.is_empty())
+            && let Some(conn) = conn
+        {
+            let mut remaining = overflow.into_iter();
+            while let Some(stack) = remaining.next() {
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Some(gi) = self.guest_index(conn) {
+                        self.drop_guest_items(lp, gi, vec![stack]);
+                    }
+                }));
+                if let Err(payload) = res {
+                    let rest: Vec<_> = remaining.collect();
+                    if !rest.is_empty()
+                        && let Some(host) = self.server.lan.as_mut()
+                    {
+                        host.hub.requeue_closed_processing_inputs(conn, rest, true);
+                    }
+                    std::panic::resume_unwind(payload);
+                }
+            }
         }
     }
 

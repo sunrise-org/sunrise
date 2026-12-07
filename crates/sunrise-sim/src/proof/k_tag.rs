@@ -1,15 +1,17 @@
 //! PR-3 W2: the pure K-TAG authority, its live write borrow, the exact UTF-16 tag view and the record's body route.
 #[cfg(test)]
 mod tests {
-    use crate::lan::player_record::{BodyGuard, PlayerBody};
-    use crate::lan::{
-        BodyCell, BodyRef, BodyState, HealthApply, PlayerBodies as _, PlayerEntity, TestSlab,
-    };
+    use crate::lan::player_record::PlayerBody;
+    use crate::lan::{BodyCell, BodyState, HealthApply, PlayerBodies as _, PlayerEntity, TestSlab};
     use crate::motion::PlayerMotion;
+    use crate::store::entity_store::{EntityStore, PlayerSyncedBody};
+    use crate::store::level_lifetime::{LevelLives, LevelRegistryPin as _};
+    use crate::store::occupant::ServerOccupant;
+    use crate::store::owner::ServerDirectory;
     use crate::store::tags::{
         BodyUndoTags, LiveTagsMut, MAX_ENTITY_TAGS, TagAuthority, TagSet, TagUndoSlot,
     };
-    use sunrise_core::{geometry::Vec3, nbt::JavaString};
+    use sunrise_core::{LevelKey, geometry::Vec3, nbt::JavaString};
 
     fn js(text: &str) -> JavaString {
         JavaString::from(text)
@@ -233,46 +235,144 @@ mod tests {
                 live.cold().tags().contains(&js("c")) && !live.cold().tags().contains(&js("a"))
             );
         }
+        let pre_replace_order = order(state.entity().expect("live").cold().tags());
+        let pre_replace_guard = state.current_guard().expect("live guard");
         let taken = state.take_live().expect("a settled body");
-        assert!(state.entity().is_none());
+        assert!(state.entity().is_none() && state.current_guard().is_none());
         state.restore_taken(taken);
-        assert!(
-            state
-                .entity()
-                .is_some_and(|live| live.cold().tags().contains(&js("c")))
+        assert_eq!(state.current_guard(), Some(pre_replace_guard));
+        assert_eq!(
+            order(state.entity().expect("restored").cold().tags()),
+            pre_replace_order
         );
         let wiped = Box::new(PlayerEntity::new(PlayerMotion::new(&v.motion, Vec3::ZERO)));
-        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            state.restore_taken(wiped);
-        }));
-        assert!(refused.is_err(), "a live body is never replaced whole");
         assert!(
-            state
-                .entity()
-                .is_some_and(|live| live.cold().tags().contains(&js("c")))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                state.restore_taken(wiped);
+            }))
+            .is_err(),
+            "restore_taken never replaces a live body"
+        );
+        let wiped_motion = PlayerMotion::new(&v.motion, Vec3::ZERO);
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                state.set_live(wiped_motion);
+            }))
+            .is_err(),
+            "set_live never replaces a live body"
+        );
+        let wiped_boxed = Box::new(PlayerMotion::new(&v.motion, Vec3::ZERO));
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                state.set_live_boxed(wiped_boxed);
+            }))
+            .is_err(),
+            "set_live_boxed never replaces a live body"
+        );
+        assert_eq!(state.current_guard(), Some(pre_replace_guard));
+        assert_eq!(
+            order(state.entity().expect("live after refusals").cold().tags()),
+            pre_replace_order
         );
         let mut slab = TestSlab::new();
         let (key, other) = (slab.alloc(), slab.alloc());
-        slab.record_mut(key).expect("a fresh key is live").body = state;
-        let player = PlayerBody {
-            key,
-            guard: BodyGuard::FIRST,
-        };
+        {
+            let mut body = slab.body_parts(key).expect("a fresh key is live").body;
+            assert!(body.tags_mut().add(js("b")));
+            assert!(body.tags_mut().add(js("c")));
+            body.install(|_| Box::new(PlayerMotion::new(&v.motion, Vec3::ZERO)));
+            assert!(body.current_guard().is_none());
+            body.settle(HealthApply::Always);
+        }
+        let first = slab.current_player_body(key).expect("settled body guard");
         let foreign = PlayerBody {
             key: other,
-            ..player
+            ..first
         };
-        assert_eq!(
-            slab.bind_player_body(player).map(|bound| bound.player()),
-            Some(player)
-        );
+        let mut lives = LevelLives::default();
+        let lifetime = lives.open(LevelKey::OVERWORLD);
+        let mut dir = ServerDirectory::default();
+        let mut store = EntityStore::<ServerOccupant>::new(lifetime);
+        {
+            let pin = lives.pin(store.lifetime()).expect("open");
+            let mut edit = store.edit_server_direct(&mut dir, pin);
+            assert_eq!(
+                edit.register_player_body(first, PlayerSyncedBody::new()),
+                Ok(())
+            );
+            let mut bound = slab.bind_player_body(first).expect("matching live guard");
+            assert_eq!(bound.player(), first);
+            let mut live = edit.record_player(&mut bound).expect("admitted first body");
+            assert!(live.with_tags(|tags| tags.add(js("first_only"))));
+        }
         assert!(
             slab.bind_player_body(foreign).is_none(),
             "a record with no settled body never lends the live one of another"
         );
-        slab.record_mut(key).expect("live").body.clear();
-        assert!(slab.bind_player_body(player).is_none());
-        let left = BodyRef::new(&slab.record(key).expect("live").body).tags();
-        assert!(left.contains("b") && left.contains("c") && !left.contains("a"));
+        assert!(
+            slab.body_parts(key)
+                .expect("live")
+                .body
+                .take_entity()
+                .is_some()
+        );
+        assert!(slab.current_player_body(key).is_none());
+        assert!(slab.bind_player_body(first).is_none());
+        {
+            let mut body = slab.body_parts(key).expect("live").body;
+            body.install(|_| Box::new(PlayerMotion::new(&v.motion, Vec3::ZERO)));
+            body.settle(HealthApply::Always);
+        }
+        let second = slab.current_player_body(key).expect("replacement guard");
+        assert_ne!(second.guard, first.guard);
+        let second_order = order(
+            slab.body_view(key)
+                .expect("live")
+                .body
+                .state()
+                .entity()
+                .expect("replacement live")
+                .cold()
+                .tags(),
+        );
+        assert!(
+            slab.bind_player_body(first).is_none(),
+            "a stale same-key guard is refused even while still admitted in EntityStore"
+        );
+        assert_eq!(
+            order(
+                slab.body_view(key)
+                    .expect("live")
+                    .body
+                    .state()
+                    .entity()
+                    .expect("replacement live")
+                    .cold()
+                    .tags()
+            ),
+            second_order
+        );
+        {
+            let pin = lives.pin(store.lifetime()).expect("open");
+            let mut edit = store.edit_server_direct(&mut dir, pin);
+            let mut bound = slab.bind_player_body(second).expect("replacement guard");
+            assert_eq!(bound.player(), second);
+            assert!(edit.record_player(&mut bound).is_none());
+            assert_eq!(
+                edit.register_player_body(second, PlayerSyncedBody::new()),
+                Ok(())
+            );
+            assert!(edit.record_player(&mut bound).is_some());
+        }
+        assert!(
+            slab.body_parts(key)
+                .expect("live")
+                .body
+                .take_entity()
+                .is_some()
+        );
+        assert!(slab.bind_player_body(second).is_none());
+        let left = slab.body_view(key).expect("live").body.tags();
+        assert!(left.contains("b") && left.contains("c") && left.contains("first_only"));
     }
 }

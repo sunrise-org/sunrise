@@ -3830,7 +3830,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             border,
         ));
         let pl = Box::new(CommonPlayer {
-            player: sunrise_sim::lan::BodyState::Bodyless(sunrise_sim::lan::Bodyless::at([
+            player: sunrise_sim::lan::BodyState::bodyless(sunrise_sim::lan::Bodyless::at([
                 0.0, 0.0, 0.0,
             ])),
             spawn: None,

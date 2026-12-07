@@ -2883,23 +2883,30 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Publishes a staged hub row; callback-free.
-    fn commit_hub_row(&mut self, row: Option<sunrise_sim::lan::hub::levels::HubLevelId>) {
+    fn commit_hub_row(
+        &mut self,
+        row: Option<sunrise_sim::lan::hub::levels::HubLevelId>,
+    ) -> std::result::Result<(), String> {
         if let (Some(row), Some(host)) = (row, self.server.lan.as_mut())
             && let Err(why) = host.hub.commit_row(row)
         {
-            log::error!("a staged level row did not publish: {why:?}");
+            let msg = format!("a staged level row did not publish: {why:?}");
+            log::error!("{msg}");
+            return Err(msg);
         }
+        Ok(())
     }
 
-    /// One callback-free step: the lifetime goes live, its load counts as published, and its hub row commits.
+    /// One callback-free step: the hub row commits first, then the lifetime goes live and its load counts as published.
     fn publish_open(
         &mut self,
         life: &LevelLife,
         row: Option<sunrise_sim::lan::hub::levels::HubLevelId>,
-    ) {
+    ) -> std::result::Result<(), String> {
+        self.commit_hub_row(row)?;
         life.set_phase(LifePhase::Live);
         life.add_progress(CloseProgress::LOAD_PUBLISHED);
-        self.commit_hub_row(row);
+        Ok(())
     }
 
     /// One callback-free step: the lifetime faults and its hub row is quarantined, never visible.
@@ -2959,7 +2966,10 @@ impl crate::game::ServerGame<'_> {
         let mut starting_level = if starting_dim != Dim::Overworld {
             let overworld = self.open_level(lp, Dim::Overworld)?;
             let (overworld, row) = self.mint_and_stage(overworld, LifePhase::Live)?;
-            self.commit_hub_row(row);
+            if let Err(why) = self.commit_hub_row(row) {
+                self.quarantine_hub_row(row);
+                return Err(why.into());
+            }
             let stashed = self.server.levels.0.replace_turn_slot(lp, overworld);
             self.share_spawn_conditions(lp);
             lp.lv.streaming.radius =
@@ -3007,7 +3017,10 @@ impl crate::game::ServerGame<'_> {
                         return Err(refused.why().into());
                     }
                 };
-                self.commit_hub_row(row);
+                if let Err(why) = self.commit_hub_row(row) {
+                    self.quarantine_hub_row(row);
+                    return Err(why.into());
+                }
                 self.server.levels.0.retarget(slot, lp);
                 self.share_spawn_conditions(lp);
                 lp.lv.streaming.radius =
@@ -3293,7 +3306,10 @@ impl crate::game::ServerGame<'_> {
         };
         match setup {
             Ok(Ok(())) => {
-                self.publish_open(&life, row);
+                if let Err(why) = self.publish_open(&life, row) {
+                    self.fault_open(key, row, why);
+                    return Err(EnterFailure::Refused(NotEntered::Faulted));
+                }
                 LevelId::loaded(lp, self, dim).ok_or(EnterFailure::Refused(NotEntered::Stale))
             }
             Ok(Err(why)) => {

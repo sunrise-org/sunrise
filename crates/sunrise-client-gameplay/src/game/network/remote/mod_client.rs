@@ -495,7 +495,7 @@ impl crate::game::ClientGame<'_> {
                 self.client.debug_charts.ping.log(delay);
             }
             C::DebugSample(p) => self.client.debug_charts.log_remote_sample(&p.sample)?,
-            C::Login(p) => self.apply_login_packet(lp, p),
+            C::Login(p) => self.apply_login_packet(lp, p)?,
             C::Respawn(p) => self.apply_respawn_packet(lp, p),
             C::PlayerPosition(p) => self.remote_teleport(lp, &p)?,
             C::PlayerRotation(p) => self.remote_rotation(lp, &p),

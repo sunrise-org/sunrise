@@ -2067,6 +2067,47 @@ mod exit_contract {
     }
 }
 
+#[test]
+fn stalled_shutdown_holds_world_session_until_pin_releases_and_resume_completes() {
+    with_guests(|game| {
+        let root = tempfile::tempdir().unwrap();
+        let pin = game.with_turn(|game, lp| {
+            game.server
+                .session
+                .0
+                .set_lock(sunrise_sim::save::SessionLock::acquire(root.path()).unwrap());
+            game.server.world_adopted = true;
+            let id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Overworld);
+            game.server.levels.0.pin(lp, id).unwrap()
+        });
+
+        let err = game
+            .run_server_lifecycle(false, |_| Ok(super::ServerRunOutcome::Orderly))
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("world session stays open"),
+            "unexpected shutdown error: {err}"
+        );
+        assert!(game.has_retained_shutdown());
+        assert!(game.server.session.0.has_retained_shutdown());
+        assert!(game.server.session.0.locked());
+        assert!(game.server.session.0.release().is_err());
+        assert!(sunrise_sim::save::SessionLock::acquire(root.path()).is_err());
+
+        drop(pin);
+
+        match game.resume_shutdown() {
+            super::Resumed::Done(res) => res.unwrap(),
+            super::Resumed::Idle => panic!("expected parked shutdown to resume"),
+            super::Resumed::Open { .. } => panic!("expected shutdown to complete after pin drop"),
+        }
+        assert!(!game.has_retained_shutdown());
+        assert!(!game.server.session.0.has_retained_shutdown());
+        assert!(!game.server.session.0.locked());
+        assert!(sunrise_sim::save::SessionLock::acquire(root.path()).is_ok());
+    });
+}
+
 pub(in crate::game) use exit_contract::{
     Cut, ProbeScope, indexed_return_probe, landing_probe, probe,
 };

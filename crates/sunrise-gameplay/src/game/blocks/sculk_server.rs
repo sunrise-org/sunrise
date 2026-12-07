@@ -105,7 +105,7 @@ impl crate::game::ServerGame<'_> {
                 entity_id: body.entity_id,
                 uuid,
                 at: [body.position.x, body.position.y, body.position.z],
-                dead: lp.pl.death.dead,
+                dead: lp.pl.death.dead || body.health.dead_or_dying(),
             },
         })
     }
@@ -135,8 +135,31 @@ impl crate::game::ServerGame<'_> {
             entity_id: motion.entity_id,
             uuid,
             at: [motion.position.x, motion.position.y, motion.position.z],
-            dead: body.death.dead,
+            dead: body.death.dead || motion.health.dead_or_dying(),
         })
+    }
+}
+
+/// Applies a resolved live player source to `ctx`, or strips source identity and `player` when absent or dead.
+fn apply_player_source(
+    ctx: Context,
+    resolved: Option<PlayerSource>,
+) -> (Context, Option<ActorLock>) {
+    match resolved {
+        Some(source) => {
+            let lock = source.lock;
+            (with_player_uuids(ctx, &source), Some(lock))
+        }
+        None => (
+            Context {
+                source: None,
+                source_uuid: None,
+                player: false,
+                targetable: false,
+                ..ctx
+            },
+            None,
+        ),
     }
 }
 
@@ -538,35 +561,31 @@ impl crate::game::ServerGame<'_> {
         player: Option<DeferredGameEventPlayer>,
     ) {
         use sunrise_gameplay_common::game::transactions::LevelKey;
-        let mut source_lock = None;
-        let ctx = match player {
+        let (ctx, source_lock) = match player {
             Some(player) => {
                 let lock = ActorLock {
                     key: player.key,
                     body: player.body,
                 };
                 let here = LevelKey::of(&lp.common.lv);
-                let facts = self
-                    .lock_in_level(lp, lock, here)
-                    .then(|| self.source_facts(lp, lock.key))
-                    .flatten()
-                    .filter(|facts| !facts.dead);
-                match facts {
-                    Some(facts) => {
-                        source_lock = Some(lock);
-                        with_player_uuids(ctx, &PlayerSource { lock, facts })
-                    }
-                    None => Context {
-                        source: None,
-                        source_uuid: None,
-                        player: false,
-                        ..ctx
-                    },
-                }
+                apply_player_source(ctx, self.resolve_live_player_source(lp, lock, here))
             }
-            None => ctx,
+            None => (ctx, None),
         };
         self.post_recorded_game_event(lp, event, pos, ctx, Some(cause), source_lock);
+    }
+    /// Resolves `lock` only while that exact body is still live in `here` (matching guard, same level, and not dead or dying).
+    fn resolve_live_player_source(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        lock: ActorLock,
+        here: sunrise_gameplay_common::game::transactions::LevelKey,
+    ) -> Option<PlayerSource> {
+        if !self.lock_in_level(lp, lock, here) {
+            return None;
+        }
+        let facts = self.source_facts(lp, lock.key)?;
+        (!facts.dead).then_some(PlayerSource { lock, facts })
     }
     /// Whether `lock`'s body is still its record's current one, placed in the level `here`.
     fn lock_in_level(
@@ -718,16 +737,10 @@ impl crate::game::ServerGame<'_> {
         }
         let ctx = ctx.unwrap_or_else(|| make_ctx(self, lp));
         let (ctx, source) = match source.zip(here) {
-            Some((lock, here)) if !self.lock_in_level(lp, lock, here) => (
-                Context {
-                    source: None,
-                    source_uuid: None,
-                    player: false,
-                    ..ctx
-                },
-                None,
-            ),
-            _ => (ctx, source),
+            Some((lock, here)) => {
+                apply_player_source(ctx, self.resolve_live_player_source(lp, lock, here))
+            }
+            None => (ctx, None),
         };
         let ctx = self.with_vibration_uuids(lp, ctx);
         for key in near {
@@ -3484,6 +3497,129 @@ pub(in crate::game) mod tests {
             *heard.lock().unwrap(),
             vec![Some(7), Some(42), Some(43), Some(42)]
         );
+    }
+
+    /// A deferred player source killed inside `vanilla_game_event` loses its UUID and shrieker `player` flag even while its corpse stays resident in the same level.
+    #[test]
+    #[ignore = "daily"]
+    fn deferred_game_event_drops_source_and_shrieker_player_when_hook_kills_source() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use mod_api::{Hooks, LivingRef, ModEntry, VanillaGameEventEvent};
+        use mod_platform::testing::with_mods;
+        use std::sync::{Arc, Mutex};
+        use sunrise_core::geometry::Vec3;
+        use sunrise_gameplay_common::game::transactions::LevelKey;
+        use sunrise_level::chunk::Chunk;
+        use sunrise_sim::motion::PlayerMotion;
+
+        struct KillInHook {
+            causes: Arc<Mutex<Vec<Option<u32>>>>,
+            target: Arc<Mutex<Option<LivingRef>>>,
+        }
+        #[mod_api::__subscriptions]
+        impl Hooks for KillInHook {
+            fn vanilla_game_event(
+                &self,
+                host: &mut dyn mod_api::ServerHost,
+                event: &mut VanillaGameEventEvent<'_>,
+            ) -> mod_api::Flow {
+                self.causes.lock().unwrap().push(event.cause);
+                if let Some(living) = *self.target.lock().unwrap() {
+                    assert!(living.set_health(host, 0.0));
+                }
+                mod_api::Flow::Continue
+            }
+        }
+
+        let causes = Arc::new(Mutex::new(Vec::new()));
+        let target = Arc::new(Mutex::new(None));
+        let mods = vec![ModEntry::new(
+            "kill-in-hook",
+            Box::new(KillInHook {
+                causes: causes.clone(),
+                target: target.clone(),
+            }),
+        )]
+        .into();
+        with_mods(mods, || {
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.options.dedicated = Some(Vec::new());
+                    game.sculk_prepare(lp);
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let sensor = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:sculk_sensor")
+                        .unwrap();
+                    let shrieker = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:sculk_shrieker")
+                        .unwrap();
+                    lp.common.lv.world.set(1, 64, 1, sensor).unwrap();
+                    lp.common.lv.world.set(2, 64, 1, shrieker).unwrap();
+                    game.sculk_sync_index(lp);
+                    if lp.common.pl.player.is_none() {
+                        lp.common
+                            .pl
+                            .player
+                            .set_live(PlayerMotion::new(game.motion, Vec3::new(3.5, 64.0, 1.5)));
+                        game.server_bind_local_player_residency(lp);
+                    }
+                    if game.common.level.player_uuid.is_none() {
+                        game.common.level.player_uuid = Some([1, 2, 3, 4]);
+                    }
+                    let captured = game
+                        .capture_player_source(lp)
+                        .expect("live player source before hook");
+                    let living = LivingRef::new(
+                        game.entity(lp, captured.facts.entity_id as u32)
+                            .expect("resident player entity"),
+                    );
+                    *target.lock().unwrap() = Some(living);
+                    let at = [3.5, 64.0, 1.5];
+                    let sourced = game.player_context(lp, None);
+                    game.post_deferred_game_event(
+                        lp,
+                        "minecraft:step",
+                        at,
+                        sourced,
+                        Some(42),
+                        Some(captured.deferred()),
+                    );
+                    assert!(
+                        game.lock_in_level(lp, captured.lock, LevelKey::of(&lp.common.lv)),
+                        "corpse remains resident in the same level"
+                    );
+                    assert!(
+                        game.sculk_entity(lp, (2, 64, 1))
+                            .unwrap()
+                            .vibration
+                            .selector
+                            .current
+                            .is_none(),
+                        "shrieker must not qualify when source died in hook"
+                    );
+                    let (info, _) = game
+                        .sculk_entity(lp, (1, 64, 1))
+                        .unwrap()
+                        .vibration
+                        .selector
+                        .current
+                        .expect("sensor still hears step as source-absent");
+                    assert_eq!(info.source, None);
+                    assert_eq!(info.source_uuid, None);
+                })
+            });
+        });
+        assert_eq!(*causes.lock().unwrap(), vec![Some(42)]);
     }
 
     /// Retaining keeps the insertion order and the membership in step.

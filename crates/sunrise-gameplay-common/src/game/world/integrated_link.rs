@@ -3,10 +3,11 @@ use crate::game::owner_link::OwnerRequest;
 use crate::game::{Dim, PackResources, Resources};
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, LazyLock, Mutex,
         atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, AtomicU64, Ordering},
         mpsc::{Receiver, Sender},
     },
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 use sunrise_game_data::Result;
@@ -49,6 +50,10 @@ pub struct Flags {
     pub paused: AtomicBool,
     pub stop: AtomicBool,
     pub finished: AtomicBool,
+    pub retained_shutdown: AtomicBool,
+    pub retained_id: AtomicU64,
+    pub ended: Mutex<bool>,
+    pub ended_cv: Condvar,
     pub failure: Mutex<Option<String>>,
     /// The owning window's report inbox, shared with this server and its region workers.
     pub reports: Arc<Reports>,
@@ -102,6 +107,96 @@ impl Flags {
         }
         true
     }
+
+    /// Marks the server thread ended for client waiters without requiring thread exit.
+    pub fn notify_ended(&self) {
+        self.finished.store(true, Ordering::Release);
+        *self.ended.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.ended_cv.notify_all();
+    }
+
+    /// Waits until the server signals end (normal exit or retained parking) or the thread finishes.
+    pub fn wait_ended_or_thread(&self, thread: &JoinHandle<()>) {
+        let mut ended = self.ended.lock().unwrap_or_else(|e| e.into_inner());
+        while !*ended && !self.finished.load(Ordering::Acquire) && !thread.is_finished() {
+            let (guard, _) = self
+                .ended_cv
+                .wait_timeout(ended, Duration::from_millis(10))
+                .unwrap_or_else(|e| e.into_inner());
+            ended = guard;
+        }
+    }
+}
+
+struct RetainedIntegratedEntry {
+    id: u64,
+    resume: Sender<Sender<bool>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+static NEXT_RETAINED_INTEGRATED: AtomicU64 = AtomicU64::new(1);
+static RETAINED_INTEGRATED: LazyLock<Mutex<Vec<RetainedIntegratedEntry>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// Registers a retained integrated server so a production owner keeps it alive and drives recovery.
+pub fn park_retained_integrated_server(resume: Sender<Sender<bool>>) -> u64 {
+    let id = NEXT_RETAINED_INTEGRATED.fetch_add(1, Ordering::Relaxed);
+    RETAINED_INTEGRATED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(RetainedIntegratedEntry {
+            id,
+            resume,
+            thread: None,
+        });
+    id
+}
+
+/// Transfers a retained server thread handle to the production recovery owner without joining yet.
+pub fn attach_retained_integrated_thread(id: u64, thread: JoinHandle<()>) {
+    let mut guard = RETAINED_INTEGRATED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = guard.iter_mut().find(|entry| entry.id == id) {
+        entry.thread = Some(thread);
+        return;
+    }
+    drop(guard);
+    let _ = thread.join();
+}
+
+/// Drives recovery on every retained integrated server and joins any whose shutdown completes.
+pub fn resume_retained_integrated_servers() -> usize {
+    let entries: Vec<(u64, Sender<Sender<bool>>)> = RETAINED_INTEGRATED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|entry| (entry.id, entry.resume.clone()))
+        .collect();
+    let mut settled = 0usize;
+    for (id, tx) in entries {
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+        let done = match tx.send(reply_tx) {
+            Ok(()) => reply_rx.recv().unwrap_or(true),
+            Err(_) => true,
+        };
+        if done {
+            settled += 1;
+            let thread = {
+                let mut guard = RETAINED_INTEGRATED
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                guard
+                    .iter()
+                    .position(|entry| entry.id == id)
+                    .and_then(|idx| guard.remove(idx).thread)
+            };
+            if let Some(thread) = thread {
+                let _ = thread.join();
+            }
+        }
+    }
+    settled
 }
 
 // Signal even if serve returns an error or unwinds; no game data is touched here.
@@ -114,7 +209,7 @@ impl Finished {
 
 impl Drop for Finished {
     fn drop(&mut self) {
-        self.0.finished.store(true, Ordering::Release);
+        self.0.notify_ended();
     }
 }
 

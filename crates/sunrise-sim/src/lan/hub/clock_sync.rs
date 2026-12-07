@@ -80,7 +80,7 @@ pub struct ClockSeed<'a, F> {
 pub struct ClockWireSnapshot {
     key: Option<ClockSyncKey>,
     map: Option<ClockWireMap>,
-    names: Vec<Box<str>>,
+    names: Vec<(Box<str>, ClockId)>,
     rows: Vec<play::ClockState>,
     overworld_row: Option<usize>,
     told: u64,
@@ -93,12 +93,22 @@ impl ClockWireSnapshot {
 
     /// The layout name of `id` as last published, for refusals.
     pub(super) fn name_of(&self, id: ClockId) -> Option<&str> {
-        self.names.get(id.index()).map(|name| &**name)
+        self.names.get(id.index()).map(|(name, _)| &**name)
+    }
+
+    pub(super) fn resolve_name(&self, name: &str) -> Option<ClockId> {
+        self.names
+            .iter()
+            .find(|(known, _)| &**known == name)
+            .map(|&(_, id)| id)
     }
 
     /// Takes `map` as the live map of `layout`; its rows stay empty until the next publication.
     fn install(&mut self, layout: &ClockLayout, map: ClockWireMap) {
-        self.names = layout.ids().map(|id| Box::from(layout.name(id))).collect();
+        self.names = layout
+            .ids()
+            .map(|id| (Box::from(layout.name(id)), id))
+            .collect();
         self.rows = Vec::with_capacity(layout.len());
         self.overworld_row = None;
         self.key = None;
@@ -174,7 +184,7 @@ impl ClockWireSnapshot {
         let Some(map) = &self.map else {
             return Ok(());
         };
-        let layout = ClockLayout::new(self.names.iter().skip(2).cloned());
+        let layout = ClockLayout::new(self.names.iter().skip(2).map(|(name, _)| name.clone()));
         match ClockWireMap::resolve(&layout, new) {
             Err(_) => Err(ClockRemapRefused::MissingOverworld),
             Ok(candidate) if candidate.wire == map.wire && candidate.overworld == map.overworld => {
@@ -204,7 +214,29 @@ impl Hub {
             return Ok(());
         }
         let map = ClockWireMap::resolve(layout, &self.sync)?;
+        let mut remapped = Vec::new();
+        for (idx, row) in self.levels.rows().iter().enumerate() {
+            if row.state != levels::HubRowState::Live {
+                continue;
+            }
+            let Some(old_id) = row.binding else {
+                continue;
+            };
+            let name = self.clocks.name_of(old_id).ok_or_else(|| {
+                ClockPublishError::UnboundWire(format!("clock #{}", old_id.index()).into())
+            })?;
+            let new_id = layout
+                .resolve(name)
+                .ok_or_else(|| ClockPublishError::UnboundWire(name.into()))?;
+            if map.wire(new_id).is_none() {
+                return Err(ClockPublishError::UnboundWire(name.into()));
+            }
+            remapped.push((idx, Some(new_id)));
+        }
         self.clocks.install(layout, map);
+        for (idx, binding) in remapped {
+            self.levels.rows_mut()[idx].binding = binding;
+        }
         Ok(())
     }
 
@@ -225,10 +257,17 @@ impl Hub {
         Ok(self.clocks.fill_rows(key, layout, fill))
     }
 
-    /// Installs a changed layout's complete snapshot as the live one; the last tell is kept.
-    pub(super) fn install_clocks(&mut self, mut next: Box<ClockWireSnapshot>) {
+    /// Installs a changed layout's complete snapshot and remapped live bindings atomically; the last tell is kept.
+    pub(super) fn install_clocks(
+        &mut self,
+        mut next: Box<ClockWireSnapshot>,
+        remapped: Vec<(usize, ClockBinding)>,
+    ) {
         next.told = self.clocks.told;
         self.clocks = *next;
+        for (idx, binding) in remapped {
+            self.levels.rows_mut()[idx].binding = binding;
+        }
     }
 
     pub(in crate::lan) fn clock_rows(&self) -> &[play::ClockState] {

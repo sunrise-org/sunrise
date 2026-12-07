@@ -363,19 +363,19 @@ impl crate::game::ClientGame<'_> {
                 name,
                 uuid,
             } => {
-                if let Some(remote) = &mut self.client.remote {
-                    remote.custom_registries = custom_registries;
-                }
-                if let Err(error) = self.set_registries(lp, registries) {
-                    return self.refuse_remote_input(lp, error);
-                }
-                // Vanilla `ClientConfigurationPacketListenerImpl.handleConfigurationFinished` ->
-                // `RegistryDataCollector.collectGameRegistries` throws on registry decode failure
-                // and disconnects via `ClientCommonPacketListenerImpl.onPacketError`.
-                if let Err(error) = self.install_client_datapack_receiver(datapacks) {
-                    log::warn!("Sunrise: failed to bind datapack vanilla values: {error}");
-                    self.record_packet_error(turn, packet_error_notice);
-                    return Ok(());
+                if let Err(error) =
+                    self.publish_configured_registries(lp, registries, datapacks, custom_registries)
+                {
+                    match error {
+                        super::connection::ConfigurationRefusal::Registry(error) => {
+                            return self.refuse_remote_input(lp, error);
+                        }
+                        super::connection::ConfigurationRefusal::DatapackVanillaValues(error) => {
+                            log::warn!("Sunrise: failed to bind datapack vanilla values: {error}");
+                            self.record_packet_error(turn, packet_error_notice);
+                            return Ok(());
+                        }
+                    }
                 }
                 self.connection_joined();
                 self.close_dialogs();
@@ -443,6 +443,7 @@ impl crate::game::ClientGame<'_> {
                 self.stop_sounds_for_new_level();
                 // The new server announces its own features again.
                 if let Some(remote) = &mut self.client.remote {
+                    remote.configured_tags_published = false;
                     remote.datapacks = Default::default();
                     remote.custom_registries = Default::default();
                     remote.client_data_maps = Default::default();
@@ -489,29 +490,29 @@ impl crate::game::ClientGame<'_> {
                 datapacks,
                 custom_registries,
             } => {
-                if let Some(r) = self.client.remote.as_mut() {
-                    r.custom_registries = custom_registries;
+                if let Err(error) =
+                    self.publish_configured_registries(lp, registries, datapacks, custom_registries)
+                {
+                    match error {
+                        super::connection::ConfigurationRefusal::Registry(error) => {
+                            return self.refuse_remote_input(lp, error);
+                        }
+                        super::connection::ConfigurationRefusal::DatapackVanillaValues(error) => {
+                            log::warn!("Sunrise: failed to bind datapack vanilla values: {error}");
+                            self.record_packet_error(turn, packet_error_notice);
+                            return Ok(());
+                        }
+                    }
                 }
-                if let Err(error) = self.set_registries(lp, registries) {
-                    return self.refuse_remote_input(lp, error);
-                }
-                // handleConfigurationStart → clearClientLevel, and the next
-                // ClientPacketListener starts with no players or scoreboard,
-                // no waypoints (its own ClientWaypointManager: a proxy's next
-                // server never untracks the last one's), and its new
-                // ClientSuggestionProvider with no custom chat completions.
-                // clearClientLevel clears the narrator.
                 self.clear_narrator();
                 self.hud_disconnected();
                 self.common.score.board = Default::default();
                 self.clear_waypoints();
                 if let Some(r) = self.client.remote.as_mut() {
-                    r.datapacks = Default::default();
                     r.client_data_maps = Default::default();
                     r.client_data_maps_received = false;
                     r.client_base_transformers = None;
                     r.client_effective_transformers = None;
-                    r.datapack_vanilla_values = None;
                     r.clear_attachments();
                     r.players.clear();
                     r.tab_players.clear();
@@ -524,13 +525,6 @@ impl crate::game::ClientGame<'_> {
                     r.custom_completions.clear();
                 }
                 self.common.ui.registries.custom_completions.clear();
-                // Vanilla `ClientConfigurationPacketListenerImpl.handleConfigurationFinished` ->
-                // `RegistryDataCollector.collectGameRegistries` disconnects via `onPacketError`.
-                if let Err(error) = self.install_client_datapack_receiver(datapacks) {
-                    log::warn!("Sunrise: failed to bind datapack vanilla values: {error}");
-                    self.record_packet_error(turn, packet_error_notice);
-                    return Ok(());
-                }
                 self.begin_book_negotiation(lp);
             }
             Event::Transfer(task) => {

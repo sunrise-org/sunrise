@@ -784,7 +784,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
 
-        // The callbacks may unwind: the window finalizes and `closing` clears before the panic resumes.
+        // Separate clearing `closing` from destroying the window: only finalize `g.menu` after `remove_container_menu` extracts its stacks.
+        let mut container_extracted = false;
         let callbacks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // Player.remove removes the inventory menu before the open window.
             if removal != MenuRemoval::Live {
@@ -793,19 +794,40 @@ impl crate::game::ServerGame<'_> {
             if let Some(gi) = self.guest_index(conn) {
                 if removal.drops_items() {
                     self.guest_drop_carried(lp, gi);
-                } else if let Some(host) = self.server.lan.as_mut() {
-                    let returned = host.hub.take_closed_menu_cursors(conn).collect();
-                    // Inputs of a processing menu the hub closed itself keep the drop decision made
-                    // when it closed (a dead player's drop), even though this removal is live.
-                    let (to_return, to_drop) = host.hub.take_closed_processing_inputs(conn);
-                    self.lan_place_back(lp, gi, returned);
-                    if let Some(gi) = self.guest_index(conn) {
-                        self.lan_place_back(lp, gi, to_return);
+                } else {
+                    let returned: Vec<_> = self
+                        .server
+                        .lan
+                        .as_mut()
+                        .map(|host| host.hub.take_closed_menu_cursors(conn).collect())
+                        .unwrap_or_default();
+                    if !returned.is_empty() {
+                        self.lan_place_back(lp, gi, returned);
                     }
-                    if !to_drop.is_empty()
-                        && let Some(gi) = self.guest_index(conn)
-                    {
-                        self.drop_guest_items(lp, gi, to_drop);
+                    let (to_return, to_drop) = self
+                        .server
+                        .lan
+                        .as_mut()
+                        .map(|host| host.hub.take_closed_processing_inputs(conn))
+                        .unwrap_or_default();
+                    if !to_return.is_empty() {
+                        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            if let Some(gi) = self.guest_index(conn) {
+                                self.lan_place_back(lp, gi, to_return);
+                            }
+                        }));
+                        if let Err(payload) = res {
+                            if !to_drop.is_empty()
+                                && let Some(host) = self.server.lan.as_mut()
+                            {
+                                host.hub
+                                    .requeue_closed_processing_inputs(conn, to_drop, true);
+                            }
+                            std::panic::resume_unwind(payload);
+                        }
+                    }
+                    if !to_drop.is_empty() {
+                        self.drop_guest_items_retained(lp, conn, to_drop);
                     }
                 }
             }
@@ -816,11 +838,11 @@ impl crate::game::ServerGame<'_> {
                 {
                     self.close_guest_vehicle_menu(lp, conn, key);
                 }
-                // Returning a cursor and closing a container can call listeners that
-                // remove another player, shifting the guest list.
+                // Returning a cursor and closing a container can call listeners that shift the guest list.
                 if let Some((closed, removed)) = self.with_lan_records(lp, |host, players, _, _| {
                     host.hub.remove_container_menu(conn, window, players)
                 }) {
+                    container_extracted = true;
                     self.settle_closed_hub_menu(lp, conn, closed, removal);
                     if let Some(removed) = removed {
                         self.deliver_menu_removed(lp, removed);
@@ -831,15 +853,12 @@ impl crate::game::ServerGame<'_> {
             self.lan_crafting_removed(lp, conn, window, removal);
             self.lan_station_removed(lp, conn, window, removal);
             self.lan_mount_removed(lp, conn, window);
-            // `PlayerContainerEvent.Close`, after the menu's `removed` and before
-            // `containerMenu = inventoryMenu`.
+            // `PlayerContainerEvent.Close`, after the menu's `removed` and before `containerMenu = inventoryMenu`.
             if let Some(window) = window {
                 self.player_menu_closing(lp, conn, window, generation);
             }
         }));
-        if hub_menu.is_some()
-            && let Some(host) = self.server.lan.as_mut()
-        {
+        if container_extracted && let Some(host) = self.server.lan.as_mut() {
             host.hub.finish_close_container(conn, generation);
         }
         if let Some(menus) = self.guest_menus_mut(lp, conn) {
@@ -851,11 +870,32 @@ impl crate::game::ServerGame<'_> {
         window
     }
 
-    /// `AbstractContainerMenu.removed` for a window the hub detached: the cursor, then a
-    /// processing menu's non-result inputs (`clearContainer`), each through
-    /// `dropOrPlaceInInventory`. A killed or disconnected player drops them; otherwise they go
-    /// back to the inventory, dropping what does not fit. A processing menu's results are
-    /// already discarded.
+    fn drop_guest_items_retained(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        stacks: Vec<sunrise_items::items::ItemStack>,
+    ) {
+        let mut remaining = stacks.into_iter();
+        while let Some(stack) = remaining.next() {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Some(gi) = self.guest_index(conn) {
+                    self.drop_guest_items(lp, gi, vec![stack]);
+                }
+            }));
+            if let Err(payload) = res {
+                let rest: Vec<_> = remaining.collect();
+                if !rest.is_empty()
+                    && let Some(host) = self.server.lan.as_mut()
+                {
+                    host.hub.requeue_closed_processing_inputs(conn, rest, true);
+                }
+                std::panic::resume_unwind(payload);
+            }
+        }
+    }
+
+    /// `AbstractContainerMenu.removed` for a detached hub window; retains remaining processing inputs on unwind so no extracted stack is dropped.
     pub(in crate::game) fn settle_closed_hub_menu(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -864,16 +904,33 @@ impl crate::game::ServerGame<'_> {
         removal: MenuRemoval,
     ) {
         let carried: Vec<_> = closed.carried.into_iter().collect();
-        for stacks in [carried, closed.processing_inputs] {
-            // Returning stacks can call listeners that remove another player, shifting the
-            // guest list.
-            let Some(gi) = self.guest_index(conn).filter(|_| !stacks.is_empty()) else {
-                continue;
-            };
+        let mut processing = closed.processing_inputs;
+        if !carried.is_empty() {
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if removal.drops_items() {
+                    self.drop_guest_items_retained(lp, conn, carried);
+                } else if let Some(gi) = self.guest_index(conn) {
+                    self.lan_place_back(lp, gi, carried);
+                }
+            }));
+            if let Err(payload) = res {
+                if !processing.is_empty()
+                    && let Some(host) = self.server.lan.as_mut()
+                {
+                    host.hub.requeue_closed_processing_inputs(
+                        conn,
+                        std::mem::take(&mut processing),
+                        removal.drops_items(),
+                    );
+                }
+                std::panic::resume_unwind(payload);
+            }
+        }
+        if !processing.is_empty() {
             if removal.drops_items() {
-                self.drop_guest_items(lp, gi, stacks);
-            } else {
-                self.lan_place_back(lp, gi, stacks);
+                self.drop_guest_items_retained(lp, conn, processing);
+            } else if let Some(gi) = self.guest_index(conn) {
+                self.lan_place_back(lp, gi, processing);
             }
         }
     }
@@ -982,5 +1039,237 @@ impl crate::game::ServerGame<'_> {
         let hold = self.hold_menu_opens(lp, conn);
         self.guest_remove_menus(lp, conn, removal, true);
         self.resume_menu_opens(lp, hold);
+    }
+}
+
+#[cfg(test)]
+mod menu_close_unwind_tests {
+    use super::MenuRemoval;
+    use crate::game::server_side::native_guest_turn_tests::with_resident_guests;
+    use mod_api::{Flow, Hooks, ItemTossEvent, ModEntry, ServerHost, VanillaGameEventEvent};
+    use mod_platform::testing::with_mods;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use sunrise_core::nbt::Tag;
+    use sunrise_items::items::ItemStack;
+    use sunrise_level::chunk::block_entity::BlockEntity;
+    use sunrise_level::containers::{mod_menu_type, with_mod_menu_types};
+    use sunrise_sim::lan::{PlayerRecords as _, menu::Slots};
+
+    #[test]
+    #[ignore = "daily"]
+    fn guest_remove_menus_preserves_unextracted_window_when_container_close_event_unwinds() {
+        struct PanicOnContainerClose(Arc<AtomicBool>);
+        #[mod_api::__subscriptions]
+        impl Hooks for PanicOnContainerClose {
+            fn vanilla_game_event(
+                &self,
+                _host: &mut dyn ServerHost,
+                event: &mut VanillaGameEventEvent<'_>,
+            ) -> Flow {
+                if event.event == "minecraft:container_close"
+                    && self.0.swap(false, Ordering::AcqRel)
+                {
+                    panic!("container_close unwind before extraction");
+                }
+                Flow::Continue
+            }
+        }
+
+        let armed = Arc::new(AtomicBool::new(true));
+        let mods = vec![ModEntry::new(
+            "panic-close",
+            Box::new(PanicOnContainerClose(armed.clone())),
+        )]
+        .into();
+        with_mods(mods, || {
+            with_resident_guests(|game| {
+                game.with_turn(|game, lp| {
+                    let pos = (1, 64, 1);
+                    let chest = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:chest")
+                        .unwrap();
+                    lp.common.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
+                    lp.common
+                        .lv
+                        .world
+                        .block_entities
+                        .insert(pos, BlockEntity::Chest(vec![None; 27]));
+                    let (conn, key) = {
+                        let host = game.server.lan.as_mut().unwrap();
+                        let conn = host.hub.guests[0].conn;
+                        let key = host.hub.guests[0].player;
+                        host.hub
+                            .open_menu_window(
+                                &lp.common.lv.world,
+                                conn,
+                                "minecraft:generic_9x3",
+                                Tag::String("Chest".into()),
+                                Some(pos),
+                                Slots::Block(pos),
+                                vec![None; 27],
+                                None,
+                                &mut game.server.players,
+                            )
+                            .unwrap();
+                        (conn, key)
+                    };
+                    game.guest_container_opener(lp, conn, pos, None, true);
+                    let cursor = ItemStack::new("minecraft:diamond", 5);
+                    *game.server.players.parts(key).unwrap().items.carried = Some(cursor.clone());
+
+                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                    }));
+                    assert!(unwound.is_err());
+                    assert!(!game.guest_menus(lp, conn).is_some_and(|m| m.closing));
+                    let menu = game
+                        .server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .guest(conn)
+                        .unwrap()
+                        .menu
+                        .as_ref()
+                        .expect("unextracted window stays open on pre-extraction unwind");
+                    assert!(!menu.removed);
+                    assert_eq!(
+                        *game.server.players.view(key).unwrap().items.carried,
+                        Some(cursor)
+                    );
+
+                    game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                    assert!(
+                        game.server
+                            .lan
+                            .as_ref()
+                            .unwrap()
+                            .hub
+                            .guest(conn)
+                            .unwrap()
+                            .menu
+                            .is_none()
+                    );
+                    assert!(
+                        game.server
+                            .players
+                            .view(key)
+                            .unwrap()
+                            .items
+                            .inventory
+                            .iter()
+                            .flatten()
+                            .any(|stack| {
+                                stack.item.as_ref() == "minecraft:diamond" && stack.count == 5
+                            })
+                    );
+                });
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn guest_remove_menus_retains_processing_inputs_when_cursor_overflow_unwinds() {
+        struct PanicOnToss(Arc<AtomicBool>);
+        #[mod_api::__subscriptions]
+        impl Hooks for PanicOnToss {
+            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
+                if self.0.swap(false, Ordering::AcqRel) {
+                    panic!("item_toss unwind during cursor overflow");
+                }
+                Flow::Continue
+            }
+        }
+
+        const MENU: &str = "minecraft:anvil";
+        let armed = Arc::new(AtomicBool::new(true));
+        let mods = vec![ModEntry::new("panic-toss", Box::new(PanicOnToss(armed)))].into();
+        with_mod_menu_types(
+            [(
+                MENU.into(),
+                "test".into(),
+                2,
+                0,
+                vec![1],
+                vec![0],
+                None,
+                None,
+                true,
+                None,
+            )],
+            || {
+                let kind = mod_menu_type(MENU).unwrap();
+                with_mods(mods, || {
+                    with_resident_guests(|game| {
+                        game.with_turn(|game, lp| {
+                            let input = ItemStack::new("minecraft:diamond", 3);
+                            let cursor = ItemStack::new("minecraft:emerald", 1);
+                            let (conn, key) = {
+                                let host = game.server.lan.as_mut().unwrap();
+                                let conn = host.hub.guests[0].conn;
+                                let key = host.hub.guests[0].player;
+                                host.hub
+                                    .open_menu_window_at(
+                                        conn,
+                                        MENU,
+                                        Tag::String("Proc".into()),
+                                        None,
+                                        Slots::Native,
+                                        vec![Some(input.clone()), None],
+                                        None,
+                                        Some(kind),
+                                        None,
+                                        &mut game.server.players,
+                                    )
+                                    .unwrap();
+                                (conn, key)
+                            };
+                            {
+                                let parts = game.server.players.parts(key).unwrap();
+                                for slot in parts.items.inventory.iter_mut() {
+                                    *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
+                                }
+                                *parts.items.carried = Some(cursor);
+                            }
+
+                            let unwound =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                                }));
+                            assert!(unwound.is_err());
+                            assert!(!game.guest_menus(lp, conn).is_some_and(|m| m.closing));
+                            assert!(
+                                game.server
+                                    .lan
+                                    .as_ref()
+                                    .unwrap()
+                                    .hub
+                                    .guest(conn)
+                                    .unwrap()
+                                    .menu
+                                    .is_none()
+                            );
+                            let (to_return, to_drop) = game
+                                .server
+                                .lan
+                                .as_mut()
+                                .unwrap()
+                                .hub
+                                .take_closed_processing_inputs(conn);
+                            assert_eq!(to_return, vec![input]);
+                            assert!(to_drop.is_empty());
+                        });
+                    });
+                });
+            },
+        );
     }
 }

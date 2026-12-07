@@ -897,19 +897,34 @@ impl Hub {
         })
     }
 
-    /// Completes `ServerPlayer.doCloseContainer` (`this.containerMenu = this.inventoryMenu`)
-    /// after `PlayerContainerEvent.Close`, clearing `g.menu` only if `generation` is still
-    /// installed (leaving any replacement opened by a close listener intact).
+    /// Completes `ServerPlayer.doCloseContainer` once `remove_container_menu` has extracted the window's contents and marked `removed`.
     pub fn finish_close_container(&mut self, conn: u32, generation: u64) {
         let Some(i) = self.guests.connection_index(conn) else {
             return;
         };
         self.guests.update(i, |g| {
-            if g.menu_generation == generation && g.menu.is_some() {
+            if g.menu_generation == generation && g.menu.as_ref().is_some_and(|m| m.removed) {
                 g.menu = None;
                 g.native_menu.clear();
             }
         });
+    }
+
+    /// Re-queues unsettled processing or overflow stacks onto `native_menu_events` so an unwind never drops extracted items.
+    pub fn requeue_closed_processing_inputs(
+        &mut self,
+        conn: u32,
+        items: Vec<ItemStack>,
+        drop_instead: bool,
+    ) {
+        if !items.is_empty() {
+            self.native_menu_events
+                .push(NativeMenuEvent::ReturnProcessingInputs {
+                    conn,
+                    items,
+                    drop_instead,
+                });
+        }
     }
 
     fn close_container_at(&mut self, i: usize, players: &mut impl PlayerBodies) {
@@ -2069,6 +2084,74 @@ mod tests {
                 [if replaced == first { second } else { first }]
             );
         }
+    }
+
+    #[test]
+    fn finish_close_container_refuses_unextracted_window_and_requeue_preserves_inputs() {
+        use crate::items::ItemStack;
+        use crate::lan::PlayerRecords as _;
+        const MENU: &str = "test:processing_close_guard";
+        with_mod_menu_types(
+            [(
+                MENU.into(),
+                "test".into(),
+                2,
+                0,
+                vec![1],
+                vec![0],
+                None,
+                None,
+                true,
+                None,
+            )],
+            || {
+                let kind = mod_menu_type(MENU).unwrap();
+                let mut sync = SyncData::empty();
+                sync.builtin
+                    .registries
+                    .insert("minecraft:menu".into(), Ids::from_names(vec![MENU.into()]));
+                let (mut hub, _packets, mut slab) = hub_with_sync(sync);
+                let conn = hub.guests[0].conn;
+                let key = hub.guests[0].player;
+                let input = ItemStack::new("minecraft:diamond", 3);
+                let cursor = ItemStack::new("minecraft:emerald", 2);
+                let window = hub
+                    .open_menu_window_at(
+                        conn,
+                        MENU,
+                        Tag::String("Proc".into()),
+                        None,
+                        Slots::Native,
+                        vec![Some(input.clone()), None],
+                        None,
+                        Some(kind),
+                        None,
+                        &mut slab,
+                    )
+                    .unwrap();
+                *slab.parts(key).unwrap().items.carried = Some(cursor.clone());
+                let generation = hub.guest(conn).unwrap().menu_generation;
+
+                hub.finish_close_container(conn, generation);
+                assert!(hub.guest(conn).unwrap().menu.is_some());
+                assert_eq!(hub.guest(conn).unwrap().native_menu[0], Some(input.clone()));
+                assert_eq!(*slab.view(key).unwrap().items.carried, Some(cursor.clone()));
+
+                let (closed, _) = hub.remove_container_menu(conn, window, &mut slab).unwrap();
+                assert_eq!(closed.carried, Some(cursor));
+                assert_eq!(closed.processing_inputs, vec![input.clone()]);
+                assert!(hub.guest(conn).unwrap().menu.as_ref().unwrap().removed);
+
+                hub.requeue_closed_processing_inputs(conn, closed.processing_inputs, false);
+                hub.finish_close_container(conn, generation);
+                assert!(hub.guest(conn).unwrap().menu.is_none());
+                assert!(hub.guest(conn).unwrap().native_menu.is_empty());
+                assert_eq!(
+                    hub.take_closed_processing_inputs(conn),
+                    (vec![input], Vec::new())
+                );
+            },
+        );
     }
 
     #[test]

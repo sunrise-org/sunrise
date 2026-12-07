@@ -61,7 +61,7 @@ pub struct TestRecord {
     pub craft2_result: Option<ItemStack>,
     pub inactive_inventory_carried: Option<ItemStack>,
     pub ender: Vec<Option<ItemStack>>,
-    pub body: BodyState,
+    pub(super) body: BodyState,
     pub food_heard: (i32, f32),
     pub yaw: f32,
     pub pitch: f32,

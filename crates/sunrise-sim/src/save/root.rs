@@ -110,6 +110,11 @@ impl RelPath {
     pub fn join(&self, name: &str) -> Result<Self, RelPathRefused> {
         Self::new(&format!("{}/{name}", self.0))
     }
+
+    /// The world's `data/minecraft/<name>.dat` saved-data path.
+    pub fn saved_data(name: &str) -> Result<Self, RelPathRefused> {
+        Self::new(&format!("data/minecraft/{name}.dat"))
+    }
 }
 
 impl std::fmt::Display for RelPath {
@@ -361,6 +366,15 @@ impl RootHandle {
         self.write(|w| w.write_dat(rel, tag))
     }
 
+    /// Publishes `data/minecraft/<name>.dat` wrapped with `data` and `DataVersion`.
+    pub fn write_saved_data(&self, rel: &RelPath, data: Tag) -> Result<(), RootWriteError> {
+        let wrapped = Tag::compound([
+            ("data", data),
+            ("DataVersion", Tag::Int(super::DATA_VERSION)),
+        ]);
+        self.write_dat(rel, wrapped)
+    }
+
     pub fn write_dat_durable(&self, rel: &RelPath, tag: Tag) -> Result<(), RootWriteError> {
         self.write(|w| w.write_dat_durable(rel, tag))
     }
@@ -391,6 +405,13 @@ impl RootHandle {
                 error,
             }),
         }
+    }
+
+    /// The `data` compound of a saved-data `.dat` file; `None` when absent or missing `data`.
+    pub fn read_saved_data(&self, rel: &RelPath) -> Result<Option<Tag>, RootReadError> {
+        Ok(self
+            .read_dat(rel)?
+            .and_then(|root| root.get("data").cloned()))
     }
 
     pub fn read_bytes(&self, rel: &RelPath) -> Result<Option<Vec<u8>>, RootReadError> {

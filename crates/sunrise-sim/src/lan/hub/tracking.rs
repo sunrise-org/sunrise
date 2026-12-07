@@ -64,7 +64,9 @@ impl Hub {
                         .iter()
                         .position(|g| g.uuid == j.uuid && !g.participates_online())
                     {
-                        events.push(HostEvent::Left(Box::new(self.guests.remove(i, slab))));
+                        let left = self.guests.remove(i, slab);
+                        self.record_guest_left(&left);
+                        events.push(HostEvent::Left(Box::new(left)));
                     }
                     if let Some(conn) = self.admit(*j, ctx, slab) {
                         events.push(HostEvent::Joined(conn, spawn));
@@ -404,6 +406,7 @@ impl Hub {
     ) -> Guest {
         let behind = self.guests.iter().take(i).map(|g| g.conn).collect();
         let mut g = self.guests.remove(i, slab);
+        self.record_guest_left(&g);
         g.listed_behind = behind;
         super::super::chunk_watch::unwatch_all(&mut self.chunk_watches, &mut g);
         if !g.placed {

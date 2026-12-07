@@ -315,7 +315,10 @@ pub(super) fn read_region_record_admitted(
     x: i32,
     z: i32,
 ) -> Result<Option<NamedTag>> {
-    let stored = binding.admitted_record(storage, x, z, true, |held| stored_through(held, x, z))?;
+    let stored = binding.admitted_record(storage, x, z, true, |held| match held {
+        Some(region) => stored_through(Some(region), x, z),
+        None => stored_fresh(storage, x, z),
+    })?;
     decode_stored(stored)
 }
 

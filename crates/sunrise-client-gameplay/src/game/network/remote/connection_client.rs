@@ -11,6 +11,12 @@ use super::*;
 use sunrise_client_lib::{multiplayer, title::Mode};
 use sunrise_hooks::connection::{By, Ended, Left, Retry, Server};
 
+/// Refusal returned when staging a configuration publication fails before commit.
+pub(in crate::game) enum ConfigurationRefusal {
+    Registry(String),
+    DatapackVanillaValues(String),
+}
+
 /// The Disconnected screen's line about connecting again, while that screen shows.
 pub(in crate::game) fn retry_slot(
     title: &mut Option<sunrise_client_lib::title::Title>,
@@ -454,8 +460,153 @@ impl crate::game::ClientGame<'_> {
         }
         Ok(())
     }
+
+    /// Stage registries, tag generation, mod tag tables, parts, trims and datapack values before one atomic commit.
+    pub(in crate::game) fn publish_configured_registries(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        registries: Arc<Dynamic>,
+        mut datapacks: sunrise_sim::datapack_net::Receiver,
+        custom_registries: sunrise_sim::custom_registry_net::SyncedCustomRegistries,
+    ) -> std::result::Result<(), ConfigurationRefusal> {
+        let Some(builtin) = self.client.remote.as_ref().map(|r| Arc::clone(&r.builtin)) else {
+            return Ok(());
+        };
+        let enchantments = self
+            .bind_remote_enchantments(&registries, Some(&builtin))
+            .map_err(|error| ConfigurationRefusal::Registry(error.to_string()))?;
+        let world_biomes = if self.client.integrated.is_none() {
+            Some(
+                registries
+                    .registries
+                    .get(BIOME_REGISTRY)
+                    .map(|list| client_biomes(self.common.res.biomes(), list))
+                    .transpose()
+                    .map_err(|error| {
+                        ConfigurationRefusal::Registry(format!("refused biome registry: {error}"))
+                    })?
+                    .flatten()
+                    .map(Arc::new)
+                    .unwrap_or_else(|| self.common.res.biomes().clone()),
+            )
+        } else {
+            None
+        };
+        let biome_table = world_biomes.as_ref().unwrap_or_else(|| world_biomes!(self));
+        let biomes: Vec<u16> = registries
+            .registries
+            .get(BIOME_REGISTRY)
+            .map(|list| list.iter().map(|(name, _)| biome_table.id(name)).collect())
+            .unwrap_or_default();
+        let variants = Arc::new(
+            sunrise_sim::mobs::variants::VariantTables::from_synced(
+                &registries,
+                self.common.res.variants(),
+            )
+            .map_err(|error| {
+                ConfigurationRefusal::Registry(format!("refused variant registries: {error}"))
+            })?,
+        );
+        let biome_keys = registries.registries.get(BIOME_REGISTRY).map(|list| {
+            let keys = list
+                .iter()
+                .filter_map(|(name, _)| mod_api::__private::parse_registered_biome_key(name).ok());
+            Arc::new(mod_api::__private::BiomeKeys::new(
+                sunrise_gameplay_common::game::world_entry::next_biome_keys_session(),
+                keys,
+            ))
+        });
+        let generation =
+            crate::game::client_side::remote_tags::bind_valid_generation(&builtin, &registries)
+                .map_err(ConfigurationRefusal::Registry)?;
+        let tables = self
+            .stage_remote_tag_tables(&builtin, &registries)
+            .map_err(ConfigurationRefusal::Registry)?;
+        let fallback_parts = match &tables {
+            crate::game::client_side::remote_tags::StagedTables::Bound { .. } => None,
+            _ => Some(
+                self.prepare_parts(self.items())
+                    .map_err(|error| ConfigurationRefusal::Registry(error.to_string()))?,
+            ),
+        };
+        let bound_datapacks = if let Some(received) = datapacks.received().cloned() {
+            let previous_registries = self
+                .client
+                .remote
+                .as_mut()
+                .map(|r| std::mem::replace(&mut r.registries, Arc::clone(&registries)));
+            let previous_biomes = world_biomes
+                .as_ref()
+                .map(|table| std::mem::replace(&mut self.common.world_biomes, Some(table.clone())));
+            let bound = self.bind_client_datapack_set(&received);
+            if let Some(previous) = previous_biomes {
+                self.common.world_biomes = previous;
+            }
+            if let (Some(r), Some(previous)) = (self.client.remote.as_mut(), previous_registries) {
+                r.registries = previous;
+            }
+            Some(
+                bound.map_err(|error| {
+                    ConfigurationRefusal::DatapackVanillaValues(error.to_string())
+                })?,
+            )
+        } else {
+            None
+        };
+        self.client
+            .armor_stand_assets
+            .0
+            .trims
+            .set_synced(&registries)
+            .map_err(|error| {
+                ConfigurationRefusal::Registry(format!("refused trim registry: {error}"))
+            })?;
+        if let Some(table) = world_biomes {
+            self.common.world_biomes_base = Some(table.clone());
+            self.common.world_biomes = Some(table);
+            let context = self.worker_context();
+            self.client
+                .streaming
+                .reload_resources(&mut lp.common.lv.world, context);
+        }
+        if let Some(r) = self.client.remote.as_mut() {
+            r.custom_registries = custom_registries;
+            r.enchantments = enchantments;
+            let bits = ceil_log2(biomes.len());
+            let column = r.chunk_format.layout();
+            r.chunk_format =
+                Arc::new(ChunkFormat::new(&r.dimension, biomes, bits).in_column(column));
+            r.registries = registries;
+            r.refresh_fire_damage();
+            r.variants = variants;
+            r.biome_keys = biome_keys;
+            r.resolve_clocks();
+            r.level_environments.clear();
+            r.tag_generation = Some(generation);
+            r.configured_tags_published = true;
+            if let Some((set, values)) = bound_datapacks {
+                datapacks.replace_received(set);
+                r.datapacks = datapacks;
+                r.datapack_vanilla_values = values;
+            } else {
+                r.datapacks = datapacks;
+                r.datapack_vanilla_values = None;
+            }
+        }
+        self.install_server_items();
+        self.reset_creative_contents();
+        self.refresh_creative_search_tags();
+        if let Some(parts) = fallback_parts {
+            self.install_parts(lp, parts);
+        }
+        self.publish_remote_tag_tables(lp, tables);
+        self.refresh_tag_meshing(lp);
+        Ok(())
+    }
 }
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
+
+use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 
 use sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks as _;

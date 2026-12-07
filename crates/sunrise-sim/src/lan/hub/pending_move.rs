@@ -15,7 +15,7 @@
 //! while a teleport is unconfirmed never gets here (the hub only applies its rotation), so the
 //! correction a veto sends is not heard either.
 
-use super::{HostEvent, Hub, HubLevelId};
+use super::{Guest, HostEvent, Hub, HubLevelId};
 use crate::lan::{PlayerBodies, guest::GuestMove, player_parts::NO_RECORD};
 use crate::ticket_levels::{Occupant, PlayerSectionEvent};
 use sunrise_core::geometry::Vec3;
@@ -81,6 +81,7 @@ pub struct MoveReport {
 pub struct GuestSection {
     pub dimension: String,
     pub event: PlayerSectionEvent,
+    pub spectator: bool,
 }
 
 /// The committed position and the pre-move state needed by the game's movement effects.
@@ -176,10 +177,11 @@ impl Hub {
             let was_in = g.ticket_chunk(body.view());
             g.accept_move(&mut body, to);
             let now_in = g.ticket_chunk(body.view());
-            section = (was_in != now_in).then_some(PlayerSectionEvent {
-                occupant: Occupant::Guest(g.uuid),
-                to: Some(now_in),
-            });
+            section =
+                (g.placed && !g.is_fake() && was_in != now_in).then_some(PlayerSectionEvent {
+                    occupant: Occupant::Guest(g.uuid),
+                    to: Some(now_in),
+                });
             // ServerChunkCache.move: its pairs are checked again.
             g.moved = true;
             let from = body.presence.previous_position;
@@ -214,13 +216,87 @@ impl Hub {
         });
         if let Some(event) = section {
             let dimension = self.guests[i].dimension.clone();
-            self.section_events.push(GuestSection { dimension, event });
+            self.section_events.push(GuestSection {
+                dimension,
+                event,
+                spectator,
+            });
         }
         committed
     }
 
+    pub fn record_guest_section_move(
+        &mut self,
+        i: usize,
+        to: (i32, i32),
+        players: &impl PlayerBodies,
+    ) {
+        let g = &self.guests[i];
+        if !g.placed || g.is_fake() {
+            return;
+        }
+        let spectator = players
+            .mode_view(g.player)
+            .is_some_and(|mode| mode.spectator());
+        let dimension = g.dimension.clone();
+        let occupant = Occupant::Guest(g.uuid);
+        self.section_events.push(GuestSection {
+            dimension,
+            event: PlayerSectionEvent {
+                occupant,
+                to: Some(to),
+            },
+            spectator,
+        });
+    }
+
+    pub fn release_guest_tickets(
+        &mut self,
+        i: usize,
+        to: Option<(i32, i32)>,
+        players: &impl PlayerBodies,
+    ) {
+        let was_in = self.guests[i].ticket_chunk(self.body_of(i, players));
+        self.guests.update(i, |g| g.release_tickets());
+        let now_in = to.unwrap_or_else(|| self.guests[i].ticket_chunk(self.body_of(i, players)));
+        if was_in != now_in {
+            self.record_guest_section_move(i, now_in, players);
+        }
+    }
+
+    pub(in crate::lan) fn record_guest_joined(&mut self, i: usize, players: &impl PlayerBodies) {
+        let g = &self.guests[i];
+        if !g.placed || g.is_fake() {
+            return;
+        }
+        let to = g.ticket_chunk(self.body_of(i, players));
+        self.record_guest_section_move(i, to, players);
+    }
+
+    pub(in crate::lan) fn record_guest_left(&mut self, g: &Guest) {
+        if !g.placed || g.is_fake() {
+            return;
+        }
+        self.record_section_leave(g.dimension.clone(), g.uuid);
+    }
+
+    pub(in crate::lan) fn record_section_leave(&mut self, dimension: String, uuid: u128) {
+        self.section_events.push(GuestSection {
+            dimension,
+            event: PlayerSectionEvent {
+                occupant: Occupant::Guest(uuid),
+                to: None,
+            },
+            spectator: false,
+        });
+    }
+
     /// The accepted section changes of the guests in `level`, in arrival order; other levels' stay queued.
-    pub fn take_section_events(&mut self, level: HubLevelId) -> Vec<PlayerSectionEvent> {
+    pub fn take_section_events(
+        &mut self,
+        level: HubLevelId,
+        spectators_load_chunks: bool,
+    ) -> Vec<PlayerSectionEvent> {
         if self.section_events.is_empty() {
             return Vec::new();
         }
@@ -228,7 +304,9 @@ impl Hub {
         let mut mine = Vec::new();
         for entry in std::mem::take(&mut self.section_events) {
             if entry.dimension == dimension {
-                mine.push(entry.event);
+                if !entry.spectator || spectators_load_chunks || entry.event.to.is_none() {
+                    mine.push(entry.event);
+                }
             } else {
                 self.section_events.push(entry);
             }

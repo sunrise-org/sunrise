@@ -67,14 +67,28 @@ impl SaveDir {
     /// saved data over when its file is broken), so the next save can't overwrite it.
     pub fn load_attachments(&self) -> sunrise_mod_runtime::attachments::Attachments {
         let mut path = self.attachments_path();
-        let Some(mut read) = self.read_level_dat_settled(&path) else {
-            return Default::default();
+        let mut read = match self.read_level_dat_settled(&path) {
+            Ok(read) => read,
+            Err(why) => {
+                log::warn!(
+                    "{}: not read, a publication is undecided: {why}",
+                    path.display()
+                );
+                return Default::default();
+            }
         };
         if matches!(read, Err(DatIssue::Missing)) {
             // A dimension Horizon saved: its file, written under Sunrise's name at the next save.
             path = horizon_names::horizon_attachments_path(&self.root);
-            let Some(horizon) = self.read_level_dat_settled(&path) else {
-                return Default::default();
+            let horizon = match self.read_level_dat_settled(&path) {
+                Ok(read) => read,
+                Err(why) => {
+                    log::warn!(
+                        "{}: not read, a publication is undecided: {why}",
+                        path.display()
+                    );
+                    return Default::default();
+                }
             };
             read = horizon;
         }
@@ -99,13 +113,18 @@ impl SaveDir {
             })
     }
 
-    /// A level data file read once its publications are decided when this level is bound; `None` (with a warning) while one stays undecided, which leaves the file untouched.
-    fn read_level_dat_settled(&self, path: &Path) -> Option<std::result::Result<Tag, DatIssue>> {
+    /// A level data file read once its publications are decided when bound; `Err` while one stays undecided.
+    fn read_level_dat_settled(&self, path: &Path) -> Result<std::result::Result<Tag, DatIssue>> {
         let Some(binding) = self.outstanding.binding() else {
-            return Some(try_read_dat(path));
+            return Ok(try_read_dat(path));
         };
-        match binding.settled_data(path, || try_read_dat(path)) {
-            Ok(read) => Some(read),
+        binding.settled_data(path, || try_read_dat(path))
+    }
+
+    /// `read_dat` through the world's reader fence, for read-only loads.
+    fn read_level_dat_ok(&self, path: &Path) -> Option<Tag> {
+        match self.read_level_dat_settled(path) {
+            Ok(read) => read.ok(),
             Err(why) => {
                 log::warn!(
                     "{}: not read, a publication is undecided: {why}",
@@ -116,9 +135,19 @@ impl SaveDir {
         }
     }
 
-    /// `read_dat` through the world's reader fence.
-    fn read_level_dat_ok(&self, path: &Path) -> Option<Tag> {
-        self.read_level_dat_settled(path)?.ok()
+    /// Settles `path`, builds replacement NBT from the settled generation, and writes or publishes it.
+    fn update_level_dat(
+        &self,
+        path: &Path,
+        build: impl FnOnce(std::result::Result<Tag, DatIssue>) -> Result<Option<Tag>>,
+    ) -> Result<()> {
+        match self.outstanding.binding() {
+            Some(binding) => binding.update_data(path, build),
+            None => match build(try_read_dat(path))? {
+                Some(tag) => write_dat(path, tag),
+                None => Ok(()),
+            },
+        }
     }
 
     /// `read_saved_data` through the world's reader fence.
@@ -242,8 +271,15 @@ impl SaveDir {
     pub fn load_dragon_death_canceled(&self) -> (HashSet<[i32; 4]>, bool) {
         const VERSION: i32 = 1;
         let path = self.entity_metadata_path();
-        let Some(read) = self.read_level_dat_settled(&path) else {
-            return (HashSet::new(), true);
+        let read = match self.read_level_dat_settled(&path) {
+            Ok(read) => read,
+            Err(why) => {
+                log::warn!(
+                    "{}: not read, a publication is undecided: {why}",
+                    path.display()
+                );
+                return (HashSet::new(), true);
+            }
         };
         match read {
             Err(DatIssue::Missing) => (HashSet::new(), false),
@@ -461,48 +497,49 @@ impl SaveDir {
         portal: &[crate::ticket_levels::PortalTicket],
     ) -> Result<()> {
         let _ticket = self.admit()?;
-        if forced.is_empty()
-            && portal.is_empty()
-            && !saved_data_path(&self.root, "chunk_tickets").exists()
-        {
-            return Ok(());
-        }
-        let mut data = compound_or_empty(self.read_saved_level_data("chunk_tickets"));
-        // Preserve persistent tickets Sunrise does not simulate.
-        let mut tickets = match data.get("tickets") {
-            Some(Tag::List(tickets)) => tickets
-                .iter()
-                .filter(|t| !is_forced_ticket(t) && !is_portal_ticket(t))
-                .cloned()
-                .collect::<Vec<_>>(),
-            _ => Vec::new(),
-        };
-        let mut chunks: Vec<_> = forced.iter().copied().collect();
-        chunks.sort_unstable();
-        tickets.extend(chunks.into_iter().map(|(x, z)| {
-            Tag::compound([
-                ("type", Tag::String("minecraft:forced".into())),
-                ("level", Tag::Int(31)), // ChunkMap.FORCED_TICKET_LEVEL: ENTITY_TICKING.
-                ("chunk_pos", Tag::IntArray(vec![x, z])),
-            ])
-        }));
-        tickets.extend(portal.iter().map(|t| {
-            let mut ticket = Tag::compound([
-                ("type", Tag::String("minecraft:portal".into())),
-                ("level", Tag::Int(t.level)),
-                ("chunk_pos", Tag::IntArray(vec![t.chunk.0, t.chunk.1])),
-            ]);
-            // `optionalFieldOf("ticks_left", 0L)` leaves out its default.
-            if t.ticks_left != 0 {
-                put(&mut ticket, "ticks_left", Tag::Long(t.ticks_left));
+        let path = saved_data_path(&self.root, "chunk_tickets");
+        self.update_level_dat(&path, |settled| {
+            if forced.is_empty() && portal.is_empty() && matches!(settled, Err(DatIssue::Missing)) {
+                return Ok(None);
             }
-            ticket
-        }));
-        put(&mut data, "tickets", Tag::List(tickets));
-        self.write_level_dat(
-            &saved_data_path(&self.root, "chunk_tickets"),
-            Tag::compound([("data", data), ("DataVersion", Tag::Int(DATA_VERSION))]),
-        )
+            let existing = settled.ok().and_then(|root| root.get("data").cloned());
+            let mut data = compound_or_empty(existing);
+            // Preserve persistent tickets Sunrise does not simulate.
+            let mut tickets = match data.get("tickets") {
+                Some(Tag::List(tickets)) => tickets
+                    .iter()
+                    .filter(|t| !is_forced_ticket(t) && !is_portal_ticket(t))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            };
+            let mut chunks: Vec<_> = forced.iter().copied().collect();
+            chunks.sort_unstable();
+            tickets.extend(chunks.into_iter().map(|(x, z)| {
+                Tag::compound([
+                    ("type", Tag::String("minecraft:forced".into())),
+                    ("level", Tag::Int(31)),
+                    ("chunk_pos", Tag::IntArray(vec![x, z])),
+                ])
+            }));
+            tickets.extend(portal.iter().map(|t| {
+                let mut ticket = Tag::compound([
+                    ("type", Tag::String("minecraft:portal".into())),
+                    ("level", Tag::Int(t.level)),
+                    ("chunk_pos", Tag::IntArray(vec![t.chunk.0, t.chunk.1])),
+                ]);
+                // `optionalFieldOf("ticks_left", 0L)` leaves out its default.
+                if t.ticks_left != 0 {
+                    put(&mut ticket, "ticks_left", Tag::Long(t.ticks_left));
+                }
+                ticket
+            }));
+            put(&mut data, "tickets", Tag::List(tickets));
+            Ok(Some(Tag::compound([
+                ("data", data),
+                ("DataVersion", Tag::Int(DATA_VERSION)),
+            ])))
+        })
     }
     /// The chunk tickets of mods (`data/sunrise/mod_chunk_tickets.dat`), kept
     /// out of vanilla's `chunk_tickets.dat` because vanilla decodes its ticket
@@ -1072,5 +1109,112 @@ impl SaveDir {
                 ((x, z), record)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::ownership::{
+        CommitId, Generation, Location, LogEntry, PreservedPath, PublishIntent, RecordGen,
+    };
+    use crate::save::ownership_log::{OwnershipLog, WorldLayout, WorldOwnership};
+    use smallvec::SmallVec;
+
+    #[test]
+    fn save_chunk_tickets_refuses_undecided_and_preserves_retained_on_settle() {
+        let dir = tempfile::tempdir().unwrap();
+        let initial_ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let initial_root = root::RootHandle::bound(dir.path().to_path_buf(), initial_ownership);
+        let initial_storage = initial_root
+            .level_storage(sunrise_core::level_key::LevelKey::OVERWORLD)
+            .unwrap();
+        let initial_save = SaveDir::new_bound(&initial_storage, LevelShape::OVERWORLD, None);
+        let path = saved_data_path(&initial_save.root, "chunk_tickets");
+        let start_ticket = Tag::compound([
+            ("type", Tag::String("minecraft:start".into())),
+            ("level", Tag::Int(22)),
+            ("chunk_pos", Tag::IntArray(vec![3, 4])),
+        ]);
+        let forced_ticket = Tag::compound([
+            ("type", Tag::String("minecraft:forced".into())),
+            ("level", Tag::Int(31)),
+            ("chunk_pos", Tag::IntArray(vec![1, 1])),
+        ]);
+        initial_save
+            .write_level_dat(
+                &path,
+                Tag::compound([
+                    (
+                        "data",
+                        Tag::compound([("tickets", Tag::List(vec![start_ticket, forced_ticket]))]),
+                    ),
+                    ("DataVersion", Tag::Int(DATA_VERSION)),
+                ]),
+            )
+            .unwrap();
+        let saved_bytes = fs::read(&path).unwrap();
+        let old_digest = sunrise_core::md5::md5(&saved_bytes);
+        drop(initial_save);
+        drop(initial_storage);
+        drop(initial_root);
+
+        let layout = WorldLayout::new(dir.path());
+        let data_file = layout.data_file(&path).unwrap();
+        let prev_path = path.with_file_name("chunk_tickets.dat.prev.99");
+        let tmp_path = path.with_file_name("chunk_tickets.dat.tmp.99");
+        let (mut log, _) = OwnershipLog::open(&layout.log_path()).unwrap();
+        log.append(&[LogEntry::Intent(PublishIntent {
+            id: CommitId(99),
+            target: RecordGen {
+                file: data_file,
+                seq: 2,
+            },
+            old: Generation {
+                at: Location::File {
+                    path: PreservedPath(prev_path.clone()),
+                },
+                digest: old_digest,
+                len: saved_bytes.len() as u32,
+            },
+            prepared: Generation {
+                at: Location::File {
+                    path: PreservedPath(tmp_path),
+                },
+                digest: [0xaa; 16],
+                len: 4,
+            },
+            receives: SmallVec::new(),
+            retires: SmallVec::new(),
+            holds: SmallVec::new(),
+        })])
+        .unwrap();
+        drop(log);
+        fs::write(&path, b"corrupt").unwrap();
+
+        let ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let root = root::RootHandle::bound(dir.path().to_path_buf(), ownership);
+        let storage = root
+            .level_storage(sunrise_core::level_key::LevelKey::OVERWORLD)
+            .unwrap();
+        let save = SaveDir::new_bound(&storage, LevelShape::OVERWORLD, None);
+        let next_forced = HashSet::from([(7, 8)]);
+        assert!(save.save_chunk_tickets(&next_forced, &[]).is_err());
+
+        fs::write(&prev_path, &saved_bytes).unwrap();
+        save.save_chunk_tickets(&next_forced, &[]).unwrap();
+
+        let settled = save.read_saved_level_data("chunk_tickets").unwrap();
+        let Some(Tag::List(tickets)) = settled.get("tickets") else {
+            panic!("expected tickets list after settled save");
+        };
+        assert!(tickets.iter().any(|t| {
+            t.get("type") == Some(&Tag::String("minecraft:start".into()))
+                && t.get("chunk_pos") == Some(&Tag::IntArray(vec![3, 4]))
+        }));
+        assert!(tickets.iter().any(|t| {
+            t.get("type") == Some(&Tag::String("minecraft:forced".into()))
+                && t.get("chunk_pos") == Some(&Tag::IntArray(vec![7, 8]))
+        }));
     }
 }

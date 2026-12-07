@@ -1513,21 +1513,24 @@ impl ChunkTickets {
     /// Replays the queued section changes one by one in arrival order against `was`, which ends as the seats they leave.
     fn replay_section_events(&mut self, was: &mut Vec<Seat>) {
         for PlayerSectionEvent { occupant, to } in std::mem::take(&mut self.section_queue) {
-            let Some(at) = was.iter().position(|&(who, _)| who == occupant) else {
-                continue;
-            };
-            let from = was[at].1;
-            match to {
-                Some(to) if to == from => {}
-                Some(to) => {
+            match (was.iter().position(|&(who, _)| who == occupant), to) {
+                (Some(at), Some(to)) if was[at].1 == to => {}
+                (Some(at), Some(to)) => {
+                    let from = was[at].1;
                     self.remove_player(SectionPos::new(from.0, 0, from.1));
                     self.add_player(SectionPos::new(to.0, 0, to.1));
                     was[at].1 = to;
                 }
-                None => {
+                (Some(at), None) => {
+                    let from = was[at].1;
                     self.remove_player(SectionPos::new(from.0, 0, from.1));
                     was.remove(at);
                 }
+                (None, Some(to)) => {
+                    self.add_player(SectionPos::new(to.0, 0, to.1));
+                    was.push((occupant, to));
+                }
+                (None, None) => {}
             }
         }
     }
@@ -3145,6 +3148,28 @@ mod tiled_tests {
         ];
         let owned: Vec<ChunkPos> = tickets.spawn_candidates().collect();
         assert_eq!(owned, counter_after(&churn));
+        assert!(tickets.section_queue.is_empty());
+    }
+
+    #[test]
+    fn join_move_and_leave_in_one_interval_replays_all_transitions_in_order() {
+        let (anchor, join_at, move_to) = ((0, 0), (3, 0), (12, 6));
+        let (first, transient) = (Occupant::Guest(1), Occupant::Guest(2));
+        let mut tickets = ChunkTickets::default();
+        tickets.update_occupied(&[(first, anchor)], one(Vec::new()));
+        tickets.record_player_section_change(transient, Some(join_at));
+        tickets.record_player_section_change(transient, Some(move_to));
+        tickets.record_player_section_change(transient, None);
+        tickets.update_occupied(&[(first, anchor)], one(Vec::new()));
+        let expected = [
+            (true, anchor),
+            (true, join_at),
+            (false, join_at),
+            (true, move_to),
+            (false, move_to),
+        ];
+        let owned: Vec<ChunkPos> = tickets.spawn_candidates().collect();
+        assert_eq!(owned, counter_after(&expected));
         assert!(tickets.section_queue.is_empty());
     }
 }

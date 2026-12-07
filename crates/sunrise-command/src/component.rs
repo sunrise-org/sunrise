@@ -526,7 +526,8 @@ fn item_template(t: &Tag) -> R {
     {
         return partial(not_map(components));
     }
-    within(sunrise_world::item_defaults::validate_stack_tag(t))
+    within(sunrise_world::item_defaults::validate_stack_tag(t))?;
+    within(sunrise_world::component_value::source::template_from_tag(t).map(|_| ()))
 }
 /// `DialogBody.DIALOG_BODY_CODEC`, dispatched on `type`.
 fn dialog_body(t: &Tag) -> R {
@@ -669,7 +670,8 @@ fn show_item(map: &Compound, t: &Tag) -> R {
     {
         return partial(not_map(components));
     }
-    within(sunrise_world::item_defaults::validate_stack_tag(t))
+    within(sunrise_world::item_defaults::validate_stack_tag(t))?;
+    within(sunrise_world::component_value::source::template_from_tag(t).map(|_| ()))
 }
 fn show_entity(map: &Compound, t: &Tag) -> R {
     within(identifier(required(map, t, "id")?))?;
@@ -1015,5 +1017,33 @@ mod tests {
         };
         assert!(text(r#"{type:"minecraft:notice"}"#).is_err());
         assert_eq!(text(r#"{type:"minecraft:notice",title:"x"}"#), Ok(()));
+    }
+
+    #[test]
+    fn dialog_item_bodies_decode_persistent_components() {
+        let accepted = [
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:"minecraft:stick"}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:max_stack_size":16,"minecraft:custom_name":"Wand"}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"example:custom_wand",count:2}}}"#,
+        ];
+        for inline in accepted {
+            assert_eq!(dialog(inline), Ok(()), "{inline}");
+        }
+        let refused = [
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:max_stack_size":0}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:max_stack_size":100}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:max_stack_size":"64"}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:damage":-1}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:max_damage":0}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:rarity":"mythic"}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"!minecraft:max_stack_size":1}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:bundle",components:{"minecraft:bundle_contents":[{id:"minecraft:stick",components:{"minecraft:max_stack_size":0}}]}}}}"#,
+        ];
+        for inline in refused {
+            assert!(dialog(inline).is_err(), "{inline}");
+        }
+        assert!(
+            style(r#"{hover_event:{action:show_item,id:"minecraft:stick",components:{"minecraft:max_stack_size":0}}}"#).is_err()
+        );
     }
 }

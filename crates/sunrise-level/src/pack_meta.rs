@@ -1482,6 +1482,63 @@ mod tests {
             serde_json::json!({"type": "minecraft:notice", "title": "t"})
         ));
         assert!(!refused(serde_json::json!("minecraft:some_dialog")));
+        assert!(refused(serde_json::json!({
+            "type": "minecraft:notice",
+            "title": "t",
+            "body": {
+                "type": "minecraft:item",
+                "item": {
+                    "id": "minecraft:stick",
+                    "components": {"minecraft:max_stack_size": 0}
+                }
+            }
+        })));
+        assert!(refused(serde_json::json!({
+            "type": "minecraft:notice",
+            "title": "t",
+            "body": {
+                "type": "minecraft:item",
+                "item": {
+                    "id": "minecraft:stick",
+                    "components": {"minecraft:damage": -1}
+                }
+            }
+        })));
+        assert!(refused(serde_json::json!({
+            "type": "minecraft:notice",
+            "title": "t",
+            "body": {
+                "type": "minecraft:item",
+                "item": {
+                    "id": "minecraft:bundle",
+                    "components": {
+                        "minecraft:bundle_contents": [{
+                            "id": "minecraft:stick",
+                            "components": {"minecraft:max_stack_size": 0}
+                        }]
+                    }
+                }
+            }
+        })));
+        assert!(!refused(serde_json::json!({
+            "type": "minecraft:notice",
+            "title": "t",
+            "body": {
+                "type": "minecraft:item",
+                "item": {
+                    "id": "minecraft:stick",
+                    "components": {"minecraft:max_stack_size": 16}
+                }
+            }
+        })));
+        assert!(!refused(serde_json::json!({
+            "type": "minecraft:notice",
+            "title": "t",
+            "body": {
+                "type": "minecraft:item",
+                "item": {"id": "example:custom_wand", "count": 2}
+            }
+        })));
     }
 
     /// `FolderRepositorySource.discoverPacks` + `PackDetector.detectPackResources`:

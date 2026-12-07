@@ -273,12 +273,21 @@ impl Drop for PreparedSession {
 pub struct WorldSession {
     current: Option<SessionBundle>,
     tables_published: bool,
+    retained_shutdown: bool,
 }
 
 impl WorldSession {
     /// Whether a world is open and its tag tables are published; native tag reads wait for it.
     pub fn locked(&self) -> bool {
         self.current.is_some() && self.tables_published
+    }
+
+    pub(in crate::game) fn set_retained_shutdown(&mut self, retained: bool) {
+        self.retained_shutdown = retained;
+    }
+
+    pub fn has_retained_shutdown(&self) -> bool {
+        self.retained_shutdown
     }
 
     /// The opened world's tag tables are installed.
@@ -339,6 +348,11 @@ impl WorldSession {
 
     /// Retire the open world's bundle; a bundle that fails is quarantined with its lock still held.
     pub fn release(&mut self) -> std::result::Result<(), SessionError> {
+        if self.retained_shutdown {
+            return Err(SessionError(vec![
+                "the world session stays open for levels that still hold work".to_owned(),
+            ]));
+        }
         self.tables_published = false;
         match self.current.take() {
             Some(bundle) => RetireScope(Some(bundle)).run(),
@@ -389,6 +403,18 @@ impl WorldSession {
 
 impl Drop for WorldSession {
     fn drop(&mut self) {
+        if self.retained_shutdown {
+            if let Some(bundle) = self.current.take() {
+                log::error!(
+                    "Sunrise: world session dropped with retained shutdown; keeping session lock quarantined"
+                );
+                QUARANTINED
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(bundle);
+            }
+            return;
+        }
         if let Err(error) = self.release() {
             log::error!("Sunrise: {error}");
         }
@@ -712,5 +738,30 @@ mod tests {
 
         assert!(session.release().is_err());
         assert!(SessionLock::acquire(dir.path()).is_err());
+    }
+
+    #[test]
+    fn a_retained_shutdown_refuses_release_and_quarantines_lock_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = WorldSession::default();
+        session.set_lock(SessionLock::acquire(dir.path()).unwrap());
+        session.set_retained_shutdown(true);
+
+        assert!(session.release().is_err());
+        assert!(session.locked());
+        assert!(SessionLock::acquire(dir.path()).is_err());
+
+        drop(session);
+
+        assert!(SessionLock::acquire(dir.path()).is_err());
+
+        let cleared = tempfile::tempdir().unwrap();
+        let mut recovered = WorldSession::default();
+        recovered.set_lock(SessionLock::acquire(cleared.path()).unwrap());
+        recovered.set_retained_shutdown(true);
+        assert!(recovered.release().is_err());
+        recovered.set_retained_shutdown(false);
+        assert!(recovered.release().is_ok());
+        assert!(SessionLock::acquire(cleared.path()).is_ok());
     }
 }

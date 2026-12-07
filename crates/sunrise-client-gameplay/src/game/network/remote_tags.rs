@@ -99,7 +99,7 @@ pub(in crate::game) struct StagedTags {
 }
 
 /// Binds the synced registries' generation and refuses one lacking a damage type a built-in constructor can pick.
-fn bind_valid_generation(
+pub(in crate::game) fn bind_valid_generation(
     builtin: &Builtin,
     registries: &Dynamic,
 ) -> Result<Arc<TagGeneration>, String> {
@@ -109,7 +109,7 @@ fn bind_valid_generation(
 }
 
 /// The mod-facing tables of one tag update, built before anything is published.
-enum StagedTables {
+pub(in crate::game) enum StagedTables {
     Unchanged,
     ParticlesOnly,
     Cleared,
@@ -276,40 +276,61 @@ impl ClientGame<'_> {
         self.client.creative_screen.0.set_item_tags(tags.as_ref());
     }
 
-    /// Stages the configured registries' tag generation and the tables derived from it, then publishes both.
-    /// A generation or parts refusal leaves everything the connection already held untouched.
-    pub fn install_remote_tags(&mut self, lp: &mut crate::game::ClientTurn) {
-        let (generation, tables) = match self.stage_configured_tags() {
-            Ok(staged) => staged,
-            Err(error) => {
-                log::error!(
-                    "Sunrise: synced tags refused; keeping previous tags unchanged: {error}"
-                );
-                return;
-            }
-        };
+    /// Stages the configured registries' tag generation, parts and mod tables, then publishes them atomically.
+    pub(in crate::game) fn try_install_remote_tags(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) -> Result<(), String> {
+        let (generation, tables, fallback_parts) = self.stage_configured_tags()?;
         if let (Some(r), Some(generation)) = (self.client.remote.as_mut(), generation) {
             r.tag_generation = Some(generation);
         }
+        if let Some(parts) = fallback_parts {
+            self.install_parts(lp, parts);
+        }
         self.publish_remote_tag_tables(lp, tables);
+        Ok(())
     }
 
-    fn stage_configured_tags(&self) -> Result<(Option<Arc<TagGeneration>>, StagedTables), String> {
+    /// Stages the configured registries' tag generation and tables, logging any refusal without partial state.
+    pub fn install_remote_tags(&mut self, lp: &mut crate::game::ClientTurn) {
+        if let Err(error) = self.try_install_remote_tags(lp) {
+            log::error!("Sunrise: synced tags refused; keeping previous tags unchanged: {error}");
+        }
+    }
+
+    fn stage_configured_tags(
+        &self,
+    ) -> Result<
+        (
+            Option<Arc<TagGeneration>>,
+            StagedTables,
+            Option<PreparedParts>,
+        ),
+        String,
+    > {
         let Some(r) = self.client.remote.as_ref() else {
             let tables = if mod_api::__private::mods().is_empty() {
                 StagedTables::ParticlesOnly
             } else {
                 StagedTables::Unchanged
             };
-            return Ok((None, tables));
+            return Ok((None, tables, None));
         };
         let generation = bind_valid_generation(&r.builtin, &r.registries)?;
         let tables = self.stage_remote_tag_tables(&r.builtin, &r.registries)?;
-        Ok((Some(generation), tables))
+        let fallback_parts = match &tables {
+            StagedTables::Bound { .. } => None,
+            _ => Some(
+                self.prepare_parts(self.items())
+                    .map_err(|error| error.to_string())?,
+            ),
+        };
+        Ok((Some(generation), tables, fallback_parts))
     }
 
     /// Builds everything native mods read from `registries`' tags, parts included, without changing any state.
-    fn stage_remote_tag_tables(
+    pub(in crate::game) fn stage_remote_tag_tables(
         &self,
         builtin: &Builtin,
         registries: &Dynamic,
@@ -369,8 +390,7 @@ impl ClientGame<'_> {
     }
 
     /// Makes the staged tables what native mods read, then tells them; nothing here can refuse.
-    /// Snapshot client enchant answers only after the tags, rebound parts and tag listeners are published.
-    fn publish_remote_tag_tables(
+    pub(in crate::game) fn publish_remote_tag_tables(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         tables: StagedTables,
@@ -725,6 +745,133 @@ mod update_tags_rebind_tests {
                     game.common.server_items.as_ref().unwrap(),
                     &gameplay
                 ));
+            });
+        });
+    }
+
+    fn configured_registries(item_tag: &str, sword: i32, include_in_fire: bool) -> Arc<Dynamic> {
+        let bare = bind_synced_tag_generation(&Builtin::default(), &Dynamic::default());
+        let mut damage_types = sunrise_sim::mobs::DamageKind::require_rows(&bare)
+            .unwrap_err()
+            .0;
+        if !include_in_fire {
+            damage_types.retain(|name| *name != "minecraft:in_fire");
+        }
+        let mut dynamic = Dynamic::default();
+        dynamic.registries.insert(
+            DAMAGE_TYPE.into(),
+            damage_types
+                .into_iter()
+                .map(|name| (name.to_owned(), None))
+                .collect(),
+        );
+        dynamic.add_tags(&item_tags(item_tag, sword));
+        Arc::new(dynamic)
+    }
+
+    fn publish_configured_with(
+        game: &mut ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
+        block: &'static str,
+        registries: Arc<Dynamic>,
+    ) -> Result<(), crate::game::client_side::remote_client::connection::ConfigurationRefusal> {
+        let mods = reserve(block);
+        mod_platform::testing::with_mods(mods.clone(), || {
+            mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
+            game.publish_configured_registries(
+                lp,
+                registries,
+                Default::default(),
+                Default::default(),
+            )
+        })
+    }
+
+    /// Refused reconfiguration keeps the prior generation, registries, gameplay tables and mod tags intact.
+    #[test]
+    #[ignore = "daily"]
+    fn reconfiguration_refusal_from_prior_generation_keeps_state_and_disconnects() {
+        if run_fresh_cases(
+            "game::client_side::remote_tags::update_tags_rebind_tests::reconfiguration_refusal_from_prior_generation_keeps_state_and_disconnects",
+            "SUNRISE_RECONFIG_REFUSAL_CHILD",
+            &["game"],
+        ) {
+            return;
+        }
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (client, _server) = Pipe::pair();
+                game.connect_local(lp, client, "ReconfigRefusal").unwrap();
+                let sword = game
+                    .client
+                    .remote
+                    .as_ref()
+                    .unwrap()
+                    .builtin
+                    .get("minecraft:item")
+                    .unwrap()
+                    .names
+                    .iter()
+                    .position(|name| name == "minecraft:diamond_sword")
+                    .unwrap() as i32;
+
+                let initial = configured_registries("minecraft:swords", sword, true);
+                assert!(publish_configured_with(game, lp, "minecraft:stone", initial).is_ok());
+
+                let remote = game.client.remote.as_ref().unwrap();
+                let generation = remote.tag_generation().cloned().unwrap();
+                let registries = Arc::clone(&remote.registries);
+                let item_tags_before = remote.tags.as_ref().unwrap().item_tags.clone();
+                let gameplay = game.common.server_items.clone().unwrap();
+
+                let late_parts_candidate = configured_registries("minecraft:axes", sword, true);
+                assert!(matches!(
+                    publish_configured_with(game, lp, "test:missing_block", late_parts_candidate),
+                    Err(crate::game::client_side::remote_client::connection::ConfigurationRefusal::Registry(_))
+                ));
+                let remote = game.client.remote.as_ref().unwrap();
+                assert!(Arc::ptr_eq(remote.tag_generation().unwrap(), &generation));
+                assert!(Arc::ptr_eq(&remote.registries, &registries));
+                assert!(!remote.registries.tags["minecraft:item"].contains_key("minecraft:axes"));
+                assert_eq!(remote.tags.as_ref().unwrap().item_tags, item_tags_before);
+                assert!(Arc::ptr_eq(
+                    game.common.server_items.as_ref().unwrap(),
+                    &gameplay
+                ));
+
+                let missing_damage_candidate =
+                    configured_registries("minecraft:axes", sword, false);
+                assert!(matches!(
+                    publish_configured_with(
+                        game,
+                        lp,
+                        "minecraft:stone",
+                        Arc::clone(&missing_damage_candidate)
+                    ),
+                    Err(crate::game::client_side::remote_client::connection::ConfigurationRefusal::Registry(_))
+                ));
+                let remote = game.client.remote.as_ref().unwrap();
+                assert!(Arc::ptr_eq(remote.tag_generation().unwrap(), &generation));
+                assert!(Arc::ptr_eq(&remote.registries, &registries));
+                assert_eq!(remote.tags.as_ref().unwrap().item_tags, item_tags_before);
+                assert!(Arc::ptr_eq(
+                    game.common.server_items.as_ref().unwrap(),
+                    &gameplay
+                ));
+
+                let mut turn =
+                    crate::game::client_side::remote_client::ingress_state::ListenerTurn::default();
+                game.handle_remote_event(
+                    lp,
+                    sunrise_client_lib::net::Event::Reconfigured {
+                        registries: missing_damage_candidate,
+                        datapacks: Default::default(),
+                        custom_registries: Default::default(),
+                    },
+                    &mut turn,
+                )
+                .unwrap();
+                assert!(game.client.remote.is_none());
             });
         });
     }
