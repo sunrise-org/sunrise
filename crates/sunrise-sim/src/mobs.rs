@@ -1148,6 +1148,10 @@ pub struct Mob {
     pub movement_emission: Option<MovementEmission>,
     pub health: f32,
     pub hurt_time: i32,
+    /// Client-visible hurt animation ticks (`handleDamageEvent`), separate from server `hurt_time`.
+    pub hurt_animation_time: i32,
+    /// Enabled damage-event hits waiting for the LAN flush, in hit order.
+    pub pending_damage_events: Vec<(Damage, Option<i32>)>,
     /// `LivingEntity.damageCooldownTime`: 20 after a hit, counting down;
     /// while it is above 10 a weaker hit does only the difference.
     pub invulnerable: i32,
@@ -3589,6 +3593,8 @@ impl Mob {
             sync_position: false,
             movement_emission: None,
             hurt_time: 0,
+            hurt_animation_time: 0,
+            pending_damage_events: Vec::new(),
             invulnerable: 0,
             invulnerable_time: 0,
             death_time: 0,
@@ -4025,7 +4031,6 @@ impl Mob {
         // LivingEntity.applyItemBlocking: no mob raises a blocking item, but a native
         // mod may block for it.
         let mut blocked = 0.0;
-        let mut blocked_hit = false;
         if amount > 0.0
             && let Some(b) = level.shield_block(
                 crate::health::Hurting::Mob(self, &source),
@@ -4034,7 +4039,6 @@ impl Mob {
             )
         {
             blocked = b.blocked_damage;
-            blocked_hit = b.blocked;
             if b.blocked {
                 container.record_shield_damage(b.shield_damage.max(0) as f32);
             }
@@ -4067,13 +4071,13 @@ impl Mob {
         let incoming = amount;
         // `#bypasses_cooldown` skips the comparison.
         let cooldown = self.invulnerable as f32 > 10.0 && !source.kind.bypasses_cooldown();
-        container.record_should_cause_side_effects(!cooldown);
         let actually_hurt_argument = if cooldown {
             if incoming <= self.last_hurt {
                 // `Ghast.hurtServer` returns true for a reflected large fireball
                 // even when `super.hurtServer` refuses it on hurt cooldown.
                 return reflected;
             }
+            container.record_should_cause_side_effects(false);
             container.record_post_attack_invulnerability_ticks(self.invulnerable);
             let difference = incoming - self.last_hurt;
             amount = container.reduce(
@@ -4097,7 +4101,6 @@ impl Mob {
         let mut reduced = ReducedHurt {
             amount,
             blocked,
-            blocked_hit,
             incoming,
             cooldown,
             absorbed,
@@ -4204,7 +4207,6 @@ impl Mob {
         let ReducedHurt {
             mut amount,
             blocked,
-            blocked_hit,
             incoming,
             cooldown,
             absorbed,
@@ -4286,16 +4288,14 @@ impl Mob {
             through = self.soak_hit(dealt, &source, &mut container);
             self.health -= through;
         }
-        let mut knock = true;
         let window = cooldown;
         // The outer damage, not what `actuallyHurt` left, sets `lastHurt`.
         self.last_hurt = incoming;
         self.invulnerable = container.post_attack_invulnerability_ticks();
-        if window {
-            knock = false;
-        } else {
+        if !window {
             self.hurt_time = 10;
         }
+        let knock = container.should_cause_side_effects();
         // LivingEntity.actuallyHurt: a hit that reaches the health is
         // recorded (`CombatTracker.recordDamage`), with the fall it ends;
         // Wolf.actuallyHurt keeps a hit its armor takes out of it.
@@ -4339,14 +4339,20 @@ impl Mob {
         self.last_direct = None;
         hurt_by::resolve(self, &source);
         level.accepted_mob_hit(self, &source);
-        if knock && !blocked_hit && self.species() == Species::Villager {
+        // `onBlocked` requires a raised `BlocksAttacks` item (no mob has one), so synthetic blocks still broadcast.
+        if knock {
+            self.hurt_animation_time = 10;
             let attacker = level.attack().attacker;
             let cause = match source.attacker {
                 Some(Who::Mob(id)) => Some(id as i32),
                 Some(Who::Player) if attacker != 0 => Some(attacker),
                 _ => None,
             };
-            villager::ext_mut(self).pending_hurt_damage = Some((source, cause));
+            if self.species() == Species::Villager {
+                villager::ext_mut(self).pending_hurt_damage = Some((source, cause));
+            } else {
+                self.pending_damage_events.push((source, cause));
+            }
         }
         // dealDefaultKnockback, unless the damage type is tagged no_knockback or
         // the hit was blocked whole; a source without a position knocks in a
@@ -8743,5 +8749,92 @@ mod live_damage_reduction_tests {
             Damage::of(DamageKind::Generic)
         ));
         assert_eq!(RAN.with_borrow(Clone::clone), vec![(Reduction::Armor, 0.0)]);
+    }
+
+    #[test]
+    fn clearing_side_effects_lands_mob_hit_without_animation_knockback_or_sound() {
+        fn incoming(
+            _: DamageLevel<'_>,
+            _: Hurting<'_>,
+            _: Victim,
+            container: &mut DamageContainer,
+        ) -> bool {
+            assert!(container.should_cause_side_effects());
+            container.record_should_cause_side_effects(false);
+            false
+        }
+        fn post(_: DamageLevel<'_>, _: Hurting<'_>, container: &DamageContainer) {
+            POST.with_borrow_mut(|slot| {
+                *slot = Some(PostSample {
+                    inflicted: container.inflicted(),
+                    health_damage: container.health_damage(),
+                    absorption: container.reduction(Reduction::Absorption),
+                    side_effects: container.should_cause_side_effects(),
+                    post_ticks: container.post_attack_invulnerability_ticks(),
+                });
+            });
+        }
+        POST.with_borrow_mut(|slot| *slot = None);
+        let hooks = DamageHooks {
+            incoming: Some(incoming),
+            post: Some(post),
+            ..DamageHooks::NONE
+        };
+        let mut test_level = TestLevel::with_hooks(0, hooks);
+        let mut mob = Mob::new(4140, sensor_scan_tests::kind(), Vec3::ZERO, 0.0);
+        let health = mob.health;
+        let source = Damage {
+            kind: DamageKind::Thorns,
+            attacker: Some(Who::Player),
+            direct: None,
+            from: Some([3.0, 0.0, 0.0]),
+            direct_on_fire: false,
+            attacker_species: None,
+        };
+        assert!(mob.damage(&mut test_level.level(), 4.0, source));
+        assert_eq!(mob.health, health - 4.0);
+        assert_eq!(mob.hurt_time, 10);
+        assert_eq!(mob.hurt_animation_time, 0);
+        assert_eq!(mob.core.velocity, Vec3::ZERO);
+        assert!(
+            !mob.outbox
+                .iter()
+                .any(|e| matches!(e, MobEvent::Sound(..) | MobEvent::SoundId(..))),
+            "no hurt or thorns sound should be queued when side effects are cleared"
+        );
+        assert_eq!(
+            POST.with_borrow(|slot| slot.as_ref().map(|p| (p.health_damage, p.side_effects))),
+            Some((4.0, false))
+        );
+    }
+
+    #[test]
+    fn synthetic_partial_block_with_default_side_effects_broadcasts_animation() {
+        fn shield(
+            _: DamageLevel<'_>,
+            _: Hurting<'_>,
+            _: f32,
+            _: bool,
+            block: &mut crate::health::ShieldBlock,
+        ) {
+            block.blocked = true;
+            block.blocked_damage = 2.0;
+        }
+        let hooks = DamageHooks {
+            shield: Some(shield),
+            ..DamageHooks::NONE
+        };
+        let mut test_level = TestLevel::with_hooks(0, hooks);
+        let mut mob = Mob::new(4141, sensor_scan_tests::kind(), Vec3::ZERO, 0.0);
+        let health = mob.health;
+        let source = Damage::mob(77, [3.0, 0.0, 0.0]);
+        assert!(mob.damage(&mut test_level.level(), 6.0, source));
+        assert_eq!(mob.health, health - 4.0);
+        assert_eq!(mob.hurt_time, 10);
+        assert_eq!(mob.hurt_animation_time, 10);
+        assert_eq!(mob.pending_damage_events.len(), 1);
+        assert_eq!(mob.pending_damage_events[0].0.kind, DamageKind::MobAttack);
+        assert_eq!(mob.pending_damage_events[0].1, Some(77));
+        assert!(mob.core.velocity.x < 0.0);
     }
 }
