@@ -3665,6 +3665,7 @@ impl crate::game::ServerGame<'_> {
             let _span = sunrise_level::spans::guard("mods_server_tick_start");
             self.native_lifecycle_server_tick_start(lp, running);
         }
+        self.sync_local_player_ticket_seat(lp);
         if self.server.lan.is_some() {
             let ingress_dim = self
                 .level_creation_order(lp)

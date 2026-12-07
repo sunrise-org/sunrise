@@ -1273,11 +1273,10 @@ impl LevelFiles<'_> {
     fn read_saved(&self, name: &str) -> Result<Option<Tag>> {
         match self {
             Self::Dir(dir) => Ok(read_saved_data(dir, name)),
-            Self::Bound(root) => match root.read_saved_data(&saved_rel(name)?) {
-                Ok(tag) => Ok(tag),
-                Err(root::RootReadError::Unreadable { .. }) => Ok(None),
-                Err(error) => Err(error.into()),
-            },
+            Self::Bound(root) => Ok(root.read_saved_data_with_policy(
+                &saved_rel(name)?,
+                root::SavedDataReadPolicy::OptionalCorruptAsMissing,
+            )?),
         }
     }
 

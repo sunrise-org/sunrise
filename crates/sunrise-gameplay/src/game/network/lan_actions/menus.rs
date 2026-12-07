@@ -870,7 +870,7 @@ impl crate::game::ServerGame<'_> {
         window
     }
 
-    fn drop_guest_items_retained(
+    pub(in crate::game) fn drop_guest_items_retained(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
@@ -879,9 +879,45 @@ impl crate::game::ServerGame<'_> {
         let mut remaining = stacks.into_iter();
         while let Some(stack) = remaining.next() {
             let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Some(gi) = self.guest_index(conn) {
-                    self.drop_guest_items(lp, gi, vec![stack]);
+                let Some(gi) = self.guest_index(conn) else {
+                    return;
+                };
+                let guest_dim = self
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guests.get(gi))
+                    .and_then(|g| sunrise_gameplay_common::game::Dim::try_from_id(&g.dimension));
+                if let Some(dim) = guest_dim
+                    && dim != lp.common.lv.dim()
+                {
+                    let mut pending = Some(stack);
+                    if let Some(id) =
+                        crate::game::server_side::levels::LevelId::loaded(lp, self, dim)
+                    {
+                        let entered = self.run_in_level(lp, id, |g, lp| {
+                            if let Some(gi) = g.guest_index(conn)
+                                && let Some(item) = pending.take()
+                            {
+                                g.drop_guest_items(lp, gi, vec![item]);
+                            }
+                        });
+                        if entered.is_err()
+                            && let Some(item) = pending.take()
+                            && let Some(host) = self.server.lan.as_mut()
+                        {
+                            host.hub
+                                .requeue_closed_processing_inputs(conn, vec![item], true);
+                        }
+                    } else if let Some(item) = pending.take()
+                        && let Some(host) = self.server.lan.as_mut()
+                    {
+                        host.hub
+                            .requeue_closed_processing_inputs(conn, vec![item], true);
+                    }
+                    return;
                 }
+                self.drop_guest_items(lp, gi, vec![stack]);
             }));
             if let Err(payload) = res {
                 let rest: Vec<_> = remaining.collect();
@@ -1271,5 +1307,87 @@ mod menu_close_unwind_tests {
                 });
             },
         );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn guest_remove_menus_killed_and_replay_retain_unattempted_suffix_on_drop_unwinds() {
+        struct PanicOnToss(Arc<AtomicBool>);
+        #[mod_api::__subscriptions]
+        impl Hooks for PanicOnToss {
+            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
+                if self.0.swap(false, Ordering::AcqRel) {
+                    panic!("item_toss unwind during drop settlement");
+                }
+                Flow::Continue
+            }
+        }
+
+        let armed = Arc::new(AtomicBool::new(true));
+        let mods = vec![ModEntry::new(
+            "panic-toss-drop",
+            Box::new(PanicOnToss(armed.clone())),
+        )]
+        .into();
+        with_mods(mods, || {
+            with_resident_guests(|game| {
+                game.with_turn(|game, lp| {
+                    let first = ItemStack::new("minecraft:diamond", 1);
+                    let second = ItemStack::new("minecraft:emerald", 2);
+                    let third = ItemStack::new("minecraft:gold_ingot", 3);
+                    let (conn, key) = {
+                        let host = game.server.lan.as_mut().unwrap();
+                        let conn = host.hub.guests[0].conn;
+                        let key = host.hub.guests[0].player;
+                        host.hub.requeue_closed_processing_inputs(
+                            conn,
+                            vec![first.clone(), second.clone()],
+                            true,
+                        );
+                        (conn, key)
+                    };
+                    *game.server.players.parts(key).unwrap().items.carried = Some(third.clone());
+
+                    let first_unwind =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
+                        }));
+                    assert!(first_unwind.is_err());
+
+                    armed.store(true, Ordering::Release);
+                    let replay_unwind =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            game.run_native_menu_events(lp);
+                        }));
+                    assert!(replay_unwind.is_err());
+
+                    let (to_return, to_drop) = game
+                        .server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .take_closed_processing_inputs(conn);
+                    assert!(to_return.is_empty());
+                    assert_eq!(to_drop, vec![third.clone()]);
+
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .requeue_closed_processing_inputs(conn, to_drop, true);
+                    game.run_native_menu_events(lp);
+                    assert!(
+                        lp.common
+                            .lv
+                            .entities
+                            .dropped
+                            .iter()
+                            .any(|d| d.stack.item == third.item && d.stack.count == third.count)
+                    );
+                });
+            });
+        });
     }
 }

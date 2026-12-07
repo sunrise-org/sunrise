@@ -109,11 +109,14 @@ pub(in crate::game::server_side) fn random_sequences_rel() -> sunrise_sim::save:
     sunrise_sim::save::root::RelPath::saved_data("random_sequences")
         .expect("static random_sequences path")
 }
-/// Reads `RandomSequences` through a bound world root's reader fence.
+/// Reads `RandomSequences` through a bound world root's reader fence, treating settled corrupt NBT as absent.
 pub(in crate::game::server_side) fn read_random_sequences_bound(
     root: &sunrise_sim::save::root::RootHandle,
 ) -> std::result::Result<RandomSequences, sunrise_sim::save::root::RootReadError> {
-    let data = root.read_saved_data(&random_sequences_rel())?;
+    let data = root.read_saved_data_with_policy(
+        &random_sequences_rel(),
+        sunrise_sim::save::root::SavedDataReadPolicy::OptionalCorruptAsMissing,
+    )?;
     Ok(data
         .map(|d| RandomSequences::from_nbt(&d))
         .unwrap_or_else(RandomSequences::new_dirty))
@@ -777,6 +780,72 @@ pub(in crate::game) mod tests {
         let reopened = read_random_sequences_bound(&root).unwrap();
         assert_eq!(reopened.ids(), ["minecraft:test"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bound_random_sequences_recovers_corrupt_when_settled_and_refuses_closed_or_undecided() {
+        use sunrise_sim::save::ownership::{
+            CommitId, Generation, Location, LogEntry, PreservedPath, PublishIntent, RecordGen,
+        };
+        use sunrise_sim::save::ownership_log::{OwnershipLog, WorldLayout, WorldOwnership};
+        use sunrise_sim::save::root::{RootHandle, RootReadError};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = random_sequences_file(dir.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"not valid nbt").unwrap();
+
+        let ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let root = RootHandle::bound(dir.path().to_path_buf(), ownership);
+        let mut recovered = read_random_sequences_bound(&root).unwrap();
+        assert!(recovered.ids().is_empty());
+        assert!(recovered.take_dirty_nbt().is_some());
+
+        root.retire().unwrap();
+        assert!(matches!(
+            read_random_sequences_bound(&root),
+            Err(RootReadError::Closed(_))
+        ));
+        drop(root);
+
+        let layout = WorldLayout::new(dir.path());
+        let data_file = layout.data_file(&path).unwrap();
+        let prev_path = path.with_file_name("random_sequences.dat.prev.1");
+        let tmp_path = path.with_file_name("random_sequences.dat.tmp.1");
+        let (mut log, _) = OwnershipLog::open(&layout.log_path()).unwrap();
+        log.append(&[LogEntry::Intent(PublishIntent {
+            id: CommitId(1),
+            target: RecordGen {
+                file: data_file,
+                seq: 1,
+            },
+            old: Generation {
+                at: Location::File {
+                    path: PreservedPath(prev_path),
+                },
+                digest: [0x11; 16],
+                len: 4,
+            },
+            prepared: Generation {
+                at: Location::File {
+                    path: PreservedPath(tmp_path),
+                },
+                digest: [0x22; 16],
+                len: 4,
+            },
+            receives: Default::default(),
+            retires: Default::default(),
+            holds: Default::default(),
+        })])
+        .unwrap();
+        drop(log);
+
+        let undecided_ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let undecided_root = RootHandle::bound(dir.path().to_path_buf(), undecided_ownership);
+        assert!(matches!(
+            read_random_sequences_bound(&undecided_root),
+            Err(RootReadError::Undecided { .. })
+        ));
     }
 }
 

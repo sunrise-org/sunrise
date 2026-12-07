@@ -419,29 +419,50 @@ impl ServerGame<'_> {
         let Some(parked) = self.server.levels.0.take_shutdown() else {
             return Resumed::Idle;
         };
-        self.with_turn(|g, lp| {
-            let mut failure = parked.failure.clone();
-            let drove = g.drive_shutdown_blockers(lp, &mut failure);
-            let outcome = g.stop_all_levels(lp);
-            if let Some(text) = &outcome.panic {
-                failure.get_or_insert_with(|| shutdown_text(text));
+        let mut parked = Some(parked);
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            self.with_turn(|g, lp| {
+                let mut failure = parked.as_ref().and_then(|saved| saved.failure.clone());
+                let drove = g.drive_shutdown_blockers(lp, &mut failure);
+                let outcome = g.stop_all_levels(lp);
+                if let Some(text) = &outcome.panic {
+                    failure.get_or_insert_with(|| shutdown_text(text));
+                }
+                if !outcome.retained.is_empty() {
+                    let saved = parked.take().expect("parked shutdown is present");
+                    let progressed = drove || outcome.retained != saved.levels;
+                    g.server.session.0.set_retained_shutdown(true);
+                    g.server.levels.0.park_shutdown(RetainedShutdown {
+                        levels: outcome.retained,
+                        failure,
+                        ..saved
+                    });
+                    return Resumed::Open { progressed };
+                }
+                g.server.session.0.set_retained_shutdown(false);
+                let dedicated = parked.as_ref().is_some_and(|saved| saved.dedicated);
+                let result = failure.map_or(Ok(()), |text| Err(text.into()));
+                let mut failure = g.finish_world_teardown(lp, result).err();
+                g.run_stopped_callbacks(lp, dedicated, &mut failure);
+                parked = None;
+                Resumed::Done(failure.map_or(Ok(()), Err))
+            })
+        }));
+        match outcome {
+            Ok(resumed) => resumed,
+            Err(payload) => {
+                let message = shutdown_panic(payload.as_ref());
+                log::error!("resuming retained shutdown panicked: {message}");
+                if let Some(mut saved) = parked {
+                    saved.failure.get_or_insert_with(|| message.clone());
+                    self.server.session.0.set_retained_shutdown(true);
+                    self.server.levels.0.park_shutdown(saved);
+                } else if self.server.levels.0.has_parked_shutdown() {
+                    self.server.session.0.set_retained_shutdown(true);
+                }
+                Resumed::Faulted(message)
             }
-            if !outcome.retained.is_empty() {
-                let progressed = drove || outcome.retained != parked.levels;
-                g.server.session.0.set_retained_shutdown(true);
-                g.server.levels.0.park_shutdown(RetainedShutdown {
-                    levels: outcome.retained,
-                    failure,
-                    ..parked
-                });
-                return Resumed::Open { progressed };
-            }
-            g.server.session.0.set_retained_shutdown(false);
-            let result = failure.map_or(Ok(()), |text| Err(text.into()));
-            let mut failure = g.finish_world_teardown(lp, result).err();
-            g.run_stopped_callbacks(lp, parked.dedicated, &mut failure);
-            Resumed::Done(failure.map_or(Ok(()), Err))
-        })
+        }
     }
 
     /// Resumes the parked shutdown until it finishes or a pass settles nothing; the server stays here, owned, until then.
@@ -461,6 +482,14 @@ impl ServerGame<'_> {
                         "the server shutdown cannot finish: no level settled in the last pass"
                     );
                     return result;
+                }
+                Resumed::Faulted(message) => {
+                    log::error!("the server shutdown recovery faulted: {message}");
+                    return if retained_only {
+                        Err(message.into())
+                    } else {
+                        result
+                    };
                 }
             }
         }
@@ -543,6 +572,8 @@ pub enum Resumed {
     Idle,
     /// Levels still hold work; `progressed` is whether this pass changed which.
     Open { progressed: bool },
+    /// The recovery turn panicked; any parked shutdown stays retained on the server.
+    Faulted(String),
     /// Teardown and the final callbacks ran.
     Done(Result<()>),
 }

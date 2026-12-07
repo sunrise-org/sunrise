@@ -252,17 +252,72 @@ enum BodyStateInner {
     },
 }
 
+static NEXT_BODY_OWNER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_body_owner() -> u64 {
+    NEXT_BODY_OWNER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// An opaque detached body bound to the record and guard that minted it.
+pub struct TakenBody {
+    owner_id: u64,
+    guard: BodyGuard,
+    entity: Box<PlayerEntity>,
+}
+
+impl TakenBody {
+    pub fn entity(&self) -> &PlayerEntity {
+        &self.entity
+    }
+
+    pub fn motion(&self) -> &PlayerMotion {
+        &self.entity.motion
+    }
+
+    pub fn motion_mut(&mut self) -> &mut PlayerMotion {
+        &mut self.entity.motion
+    }
+
+    pub fn guard(&self) -> BodyGuard {
+        self.guard
+    }
+
+    pub fn into_entity(self) -> Box<PlayerEntity> {
+        self.entity
+    }
+
+    pub fn into_motion(self) -> PlayerMotion {
+        self.entity.motion
+    }
+}
+
+struct SavedScopedBody {
+    previous: BodyStateInner,
+    previous_taken_guard: Option<BodyGuard>,
+}
+
 impl BodyStateInner {
     fn empty() -> Self {
         Self::Bodyless(Bodyless::at([0.0; 3]))
+    }
+
+    fn collision_exclusions_mut(&mut self) -> &mut CollisionExclusions {
+        match self {
+            BodyStateInner::Live { entity, .. } => &mut entity.motion.collision_exclusions,
+            BodyStateInner::Staging { pending, .. } | BodyStateInner::Bodyless(pending) => {
+                &mut pending.collision_exclusions
+            }
+        }
     }
 }
 
 /// A record's opaque body state and current live guard; `Bodyless` and `Staging` route effective reads and writes to held values until `settle`.
 pub struct BodyState {
+    owner_id: u64,
     inner: BodyStateInner,
     next_guard: Option<BodyGuard>,
     taken_guard: Option<BodyGuard>,
+    scoped_saved: Option<Box<SavedScopedBody>>,
 }
 
 impl Default for BodyState {
@@ -274,9 +329,11 @@ impl Default for BodyState {
 impl BodyState {
     pub fn bodyless(held: Bodyless) -> Self {
         Self {
+            owner_id: next_body_owner(),
             inner: BodyStateInner::Bodyless(held),
             next_guard: Some(BodyGuard::FIRST),
             taken_guard: None,
+            scoped_saved: None,
         }
     }
 
@@ -290,12 +347,14 @@ impl BodyState {
 
     pub fn from_entity(entity: Box<PlayerEntity>) -> Self {
         Self {
+            owner_id: next_body_owner(),
             inner: BodyStateInner::Live {
                 entity,
                 guard: BodyGuard::FIRST,
             },
             next_guard: BodyGuard::FIRST.next(),
             taken_guard: None,
+            scoped_saved: None,
         }
     }
 
@@ -336,12 +395,7 @@ impl BodyState {
 
     /// The effective collision exclusions for this state without exposing internal variants.
     pub fn collision_exclusions_mut(&mut self) -> &mut CollisionExclusions {
-        match &mut self.inner {
-            BodyStateInner::Live { entity, .. } => &mut entity.motion.collision_exclusions,
-            BodyStateInner::Staging { pending, .. } | BodyStateInner::Bodyless(pending) => {
-                &mut pending.collision_exclusions
-            }
-        }
+        self.inner.collision_exclusions_mut()
     }
 
     /// The settled body's motion; none for `Bodyless` and `Staging`, whose defaults never leak.
@@ -424,17 +478,28 @@ impl BodyState {
         self.set_live(*motion);
     }
 
-    /// Puts back the body `take_live` removed with its exact guard; panics unless bodyless with an active taken guard.
-    pub fn restore_taken(&mut self, entity: Box<PlayerEntity>) {
+    /// Puts back the exact detached body `take_live` minted for this record; panics on owner or guard mismatch.
+    pub fn restore_taken(&mut self, taken: TakenBody) {
         assert!(
             matches!(self.inner, BodyStateInner::Bodyless(_)),
             "a guest record gets one body at a time"
+        );
+        assert_eq!(
+            taken.owner_id, self.owner_id,
+            "restore_taken requires a body removed from this record"
         );
         let guard = self
             .taken_guard
             .take()
             .expect("restore_taken requires a body removed by take_live");
-        self.inner = BodyStateInner::Live { entity, guard };
+        assert_eq!(
+            taken.guard, guard,
+            "restore_taken guard does not match the detached body"
+        );
+        self.inner = BodyStateInner::Live {
+            entity: taken.entity,
+            guard,
+        };
     }
 
     /// Goes bodyless with the last values (and tags) the body held, or keeps the held ones; a bodyless state stays as it is.
@@ -451,8 +516,8 @@ impl BodyState {
         }
     }
 
-    /// Removes a settled body and leaves `Bodyless::left_by` on the record while preserving its guard for `restore_taken`.
-    pub fn take_live(&mut self) -> Option<Box<PlayerEntity>> {
+    /// Removes a settled body as an opaque record-bound capability while leaving `Bodyless::left_by` on the record.
+    pub fn take_live(&mut self) -> Option<TakenBody> {
         if !self.is_some() {
             return None;
         }
@@ -460,10 +525,53 @@ impl BodyState {
             BodyStateInner::Live { entity, guard } => {
                 self.taken_guard = Some(guard);
                 self.inner = BodyStateInner::Bodyless(Bodyless::left_by(&entity));
-                Some(entity)
+                Some(TakenBody {
+                    owner_id: self.owner_id,
+                    guard,
+                    entity,
+                })
             }
             _ => unreachable!("checked live above"),
         }
+    }
+
+    /// Installs a temporary live body with a fresh guard from this record's issuer while saving the prior state.
+    pub fn enter_scoped_temporary(&mut self, mut motion: PlayerMotion) {
+        assert!(
+            self.scoped_saved.is_none(),
+            "nested scoped temporary body on the same record"
+        );
+        std::mem::swap(
+            self.inner.collision_exclusions_mut(),
+            &mut motion.collision_exclusions,
+        );
+        let guard = self.allocate_guard();
+        let previous = std::mem::replace(
+            &mut self.inner,
+            BodyStateInner::Live {
+                entity: Box::new(PlayerEntity::new(motion)),
+                guard,
+            },
+        );
+        let previous_taken_guard = self.taken_guard.take();
+        self.scoped_saved = Some(Box::new(SavedScopedBody {
+            previous,
+            previous_taken_guard,
+        }));
+    }
+
+    /// Restores the state saved by `enter_scoped_temporary` without rewinding the record's guard issuer.
+    pub fn exit_scoped_temporary(&mut self) {
+        let mut saved = self
+            .scoped_saved
+            .take()
+            .expect("exit_scoped_temporary requires an active scoped temporary body");
+        std::mem::swap(
+            self.inner.collision_exclusions_mut(),
+            saved.previous.collision_exclusions_mut(),
+        );
+        self.inner = saved.previous;
+        self.taken_guard = saved.previous_taken_guard;
     }
 
     /// Installs a new body beside the held values; they stay pending until `settle`. Panics unless the state is `Bodyless`.
@@ -815,9 +923,14 @@ impl<'a> BodyCell<'a> {
         self.take_entity().map(|entity| Box::new(entity.motion))
     }
 
-    /// Raw exchange of the whole state (fakes' `ScopedPlayerState`, tests). No values are copied.
-    pub fn swap_raw(&mut self, state: &mut BodyState) {
-        std::mem::swap(self.state, state);
+    /// Installs a temporary live body with a fresh guard from this record's issuer while saving the prior state.
+    pub fn enter_scoped_temporary(&mut self, motion: PlayerMotion) {
+        self.state.enter_scoped_temporary(motion);
+    }
+
+    /// Restores the state saved by `enter_scoped_temporary` without rewinding the record's guard issuer.
+    pub fn exit_scoped_temporary(&mut self) {
+        self.state.exit_scoped_temporary();
     }
 }
 

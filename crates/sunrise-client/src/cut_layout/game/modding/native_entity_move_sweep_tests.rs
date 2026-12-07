@@ -476,7 +476,7 @@ fn the_off_walk_movers_fire_too() {
                 {
                     use sunrise_sim::motion::MotionWorld;
                     let mut entity = lp.common.pl.player.take_live().unwrap();
-                    let player = &mut entity.motion;
+                    let player = entity.motion_mut();
                     let mut world = std::mem::replace(
                         &mut lp.common.lv.world,
                         sunrise_level::world::World::new(stone, 0),

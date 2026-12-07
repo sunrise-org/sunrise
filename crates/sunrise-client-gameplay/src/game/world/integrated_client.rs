@@ -565,7 +565,9 @@ mod tests {
     #[test]
     fn halt_hands_retained_server_to_recovery_owner_until_resumed() {
         use std::sync::atomic::AtomicBool;
-        use sunrise_gameplay_common::game::integrated_link::park_retained_integrated_server;
+        use sunrise_gameplay_common::game::integrated_link::{
+            RetainedShutdownReply, park_retained_integrated_server,
+        };
 
         let flags = Arc::new(Flags::default());
         let server_flags = flags.clone();
@@ -587,9 +589,14 @@ mod tests {
                     .store(true, Ordering::Release);
                 server_flags.notify_ended();
                 while let Ok(reply) = rx.recv() {
-                    let settled = blocker_ref.load(Ordering::Acquire);
-                    let _ = reply.send(settled);
-                    if settled {
+                    let status = if blocker_ref.load(Ordering::Acquire) {
+                        RetainedShutdownReply::Completed
+                    } else {
+                        RetainedShutdownReply::Retained
+                    };
+                    let completed = matches!(status, RetainedShutdownReply::Completed);
+                    let _ = reply.send(status);
+                    if completed {
                         break;
                     }
                 }
@@ -602,10 +609,10 @@ mod tests {
         };
         assert_eq!(server.stop().unwrap_err().to_string(), "shutdown retained");
         assert!(!dropped.load(Ordering::Acquire));
-        assert_eq!(resume_retained_integrated_servers(), 0);
+        assert_eq!(resume_retained_integrated_servers().completed, 0);
         assert!(!dropped.load(Ordering::Acquire));
         blocker_cleared.store(true, Ordering::Release);
-        assert!(resume_retained_integrated_servers() >= 1);
+        assert!(resume_retained_integrated_servers().completed >= 1);
         assert!(dropped.load(Ordering::Acquire));
     }
 }

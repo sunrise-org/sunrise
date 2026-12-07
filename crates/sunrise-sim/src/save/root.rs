@@ -64,6 +64,13 @@ pub enum RootWriteError {
     Io { rel: RelPath, error: String },
 }
 
+/// How a bound saved-data read handles a settled but unreadable NBT payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedDataReadPolicy {
+    Strict,
+    OptionalCorruptAsMissing,
+}
+
 #[derive(Debug)]
 pub enum RootReadError {
     Closed(SaveClosed),
@@ -407,11 +414,26 @@ impl RootHandle {
         }
     }
 
+    /// The `data` compound of a saved-data `.dat` file under `policy`; closed roots and undecided publications still fail.
+    pub fn read_saved_data_with_policy(
+        &self,
+        rel: &RelPath,
+        policy: SavedDataReadPolicy,
+    ) -> Result<Option<Tag>, RootReadError> {
+        match self.read_dat(rel) {
+            Ok(root) => Ok(root.and_then(|tag| tag.get("data").cloned())),
+            Err(RootReadError::Unreadable { .. })
+                if matches!(policy, SavedDataReadPolicy::OptionalCorruptAsMissing) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// The `data` compound of a saved-data `.dat` file; `None` when absent or missing `data`.
     pub fn read_saved_data(&self, rel: &RelPath) -> Result<Option<Tag>, RootReadError> {
-        Ok(self
-            .read_dat(rel)?
-            .and_then(|root| root.get("data").cloned()))
+        self.read_saved_data_with_policy(rel, SavedDataReadPolicy::Strict)
     }
 
     pub fn read_bytes(&self, rel: &RelPath) -> Result<Option<Vec<u8>>, RootReadError> {

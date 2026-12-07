@@ -824,7 +824,7 @@ impl crate::game::ServerGame<'_> {
                             .as_ref()
                             .is_some_and(|host| self.guest_is_dead(lp, &host.hub.guests[gi]));
                         if drop_instead || dead {
-                            self.drop_guest_items(lp, gi, items);
+                            self.drop_guest_items_retained(lp, conn, items);
                         } else {
                             self.lan_place_back(lp, gi, items);
                         }

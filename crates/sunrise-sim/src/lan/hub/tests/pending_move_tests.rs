@@ -390,3 +390,206 @@ fn interleaved_vehicle_walk_and_leave_capture_and_drain_in_commit_order() {
     assert!(tickets.spawn_candidates().next().is_none());
     assert!(hub.hub.take_section_events(level, true).is_empty());
 }
+
+#[test]
+fn camera_selection_and_follow_queue_before_later_guest_move() {
+    use crate::ticket_levels::{
+        ChunkTickets, NaturalSpawnChunks, Occupant, PlayerSectionEvent, Sources,
+    };
+    use sunrise_core::position::SectionPos;
+
+    let mut hub = standing(false, vec![]);
+    let level = overworld(&hub.hub);
+    let (tx2, _rx2) = std::sync::mpsc::channel();
+    let mut walker = Guest::new(
+        hub.slab.alloc_at([63.5, 64.0, 0.5]),
+        crate::lan::Joined {
+            conn: 2,
+            uuid: 2,
+            name: "Alice".into(),
+            properties: Vec::new(),
+            info: sunrise_protocol::packets::configuration::ClientInformation::new(8),
+            brand: "vanilla".into(),
+            sender: crate::lan::PlayerSender::new(tx2, std::sync::Arc::default()),
+            latency: std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0)),
+            address: "127.0.0.1:25566".parse().unwrap(),
+            expected: false,
+        },
+        2,
+        [63.5, 64.0, 0.5],
+        8,
+    );
+    walker.placed = true;
+    walker.dimension = "minecraft:overworld".into();
+    walker.level_entered = 0;
+    walker.first_good = [63.5, 64.0, 0.5];
+    walker.last_reported = ([63.5, 64.0, 0.5], [0.0, 0.0]);
+    hub.hub.guests.push(walker, &mut hub.slab);
+    hub.hub.record_guest_joined(0, &hub.slab);
+    hub.hub.record_guest_joined(1, &hub.slab);
+    let _ = hub.hub.take_section_events(level, true);
+
+    let viewer = Occupant::Guest(hub.guests[0].uuid);
+    let mover = Occupant::Guest(hub.guests[1].uuid);
+    let sources = || {
+        Some(Sources {
+            players: Vec::new(),
+            forced: Vec::new(),
+            portal: Vec::new(),
+            spawn: Vec::new(),
+            dragon: None,
+            viewed: Vec::new(),
+            view_distance: 4,
+            simulation_distance: 4,
+        })
+    };
+    let mut tickets = ChunkTickets::default();
+    tickets.update_occupied(&[(viewer, (0, 0)), (mover, (3, 0))], sources());
+
+    // Simulate guest_set_camera: watching set, body teleported, then tickets released.
+    let viewer_key = hub.guests[0].player;
+    hub.slab.body_parts(viewer_key).unwrap().presence.watching = true;
+    hub.hub.send_position_correction(
+        0,
+        Some([128.5, 64.0, 0.5]),
+        0,
+        [0.0; 3],
+        0.0,
+        None,
+        &mut hub.slab,
+    );
+    hub.hub.release_guest_tickets(0, None, &hub.slab);
+
+    // Simulate tick_guest_camera_one: body snaps to moving camera, then tickets follow.
+    hub.slab
+        .body_parts(viewer_key)
+        .unwrap()
+        .body
+        .set_position([160.5, 64.0, 0.5]);
+    hub.hub.release_guest_tickets(0, None, &hub.slab);
+
+    // Ordinary guest crosses into chunk (4, 0) afterwards.
+    hub.guests
+        .update(1, |g| g.inbox.push_back(InboxItem::Packet(at(64.5), None)));
+    drain(&mut hub);
+
+    let events = hub.hub.take_section_events(level, true);
+    assert_eq!(
+        events,
+        [
+            PlayerSectionEvent {
+                occupant: viewer,
+                to: Some((8, 0)),
+            },
+            PlayerSectionEvent {
+                occupant: viewer,
+                to: Some((10, 0)),
+            },
+            PlayerSectionEvent {
+                occupant: mover,
+                to: Some((4, 0)),
+            },
+        ]
+    );
+    for event in events {
+        tickets.record_player_section_change(event.occupant, event.to);
+    }
+    tickets.update_occupied(&[(viewer, (10, 0)), (mover, (4, 0))], sources());
+
+    let mut expected = NaturalSpawnChunks::new();
+    expected.add_player(SectionPos::new(0, 0, 0));
+    expected.add_player(SectionPos::new(3, 0, 0));
+    expected.remove_player(SectionPos::new(0, 0, 0));
+    expected.add_player(SectionPos::new(8, 0, 0));
+    expected.remove_player(SectionPos::new(8, 0, 0));
+    expected.add_player(SectionPos::new(10, 0, 0));
+    expected.remove_player(SectionPos::new(3, 0, 0));
+    expected.add_player(SectionPos::new(4, 0, 0));
+    let actual: Vec<_> = tickets.spawn_candidates().collect();
+    let expected: Vec<_> = expected.candidates().collect();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn local_player_movement_and_eligibility_queue_in_order_with_guests() {
+    use crate::ticket_levels::{
+        ChunkTickets, NaturalSpawnChunks, Occupant, PlayerSectionEvent, Sources,
+    };
+    use sunrise_core::position::SectionPos;
+
+    let mut hub = standing(false, vec![]);
+    let level = overworld(&hub.hub);
+    let key = hub.guests[0].player;
+    hub.slab
+        .body_parts(key)
+        .unwrap()
+        .body
+        .set_position([63.5, 64.0, 0.5]);
+    hub.guests.update(0, |g| {
+        g.first_good = [63.5, 64.0, 0.5];
+        g.last_reported = ([63.5, 64.0, 0.5], [0.0, 0.0]);
+    });
+    hub.hub.record_guest_joined(0, &hub.slab);
+    hub.hub
+        .sync_local_seat("minecraft:overworld", (0, 0), false);
+    let _ = hub.hub.take_section_events(level, false);
+
+    let guest = Occupant::Guest(hub.guests[0].uuid);
+    let sources = || {
+        Some(Sources {
+            players: Vec::new(),
+            forced: Vec::new(),
+            portal: Vec::new(),
+            spawn: Vec::new(),
+            dragon: None,
+            viewed: Vec::new(),
+            view_distance: 4,
+            simulation_distance: 4,
+        })
+    };
+    let mut tickets = ChunkTickets::default();
+    tickets.update_occupied(&[(Occupant::Local, (0, 0)), (guest, (3, 0))], sources());
+
+    // Local player crosses first, guest crosses second, then local becomes spectator.
+    hub.hub
+        .sync_local_seat("minecraft:overworld", (5, 0), false);
+    hub.guests
+        .update(0, |g| g.inbox.push_back(InboxItem::Packet(at(64.5), None)));
+    drain(&mut hub);
+    hub.hub.sync_local_seat("minecraft:overworld", (5, 0), true);
+
+    let events = hub.hub.take_section_events(level, false);
+    assert_eq!(
+        events,
+        [
+            PlayerSectionEvent {
+                occupant: Occupant::Local,
+                to: Some((5, 0)),
+            },
+            PlayerSectionEvent {
+                occupant: guest,
+                to: Some((4, 0)),
+            },
+            PlayerSectionEvent {
+                occupant: Occupant::Local,
+                to: None,
+            },
+        ]
+    );
+    for event in events {
+        tickets.record_player_section_change(event.occupant, event.to);
+    }
+    tickets.update_occupied(&[(guest, (4, 0))], sources());
+
+    let mut expected = NaturalSpawnChunks::new();
+    expected.add_player(SectionPos::new(0, 0, 0));
+    expected.add_player(SectionPos::new(3, 0, 0));
+    expected.remove_player(SectionPos::new(0, 0, 0));
+    expected.add_player(SectionPos::new(5, 0, 0));
+    expected.remove_player(SectionPos::new(3, 0, 0));
+    expected.add_player(SectionPos::new(4, 0, 0));
+    expected.remove_player(SectionPos::new(5, 0, 0));
+    let actual: Vec<_> = tickets.spawn_candidates().collect();
+    let expected: Vec<_> = expected.candidates().collect();
+    assert_eq!(actual, expected);
+}

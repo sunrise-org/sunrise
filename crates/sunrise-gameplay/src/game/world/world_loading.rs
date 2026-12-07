@@ -3007,4 +3007,42 @@ mod tests {
         fn send<T: Send>() {}
         send::<PreparedWorld>();
     }
+
+    #[test]
+    #[ignore = "daily"]
+    fn world_opens_with_malformed_optional_random_sequences_dat() {
+        use super::super::native_entity_refs::tests::with_game;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        Level {
+            name: "corrupt-random-sequences".into(),
+            seed: 7,
+            ..Level::default()
+        }
+        .write(&root, &Default::default())
+        .unwrap();
+        let rand_path = root.join("data/minecraft/random_sequences.dat");
+        std::fs::create_dir_all(rand_path.parent().unwrap()).unwrap();
+        std::fs::write(&rand_path, b"not valid nbt").unwrap();
+
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let mut request = WorldRequest::new(
+                    "corrupt-random-sequences",
+                    Some("corrupt-random-sequences"),
+                    Some(7),
+                    true,
+                    None,
+                    game.level.rule_registry.clone(),
+                )
+                .unwrap();
+                request.save_root = root.clone();
+                game.load_world(lp, request).unwrap();
+                assert_eq!(game.level.name, "corrupt-random-sequences");
+                assert!(game.server.rand_sequences.ids().is_empty());
+                assert!(game.server.rand_sequences.take_dirty_nbt().is_some());
+            });
+        });
+    }
 }

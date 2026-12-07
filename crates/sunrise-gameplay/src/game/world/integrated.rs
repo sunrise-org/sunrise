@@ -38,7 +38,7 @@ use sunrise_gameplay_common::game::integrated_link::stack_for;
 use sunrise_gameplay_common::game::{
     integrated_link::{
         ComponentHarness, Flags, Launch, PLAYER_CHUNKS, ProfileResolverFactory, Ready,
-        ServerOptions, server_thread_stack,
+        RetainedShutdownReply, ServerOptions, park_retained_integrated_server, server_thread_stack,
     },
     lan_common::{
         LanSettings,
@@ -1111,21 +1111,57 @@ fn serve_inner(
         }
         let _ = ready.send(Err(message));
         let (tx, rx) = std::sync::mpsc::channel();
-        let id =
-            sunrise_gameplay_common::game::integrated_link::park_retained_integrated_server(tx);
+        let id = park_retained_integrated_server(tx);
         flags.retained_id.store(id, Ordering::Release);
         flags.retained_shutdown.store(true, Ordering::Release);
         flags.notify_ended();
         while let Ok(reply) = rx.recv() {
-            let _ = server.resume_shutdown();
-            let settled = !server.has_retained_shutdown();
-            let _ = reply.send(settled);
-            if settled {
+            let status = drive_retained_shutdown_pass(&mut server);
+            let completed = matches!(status, RetainedShutdownReply::Completed);
+            let _ = reply.send(status);
+            if completed {
                 break;
             }
         }
     }
     result
+}
+
+pub(in crate::game) fn drive_retained_shutdown_pass(
+    server: &mut crate::game::ServerGame<'_>,
+) -> RetainedShutdownReply {
+    let outcome =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.resume_shutdown()));
+    match outcome {
+        Ok(super::server_lifecycle::Resumed::Done(res)) => {
+            if let Err(error) = res {
+                log::error!(
+                    "Sunrise: retained integrated server shutdown completed with error: {error}"
+                );
+            }
+            if server.has_retained_shutdown() {
+                RetainedShutdownReply::Retained
+            } else {
+                RetainedShutdownReply::Completed
+            }
+        }
+        Ok(super::server_lifecycle::Resumed::Idle) => {
+            if server.has_retained_shutdown() {
+                RetainedShutdownReply::Retained
+            } else {
+                RetainedShutdownReply::Completed
+            }
+        }
+        Ok(super::server_lifecycle::Resumed::Open { .. }) => RetainedShutdownReply::Retained,
+        Ok(super::server_lifecycle::Resumed::Faulted(message)) => {
+            RetainedShutdownReply::Failed(message)
+        }
+        Err(payload) => {
+            let message = super::dedicated::panic_message(payload.as_ref());
+            log::error!("Sunrise: retained integrated server recovery panicked: {message}");
+            RetainedShutdownReply::Failed(message)
+        }
+    }
 }
 
 /// What `serve` starts beside the server's own Game.

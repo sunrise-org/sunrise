@@ -84,6 +84,13 @@ pub struct GuestSection {
     pub spectator: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct AcceptedSeat {
+    dimension: String,
+    chunk: (i32, i32),
+    spectator: bool,
+}
+
 /// The committed position and the pre-move state needed by the game's movement effects.
 #[derive(Clone, Copy, Debug)]
 pub struct CommittedMove {
@@ -169,7 +176,7 @@ impl Hub {
             .expect(NO_RECORD)
             .spectator();
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
-        let mut section = None;
+        let mut transition = None;
         let committed = self.guests.update(i, |g| {
             g.client_is_floating = floating;
             // Entity.move's verticalCollisionBelow, which the check above reads of the last move.
@@ -177,11 +184,9 @@ impl Hub {
             let was_in = g.ticket_chunk(body.view());
             g.accept_move(&mut body, to);
             let now_in = g.ticket_chunk(body.view());
-            section =
-                (g.placed && !g.is_fake() && was_in != now_in).then_some(PlayerSectionEvent {
-                    occupant: Occupant::Guest(g.uuid),
-                    to: Some(now_in),
-                });
+            if g.placed && !g.is_fake() {
+                transition = Some((Occupant::Guest(g.uuid), was_in, now_in));
+            }
             // ServerChunkCache.move: its pairs are checked again.
             g.moved = true;
             let from = body.presence.previous_position;
@@ -214,15 +219,68 @@ impl Hub {
                 jump_yaw,
             }
         });
-        if let Some(event) = section {
+        if let Some((occupant, was_in, now_in)) = transition {
             let dimension = self.guests[i].dimension.clone();
+            self.commit_seat_transition(occupant, dimension, now_in, spectator, Some(was_in));
+        }
+        committed
+    }
+
+    fn commit_seat_transition(
+        &mut self,
+        occupant: Occupant,
+        dimension: String,
+        chunk: (i32, i32),
+        spectator: bool,
+        fallback_was: Option<(i32, i32)>,
+    ) {
+        if let Some(prev) = self.accepted_seats.get(&occupant) {
+            if prev.dimension == dimension && prev.chunk == chunk && prev.spectator == spectator {
+                return;
+            }
+            if prev.dimension != dimension {
+                self.section_events.push(GuestSection {
+                    dimension: prev.dimension.clone(),
+                    event: PlayerSectionEvent { occupant, to: None },
+                    spectator: false,
+                });
+            }
+            self.accepted_seats.insert(
+                occupant,
+                AcceptedSeat {
+                    dimension: dimension.clone(),
+                    chunk,
+                    spectator,
+                },
+            );
             self.section_events.push(GuestSection {
                 dimension,
-                event,
+                event: PlayerSectionEvent {
+                    occupant,
+                    to: Some(chunk),
+                },
+                spectator,
+            });
+            return;
+        }
+        self.accepted_seats.insert(
+            occupant,
+            AcceptedSeat {
+                dimension: dimension.clone(),
+                chunk,
+                spectator,
+            },
+        );
+        if fallback_was.is_none_or(|was| was != chunk) {
+            self.section_events.push(GuestSection {
+                dimension,
+                event: PlayerSectionEvent {
+                    occupant,
+                    to: Some(chunk),
+                },
                 spectator,
             });
         }
-        committed
     }
 
     pub fn record_guest_section_move(
@@ -240,14 +298,7 @@ impl Hub {
             .is_some_and(|mode| mode.spectator());
         let dimension = g.dimension.clone();
         let occupant = Occupant::Guest(g.uuid);
-        self.section_events.push(GuestSection {
-            dimension,
-            event: PlayerSectionEvent {
-                occupant,
-                to: Some(to),
-            },
-            spectator,
-        });
+        self.commit_seat_transition(occupant, dimension, to, spectator, None);
     }
 
     pub fn release_guest_tickets(
@@ -258,9 +309,44 @@ impl Hub {
     ) {
         let was_in = self.guests[i].ticket_chunk(self.body_of(i, players));
         self.guests.update(i, |g| g.release_tickets());
-        let now_in = to.unwrap_or_else(|| self.guests[i].ticket_chunk(self.body_of(i, players)));
-        if was_in != now_in {
-            self.record_guest_section_move(i, now_in, players);
+        let g = &self.guests[i];
+        if !g.placed || g.is_fake() {
+            return;
+        }
+        let now_in = to.unwrap_or_else(|| g.ticket_chunk(self.body_of(i, players)));
+        let spectator = players
+            .mode_view(g.player)
+            .is_some_and(|mode| mode.spectator());
+        let dimension = g.dimension.clone();
+        let occupant = Occupant::Guest(g.uuid);
+        self.commit_seat_transition(occupant, dimension, now_in, spectator, Some(was_in));
+    }
+
+    pub fn sync_local_seat(&mut self, dimension: &str, chunk: (i32, i32), spectator: bool) {
+        self.commit_seat_transition(
+            Occupant::Local,
+            dimension.to_owned(),
+            chunk,
+            spectator,
+            None,
+        );
+    }
+
+    pub fn clear_local_seat_in(&mut self, dimension: &str) {
+        let in_dim = self
+            .accepted_seats
+            .get(&Occupant::Local)
+            .is_some_and(|seat| seat.dimension == dimension);
+        if in_dim {
+            self.accepted_seats.remove(&Occupant::Local);
+            self.section_events.push(GuestSection {
+                dimension: dimension.to_owned(),
+                event: PlayerSectionEvent {
+                    occupant: Occupant::Local,
+                    to: None,
+                },
+                spectator: false,
+            });
         }
     }
 
@@ -281,17 +367,22 @@ impl Hub {
     }
 
     pub(in crate::lan) fn record_section_leave(&mut self, dimension: String, uuid: u128) {
+        let occupant = Occupant::Guest(uuid);
+        if self
+            .accepted_seats
+            .get(&occupant)
+            .is_some_and(|seat| seat.dimension == dimension)
+        {
+            self.accepted_seats.remove(&occupant);
+        }
         self.section_events.push(GuestSection {
             dimension,
-            event: PlayerSectionEvent {
-                occupant: Occupant::Guest(uuid),
-                to: None,
-            },
+            event: PlayerSectionEvent { occupant, to: None },
             spectator: false,
         });
     }
 
-    /// The accepted section changes of the guests in `level`, in arrival order; other levels' stay queued.
+    /// The accepted section changes of the players in `level`, in arrival order; other levels' stay queued.
     pub fn take_section_events(
         &mut self,
         level: HubLevelId,
@@ -304,9 +395,14 @@ impl Hub {
         let mut mine = Vec::new();
         for entry in std::mem::take(&mut self.section_events) {
             if entry.dimension == dimension {
-                if !entry.spectator || spectators_load_chunks || entry.event.to.is_none() {
-                    mine.push(entry.event);
-                }
+                let to = match entry.event.to {
+                    Some(chunk) if !entry.spectator || spectators_load_chunks => Some(chunk),
+                    _ => None,
+                };
+                mine.push(PlayerSectionEvent {
+                    occupant: entry.event.occupant,
+                    to,
+                });
             } else {
                 self.section_events.push(entry);
             }

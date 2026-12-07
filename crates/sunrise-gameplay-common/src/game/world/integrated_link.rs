@@ -128,9 +128,23 @@ impl Flags {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RetainedShutdownReply {
+    Completed,
+    Retained,
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RetainedRecoverySummary {
+    pub completed: usize,
+    pub retained: usize,
+    pub failed: usize,
+}
+
 struct RetainedIntegratedEntry {
     id: u64,
-    resume: Sender<Sender<bool>>,
+    resume: Sender<Sender<RetainedShutdownReply>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -139,7 +153,7 @@ static RETAINED_INTEGRATED: LazyLock<Mutex<Vec<RetainedIntegratedEntry>>> =
     LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// Registers a retained integrated server so a production owner keeps it alive and drives recovery.
-pub fn park_retained_integrated_server(resume: Sender<Sender<bool>>) -> u64 {
+pub fn park_retained_integrated_server(resume: Sender<Sender<RetainedShutdownReply>>) -> u64 {
     let id = NEXT_RETAINED_INTEGRATED.fetch_add(1, Ordering::Relaxed);
     RETAINED_INTEGRATED
         .lock()
@@ -165,23 +179,41 @@ pub fn attach_retained_integrated_thread(id: u64, thread: JoinHandle<()>) {
     let _ = thread.join();
 }
 
-/// Drives recovery on every retained integrated server and joins any whose shutdown completes.
-pub fn resume_retained_integrated_servers() -> usize {
-    let entries: Vec<(u64, Sender<Sender<bool>>)> = RETAINED_INTEGRATED
+/// Reports whether `id` is still registered as a retained integrated server.
+pub fn has_retained_integrated_server(id: u64) -> bool {
+    RETAINED_INTEGRATED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .map(|entry| (entry.id, entry.resume.clone()))
-        .collect();
-    let mut settled = 0usize;
-    for (id, tx) in entries {
-        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
-        let done = match tx.send(reply_tx) {
-            Ok(()) => reply_rx.recv().unwrap_or(true),
-            Err(_) => true,
-        };
-        if done {
-            settled += 1;
+        .any(|entry| entry.id == id)
+}
+
+/// Drives one recovery pass on retained integrated server `id`, joining only on explicit completion.
+pub fn resume_retained_integrated_server(id: u64) -> Option<RetainedShutdownReply> {
+    let tx = RETAINED_INTEGRATED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|entry| entry.id == id)
+        .map(|entry| entry.resume.clone())?;
+    let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+    let reply = match tx.send(reply_tx) {
+        Ok(()) => match reply_rx.recv() {
+            Ok(status) => status,
+            Err(_) => {
+                let message = "recovery worker disconnected before replying".to_string();
+                log::error!("Sunrise: retained integrated server {id} recovery failed: {message}");
+                RetainedShutdownReply::Failed(message)
+            }
+        },
+        Err(_) => {
+            let message = "recovery worker channel disconnected".to_string();
+            log::error!("Sunrise: retained integrated server {id} recovery failed: {message}");
+            RetainedShutdownReply::Failed(message)
+        }
+    };
+    match &reply {
+        RetainedShutdownReply::Completed => {
             let thread = {
                 let mut guard = RETAINED_INTEGRATED
                     .lock()
@@ -195,8 +227,32 @@ pub fn resume_retained_integrated_servers() -> usize {
                 let _ = thread.join();
             }
         }
+        RetainedShutdownReply::Retained => {}
+        RetainedShutdownReply::Failed(reason) => {
+            log::error!("Sunrise: retained integrated server {id} stayed unsettled: {reason}");
+        }
     }
-    settled
+    Some(reply)
+}
+
+/// Drives recovery on every retained integrated server and joins only those whose shutdown completes.
+pub fn resume_retained_integrated_servers() -> RetainedRecoverySummary {
+    let ids: Vec<u64> = RETAINED_INTEGRATED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|entry| entry.id)
+        .collect();
+    let mut summary = RetainedRecoverySummary::default();
+    for id in ids {
+        match resume_retained_integrated_server(id) {
+            Some(RetainedShutdownReply::Completed) => summary.completed += 1,
+            Some(RetainedShutdownReply::Retained) => summary.retained += 1,
+            Some(RetainedShutdownReply::Failed(_)) => summary.failed += 1,
+            None => {}
+        }
+    }
+    summary
 }
 
 // Signal even if serve returns an error or unwinds; no game data is touched here.
@@ -297,3 +353,45 @@ pub type RunComponentHarness = fn(
     ComponentHarness,
     ProfileResolverFactory,
 ) -> Result<()>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn discard_entry(id: u64) {
+        let mut guard = RETAINED_INTEGRATED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(idx) = guard.iter().position(|entry| entry.id == id) {
+            guard.remove(idx);
+        }
+    }
+
+    #[test]
+    fn disconnected_recovery_worker_is_never_treated_as_completed() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let id = park_retained_integrated_server(tx);
+        drop(rx);
+
+        let reply = resume_retained_integrated_server(id);
+        assert!(matches!(reply, Some(RetainedShutdownReply::Failed(_))));
+        assert!(has_retained_integrated_server(id));
+        discard_entry(id);
+    }
+
+    #[test]
+    fn dropped_recovery_reply_is_never_treated_as_completed() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let id = park_retained_integrated_server(tx);
+        let worker = std::thread::spawn(move || {
+            let reply = rx.recv().unwrap();
+            drop(reply);
+        });
+
+        let reply = resume_retained_integrated_server(id);
+        worker.join().unwrap();
+        assert!(matches!(reply, Some(RetainedShutdownReply::Failed(_))));
+        assert!(has_retained_integrated_server(id));
+        discard_entry(id);
+    }
+}

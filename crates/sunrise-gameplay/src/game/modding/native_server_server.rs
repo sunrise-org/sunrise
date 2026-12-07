@@ -911,7 +911,7 @@ impl crate::game::ServerGame<'_> {
             .expect("a validated fake keeps its record");
         swap_kept(&mut play, slot);
         let (parts, body, progress, mode) = slot.all(attachments);
-        state.swap(parts, body, progress, mode);
+        state.enter(parts, body, progress, mode);
         // This body is created with the setup's equipment and never reaches a body tick.
         // Install its modifiers before the first action or calculation of attack charge.
         let acted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -949,7 +949,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|s| s.count > 0)
             .collect();
         let position = body.body.view().position();
-        state.swap(parts, body, progress, mode);
+        state.exit(parts, body, progress, mode);
         let record = self
             .server
             .players

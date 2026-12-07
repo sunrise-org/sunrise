@@ -823,7 +823,7 @@ pub fn system_chat(line: &Text) -> C {
 /// The temporary state of the same persistent guest, not another player or action engine.
 /// Swapped back after the ordinary guest action has restored the server's outer state.
 pub struct ScopedPlayerState {
-    pub(in crate::game) body: sunrise_sim::lan::BodyState,
+    pub(in crate::game) body: Option<Box<PlayerMotion>>,
     pub(in crate::game) yaw: f32,
     pub(in crate::game) pitch: f32,
     pub(in crate::game) head_yaw: f32,
@@ -861,7 +861,7 @@ impl ScopedPlayerState {
             .try_into_engine(items)
             .map_err(ActionRefused::InvalidStack)?;
         Ok(Self {
-            body: sunrise_sim::lan::BodyState::live(motion),
+            body: Some(Box::new(motion)),
             yaw: setup.yaw,
             pitch: setup.pitch,
             head_yaw: setup.yaw,
@@ -878,19 +878,39 @@ impl ScopedPlayerState {
         })
     }
 
-    pub fn swap(
+    pub fn enter(
         &mut self,
         player: PlayerParts<'_>,
         mut body: BodyParts<'_>,
         progress: ProgressParts<'_>,
+        mode: ModeParts<'_>,
+    ) {
+        let motion = self
+            .body
+            .take()
+            .expect("scoped player state entered more than once");
+        body.body.enter_scoped_temporary(*motion);
+        self.swap_outer(player, body, progress, mode);
+    }
+
+    pub fn exit(
+        &mut self,
+        player: PlayerParts<'_>,
+        mut body: BodyParts<'_>,
+        progress: ProgressParts<'_>,
+        mode: ModeParts<'_>,
+    ) {
+        body.body.exit_scoped_temporary();
+        self.swap_outer(player, body, progress, mode);
+    }
+
+    fn swap_outer(
+        &mut self,
+        player: PlayerParts<'_>,
+        body: BodyParts<'_>,
+        progress: ProgressParts<'_>,
         mut mode: ModeParts<'_>,
     ) {
-        // The record's collision exclusions act with whichever body it holds.
-        std::mem::swap(
-            body.body.collision_exclusions_mut(),
-            held_exclusions(&mut self.body),
-        );
-        body.body.swap_raw(&mut self.body);
         std::mem::swap(&mut self.yaw, body.yaw);
         std::mem::swap(&mut self.pitch, body.pitch);
         std::mem::swap(&mut self.head_yaw, &mut body.presence.head_yaw);
@@ -906,12 +926,6 @@ impl ScopedPlayerState {
         std::mem::swap(&mut self.equipment, player.items.equipment);
         std::mem::swap(&mut self.effects, progress.effects);
     }
-}
-
-fn held_exclusions(
-    body: &mut sunrise_sim::lan::BodyState,
-) -> &mut sunrise_world::collision_exclusions::CollisionExclusions {
-    body.collision_exclusions_mut()
 }
 
 thread_local! {

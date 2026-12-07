@@ -39,10 +39,12 @@ impl crate::game::ServerGame<'_> {
                 .parts(key)
                 .expect("a listed guest row has a reachable player record");
             stacks.extend(player.take_menu_cursors());
-            Some(stacks)
+            Some((conn, stacks))
         });
-        if let Some(carried) = carried.filter(|stacks| !stacks.is_empty()) {
-            self.drop_guest_items(lp, gi, carried);
+        if let Some((conn, carried)) = carried
+            && !carried.is_empty()
+        {
+            self.drop_guest_items_retained(lp, conn, carried);
         }
     }
 

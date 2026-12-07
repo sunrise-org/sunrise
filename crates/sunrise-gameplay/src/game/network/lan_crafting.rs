@@ -2794,7 +2794,15 @@ impl<'g> crate::game::ServerGame<'g> {
         };
         if !grid.is_empty() {
             if removal.drops_items() {
-                self.drop_guest_items(lp, gi, grid);
+                if let Some(conn) = self
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guests.get(gi))
+                    .map(|g| g.conn)
+                {
+                    self.drop_guest_items_retained(lp, conn, grid);
+                }
             } else {
                 self.lan_place_back(lp, gi, grid);
             }
@@ -2836,23 +2844,7 @@ impl<'g> crate::game::ServerGame<'g> {
         if let Some(overflow) = overflow.filter(|stacks| !stacks.is_empty())
             && let Some(conn) = conn
         {
-            let mut remaining = overflow.into_iter();
-            while let Some(stack) = remaining.next() {
-                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if let Some(gi) = self.guest_index(conn) {
-                        self.drop_guest_items(lp, gi, vec![stack]);
-                    }
-                }));
-                if let Err(payload) = res {
-                    let rest: Vec<_> = remaining.collect();
-                    if !rest.is_empty()
-                        && let Some(host) = self.server.lan.as_mut()
-                    {
-                        host.hub.requeue_closed_processing_inputs(conn, rest, true);
-                    }
-                    std::panic::resume_unwind(payload);
-                }
-            }
+            self.drop_guest_items_retained(lp, conn, overflow);
         }
     }
 

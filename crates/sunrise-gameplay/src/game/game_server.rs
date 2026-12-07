@@ -832,6 +832,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.pitch = 0.0;
         if self.server.players.actor_conn().is_none() {
             self.common.previous_position = at;
+            self.sync_local_player_ticket_seat(lp);
         }
         self.occupy_bed(lp, head);
         true
@@ -1503,6 +1504,7 @@ impl crate::game::ServerGame<'_> {
                 && self.common.is_logical_server()
                 && mod_api::__private::listened(mod_api::HookId::ChunkTicketLevelUpdated),
         );
+        self.sync_local_player_ticket_seat(lp);
         if let Some(h) = self.server.lan.as_mut() {
             let level = lp.lv.hub_level();
             for event in h.hub.take_section_events(level, rule) {
@@ -1515,6 +1517,30 @@ impl crate::game::ServerGame<'_> {
         lp.lv.chunk_ticking.tickets.update_occupied(&seats, sources);
         if notify {
             self.run_chunk_ticket_level_updates(lp);
+        }
+    }
+
+    pub(in crate::game) fn sync_local_player_ticket_seat(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
+        if self.server.players.actor_conn().is_some() {
+            return;
+        }
+        let Some(host) = self.server.lan.as_mut() else {
+            return;
+        };
+        let dim = lp.common.lv.dim().id();
+        match lp.common.pl.player.as_ref() {
+            Some(p) => {
+                let chunk = (
+                    (p.position.x.floor() as i32) >> 4,
+                    (p.position.z.floor() as i32) >> 4,
+                );
+                let spectator = self.common.spectator(&lp.common);
+                host.hub.sync_local_seat(dim, chunk, spectator);
+            }
+            None => host.hub.clear_local_seat_in(dim),
         }
     }
     /// `ServerLevel.startTickingChunk`: a loaded chunk's saved ticks are
@@ -1827,6 +1853,7 @@ impl crate::game::ServerGame<'_> {
             }
             // LivingEntity.tick: a sleeper's xRot is 0.
             lp.common.pl.pitch = 0.0;
+            self.sync_local_player_ticket_seat(lp);
         }
         // ServerLevel.tick: once enough of the players have slept 100 ticks,
         // skip to morning if `advance_time` is on, wake everyone, and

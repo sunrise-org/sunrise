@@ -2,7 +2,7 @@
 #[cfg(test)]
 mod tests {
     use crate::lan::player_record::PlayerBody;
-    use crate::lan::{BodyCell, BodyState, HealthApply, PlayerBodies as _, PlayerEntity, TestSlab};
+    use crate::lan::{BodyCell, BodyState, HealthApply, PlayerBodies as _, TestSlab};
     use crate::motion::PlayerMotion;
     use crate::store::entity_store::{EntityStore, PlayerSyncedBody};
     use crate::store::level_lifetime::{LevelLives, LevelRegistryPin as _};
@@ -239,16 +239,26 @@ mod tests {
         let pre_replace_guard = state.current_guard().expect("live guard");
         let taken = state.take_live().expect("a settled body");
         assert!(state.entity().is_none() && state.current_guard().is_none());
+        let mut other_state = BodyState::live(PlayerMotion::new(&v.motion, Vec3::ZERO));
+        let foreign_taken = other_state.take_live().expect("other live");
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                state.restore_taken(foreign_taken);
+            }))
+            .is_err(),
+            "restore_taken refuses another record's detached body while detached"
+        );
         state.restore_taken(taken);
         assert_eq!(state.current_guard(), Some(pre_replace_guard));
         assert_eq!(
             order(state.entity().expect("restored").cold().tags()),
             pre_replace_order
         );
-        let wiped = Box::new(PlayerEntity::new(PlayerMotion::new(&v.motion, Vec3::ZERO)));
+        let mut third_state = BodyState::live(PlayerMotion::new(&v.motion, Vec3::ZERO));
+        let live_refusal_taken = third_state.take_live().expect("third live");
         assert!(
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                state.restore_taken(wiped);
+                state.restore_taken(live_refusal_taken);
             }))
             .is_err(),
             "restore_taken never replaces a live body"
@@ -364,6 +374,60 @@ mod tests {
             );
             assert!(edit.record_player(&mut bound).is_some());
         }
+        slab.body_parts(key)
+            .expect("live")
+            .body
+            .enter_scoped_temporary(PlayerMotion::new(&v.motion, Vec3::ZERO));
+        let temp1 = slab.current_player_body(key).expect("temp1 guard");
+        assert_ne!(temp1.guard, first.guard);
+        assert_ne!(temp1.guard, second.guard);
+        assert!(slab.bind_player_body(second).is_none());
+        assert!(slab.bind_player_body(temp1).is_some());
+        slab.body_parts(key)
+            .expect("live")
+            .body
+            .exit_scoped_temporary();
+        assert_eq!(slab.current_player_body(key), Some(second));
+        assert!(slab.bind_player_body(temp1).is_none());
+        assert_eq!(
+            order(
+                slab.body_view(key)
+                    .expect("live")
+                    .body
+                    .state()
+                    .entity()
+                    .expect("restored after temp1")
+                    .cold()
+                    .tags()
+            ),
+            second_order
+        );
+        slab.body_parts(key)
+            .expect("live")
+            .body
+            .enter_scoped_temporary(PlayerMotion::new(&v.motion, Vec3::ZERO));
+        let temp2 = slab.current_player_body(key).expect("temp2 guard");
+        assert_ne!(temp2.guard, first.guard);
+        assert_ne!(temp2.guard, second.guard);
+        assert_ne!(temp2.guard, temp1.guard);
+        slab.body_parts(key)
+            .expect("live")
+            .body
+            .exit_scoped_temporary();
+        assert_eq!(slab.current_player_body(key), Some(second));
+        assert_eq!(
+            order(
+                slab.body_view(key)
+                    .expect("live")
+                    .body
+                    .state()
+                    .entity()
+                    .expect("restored after temp2")
+                    .cold()
+                    .tags()
+            ),
+            second_order
+        );
         assert!(
             slab.body_parts(key)
                 .expect("live")

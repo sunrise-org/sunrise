@@ -214,7 +214,7 @@ impl crate::game::ServerGame<'_> {
                 .pl
                 .player
                 .take_live()
-                .map(|e| e.motion)
+                .map(|e| e.into_motion())
                 .ok_or("special attack player missing")?;
             Ok(vec![format!(
                 "special {outcome} {:08x} {:016x} {:016x} {} {}",

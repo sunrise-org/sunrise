@@ -527,7 +527,7 @@ fn item_template(t: &Tag) -> R {
         return partial(not_map(components));
     }
     within(sunrise_world::item_defaults::validate_stack_tag(t))?;
-    within(sunrise_world::component_value::source::template_from_tag(t).map(|_| ()))
+    within(sunrise_world::component_value::source::validate_template_tag_with_deferred_native(t))
 }
 /// `DialogBody.DIALOG_BODY_CODEC`, dispatched on `type`.
 fn dialog_body(t: &Tag) -> R {
@@ -671,7 +671,7 @@ fn show_item(map: &Compound, t: &Tag) -> R {
         return partial(not_map(components));
     }
     within(sunrise_world::item_defaults::validate_stack_tag(t))?;
-    within(sunrise_world::component_value::source::template_from_tag(t).map(|_| ()))
+    within(sunrise_world::component_value::source::validate_template_tag_with_deferred_native(t))
 }
 fn show_entity(map: &Compound, t: &Tag) -> R {
     within(identifier(required(map, t, "id")?))?;
@@ -1025,6 +1025,9 @@ mod tests {
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:"minecraft:stick"}}"#,
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:max_stack_size":16,"minecraft:custom_name":"Wand"}}}}"#,
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"example:custom_wand",count:2}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"sample:charge":{charge:42}}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"!sample:charge":{}}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:bundle",components:{"minecraft:bundle_contents":[{id:"minecraft:stick",components:{"sample:charge":{charge:7}}}]}}}}"#,
         ];
         for inline in accepted {
             assert_eq!(dialog(inline), Ok(()), "{inline}");
@@ -1036,14 +1039,26 @@ mod tests {
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:damage":-1}}}}"#,
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:max_damage":0}}}}"#,
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:rarity":"mythic"}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"minecraft:not_a_component":{}}}}}"#,
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"!minecraft:max_stack_size":1}}}}"#,
+            r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:stick",components:{"!sample:charge":1}}}}"#,
             r#"{type:"minecraft:notice",title:"x",body:{type:"minecraft:item",item:{id:"minecraft:bundle",components:{"minecraft:bundle_contents":[{id:"minecraft:stick",components:{"minecraft:max_stack_size":0}}]}}}}"#,
         ];
         for inline in refused {
             assert!(dialog(inline).is_err(), "{inline}");
         }
-        assert!(
-            style(r#"{hover_event:{action:show_item,id:"minecraft:stick",components:{"minecraft:max_stack_size":0}}}"#).is_err()
-        );
+        for hover in [
+            r#"{hover_event:{action:show_item,id:"minecraft:stick",components:{"sample:charge":{charge:42}}}}"#,
+            r#"{hover_event:{action:show_item,id:"minecraft:stick",components:{"!sample:charge":{}}}}"#,
+        ] {
+            assert_eq!(style(hover), Ok(()), "{hover}");
+        }
+        for hover in [
+            r#"{hover_event:{action:show_item,id:"minecraft:stick",components:{"minecraft:max_stack_size":0}}}"#,
+            r#"{hover_event:{action:show_item,id:"minecraft:stick",components:{"minecraft:not_a_component":{}}}}"#,
+            r#"{hover_event:{action:show_item,id:"minecraft:bundle",components:{"minecraft:bundle_contents":[{id:"minecraft:stick",components:{"minecraft:max_stack_size":0}}]}}}"#,
+        ] {
+            assert!(style(hover).is_err(), "{hover}");
+        }
     }
 }

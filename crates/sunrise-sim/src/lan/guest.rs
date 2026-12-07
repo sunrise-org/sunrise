@@ -1125,9 +1125,7 @@ impl Guest {
     /// a vehicle or passenger move (`handleMoveVehicle`) and a camera
     /// (`ServerPlayer.setCamera` and its tick), whose chunk is `position`'s.
     pub fn ticket_chunk(&self, body: BodyPartsRef<'_>) -> (i32, i32) {
-        self.held_ticket_chunk
-            .filter(|_| !body.presence.watching)
-            .unwrap_or_else(|| self.chunk(body))
+        self.held_ticket_chunk.unwrap_or_else(|| self.chunk(body))
     }
     /// A camera change or a passenger's move: the tickets follow `position`.
     pub fn release_tickets(&mut self) {

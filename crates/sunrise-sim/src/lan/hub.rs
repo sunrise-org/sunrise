@@ -419,6 +419,8 @@ pub struct Hub {
     /// A native mod listens to `player_move`: a changed report waits for the game ([`pending_move`]).
     pub moves_listened: bool,
     section_events: Vec<pending_move::GuestSection>,
+    accepted_seats:
+        std::collections::HashMap<crate::ticket_levels::Occupant, pending_move::AcceptedSeat>,
     /// This hub's game owns the movement effects that need an acting player and a live level.
     pub dispatch_move_effects: bool,
     /// `[transfer]` on (a dedicated server's `--transfers`): the players a proxy
@@ -1130,6 +1132,7 @@ impl Hub {
             departing: None,
             moves_listened: false,
             section_events: Vec::new(),
+            accepted_seats: std::collections::HashMap::new(),
             dispatch_move_effects: false,
             transfers: None,
             native_tracking: Vec::new(),

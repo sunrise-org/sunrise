@@ -298,7 +298,17 @@ impl Hub {
     ) -> Result<HubLevelId, RegistrationError> {
         let (dimension_type, shape) = self.level_facts(name)?;
         let staged_layout = seed.layout.id();
-        let binding_name = clock.map(|id| Box::from(seed.layout.name(id)));
+        let binding_name = match clock {
+            None => None,
+            Some(id) => {
+                if id.index() >= seed.layout.len() {
+                    return Err(RegistrationError::UnknownClock(
+                        format!("clock #{}", id.index()).into(),
+                    ));
+                }
+                Some(Box::from(seed.layout.name(id)))
+            }
+        };
         let clocks = self.prepare_clocks(seed, clock, Some(name))?;
         let id = match self.level_ids.get(name.id()) {
             Some(&old) => {
@@ -359,7 +369,10 @@ impl Hub {
             .position(|(staged, _)| *staged == id);
         if let Some(at) = staged_at {
             if let Some(next) = self.staged_clocks[at].1.replace.as_deref() {
-                if Self::check_clock_bound(next, row_binding).is_err() || !next.ready(row_binding) {
+                if next.check_remap(&self.sync).is_err()
+                    || Self::check_clock_bound(next, row_binding).is_err()
+                    || !next.ready(row_binding)
+                {
                     return Err(RowRefused::ClockConflict);
                 }
                 let remapped = self
@@ -377,6 +390,9 @@ impl Hub {
                     .expect("validated staged row")
                     .state = HubRowState::Live;
                 return Ok(());
+            }
+            if self.clocks.check_remap(&self.sync).is_err() {
+                return Err(RowRefused::ClockConflict);
             }
             let same_layout = self
                 .clocks
@@ -417,7 +433,8 @@ impl Hub {
             row.state = HubRowState::Live;
             return Ok(());
         }
-        if Self::check_clock_bound(&self.clocks, row_binding).is_err()
+        if self.clocks.check_remap(&self.sync).is_err()
+            || Self::check_clock_bound(&self.clocks, row_binding).is_err()
             || !self.clocks.ready(row_binding)
         {
             return Err(RowRefused::ClockConflict);
@@ -694,5 +711,102 @@ mod tests {
         assert_eq!(hub.levels[staged].binding, Some(z2));
         assert_eq!(hub.clocks.name_of(z2), Some("demo:z"));
         assert_eq!(hub.clock_row(z2).unwrap().total_ticks, 400);
+    }
+
+    #[test]
+    fn stage_row_rejects_out_of_layout_clock_id_without_panicking() {
+        let mut hub = clock_hub(&["minecraft:overworld", "minecraft:the_end", "demo:z"]);
+        let builtin = ClockLayout::builtin();
+        let with_z = ClockLayout::new([Box::from("demo:z")]);
+        let foreign_id = with_z.resolve("demo:z").unwrap();
+
+        assert!(matches!(
+            hub.stage_row(
+                DimName::OVERWORLD,
+                LevelInstance::new(1).unwrap(),
+                seed(&hub, &builtin, 1),
+                Some(ClockId::NONE),
+            ),
+            Err(RegistrationError::UnknownClock(_))
+        ));
+        assert!(matches!(
+            hub.stage_row(
+                DimName::OVERWORLD,
+                LevelInstance::new(2).unwrap(),
+                seed(&hub, &builtin, 2),
+                Some(foreign_id),
+            ),
+            Err(RegistrationError::UnknownClock(_))
+        ));
+    }
+
+    #[test]
+    fn commit_row_refuses_staged_replacement_when_replace_sync_moves_staged_clock_wire_id() {
+        let mut hub = clock_hub(&["minecraft:overworld", "minecraft:the_end", "demo:z"]);
+        let builtin = ClockLayout::builtin();
+        let _ow = hub
+            .register_row(
+                DimName::OVERWORLD,
+                LevelInstance::new(1).unwrap(),
+                seed(&hub, &builtin, 1),
+                Some(ClockId::OVERWORLD),
+            )
+            .unwrap();
+
+        let with_z = ClockLayout::new([Box::from("demo:z")]);
+        let z = with_z.resolve("demo:z").unwrap();
+        let staged = hub
+            .stage_row(
+                DimName::NETHER,
+                LevelInstance::new(2).unwrap(),
+                seed(&hub, &with_z, 2),
+                Some(z),
+            )
+            .unwrap();
+
+        let mut moved = SyncData::empty();
+        moved.dynamic.registries.insert(
+            "minecraft:dimension_type".into(),
+            [
+                "minecraft:overworld",
+                "minecraft:the_nether",
+                "minecraft:the_end",
+            ]
+            .into_iter()
+            .map(|n| (n.to_owned(), None))
+            .collect(),
+        );
+        moved.dynamic.registries.insert(
+            "minecraft:world_clock".into(),
+            [
+                "minecraft:overworld",
+                "minecraft:the_end",
+                "demo:a",
+                "demo:z",
+            ]
+            .into_iter()
+            .map(|n| (n.to_owned(), None))
+            .collect(),
+        );
+        assert_eq!(hub.replace_sync(std::sync::Arc::new(moved)), Ok(()));
+
+        assert_eq!(hub.commit_row(staged), Err(RowRefused::ClockConflict));
+        assert_eq!(
+            hub.levels.row_any(staged).unwrap().state,
+            HubRowState::Staged
+        );
+        assert!(hub.clock_row(z).is_none());
+
+        hub.quarantine_row(staged).unwrap();
+        let restaged = hub
+            .stage_row(
+                DimName::NETHER,
+                LevelInstance::new(3).unwrap(),
+                seed(&hub, &with_z, 3),
+                Some(z),
+            )
+            .unwrap();
+        hub.commit_row(restaged).unwrap();
+        assert_eq!(hub.clock_row(z).unwrap().clock, 3);
     }
 }

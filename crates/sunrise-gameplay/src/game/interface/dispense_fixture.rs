@@ -1213,7 +1213,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(p) = lp.common.pl.player.as_ref() {
                 out.push(format!("H {}", num(f64::from(p.health.health()))));
             }
-            if let Some(p) = lp.common.pl.player.take_live().map(|e| e.motion) {
+            if let Some(p) = lp.common.pl.player.take_live().map(|e| e.into_motion()) {
                 let impact = p.impulse.impact_position.map_or("-".to_owned(), |i| {
                     format!("{},{},{}", num(i.x), num(i.y), num(i.z))
                 });
