@@ -583,6 +583,11 @@ pub struct Extra {
     /// the local player's own, and on a server every living entity's from its
     /// attribute updates; 0 is the default, 1 (`Mob::model_scale`).
     pub model_scale: f32,
+    /// A display copy that draws with `OverlayTexture.NO_OVERLAY`, as a spawner's display
+    /// entity does (`BlockEntityDrawContext::entity`): no hurt or dying red and no swelling
+    /// creeper's white flash, while its hurt, death and swell still pose it. Never saved; only
+    /// the client's copies made for such a draw set it.
+    pub no_overlay: bool,
     /// Players: crouching and riding (HumanoidModel's poses).
     pub crouching: bool,
     /// A player's or mannequin's synced pose (`Entity.DATA_POSE`), which

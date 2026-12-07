@@ -178,6 +178,9 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let entity_start = out.len();
+        // Only a glowing entity reads the draws nested in it (its outline leaves them out).
+        let nested_mark =
+            outline.map(|_| crate::game::native_block_entity_draw::nested_draws_mark());
         self.mark_motion(entity_start, (1 << 32) | u64::from(mob.core.id));
         self.mark_entity(entity_start, &mob.kind.id);
         self.client
@@ -403,8 +406,8 @@ impl crate::game::ClientGame<'_> {
             );
         }
         self.mod_render_post(mob, who, model, alpha as f32, camera, packed, out);
-        if let Some(rgb) = outline {
-            self.mark_outline(&out[entity_start..], rgb);
+        if let (Some(rgb), Some(nested_mark)) = (outline, nested_mark) {
+            self.mark_entity_outline(out, entity_start, nested_mark, rgb);
             if let Some(((first, _, _), _)) = skinned {
                 let color = sunrise_client::mobs::render::abgr(rgb);
                 self.client
@@ -413,14 +416,19 @@ impl crate::game::ClientGame<'_> {
                     .outline_since(first, color);
             }
             if vis.outline_only() {
-                out.truncate(entity_start);
+                crate::game::native_block_entity_draw::dropping_additive(
+                    out,
+                    entity_start,
+                    |out| out.truncate(entity_start),
+                );
                 return;
             }
         }
         // Glowing outlines and a guardian's beam remain visible independently
         // of whether the body is hidden behind terrain.
         if outline.is_none() && culling.checks_vertices() && beam.is_none() {
-            // What the GPU draws of the mob counts by its bounds' corners.
+            // What the GPU draws of the mob counts by its bounds' corners. A hidden entity's
+            // additive-pass quads are hidden with it (`cull_entity_vertices`).
             self.cull_skinned(out, entity_start, skinned);
         }
         // GuardianRenderer: the laser to the locked target.

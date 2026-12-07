@@ -466,7 +466,8 @@ impl crate::game::ClientGame<'_> {
     /// starting pose. Adds to `out` and returns true when it drew. An `Err` rolls back this draw's
     /// geometry and logs a warning without disabling the callback; a panic runs through
     /// [`CallbackOwner::call`], rolling back this draw and disabling only this callback for the
-    /// session.
+    /// session. It submits by [`Game::entity_draw_rules`]: inside a world entity draw, by that
+    /// draw's budget and hand rules.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game::client_side) fn guarded_entity_draw(
         &self,
@@ -497,10 +498,8 @@ impl crate::game::ClientGame<'_> {
                 diffuse_lights(self.nether_lighting()),
                 std::mem::take(out),
             )
-            .with_quad_budget(
-                self.entity_quad_capacity(),
-                self.entity_batch_reserved_quads(),
-            );
+            // A world entity draw's renderer and layers keep its budget and its hand's rules.
+            .with_submit_rules(self.entity_draw_rules());
             if world_origin.is_some() {
                 surface.track_entity_local_light_pose();
             }
@@ -526,7 +525,12 @@ impl crate::game::ClientGame<'_> {
                 }
                 Ok(Err(error)) => {
                     *out = surface.into_vertices();
+                    super::native_block_entity_draw::release_additive(
+                        super::native_block_entity_draw::count_tagged_quads(&out[start..]),
+                    );
                     out.truncate(start);
+                    // What the renderer nested went with its geometry.
+                    super::native_block_entity_draw::forget_nested_draws_from(start);
                     match owner {
                         Some(owner) => log::warn!(
                             "Sunrise: mod {}'s {kind} for {entity_type} failed ({error}); skipping this draw",
@@ -540,7 +544,12 @@ impl crate::game::ClientGame<'_> {
                 }
                 Err(error) => {
                     *out = surface.into_vertices();
+                    super::native_block_entity_draw::release_additive(
+                        super::native_block_entity_draw::count_tagged_quads(&out[start..]),
+                    );
                     out.truncate(start);
+                    // What the renderer nested went with its geometry.
+                    super::native_block_entity_draw::forget_nested_draws_from(start);
                     if owner.is_none() {
                         log::error!(
                             "Sunrise: {kind} for {entity_type} panicked ({error}); skipping this draw"

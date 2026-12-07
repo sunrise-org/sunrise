@@ -614,6 +614,8 @@ impl crate::game::ClientGame<'_> {
     ) {
         // Its steps as spans (SUNRISE_SPIKES): each lap names the step that just ended.
         let mut laps = sunrise_level::spans::laps();
+        // What the pass draws reaches `out`, whose additive-pass quads it moves at the end.
+        let routed = crate::game::native_block_entity_draw::AdditivePassRouted::enter();
         let mut static_block_entities = std::sync::Arc::from([]);
         let mut visible_static_block_entity_sections = Vec::new();
         let mut static_block_entity_stats = StaticCacheFrameStats::default();
@@ -1146,6 +1148,9 @@ impl crate::game::ClientGame<'_> {
                             |pos, _, start, out| {
                                 if shadow_only_at.contains(&pos) {
                                     self.hide_spans_from(start, out.len());
+                                    crate::game::native_block_entity_draw::hide_additive(
+                                        &mut out[start..],
+                                    );
                                 }
                             },
                         );
@@ -1286,6 +1291,10 @@ impl crate::game::ClientGame<'_> {
         laps.lap("eg_cracks");
         self.finish_async_occlusion_culling();
         laps.lap("eg_culling_finish");
+        // `RenderTypes.eyes` and `dragonRays` quads a mod's draw submitted (an entity drawn in a
+        // block, `BlockEntityDrawContext::entity`) join the additive stream.
+        drop(routed);
+        crate::game::native_block_entity_draw::route_additive_pass(&mut out, additive);
         (
             out,
             static_block_entities,
