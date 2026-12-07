@@ -80,6 +80,7 @@ members = [
     "crates/sunrise-port-pack",
     "crates/sunrise-proxy",
     "crates/sunrise-glsl",
+    "crates/sunrise-glsl-front",
     "crates/sunrise-shaders",
     "crates/sunrise-connected",
     "crates/sunrise-optifine",

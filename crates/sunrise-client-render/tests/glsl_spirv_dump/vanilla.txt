@@ -1,55 +1,55 @@
 atlas lines
-  vertex 82034acd8c38a8b3902633786176e5dfb38f950979c8ab10f7f8d22a45c00659 3273
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex 59fc05a71e9bf8d800b6624833b351569f02b59b236a499dd40cef24e0b20770 3253
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 atlas sky
-  vertex 8cf6e6f4c0ca63335690042e01e0e00af8e23d1a9a0c818c7c18ffcd907cf986 2092
-  fragment a05ed659ee6fcea03dad26797e9ab47c566dccc0e8f2b30670de6377fd2008af 1669
+  vertex 0938dea0099e11d9bafa3e2a3a9bee8ae360dfce92997419191d9fc83db29035 2077
+  fragment e216c8c165ed5b36ec6e7fcbf4c52fb9d6a7d608e1e05911da97e054197368ec 1664
 atlas stars
-  vertex c1e207d61a7ca92e56d76f5ce1e9ae1aa8db942bd1f769b7578484c7eec8be66 755
-  fragment 1fcd6a490f9aa5483fc1c2c9a502346eb9546a387af5761d5fd2d512c66923b3 301
+  vertex 74342dee8343f02ee90dd5bd0b0ee3114e850388ead0a29d3f0e69ec43227429 750
+  fragment cbc30c136f4b8e9c018dd4af315af9b12542c585fabcb94e792bacb56efc6eaa 296
 atlas lightmap
-  vertex 7e0fab3952aac3645de2812b9b26f7e8e6f413fc40ac80f047ad5a2d9dd65c1d 477
-  fragment 14883d192974e982d1739aad10858e092f182635515761537f54bcb39fc0849b 1407
+  vertex f0225443906b04878e092d967bc559f7cd229a77512170c8aa055e6c23b1f656 467
+  fragment e8a28a4a71dcbab498d21c663d0b39e37227245528ec39d7e36f09e63e099b72 1402
 atlas text gui
-  vertex 329ffb90ae8d2ae7eba24ced0dab331501f9a85ec79ac6fe48000b9319fdf13d 1395
-  fragment dc1508228f3ff241e394232711ef67076cddf8d258fa77ac534a3dc91d17761d 907
+  vertex af1a3dee8a88d19e7cd5e061de246d5b1cb5c00f233fbeeba39a0e6dcb2029cd 1376
+  fragment d0823afec644534aaadf74220fb623002e8985184259e19a707918603db839e4 902
 atlas text world
-  vertex 9ee719736c5b7bc1d3371ecc1ee5932c336b21a2a97b76fcde1388a365955a05 2835
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 16cb1a70ac584819da907cf42c15aeae87574fd8f2a3530158ca27192b658be4 2810
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 atlas text see-through
-  vertex 8d0e782365a3c777a0a41d74955cd0736ce3e4c5710108c654809574424f7dfb 979
-  fragment dc1508228f3ff241e394232711ef67076cddf8d258fa77ac534a3dc91d17761d 907
+  vertex 16db827a006acaa9b27bc8e83bc9b008425d64d7e33f76c5affd4ab75fa132a2 964
+  fragment d0823afec644534aaadf74220fb623002e8985184259e19a707918603db839e4 902
 atlas clouds classic
-  vertex 3e4218cc42af27c1c00282d2c045a6dfabac663cecd79bfd833156c2f8370cdc 3327
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex 60ddca5c4e53171f49172443bdd8a981ec58b895980c74a8998f881dd0c64786 3308
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 atlas clouds oit 0
-  vertex 3e4218cc42af27c1c00282d2c045a6dfabac663cecd79bfd833156c2f8370cdc 3327
-  fragment 3b162a2fa1b65a19434af5cd2c212c5dfaf952abf984def49c9122c8652fd82f 2467
+  vertex 60ddca5c4e53171f49172443bdd8a981ec58b895980c74a8998f881dd0c64786 3308
+  fragment 09e4b21c2e10567fca2f7e9b5d943a00ae0f6a75c1bc02a42ab38ecb86a82b4a 2462
 atlas clouds oit 1
-  vertex 3e4218cc42af27c1c00282d2c045a6dfabac663cecd79bfd833156c2f8370cdc 3327
-  fragment d465816143282da3ebef2096374cf9f95816bb698d195ee4df2f355809ce6ce4 4445
+  vertex 60ddca5c4e53171f49172443bdd8a981ec58b895980c74a8998f881dd0c64786 3308
+  fragment 434a5ca484cf185931e13d16398d15a3ae5f998929fe6808909b83606b64070f 4427
 atlas clouds oit 2
-  vertex 3e4218cc42af27c1c00282d2c045a6dfabac663cecd79bfd833156c2f8370cdc 3327
-  fragment 64fe87d779ca27a21f0f558acf6165eec7a7250bc74e277c36c43a0ac1de3642 5426
+  vertex 60ddca5c4e53171f49172443bdd8a981ec58b895980c74a8998f881dd0c64786 3308
+  fragment 194ab2e8dd1b69bd6e8d0ca6a4f7611c3b5dbf032e135fd391e856b6d029b0f9 5413
 core animate_sprite.vsh animate_sprite_blit.fsh []
-  vertex 76d2b8eabac2eb34c58017ae748bd735fd09541685417af15c5a46b5ba43ef7e 967
-  fragment 2177b4b549c1056f1849fa3ff4ea7339b9a8d6dc68f61b5cf72115e5e9ea7103 680
+  vertex 7630a3257f45ca3ea3e2aaa00c4738fa748adafea4d1cad34557fafa89be2853 948
+  fragment 3c947f4d9243fc43b51bcd4d5c09717b2e405b575bb7ffa6caf888195b20d535 675
 core animate_sprite.vsh animate_sprite_blit.fsh ["MINECRAFT_ANIMATION_SPRITE_GLSL"]
   refused at minecraft:shaders/core/core.vsh:21
 core animate_sprite.vsh animate_sprite_interpolate.fsh []
-  vertex 76d2b8eabac2eb34c58017ae748bd735fd09541685417af15c5a46b5ba43ef7e 967
-  fragment db6e1cf1229bf4fc58f58a0bd6ce30e9eadbac5bedceefef7af51356b5729a6d 900
+  vertex 7630a3257f45ca3ea3e2aaa00c4738fa748adafea4d1cad34557fafa89be2853 948
+  fragment f5c31334df909cd7ae8044b18f3e463f6238a5d1664c073bc8bd849d49e60aff 895
 core animate_sprite.vsh animate_sprite_interpolate.fsh ["MINECRAFT_ANIMATION_SPRITE_GLSL"]
   refused at minecraft:shaders/core/core.vsh:21
 core screenquad.vsh blit_depth.fsh []
-  vertex 7f7321983f9d6ca42645a510e33ecceb92d45b378030dfd6eb22dec23ddad124 543
-  fragment 33f754def0d6e6ac403afba1dd9824f5f2c39403174bdbedd80da8414a16ef2f 532
+  vertex 95e9a98b0c7fd98895a552d4076d7e3fb7129ad6c74f213fcf0c4a8a3973424e 533
+  fragment 6ec9880de5552b79f434aad31954ede8d2fd5086186da81cbfa0636d9be647d1 527
 core screenquad.vsh blit_screen.fsh []
-  vertex 7f7321983f9d6ca42645a510e33ecceb92d45b378030dfd6eb22dec23ddad124 543
-  fragment 4415b48a56a444c06590940d22edeb5379d3668a9d4d1ff3524f3af08f59d91f 498
+  vertex 95e9a98b0c7fd98895a552d4076d7e3fb7129ad6c74f213fcf0c4a8a3973424e 533
+  fragment 737f89330d9c2bb90d8c0075a5757ea97858d40591b5639ac47d9b3a1185a9e3 493
 core block.vsh block.fsh []
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["ALPHA_CUTOUT"]
   refused at minecraft:shaders/core/core.fsh:33
 core block.vsh block.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
@@ -57,23 +57,23 @@ core block.vsh block.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
 core block.vsh block.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:27
 core block.vsh block.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment a0df2b643c9e8d00f6ea44c61e966874c48d7ac1d255a4e5ff3dee5a550dc3b2 2173
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 9ec2988b822f8036dc482e3a82d6ec62bfcb9cb03fcf2c031674b44b83265a6e 2168
 core block.vsh block.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:25
 core block.vsh block.fsh ["MINECRAFT_SAMPLE_LIGHTMAP_GLSL"]
@@ -83,58 +83,58 @@ core block.vsh block.fsh ["OIT"]
 core block.vsh block.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:21
 core block.vsh block.fsh ["OIT_ADDITIVE"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment ebf569b90f112f22cc03eff69a7268f6b99f128d5cce09f7dce484a37b0e232d 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 415caf2bc0523e61f555bc8edd908abb134b14471b0593272213166b711c0881 2240
 core block.vsh block.fsh ["OIT_ALPHA_ONLY"]
-  vertex 55ac66bd90f7dcdce9ade48ba760114ee27eaf65c54334e84347e3b3bb762ad0 2268
+  vertex a266bcbc134288eb1b2ec66f2d419d0bccdf687581fd0b3aed6664ba6a8daaac 2243
   fragment c6324de01e3638e0c7b742a5aeff805739a4231024fd3dc6ce09a2125c22017e 2222
 core block.vsh block.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core block.vsh block.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core block.vsh block.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["OIT_COEFF_COUNT"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["OIT_COEFF_COUNT 4"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["OIT_COEFF_COUNT 8"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core block.vsh block.fsh ["OIT_COEFF_COUNT 16"]
-  vertex afce2d4d4ff1dcfde0effd23409aa08b455a60eec45ad4c18b9dff32c4fa3892 2696
-  fragment c25b190c663f8389947a0c9963f634b8b28d9619d9374739eab8160e5fa0ee1c 2245
+  vertex 698ee5d47cd9d5d320acb9f805ce10ca624dab821d1d7e58aab0e4d9fd10b336 2671
+  fragment 726c9e0c85c1ca3280593ae0535b3bcc6ba1f7f280b3ad202df97979240abb1d 2240
 core clouds.vsh clouds.fsh []
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:102
 core clouds.vsh clouds.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:104
 core clouds.vsh clouds.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 61a53588c7434ff507e4c0e48d4143644ccc2555ded1299279c0ed9d491d8e77 1592
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment 129bab98552bb296b7d8108ef033d12aae3dbdce03d484fce8af088e848e1f2f 1587
 core clouds.vsh clouds.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:102
 core clouds.vsh clouds.fsh ["OIT"]
@@ -142,125 +142,125 @@ core clouds.vsh clouds.fsh ["OIT"]
 core clouds.vsh clouds.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:16
 core clouds.vsh clouds.fsh ["OIT_ADDITIVE"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment cda3bccce3f4b30722a027eddbfc4507aea97fddcd593c14a70a3da27de1c616 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment 3705a56e95052e5038900e4079418517651f9a5c6897ccf75f92fd70eea1c1c3 1659
 core clouds.vsh clouds.fsh ["OIT_ALPHA_ONLY"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
   fragment 1208fbd6e5bf9e92441efea640e776237d6e202d9ac665691c3364243f7c5c9e 1651
 core clouds.vsh clouds.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core clouds.vsh clouds.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core clouds.vsh clouds.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["OIT_COEFF_COUNT"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core clouds.vsh clouds.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 3c7b5fe2723c7c4a0839ad2920cf19490c317aac6233660afa8a167b05789fa9 3410
-  fragment 39de7323f6b5f47f2daf57220daf59ce2a5b6c42073e582cb76d8bd72db6eb7a 1664
+  vertex ddd31908e106e1d007e919fb8f9ef4e37e805b394a2fce76753f3ee8c5b3bd7a 3391
+  fragment c070c118a04442bd76cdbda6acef802f064851ae663edae84d82f4abbc0c4aac 1659
 core entity.vsh entity.fsh []
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["ALPHA_CUTOUT"]
   refused at minecraft:shaders/core/core.fsh:80
 core entity.vsh entity.fsh ["APPLY_TEXTURE_MATRIX"]
-  vertex 94c7b7d1ded86e2c42be270f93dc9dce6b27025a7bdca5eb3c88c75aaf29e1dd 3553
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex a7ceb8c17b44886623724c0cd35f4572f72e8a3a637d9f703aeaa7a4abbaf3b9 3518
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["DISSOLVE"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment d1ee6ba73383356254998b0782621d4f2a09af174eae7a6b1346f6261519a81f 2572
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 3729e1fa2fdf1eb343aebbe6bbd091dc908aef7f718f8850ec9af6907dab7fce 2567
 core entity.vsh entity.fsh ["EMISSIVE"]
-  vertex 729616c3cf18f66d8b2a3bd5cd3eb4cc2f43d4fb51d08051f6755e4d111ec66d 3173
-  fragment 020635af06d0f876ad12ceb01cddcd1dcc22d8e7fd12ee044156ef1b1f6050bd 2400
+  vertex 49a338d2ae5a49b00b9292e7b6d3da73f327a8f9209d287e87e54942cbca0b68 3143
+  fragment de744fbed855617921c989e3d46efb7621a4b3f88013bfce9b0daf5a02b65166 2395
 core entity.vsh entity.fsh ["GLINT"]
-  vertex bf4c53c5d6c3466623a441fb1dd1b1a7c24ba6412a01b53538cbbcf94611bdda 3605
-  fragment 923657ff6f1bbc87f90ba6ce27ea7a46d027540626945f41d0721ac2c9e9fbde 2860
+  vertex 8724e6076d5274c67e1124801db9bdd8cb1535c38d9d705e183fbb5d9b41d4db 3565
+  fragment cc31983aebec0a6a6b308eb084f6b88dbce8b1186faf4b9113643e6d151b35e2 2855
 core entity.vsh entity.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:51
 core entity.vsh entity.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:53
 core entity.vsh entity.fsh ["MINECRAFT_GLOBALS_GLSL"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["MINECRAFT_LIGHT_GLSL"]
   refused at minecraft:shaders/core/core.vsh:63
 core entity.vsh entity.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment b6f1e27c8e19898b4556664127217e81900350765956ec189b8e56b10a911d5a 2377
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 11d08c20cd7e22c706e2d12446a90cdf7c8933baeff250a02a543db51057e606 2372
 core entity.vsh entity.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:51
 core entity.vsh entity.fsh ["MINECRAFT_SAMPLE_LIGHTMAP_GLSL"]
   refused at minecraft:shaders/core/core.vsh:67
 core entity.vsh entity.fsh ["NO_CARDINAL_LIGHTING"]
-  vertex bd69ba5fd9e9dd79b89d6be47f2f191692bbf7f876d4f87a264442d004cc0f74 2867
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex ba0b849e14902fb2c568b26dbe7a0cc3e8c578c1be27eb3a7b9b905e524161b0 2832
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["NO_OVERLAY"]
-  vertex f4db68adf3634a006dd5a3d7ff7789e8a60d1c12441abe8969e39c89c2f31886 3359
-  fragment bb4ffc36814704bdb5450bd2563a935e83914b084a18d5b5342252696b62ffba 2326
+  vertex 2f5b73ea20c08a1cdd32375942e083a4641955d10e30e1330e6138390ff78d75 3329
+  fragment 4a53d887f1473efea7dc19a25049474e3d2b629fa896cd09718dd0d8bc812d41 2321
 core entity.vsh entity.fsh ["OIT"]
   refused at minecraft:shaders/include/oit_common.glsl:14
 core entity.vsh entity.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:63
 core entity.vsh entity.fsh ["OIT_ADDITIVE"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment c5738555c7e041f216e890aa9c560f8ab049505868ef7126de47c914dc0ad162 2477
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment f937cf5c6f1eb3cca67daa08d2619f3f0762116e801d7ee813b8d0f54cbe151b 2472
 core entity.vsh entity.fsh ["OIT_ALPHA_ONLY"]
-  vertex 4b7c3cfdc5a9f919f2af6e78aec01a6000e811013bdacabf48edc57bb64fb070 2989
+  vertex 822752bd475d6739fa4216222b63d1adfc33484fa09c3428457b00ffe7b53bf4 2954
   fragment 8a6f2b919a66e97ad4d5f001f3f446c850989fcb8c329394fc14b2b18fa8476c 2426
 core entity.vsh entity.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core entity.vsh entity.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core entity.vsh entity.fsh ["PER_FACE_LIGHTING"]
-  vertex 00ae26c258bc3dec5e55d8ee917968c38946c82864bdecdc3a5fcb6496b177e1 3620
-  fragment af538ca02f40f3a2b3306dbe5a0067bf5c3674db8ad5d47b9e014cbcc729a31f 2582
+  vertex ff6fb9e678f5492fa079cf3665c8ae283aee8a2d4d77ec6b86c67d09bf40e73e 3580
+  fragment e93f182b6f0bacda9364fce55e66e5a68fdb5ce832d4b68666ebede65a2d0781 2577
 core entity.vsh entity.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["OIT_COEFF_COUNT"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core entity.vsh entity.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 80d875381e78c63b510338e6c15a7b0ea1d22dfa86726cf0146d329f2d08d512 3508
-  fragment dfa5ba4788bd15b7e6e1a369faff628f46f1ac5fdb551a0241da4cb1d2339d74 2449
+  vertex 67ad734900e6a5749ffa45ce1d56f862656cc90a79d115be82d98f6de462791a 3473
+  fragment 29ff8cc3eed341e18f7a3ee50a93b95f6060984681cce32ae522d9544edfe6ae 2444
 core glint.vsh glint.fsh []
-  vertex 05925368c6c37f5e133dd9ec5cbe3de1011aa721495f76542a4d4426297572f3 2214
-  fragment 827ab41184f6fd1ece0f4b0c7d5720510187774ff03d2dc3825745b237edddf0 2286
+  vertex 866ef8e3857eebc112f440209eff345e81f40160613f56f8765f083a90b3605b 2194
+  fragment 810dbea5c1f6c48a08b006bccfbcf026bb86dc1471a20ffddfeef80ec793a16c 2281
 core glint.vsh glint.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:16
 core glint.vsh glint.fsh ["MINECRAFT_FOG_GLSL"]
@@ -270,49 +270,49 @@ core glint.vsh glint.fsh ["MINECRAFT_GLOBALS_GLSL"]
 core glint.vsh glint.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:16
 core gui.vsh gui.fsh []
-  vertex 5212ff9886529e93704cb8569b7b44824faef0472469676cf4c802ab2cd25114 624
-  fragment b4ffd8f4b74803a48aa9c2fa8d43ceba41ea3bda247af18ad8ad20f8fe0da127 404
+  vertex 45f730d1f0ec7fb1daae455559648c953518f00029c3a12516e3c8c63436439a 614
+  fragment aedda345622ffff39d3249bf041dbb9f6f6ba624ee10b486844202cb3f0aa24d 399
 core screenquad.vsh integrate_depth.fsh []
-  vertex 7f7321983f9d6ca42645a510e33ecceb92d45b378030dfd6eb22dec23ddad124 543
-  fragment 9afce67276f90d4a058057ed5ff997b275f773923bb3a9c21c416ee7f23d0e5f 608
+  vertex 95e9a98b0c7fd98895a552d4076d7e3fb7129ad6c74f213fcf0c4a8a3973424e 533
+  fragment 6e94cc62c1bc5323ae3774fbaf25dba7b50b84d18e604042d56c058d4510212e 603
 core item.vsh item.fsh []
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["ALPHA_CUTOUT"]
   refused at minecraft:shaders/core/core.fsh:60
 core item.vsh item.fsh ["GLINT"]
-  vertex ba06480637e8f284726e7032b8a64a2332237d0c92ca9bf77b312a3be6d6fc01 3605
-  fragment 8102e7a40ec884bb7e77a6fbbe7891c3dc0e699dccf240995917c9b2729f1e63 2835
+  vertex 59bd34dcfadbca124d76504f83e7bd40c50db481964d196e6ea43c92fb59d20a 3565
+  fragment d7af37cc98662b73a7cd161373be78f4055e109533569ff23a3d92d0b366bae3 2830
 core item.vsh item.fsh ["GLINT_SPECIAL"]
-  vertex a9c62036c18c2e57d5a8a345d0c855fec74a20fd63a18e465aee3a11e25793f7 3516
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex a9dc9a5de9ba3626499510e2161d166a0efc776d65abab64a22c6e7f00719f77 3481
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:39
 core item.vsh item.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:42
 core item.vsh item.fsh ["MINECRAFT_GLOBALS_GLSL"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["MINECRAFT_LIGHT_GLSL"]
   refused at minecraft:shaders/core/core.vsh:45
 core item.vsh item.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 8ee5f8022a1a00513be078dd447dde526d336783d392d7f3a7cfb857dc9ef8f0 2352
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment b6551d72ab74eb45af99a60ad04dc36a9ab576a7961010380965efbeaa59ebdb 2347
 core item.vsh item.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:39
 core item.vsh item.fsh ["MINECRAFT_SAMPLE_LIGHTMAP_GLSL"]
@@ -322,36 +322,36 @@ core item.vsh item.fsh ["OIT"]
 core item.vsh item.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:47
 core item.vsh item.fsh ["OIT_ADDITIVE"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment c0d99e1356e39fee35fed440228c3afb9ff48b6bcd1cdcb2e054d910d3fb8eb0 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 4b6cf1db5a909ff7cbb6f9c1902c870ffcb87dd30287f5eac613bc4af56ed370 2419
 core item.vsh item.fsh ["OIT_ALPHA_ONLY"]
-  vertex ed64366414f088eea9f77648a9cf77181f03dfe9b1566a26b40fd9263ec30aab 2734
+  vertex b4f04499924b42bafdbd0e128f0002e7cbdb024627a5f9986733a29ec6fd0563 2719
   fragment 6b4b3f3c2fcdfcd133c51667f88cf1d73f00143260c945a7e7f0ee0e497ba305 1981
 core item.vsh item.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core item.vsh item.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core item.vsh item.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["OIT_COEFF_COUNT"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core item.vsh item.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 65e769eb6797e26230decc7825f4b76e2e4fe76483f9b4875328dc93448d666e 3508
-  fragment 442b0f7342ecfe41003c566db70b17a0a67a52fb8fd305aa47a801ecbde6b296 2424
+  vertex 39729cb42e248f2ac14daa0e77268b813338561fc29a24810dd39c3c016855dd 3473
+  fragment 19c427ca003ffdf8196288b6a0d925ff93d5427a7b9e2b011d7ff7572ee1565a 2419
 core screenquad.vsh lightmap.fsh []
-  vertex 7f7321983f9d6ca42645a510e33ecceb92d45b378030dfd6eb22dec23ddad124 543
-  fragment 14883d192974e982d1739aad10858e092f182635515761537f54bcb39fc0849b 1407
+  vertex 95e9a98b0c7fd98895a552d4076d7e3fb7129ad6c74f213fcf0c4a8a3973424e 533
+  fragment e8a28a4a71dcbab498d21c663d0b39e37227245528ec39d7e36f09e63e099b72 1402
 core screenquad.vsh oit_composite.fsh []
   refused at minecraft:shaders/core/core.fsh:17
 core screenquad.vsh oit_composite.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
@@ -405,30 +405,30 @@ core panorama.vsh panorama.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
 core panorama.vsh panorama.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.fsh:4
 core particle.vsh particle.fsh []
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:22
 core particle.vsh particle.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:24
 core particle.vsh particle.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 6bd4b5e28e5662ad04bf53131c1bfcd16192fefccb0de07feb9af189bd49279f 2207
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment 7cac8bb9870a779e6478af67baf65d9820a062eb2bae4fdd589a3e0a48f79679 2202
 core particle.vsh particle.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:22
 core particle.vsh particle.fsh ["MINECRAFT_SAMPLE_LIGHTMAP_GLSL"]
@@ -438,36 +438,36 @@ core particle.vsh particle.fsh ["OIT"]
 core particle.vsh particle.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:21
 core particle.vsh particle.fsh ["OIT_ADDITIVE"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment d9fb659d210092fd0528f712cfb77327de9f9b1acf8cce44c652272df28184c6 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment 3b03caa4e8101d56152bfe1a61fb666bd3b0a836d0456e65b2cdb9623c576821 2274
 core particle.vsh particle.fsh ["OIT_ALPHA_ONLY"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
   fragment fe76d692ec7a1b952c76387296cd57d6be4c44aa0bbdfeaadeeb5b4c47978a3a 2256
 core particle.vsh particle.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core particle.vsh particle.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core particle.vsh particle.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["OIT_COEFF_COUNT"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core particle.vsh particle.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 83e6d1da2fe8796adf1e9f6a774b83db9410803434ca0e8a1dd44aaf303921c8 2660
-  fragment 5c34f1b00985884536fd3ceea37f921d9b3216f4572e4f1c13fa3b6825cf093a 2279
+  vertex bda71f95b90b7615a06f6da5257b1a0c5ec99c6e37e951e9b7f605f89e3178d6 2635
+  fragment b3a29373a1aa1fb89e857140995da250611d4d14be5689b2109018b5c227c73c 2274
 core position.vsh position.fsh []
-  vertex 862e69889065004f8938aca3fe4289013bebb068e1b4be8929e2cb0db066c44a 2116
-  fragment c4b84d311753a7b17aebfe54ba01705bb3fe53dff81a6f9864561a61cd602576 1686
+  vertex 3d539dae7c9548864a5e97ebc4fa14a681c6b46e8fbf9305cbeeff06b68fa658 2101
+  fragment a6e6741699aa8dabb416113309515581a828de65f29f3b9dfa5c27775d78db9b 1681
 core position.vsh position.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:14
 core position.vsh position.fsh ["MINECRAFT_FOG_GLSL"]
@@ -475,28 +475,28 @@ core position.vsh position.fsh ["MINECRAFT_FOG_GLSL"]
 core position.vsh position.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:14
 core position_color.vsh position_color.fsh []
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:13
 core position_color.vsh position_color.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment 7674840cbaeb6b51da8073dd15bee12e29a68ea1922b7c9fec0fd74a501bf52a 467
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 061ad33a53b1453c5f8172b8dc9b95b52fa59f36bbb81171aae6f00d5d87a366 462
 core position_color.vsh position_color.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:13
 core position_color.vsh position_color.fsh ["OIT"]
@@ -504,68 +504,68 @@ core position_color.vsh position_color.fsh ["OIT"]
 core position_color.vsh position_color.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:15
 core position_color.vsh position_color.fsh ["OIT_ADDITIVE"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment e6c563d42c2847e8f63a5a8f460cd3f2a93863fa3ac0d68af1f6dfa4b93a452d 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment a924589ad65470a7010b0b19f7552f59cfbab74a34488bbb5e87e5750c5b5a7d 538
 core position_color.vsh position_color.fsh ["OIT_ALPHA_ONLY"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
   fragment 15198248d3be98f496e963818b142e5af1d3467618f50189b660ea179b69cf86 530
 core position_color.vsh position_color.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core position_color.vsh position_color.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core position_color.vsh position_color.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["OIT_COEFF_COUNT"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_color.vsh position_color.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 3403abcd12d5091a5098f33a4ebc3b94596af1d4e199c36c485b7beb5b1d6527 846
-  fragment bb9c8cbf9ebed1428592f610ed67e35cd5936a0381def83aac0d75504c5a10d3 543
+  vertex 8846e9f77ecd788ca857575baa9a8089910ccc6e086d356318a22664ec551cc9 836
+  fragment 98f6a0fd317331fc12f3f2e45819f7781d4e0e384bc04de88a5df0084d161cc2 538
 core position_tex.vsh position_tex.fsh []
-  vertex 07247b18fe9a0c3944101ae6257486178c17636c81ded68441d89e2d7ceab484 850
-  fragment 9354c7f3d203d9727b87d539bf920b29bfa4281e3012816f3a85e6bc49b6d5a8 707
+  vertex 89dea343cba4d57aeeefdcead31f1c4d74cc752e4d599b86b0f6d7612408a538 840
+  fragment f8971dae88ec76b8c60711da16a66b229fd563e0426b32e1bb7ecf04a6944336 702
 core position_tex.vsh position_tex.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:13
 core position_tex.vsh position_tex.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:13
 core position_tex_color.vsh position_tex_color.fsh []
-  vertex 435b005defb91113231c5f83d796793bc742681116a29d38a66e04bc858d49fd 684
-  fragment 47cfd1bf8d8f9b1b3bb0c943716dff42b6136beaab574cbf610c0be6efaf4acf 755
+  vertex 3f5bf6accb0465a167070a16c34fdc554f6d3e15adacdd71fc0a6b518562a151 669
+  fragment 4d3ca9c5e0e839e2530f43cfe4271ff3e71141fdf0e3921f37021411e1dfa08e 750
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh []
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:15
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.fsh:22
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 7e243117d3cedf4520aa3540b5523af5bd874ba4a7b90e70b1137dfc9dbc000a 2158
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment 7b2552f23958a01db288df159a59f28cf015c785a3ed67b8f08a97204da6bc3f 2153
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:15
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT"]
@@ -573,58 +573,58 @@ core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT"]
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:19
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_ADDITIVE"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment a1228241b46bc93079476321e9abc3e6366ec217e3d3c6d2a30eac4137f71481 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment d5d613adc0530ce87972844a6b5f40f8989a2f02cc6bee1b31aa9d866be7aa31 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_ALPHA_ONLY"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
   fragment 0154006e1503357b5496f12d2ef5daf630943c68b475144981de18132e577b94 2174
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_COEFF_COUNT"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_beacon_beam.vsh rendertype_beacon_beam.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment 260523418d39fddf5e968162890dd0b560acb304efa7d6690f14780cd188a585 2230
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment f71cc45afcb531cdff08a5ad44410a46f1e1c3455a522b3b7b3382be86d27333 2225
 core rendertype_crumbling.vsh rendertype_crumbling.fsh []
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:19
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:21
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 61a06e3e6486f749d2cd9d737d711c18df083d081c7552241559e434cddd21c8 2214
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 571618e45d7ee3f9026c062b2a6d6fe08045a8f5ec04d457eb6eef09ad3187ce 2209
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:19
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT"]
@@ -632,33 +632,33 @@ core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT"]
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:21
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_ADDITIVE"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment be9fe092bebce1084296090e90f372983ddaa284383384b84446cddc806dda46 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 5417052ad9532ae9f99c08ac6c8d88961a30454def46cec66be995558cec2b95 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_ALPHA_ONLY"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
   fragment 0096ff51a7c06ccaec71b5f891312a708ea188d2adb612d9e8ac68ce75d203b0 2263
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_COEFF_COUNT"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_crumbling.vsh rendertype_crumbling.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 75600fdaad9f79e037cc58f29de2ac563d893937a61b8c2fa54440dfcfff4ea0 2286
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment f37a4629ed49acfc9050d17e495c48cba65776379a558203d5d8ca2497df8efc 2281
 core rendertype_end_portal.vsh rendertype_end_portal.fsh []
   refused at minecraft:shaders/core/core.fsh:60
 core rendertype_end_portal.vsh rendertype_end_portal.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
@@ -672,30 +672,30 @@ core rendertype_end_portal.vsh rendertype_end_portal.fsh ["MINECRAFT_MATRIX_GLSL
 core rendertype_end_portal.vsh rendertype_end_portal.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:15
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh []
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:18
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:20
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 3cd3fd86933ecc3de83f11be70f9a416a4c032b29de6f5056d0bbe4ee773a817 2198
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment dfaffa16784033bbaac04f523dde3a147189b963ee2cbdc88a0ce3b7abd9f24f 2193
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:18
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT"]
@@ -703,36 +703,36 @@ core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT"]
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:21
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_ADDITIVE"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment 578ae0df119cff0d83c53f4692a46436976ffafe8a4143126beb00cad5d7dd89 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 85e48973e5ba09f654d11a283b32d0a6b0fbbe30bd9b945ab921ec17a00c5237 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_ALPHA_ONLY"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
   fragment 249cb1d98eaf6c2d55f09566af5952cd94eb3f1b6208a9e6786de5099dcf3ce7 2247
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_COEFF_COUNT"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_entity_shadow.vsh rendertype_entity_shadow.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 648e427fa3f56ce9884ff0d53df0de7d377906faeac70b6b3b5e06bb1a02c697 2232
-  fragment c0d4c3158dab0775fa19bcd3c82920d47b7f7a1126214d8150201951503a3802 2270
+  vertex bfdfcfe8aae0ce171b0e58b901289244a38fc90393a1967d9d9287c12ce76ab8 2207
+  fragment 7b9503abab5ec94d97a5246c28e64daffeb1b8a85bcdfc629e163811d0efee0e 2265
 core rendertype_leash.vsh rendertype_leash.fsh []
-  vertex 39dd65b51390d6aa18b15a24118f3c3834d9fad601936a2b3f359150b3bc250c 2621
-  fragment 76b07a56be7cde1bf807d9df8033aeb2290c44bcb2f25354685a2cf825b31c11 1597
+  vertex 39549b7a3fa15bf704694f9c9f4c37a130177674d74b141573bda2ae092cc712 2601
+  fragment 07746c13660dbaba0884e81f7dff747e37c745bb7938ffbe1ae0804754f90d38 1592
 core rendertype_leash.vsh rendertype_leash.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:20
 core rendertype_leash.vsh rendertype_leash.fsh ["MINECRAFT_FOG_GLSL"]
@@ -742,30 +742,30 @@ core rendertype_leash.vsh rendertype_leash.fsh ["MINECRAFT_PROJECTION_GLSL"]
 core rendertype_leash.vsh rendertype_leash.fsh ["MINECRAFT_SAMPLE_LIGHTMAP_GLSL"]
   refused at minecraft:shaders/core/core.vsh:24
 core rendertype_lightning.vsh rendertype_lightning.fsh []
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:16
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:18
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment b9d87f2122dc6b8f435ed56b03edbdddb50d1ba7527f3452c60a3f03b1722059 1804
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 86bae6c133c7c546cb93902d2927f0587b1a81ed42f813904cefa9e94a1f86b3 1799
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:16
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT"]
@@ -773,36 +773,36 @@ core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT"]
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:18
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_ADDITIVE"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment 51b01467915702867f82248b7e7efd4cc133bec665091007688bef812b6146ca 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment c780a5e6246a0dc8b2f5ff66c5ab4fce7a95b08d105057d4723526930721c580 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_ALPHA_ONLY"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
   fragment 3ec683f81ff1e4a30f8fa94d4b597b5d8c6d3632ba6b7cb50bf69492ec5da367 1863
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core rendertype_lightning.vsh rendertype_lightning.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_COEFF_COUNT"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_COEFF_COUNT 4"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_COEFF_COUNT 8"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lightning.vsh rendertype_lightning.fsh ["OIT_COEFF_COUNT 16"]
-  vertex c1cecb5528a3a996d4841d4c1c4f16b65280ff30eb31943aba5e039763e98da7 2172
-  fragment f2a77449457b3af4c21bfd1802aeb22cd2b41e8d7f8abbf7629f64dd5e1722a0 1876
+  vertex 4bc47066f2a4cb07cd6e497b5ed0209f57726e3dd38af493352e0daccac490c0 2152
+  fragment 1ab465c25d74710b69fb3b624de57f41be17108ecd8cb5212ac5f44895f1cb9b 1871
 core rendertype_lines.vsh rendertype_lines.fsh []
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:27
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_FOG_GLSL"]
@@ -810,23 +810,23 @@ core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_FOG_GLSL"]
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_GLOBALS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:33
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment e846a65968d6bd1063974fb4349ae048d11bf087ba00d7dc572d0a16e7776d4d 1830
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 49f76fa61f66602fcd7b7d256b897ebf41fa7c6814daeccc2231a8f5872bab8d 1825
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:27
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT"]
@@ -834,50 +834,50 @@ core rendertype_lines.vsh rendertype_lines.fsh ["OIT"]
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:18
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_ADDITIVE"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment 22bed0a238e37192f14943335a6dd03d2df86db0dd37892f28ddbe9542c0648f 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 3d1e53ed385efadf39561b74708d60866fdee9a3622ad2bb76c5faa08dc5ee67 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_ALPHA_ONLY"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
   fragment f41f228526b889878a23e2ab0e255abced7787812eb3199d92362140d1db9aa6 1879
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core rendertype_lines.vsh rendertype_lines.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_COEFF_COUNT"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_COEFF_COUNT 4"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_COEFF_COUNT 8"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_lines.vsh rendertype_lines.fsh ["OIT_COEFF_COUNT 16"]
-  vertex ff1de8da71e5ace99877a264555d52b090a3098ded59e832ff49888922130b97 3094
-  fragment d5416ac9a817aada6109971aeb484c8d6d7639c1d255c5051ad608163173ca3c 1902
+  vertex ad936a353ce10c112cfeb738e5c15a96e8bfb54e827908422ba8be82083f9a18 3074
+  fragment 2dee597eb587824fdc2a0bc94641812acc6914e131369d30365d8472b5d296f1 1897
 core rendertype_outline.vsh rendertype_outline.fsh []
-  vertex 170668335481f81d1cdf69c63827e680a4f06d1d2a6b43c67150072ea01b3bd1 906
-  fragment e6b0fcf1a0a565c93228b8fcd46bb05342bf3144d847226198e91f6190bbe0fc 798
+  vertex 862fde37653c3c7784ae45a5a69e0778d6dd80b171b1a91b6d61acc785636311 891
+  fragment c54dc18e1a6927a8a72d1736149de6f471eaae0a414f48e3d03b3e88bff47459 793
 core rendertype_outline.vsh rendertype_outline.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:15
 core rendertype_outline.vsh rendertype_outline.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:15
 core rendertype_water_mask.vsh rendertype_water_mask.fsh []
-  vertex d3facbd56709029da76fd5436e2a23d81631ba1b89f77e2e7b61cbefd3f06cd6 790
-  fragment 1fcd6a490f9aa5483fc1c2c9a502346eb9546a387af5761d5fd2d512c66923b3 301
+  vertex 310d85a2b44d45f2cd8097a507c20c870ef616c0ddb8f85a1cfeb8d73bc8a1f9 785
+  fragment cbc30c136f4b8e9c018dd4af315af9b12542c585fabcb94e792bacb56efc6eaa 296
 core rendertype_water_mask.vsh rendertype_water_mask.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:10
 core rendertype_water_mask.vsh rendertype_water_mask.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:10
 core sky.vsh sky.fsh []
-  vertex 862e69889065004f8938aca3fe4289013bebb068e1b4be8929e2cb0db066c44a 2116
-  fragment a05ed659ee6fcea03dad26797e9ab47c566dccc0e8f2b30670de6377fd2008af 1669
+  vertex 3d539dae7c9548864a5e97ebc4fa14a681c6b46e8fbf9305cbeeff06b68fa658 2101
+  fragment e216c8c165ed5b36ec6e7fcbf4c52fb9d6a7d608e1e05911da97e054197368ec 1664
 core sky.vsh sky.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:14
 core sky.vsh sky.fsh ["MINECRAFT_FOG_GLSL"]
@@ -885,15 +885,15 @@ core sky.vsh sky.fsh ["MINECRAFT_FOG_GLSL"]
 core sky.vsh sky.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:14
 core stars.vsh stars.fsh []
-  vertex d3facbd56709029da76fd5436e2a23d81631ba1b89f77e2e7b61cbefd3f06cd6 790
-  fragment 1fcd6a490f9aa5483fc1c2c9a502346eb9546a387af5761d5fd2d512c66923b3 301
+  vertex 310d85a2b44d45f2cd8097a507c20c870ef616c0ddb8f85a1cfeb8d73bc8a1f9 785
+  fragment cbc30c136f4b8e9c018dd4af315af9b12542c585fabcb94e792bacb56efc6eaa 296
 core stars.vsh stars.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:10
 core stars.vsh stars.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:10
 core terrain.vsh terrain.fsh []
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["ALPHA_CUTOUT"]
   refused at minecraft:shaders/core/core.fsh:41
 core terrain.vsh terrain.fsh ["MINECRAFT_CHUNKSECTION_GLSL"]
@@ -903,23 +903,23 @@ core terrain.vsh terrain.fsh ["MINECRAFT_FOG_GLSL"]
 core terrain.vsh terrain.fsh ["MINECRAFT_GLOBALS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:33
 core terrain.vsh terrain.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 925ce86c828db0d8ad69c1520ac00f06ae120e227a1173b8b556057879bdc63d 4229
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment b630a108480d5160ed70b2190e968df13ad8199c2f9b3e25c0e3e9dc4fbc891e 4220
 core terrain.vsh terrain.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:34
 core terrain.vsh terrain.fsh ["MINECRAFT_SAMPLE_LIGHTMAP_GLSL"]
@@ -929,74 +929,74 @@ core terrain.vsh terrain.fsh ["MINECRAFT_TERRAINGLOBLAS_GLSL"]
 core terrain.vsh terrain.fsh ["MINECRAFT_TEXTURE_SAMPLING_GLSL"]
   refused at minecraft:shaders/core/core.fsh:36
 core terrain.vsh terrain.fsh ["MULTIDRAW_TERRAIN"]
-  vertex ee9b27b85b4856edf546c5a96e0083f5718193bfc6fe974ae29176c5b85132d3 2993
-  fragment 8f163518fdacaca235513bd36ceca97566fb0a4c106737518542264c9225d131 4232
+  vertex 7f07dcf2346ed9c0203ba313e44066157190b1b14bcb4a099f87db7edb90671f 2963
+  fragment 78640b8da99096bed3b754305551d0545fe72fa2325af341fd2d0c4aefa0cdd1 4223
 core terrain.vsh terrain.fsh ["OIT"]
   refused at minecraft:shaders/include/oit_common.glsl:14
 core terrain.vsh terrain.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:27
 core terrain.vsh terrain.fsh ["OIT_ADDITIVE"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 56851b7a01d2c409072c4f616ecc8c1ca7c01d5f41e7019f191ad90497c7bcd7 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment ff01d70a6cb49fb0851fc89f0d6c6794b85a3d28285e1b94f9a7ec4cdd7884e3 4292
 core terrain.vsh terrain.fsh ["OIT_ALPHA_ONLY"]
-  vertex 49fc643e3d546c9c1a9cb3d2e36ba1417dfd434df6d15c6f670a11cca618e99e 2634
-  fragment 873cb14db184931459791a4c09fbc368ea21de852eb46f3c7afe7a56a3758e86 4222
+  vertex ad32c893a42cfcabbeef0f67fc8894d1caebc71a81c5f37cd2ccc14545c4581b 2604
+  fragment 57980b36a27d1e0532f34b45b9f1d65de03a2e3e262887bdeda695319dcacfbe 4218
 core terrain.vsh terrain.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core terrain.vsh terrain.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core terrain.vsh terrain.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["OIT_COEFF_COUNT"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core terrain.vsh terrain.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 54fed8316a131abf24589bdfb373daf9d0a40674d4a32957f6c35a34a78b77f3 3062
-  fragment 3f4ff73cb1904e083af6fca6aab61a35ef873114ad90f0669f2e12046ac43341 4301
+  vertex ee9e479736ac7227335ad5c6fe6b45c2d775309dd7802b229fa2cc0c92cf524c 3032
+  fragment 98a5c2c24cb6252e80a4f234748626dde7dedaafa44d9f4a2e47eeb579871ae6 4292
 core text.vsh text.fsh []
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["IS_GRAYSCALE"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment be982874f6f6534fbce8831df58600f35b50ff1051f266857fbe13dea63730d4 2315
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment 8223a0dacef9123b6b1ed60c600a759fcf71ae97d07015200d7e8b210772f45d 2310
 core text.vsh text.fsh ["IS_GUI"]
-  vertex 956567e34a4608fa37b6056a02f685bf0efe37bacc907670686eddb6ad36e26f 910
-  fragment dc1508228f3ff241e394232711ef67076cddf8d258fa77ac534a3dc91d17761d 907
+  vertex f277b663e0d7b601d52afb8545a59676def2d8a1d9f543e7b7d1ef5b9f3efa1f 895
+  fragment d0823afec644534aaadf74220fb623002e8985184259e19a707918603db839e4 902
 core text.vsh text.fsh ["IS_SEE_THROUGH"]
-  vertex 956567e34a4608fa37b6056a02f685bf0efe37bacc907670686eddb6ad36e26f 910
-  fragment dc1508228f3ff241e394232711ef67076cddf8d258fa77ac534a3dc91d17761d 907
+  vertex f277b663e0d7b601d52afb8545a59676def2d8a1d9f543e7b7d1ef5b9f3efa1f 895
+  fragment d0823afec644534aaadf74220fb623002e8985184259e19a707918603db839e4 902
 core text.vsh text.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:29
 core text.vsh text.fsh ["MINECRAFT_FOG_GLSL"]
   refused at minecraft:shaders/core/core.vsh:32
 core text.vsh text.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 0903b034897a16f31dfa260d1e71053712da923bf43f710d00795e0a5488661c 2234
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment 2754333663aaa794d160f852c9849dac3bad04adf5659b3891a7ffe0a41041bb 2229
 core text.vsh text.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:29
 core text.vsh text.fsh ["MINECRAFT_SAMPLE_LIGHTMAP_GLSL"]
@@ -1006,56 +1006,56 @@ core text.vsh text.fsh ["OIT"]
 core text.vsh text.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:27
 core text.vsh text.fsh ["OIT_ADDITIVE"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment f74c548abf3f4ecff6087908ac8edd4b86317d7aff022a050962a586be88b1d2 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment 9fde12291934874d3cecc35f0faaac0d9ca3fc7bad7ad528c2c47981daed68f2 2301
 core text.vsh text.fsh ["OIT_ALPHA_ONLY"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
   fragment 62666f3606fdc4a0bf1c521a2b52919c5d08eec8f4160c2ca2c9694063336a12 2283
 core text.vsh text.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core text.vsh text.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core text.vsh text.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["OIT_COEFF_COUNT"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["OIT_COEFF_COUNT 4"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["OIT_COEFF_COUNT 8"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core text.vsh text.fsh ["OIT_COEFF_COUNT 16"]
-  vertex e66fdff949578097a8f8d70db3656c11fdf573028938d510ac45a200d478b06d 2660
-  fragment 61732f0648624c85c9b0bba37a1ec1257de524f1f3e7ea84f3328d6cb91ef292 2306
+  vertex 0d3aec3a91b86e82597f285d7879dbeadd2c0832829bda30ec1c81eaa81ee865 2635
+  fragment c76c64a40998591ea7d902ca73e6755ca4df9f88687b90e2a82652f51424018d 2301
 core world_border.vsh world_border.fsh []
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["MINECRAFT_DYNAMIC_TRANSFORMS_GLSL"]
   refused at minecraft:shaders/core/core.vsh:13
 core world_border.vsh world_border.fsh ["MINECRAFT_OIT_ADD_TRANSMITTANCE_GLSL"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["MINECRAFT_OIT_COMMON_GLSL"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["MINECRAFT_OIT_DEPTH_BOUNDS_GLSL"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["MINECRAFT_OIT_DEPTH_SAMPLE_GLSL"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["MINECRAFT_OIT_GLSL"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 45cd36730028dcbdea12ace24418094486e592df0ece23d59510777da53e6031 775
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment c053c3f54cba92b14c72cdf8e44ceabd13e9ff038b175c121990d4923bce5c2b 770
 core world_border.vsh world_border.fsh ["MINECRAFT_OIT_SAMPLE_GLSL"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["MINECRAFT_PROJECTION_GLSL"]
   refused at minecraft:shaders/core/core.vsh:14
 core world_border.vsh world_border.fsh ["OIT"]
@@ -1063,78 +1063,78 @@ core world_border.vsh world_border.fsh ["OIT"]
 core world_border.vsh world_border.fsh ["OIT_ACCUMULATE"]
   refused at minecraft:shaders/core/core.fsh:18
 core world_border.vsh world_border.fsh ["OIT_ADDITIVE"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 055d136b14ac818b5f1b0dcad94a6705afe0c0b90a3de6eb254783772c2ef4a8 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment cde47dc68de4c96043746d1578c546cd3849333aec77155d0bd65b7c6ea53b9b 846
 core world_border.vsh world_border.fsh ["OIT_ALPHA_ONLY"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
   fragment ae1e809bf83b6a818d92d8c897415cd747978b62f356ec6a1d08c3c1641a2f16 832
 core world_border.vsh world_border.fsh ["OIT_DEPTH_BOUNDS"]
   refused at minecraft:shaders/include/oit.glsl:25
 core world_border.vsh world_border.fsh ["OIT_TRANSMITTANCE"]
   refused at minecraft:shaders/include/oit.glsl:30
 core world_border.vsh world_border.fsh ["RENDERPEARL_DEPTH_IS_ZERO_TO_ONE"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["RENDERPEARL_EXPLICIT_DEPTH_INVARIANCE"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["OIT_COEFF_COUNT"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["OIT_COEFF_COUNT 4"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["OIT_COEFF_COUNT 8"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 core world_border.vsh world_border.fsh ["OIT_COEFF_COUNT 16"]
-  vertex 9480087d0e637fd2a10dfaab45dd3569a1c9f71f20dade71e2d83a77617a2f7f 932
-  fragment 11a9c1522b52ab3d7b1faee6fbad10a28d3215d9e54c05d64c7923053f464054 851
+  vertex 233e643f582afeb0bcd195b44e17d93857f0e315a2487f3b261511ef3133c3c5 922
+  fragment 4d5a202ee1b21aeeec7595186a2780105fa07303a471ab9f72ba2a9f4673397b 846
 post minecraft:core/screenquad minecraft:post/bits
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment 5987629d89c677271b0519e16a26b6897f91d4ea8a5108752cb43a28a5d1442a 1086
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment 73cf6bab5a202ad031a26b1d7cf412d8abe4285acc2e5a8367e7a33dc799c3ef 1081
 post minecraft:post/rotscale minecraft:post/bits
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment f56b7c9f4daf8ed8e09584ee31217366012392f85f24d8ee3fcc3a0cca8ea950 1086
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment e8daf4cfc906941b0bba6f61adc01657893e09b43469b8657b402ba7aecaef38 1081
 post minecraft:core/screenquad minecraft:post/blit
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment 846ad3b846fc97a4dec7bcdd3825ecf9eb546fc97dc1ab132ecc7e68831d2228 581
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment cc6add044024ccb5f7238f943d2bfafd7b8a85caae7aa06f2974531f618170c6 576
 post minecraft:post/rotscale minecraft:post/blit
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment 2c9fbb49dfe7fd693356827634d1447ec68edbd0f331fc94e662c558a428a077 585
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment ea6f32e62a381e1187e3b04f4743ab08967a267b7bcdcaab31a4b1aeb3333095 580
 post minecraft:core/screenquad minecraft:post/box_blur
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment bcdcc7061bdf33f7cd6a93515ddcd1e00d40fa2efcf91233c0c55bf84f89d860 1315
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment 6594dbbbbd16930f9874c484ec499ef51c24f7bb4a4266d2214f6fe7e0c2cc29 1310
 post minecraft:post/rotscale minecraft:post/box_blur
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment c630f07bcfdbe5a42e2de08cb7a557c8c17aef27f3c37d251193ae8c86d5ea62 1315
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment f250e4c69db7e6a3b2de8132269efe5ef19864d5932d18a4c173fc8b674b4ca2 1310
 post minecraft:core/screenquad minecraft:post/color_convolve
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment 3878a57b007e8936cf00690e6dda769430c3d0862b7d30cce57297fe5126f935 1048
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment e9be6e6544b31097e611c1181e68398343593363d2401a096fc399730b207844 1043
 post minecraft:post/rotscale minecraft:post/color_convolve
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment 70901358e5b8824fba91f9f09ecaeffdaf46d80ea82fd13410fa83e325f7bf47 1048
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment f85c36d11a4eada827246bafca5c6295103cbfdadb4009e5d27fa8e3c98fa052 1043
 post minecraft:core/screenquad minecraft:post/entity_outline_box_blur
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment f1a06e905e1e8bbec412cbc919a51f7ff142d98066ac8b4c7a44b49402cc1c57 1116
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment 68709b74612354422de75c7f082250156bae0ec805fa9aa838f110be702cdea8 1111
 post minecraft:post/rotscale minecraft:post/entity_outline_box_blur
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment 5426d61f7787384dc8ceffd8b527b1d4d8ea205b0d537c8c73d6a87e1d4a8654 1116
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment 6ad2fec5c5ddda9f1de6c444635c33d5ef7b9a43b87b4534c2eee3bf5857706f 1111
 post minecraft:core/screenquad minecraft:post/entity_sobel
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment 23b86809779f443fb84de5e07bc7f276362623e115a3f5f34c9011229d8edd9d 1307
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment 08c9343259d13037adb343065cf0907d1adbcd2ca8c6430f2e873aba368396eb 1302
 post minecraft:post/rotscale minecraft:post/entity_sobel
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment 3ae780994715e6a6280caea68793acd9695cef2613764d3e7872d7da22362219 1307
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment 1574033999fa844d7994629e3de45a4ec16c5a3473b7be8bd56e0c2854dd784a 1302
 post minecraft:core/screenquad minecraft:post/invert
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment c4b87540b099ca4c8045d40b96a4a8e271e289ad7fbee624a70aced569744050 870
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment e66c8b5541d9c6b50015121664d4a51e297f5ba7dd0e50a00d556645b2d6bec0 865
 post minecraft:post/rotscale minecraft:post/invert
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment 5a6eb3ea7b71ce2dd2fd98337318b8b6924bd04458620dc50c3cd246a1377ba5 870
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment 4dc23e479a2a77336492929dd6f3570f2648601ee71c94ae2ab0c981d89caefa 865
 post minecraft:core/screenquad minecraft:post/spiderclip
-  vertex 737b6618f0ea2096dfa2f22064b4222152d14338e1d616ae32debca34cee5052 469
-  fragment 24910fbaefe607794503f12ac0678be4b6dce572a0ce0f4e67e2c7a53377cf48 1627
+  vertex d28e3ce7d931cc5e1b2b7e418bf37bf2420c11d7646f1d29a96a7d36638880ae 459
+  fragment dee83a92dd4a916d4696b0af3b3d739f790a24f1bad11d3fcc42ef716008bfee 1622
 post minecraft:post/rotscale minecraft:post/spiderclip
-  vertex f4da36a08b7b8a1cd8eb43875e8da89f2aba0d939c34d084b3137435d3748093 944
-  fragment 1c8d81f8333485947f91e0734950aa8d28a6dae343557d10d136861921a14de2 1631
+  vertex c945e23b65b1618f04a0ef982c5aec201557bab9fb906d321880e767741e8228 929
+  fragment ff93ce0a05c35821e960298f621055717793233d4816951a1a03fdd2727169b3 1626

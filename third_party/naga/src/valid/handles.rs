@@ -777,13 +777,27 @@ impl super::Validator {
                 image,
                 coordinate,
                 array_index,
-                fun: _,
+                fun,
                 value,
+                result,
             } => {
                 validate_expr(image)?;
                 validate_expr(coordinate)?;
                 validate_expr_opt(array_index)?;
+                match fun {
+                    crate::AtomicFunction::Add
+                    | crate::AtomicFunction::Subtract
+                    | crate::AtomicFunction::And
+                    | crate::AtomicFunction::ExclusiveOr
+                    | crate::AtomicFunction::InclusiveOr
+                    | crate::AtomicFunction::Min
+                    | crate::AtomicFunction::Max => (),
+                    crate::AtomicFunction::Exchange { compare } => validate_expr_opt(compare)?,
+                };
                 validate_expr(value)?;
+                if let Some(result) = result {
+                    validate_expr(result)?;
+                }
                 Ok(())
             }
             crate::Statement::WorkGroupUniformLoad { pointer, result } => {
