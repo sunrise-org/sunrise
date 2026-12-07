@@ -98,10 +98,12 @@ fn scalar_shortcuts_and_bulk_arithmetic_keep_distinct_results() {
             .to_bits(),
         (-0.0_f32).to_bits()
     );
+    // Both paths now follow Java `Math.min`: `min(+0, -0)` is `-0`. This test
+    // pinned the previously non-vanilla bulk `+0`; corrected openly (PR1).
     minimum
         .sample_volume(&mut context, &mut buffer, volume)
         .unwrap();
-    assert_eq!(buffer[0].to_bits(), 0);
+    assert_eq!(buffer[0].to_bits(), (-0.0_f32).to_bits());
 }
 
 #[test]
