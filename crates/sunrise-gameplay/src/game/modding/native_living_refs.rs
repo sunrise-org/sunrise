@@ -92,6 +92,15 @@ pub(in crate::game::server_side) fn alive_at(health: f32) -> bool {
     health > 0.0
 }
 
+/// Maps a hand slot to its `Hand` for `player_destroy_item`, or `None` for non-hand slots.
+pub(in crate::game::server_side) fn slot_hand(slot: EquipmentSlot) -> Option<Hand> {
+    match slot {
+        EquipmentSlot::MainHand => Some(Hand::Main),
+        EquipmentSlot::OffHand => Some(Hand::Off),
+        _ => None,
+    }
+}
+
 pub(in crate::game::server_side) fn equipment_stack(stack: Option<ItemStack>) -> Option<ItemStack> {
     stack.filter(|s| s.count > 0 && &*s.item != "minecraft:air")
 }
@@ -984,6 +993,38 @@ impl ServerGame<'_> {
         broken
     }
 
+    /// Runs vanilla `onEquippedItemBroken` (and `player_destroy_item` for players) for a caller-broken stack without editing the slot.
+    pub fn living_broadcast_item_break(
+        &mut self,
+        living: LivingRef,
+        slot: EquipmentSlot,
+        stack: &ItemStack,
+    ) -> bool {
+        let Some(target) = self.native_living_target(living) else {
+            return false;
+        };
+        let world_slot = world_equipment_slot(slot);
+        match target {
+            Target::Player | Target::Guest(_) => self
+                .for_player(target, |game| {
+                    game.player_equipment_broke(world_slot, stack);
+                    game.player_item_destroyed(stack, slot_hand(slot));
+                })
+                .is_some(),
+            Target::Mob(_) | Target::Stand(_) | Target::Dragon(_) => {
+                let Some((entity_id, at)) = self.resolve_entity_broadcast_event(living.entity())
+                else {
+                    return false;
+                };
+                let event = sunrise_sim::mobs::item_break::equipment_break_event(world_slot);
+                self.deliver_entity_event(entity_id, event, at);
+                self.stop_non_player_location_based_effects(target, world_slot, stack);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn damage_player_equipment(
         &mut self,
         slot: EquipmentSlot,
@@ -1026,12 +1067,7 @@ impl ServerGame<'_> {
         if let Some(ref broken) = broken {
             self.award_stat("broken", &broken.item, 1);
             self.player_equipment_broke(world_equipment_slot(slot), broken);
-            let hand = match slot {
-                EquipmentSlot::MainHand => Some(Hand::Main),
-                EquipmentSlot::OffHand => Some(Hand::Off),
-                _ => None,
-            };
-            self.player_item_destroyed(&stack, hand);
+            self.player_item_destroyed(&stack, slot_hand(slot));
             if armor_index(slot).is_some() {
                 self.apply_equipment();
             }

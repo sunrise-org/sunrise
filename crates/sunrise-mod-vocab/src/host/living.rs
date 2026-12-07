@@ -566,6 +566,15 @@ pub trait LivingBackendMut {
         amount: i32,
     ) -> Option<ItemStack>;
     /// Side: server.
+    /// Runs `LivingEntity.onEquippedItemBroken` (or `ServerPlayer.onEquippedItemBroken` for players) for a caller-broken `stack` in `slot` without writing the slot: immediately broadcasts the break entity event before end-of-tick `SetEquipment` (call in the same tick as or before clearing/replacing the slot), tears down `stack`'s slot attribute modifiers and location-based enchantment effects, then for players awards `broken` once and fires `player_destroy_item` (all immediate and unjournaled in transactions; Sunrise's client plays cues for tracked mobs and players on `MainHand..=Feet`, not armor stands, the dragon, or a local player's `Body`/`Saddle`; returns `false` on stale, non-living, client, or unavailable hosts).
+    #[decline_unavailable]
+    fn living_broadcast_item_break(
+        &mut self,
+        living: LivingRef,
+        slot: EquipmentSlot,
+        stack: &ItemStack,
+    ) -> bool;
+    /// Side: server.
     /// Throws `stack`, which the mod holds, from the eyes (`LivingEntity.drop`,
     /// `ServerPlayer.drop`), never through a slot: along the view with a
     /// main-hand swing, or with `throw_randomly` scattered with none, as a
