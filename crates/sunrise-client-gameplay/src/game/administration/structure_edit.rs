@@ -417,7 +417,7 @@ impl crate::game::ClientGame<'_> {
         camera: [f64; 3],
         g: &mut Gizmos,
     ) {
-        let game_master = self.common.can_use_game_master_blocks() || self.common.spectator();
+        let game_master = self.can_use_game_master_blocks() || self.common.spectator();
         let facts = self.common.res.facts();
         let render_distance = self.effective_render_distance();
         let camera_at = glam::DVec3::from_array(camera);
@@ -487,6 +487,8 @@ impl crate::game::ClientGame<'_> {
 }
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;
 
 #[cfg(test)]
 mod tests {

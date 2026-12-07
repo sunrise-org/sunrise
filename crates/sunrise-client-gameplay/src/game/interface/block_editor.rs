@@ -225,7 +225,7 @@ impl crate::game::ClientGame<'_> {
     /// screen itself (`BlockEntity.usedBy`) while the server only answers the
     /// click. The block at `pos`, when the player may use it.
     pub(in crate::game::client_side) fn open_block_editor_if_editable(&mut self, pos: Pos) {
-        if !self.common.can_use_game_master_blocks() {
+        if !self.can_use_game_master_blocks() {
             return;
         }
         match self.common.world.block_entities.get(&pos) {
@@ -917,6 +917,8 @@ pub(in crate::game) fn cycle<T: Copy + PartialEq>(values: &[T], current: T, delt
 pub(in crate::game) fn on_off(on: bool) -> Text {
     Text::translate(if on { "options.on" } else { "options.off" }, &[])
 }
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;
 
 #[cfg(test)]
 mod tests {

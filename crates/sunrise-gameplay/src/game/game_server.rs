@@ -112,7 +112,7 @@ impl crate::game::ServerGame<'_> {
                 .items()
                 .can_destroy_block(self.common.held(), self.common.creative)
             || self.block_action_restricted(pos)
-            || (!self.common.can_use_game_master_blocks()
+            || (!self.can_use_game_master_blocks()
                 && is_game_master_block(&self.common.res.facts().get(state).name)))
     }
 
@@ -130,7 +130,7 @@ impl crate::game::ServerGame<'_> {
                 game.native_break_block(pos, state, &mut canceled, &mut exp_to_drop);
             }
             if canceled
-                || (!game.common.can_use_game_master_blocks()
+                || (!game.can_use_game_master_blocks()
                     && is_game_master_block(&game.common.res.facts().get(state).name))
                 || game.block_action_restricted(pos)
             {
@@ -191,7 +191,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Ok(false);
         }
-        if (!self.common.can_use_game_master_blocks()
+        if (!self.can_use_game_master_blocks()
             && is_game_master_block(&self.common.res.facts().get(state).name))
             || self.block_action_restricted(pos)
         {
@@ -2658,6 +2658,8 @@ use sunrise_gameplay_common::game::powder_snow::FilledResultGameExt as _;
 
 use sunrise_gameplay_common::game::end_common::EndGameExt as _;
 use sunrise_gameplay_common::game::tool_modification::ToolModificationGameExt1 as _;
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;
 
 #[cfg(test)]
 mod player_fire_tests {

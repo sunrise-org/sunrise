@@ -742,6 +742,7 @@ public final class VanillaDispenserOracle {
         player.stats = new ArrayList<>();
         var abilities = new net.minecraft.world.entity.player.Abilities();
         abilities.invulnerable = abilities.instabuild = abilities.mayfly = player.creative;
+        if (use.has("instabuild")) abilities.instabuild = use.get("instabuild").getAsBoolean();
         VanillaBlockUpdateOracle.set(net.minecraft.world.entity.player.Player.class, player, "abilities", abilities);
         var food = new net.minecraft.world.food.FoodData();
         food.setFoodLevel(use.get("food").getAsInt());

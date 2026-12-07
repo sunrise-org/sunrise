@@ -7,11 +7,6 @@ use sunrise_world::chunk::BlockState;
 pub type Pos = (i32, i32, i32);
 
 impl crate::game::CommonGame<'_> {
-    /// `Player.canUseGameMasterBlocks`: creative with game master commands.
-    pub fn can_use_game_master_blocks(&self) -> bool {
-        self.creative && self.ui.registries.permission >= 2
-    }
-
     pub fn command_block(&self, pos: Pos) -> Option<&CommandBlock> {
         match self.world.block_entities.get(&pos)? {
             BlockEntity::CommandBlock(c) => Some(c),
@@ -37,3 +32,13 @@ impl crate::game::CommonGame<'_> {
         Some(self.entities.carts.update(i, edit))
     }
 }
+
+pub trait CommandBlocksCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    /// `Player.canUseGameMasterBlocks`: `abilities.instabuild` and game-master permission.
+    fn can_use_game_master_blocks(&self) -> bool {
+        self.instabuild() && self.ui.registries.permission >= 2
+    }
+}
+impl<'__sg, G: crate::game::SideGame<'__sg>> CommandBlocksCommonGameExt1<'__sg> for G {}
+
+use crate::game::game_mode_common::GameModeCommonGameExt1 as _;

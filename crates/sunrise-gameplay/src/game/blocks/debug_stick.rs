@@ -61,8 +61,8 @@ impl ServerGame<'_> {
 
     /// `DebugStickItem.handleInteraction`: whether the interaction succeeded.
     fn debug_stick_interact(&mut self, pos: [i32; 3], cycle: bool) -> Result<bool> {
-        // `Player.canUseGameMasterBlocks`: creative with game-master commands.
-        if !self.common.can_use_game_master_blocks() {
+        // `Player.canUseGameMasterBlocks`: `abilities.instabuild` with game-master commands.
+        if !self.can_use_game_master_blocks() {
             return Ok(false);
         }
         let state_id = self.common.world.block(pos[0], pos[1], pos[2]);
@@ -159,6 +159,8 @@ impl ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;
 
 #[cfg(test)]
 mod tests {

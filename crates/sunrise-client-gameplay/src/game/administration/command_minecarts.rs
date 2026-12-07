@@ -33,7 +33,7 @@ impl crate::game::ClientGame<'_> {
             !self.is_logical_server(),
             "set_command_minecart called on Server role"
         );
-        if !self.common.can_use_game_master_blocks() {
+        if !self.can_use_game_master_blocks() {
             self.client_system_message(Text::translate("advMode.notAllowed", &[]));
             return;
         }
@@ -53,3 +53,5 @@ impl crate::game::ClientGame<'_> {
         }
     }
 }
+
+use sunrise_gameplay_common::game::command_blocks_common::CommandBlocksCommonGameExt1 as _;
