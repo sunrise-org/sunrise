@@ -586,7 +586,7 @@ fn apply_loaded(
         progress.attachments.read_saved_over(data.clone());
     }
     if level.player_extra.is_some() {
-        draw_loaded_enchantment_seed(guest, body, progress);
+        draw_loaded_enchantment_seed(body, progress);
     }
 }
 
@@ -595,12 +595,8 @@ fn apply_loaded(
 /// player with no saved data (no `player_extra`, as `load_owner` applies a new world's level)
 /// is never read and keeps 0. Without a body yet, the draw comes from
 /// the stream the first body will own, which `BodyCarry::loaded_random` hands to it.
-fn draw_loaded_enchantment_seed(
-    guest: &Guest,
-    body: &mut BodyParts<'_>,
-    progress: &mut ProgressParts<'_>,
-) {
-    use sunrise_core::random::{EntityRandom, RandomSource as _};
+fn draw_loaded_enchantment_seed(body: &mut BodyParts<'_>, progress: &mut ProgressParts<'_>) {
+    use sunrise_core::random::RandomSource as _;
     if progress.data.xp_seed != 0 {
         return;
     }
@@ -608,11 +604,11 @@ fn draw_loaded_enchantment_seed(
         progress.data.xp_seed = motion.random.next_int();
         return;
     }
-    let [x, y, z] = body.body.view().position();
-    let at = sunrise_core::geometry::Vec3::new(x, y, z);
-    let mut random = body.carry.loaded_random.take().unwrap_or_else(|| {
-        EntityRandom::own(crate::mobs::entity_random(guest.entity_id as u32, at))
-    });
+    let mut random = body
+        .carry
+        .loaded_random
+        .take()
+        .unwrap_or_else(sunrise_level::random_source::fresh_entity_random);
     progress.data.xp_seed = random.next_int();
     body.carry.loaded_random = Some(random);
 }
@@ -1539,6 +1535,17 @@ mod tests {
         g
     }
 
+    /// `loaded`, with the seeds the load itself allocated.
+    fn loaded_recorded(tag: Tag) -> (Held, Arc<sunrise_level::random_source::SeedReplay>) {
+        let mut g = guest();
+        let mut level = Level::default();
+        level.read_player(&tag);
+        level.player_extra = Some(tag);
+        let ((), tape) =
+            sunrise_level::random_source::record_seeds(|| g.apply_loaded_level(&level));
+        (g, tape)
+    }
+
     /// `EnchantmentHelper.getEnchantmentCost` for the three rows from `seed`, with no bookcases,
     /// worked out from vanilla's formula, not through the station code: what the table offers.
     fn vanilla_costs(seed: i32) -> [i32; 3] {
@@ -1563,8 +1570,6 @@ mod tests {
     #[test]
     fn a_loaded_player_draws_a_missing_enchanting_seed_from_its_own_random() {
         use sunrise_core::random::RandomSource as _;
-        let body_stream =
-            || crate::mobs::entity_random(2, sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5));
         let pos = || {
             Tag::List(vec![
                 Tag::Double(0.5f64.to_bits()),
@@ -1576,8 +1581,12 @@ mod tests {
             Tag::compound([("Pos", pos()), ("XpSeed", Tag::Int(0))]),
             Tag::compound([("Pos", pos()), ("XpLevel", Tag::Int(3))]),
         ] {
-            let mut g = loaded(saved);
-            let mut stream = body_stream();
+            let (mut g, tape) = loaded_recorded(saved);
+            let mut stream = sunrise_level::random_source::replay_seeds(
+                Arc::clone(&tape),
+                sunrise_level::random_source::fresh_entity_random,
+            );
+            assert!(tape.complete(), "the load took exactly one fresh seed");
             assert_eq!(
                 g.record.data.xp_seed,
                 stream.next_int(),

@@ -240,15 +240,11 @@ impl crate::game::ServerGame<'_> {
             .writes_singleplayer_player()
             && !owner_saved
         {
-            let level = &mut self.common.level;
-            super::world_session::in_root(self.server.session.0.root(), |world| {
-                level.write_keeping_player(world)
-            })?;
+            let root = self.server.session.0.root()?;
+            self.common.level.write_keeping_player_bound(root)?;
         } else {
-            let level = &mut self.common.level;
-            super::world_session::in_root(self.server.session.0.root(), |world| {
-                level.write_without_player(world)
-            })?;
+            let root = self.server.session.0.root()?;
+            self.common.level.write_without_player_bound(root)?;
         }
         if let Err(error) = self.save_world_state(lp) {
             log::warn!("autosave world state skipped: {error}");

@@ -4,7 +4,7 @@ use mod_api::EntityId;
 use sunrise_core::{
     java_hash_set::JavaHashSet,
     nbt::{JavaString, Tag},
-    random::{EntityRandom, LegacyRandom},
+    random::EntityRandom,
 };
 use sunrise_level::random_source::fresh_entity_random;
 
@@ -17,7 +17,8 @@ pub struct ColdBase {
     pub custom_name: Option<Box<CustomName>>,
     pub unknown_nbt: Vec<(String, Tag)>,
     pub retained: Vec<RetainedBranch<EntityId>>,
-    pub random: EntityRandom,
+    /// None on a player body, whose one random is `PlayerMotion.random`.
+    pub random: Option<EntityRandom>,
 }
 
 impl Default for ColdBase {
@@ -35,9 +36,9 @@ impl ColdBase {
         Self::with_random_and_tags(random, JavaHashSet::default())
     }
 
-    /// A player body's cold state: its one random is `PlayerMotion.random`, so this one is never drawn and takes no seed.
+    /// A player body's cold state: its one random is `PlayerMotion.random`, so it holds none and takes no seed.
     pub fn for_player() -> Self {
-        Self::with_random(EntityRandom::own(LegacyRandom::new(0)))
+        Self::build(None, JavaHashSet::default())
     }
 
     pub fn with_tags(tags: JavaHashSet<JavaString>) -> Self {
@@ -45,6 +46,10 @@ impl ColdBase {
     }
 
     pub fn with_random_and_tags(random: EntityRandom, tags: JavaHashSet<JavaString>) -> Self {
+        Self::build(Some(random), tags)
+    }
+
+    fn build(random: Option<EntityRandom>, tags: JavaHashSet<JavaString>) -> Self {
         Self {
             tags,
             custom_name: None,

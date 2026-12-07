@@ -1503,6 +1503,15 @@ impl crate::game::ServerGame<'_> {
                 && self.common.is_logical_server()
                 && mod_api::__private::listened(mod_api::HookId::ChunkTicketLevelUpdated),
         );
+        if let Some(h) = self.server.lan.as_mut() {
+            let level = lp.lv.hub_level();
+            for event in h.hub.take_section_events(level) {
+                lp.lv
+                    .chunk_ticking
+                    .tickets
+                    .record_player_section_change(event.occupant, event.to);
+            }
+        }
         lp.lv.chunk_ticking.tickets.update_occupied(&seats, sources);
         if notify {
             self.run_chunk_ticket_level_updates(lp);

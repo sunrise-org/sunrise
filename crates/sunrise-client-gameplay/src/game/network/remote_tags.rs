@@ -4,6 +4,7 @@ use crate::game::ClientGame;
 use std::sync::Arc;
 use sunrise_core::identifier::Identifier;
 use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
+use sunrise_gameplay_common::game::PreparedParts;
 use sunrise_items::items::{Items, TagRegistry};
 use sunrise_protocol::{
     item::Names,
@@ -107,6 +108,17 @@ fn bind_valid_generation(
     Ok(Arc::new(generation))
 }
 
+/// The mod-facing tables of one tag update, built before anything is published.
+enum StagedTables {
+    Unchanged,
+    ParticlesOnly,
+    Cleared,
+    Bound {
+        items: Box<Items>,
+        parts: PreparedParts,
+    },
+}
+
 /// The candidate for `update` over `current`, bound and validated before anything on `Remote` changes.
 pub(in crate::game) fn stage_tags(
     builtin: &Builtin,
@@ -125,27 +137,38 @@ pub(in crate::game) fn stage_tags(
 impl ClientGame<'_> {
     /// `ClientboundUpdateTagsPacket` in play.
     ///
-    /// Stages the candidate registries and tag generation, then rebinds synced enchantment and
-    /// datapack holder sets against them, before publishing anything; if the generation or either
-    /// rebind is refused, the previous `registries`, generation, enchantments, datapacks, and
-    /// tags remain untouched (no partial update).
+    /// Stages the candidate registries, tag generation and mod-facing tables (parts included), then
+    /// rebinds synced enchantment and datapack holder sets against them, before publishing anything;
+    /// if any step is refused, the previous `registries`, generation, enchantments, datapacks,
+    /// tags and parts remain untouched (no partial update).
     pub fn remote_update_tags(&mut self, lp: &mut crate::game::ClientTurn, tags: &UpdateTags) {
+        let (candidate, generation, tables) = {
+            let Some(r) = self.client.remote.as_ref() else {
+                return;
+            };
+            let staged = match stage_tags(&r.builtin, &r.registries, tags) {
+                Ok(staged) => staged,
+                Err(error) => {
+                    log::error!(
+                        "Sunrise: client UpdateTags generation refused; keeping previous tags and bound sets unchanged: {error}"
+                    );
+                    return;
+                }
+            };
+            let tables = match self.stage_remote_tag_tables(&r.builtin, &staged.registries) {
+                Ok(tables) => tables,
+                Err(error) => {
+                    log::warn!(
+                        "Sunrise: client UpdateTags tag parts refused; keeping previous tags and bound sets unchanged: {error}"
+                    );
+                    return;
+                }
+            };
+            (staged.registries, staged.generation, tables)
+        };
         let Some(r) = self.client.remote.as_mut() else {
             return;
         };
-        let staged = match stage_tags(&r.builtin, &r.registries, tags) {
-            Ok(staged) => staged,
-            Err(error) => {
-                log::error!(
-                    "Sunrise: client UpdateTags generation refused; keeping previous tags and bound sets unchanged: {error}"
-                );
-                return;
-            }
-        };
-        let StagedTags {
-            registries: candidate,
-            generation,
-        } = staged;
         let previous_registries = r.replace_synced_registries(candidate);
         let rebound_enchantments = if tags.registries.iter().any(|t| {
             matches!(
@@ -211,7 +234,7 @@ impl ClientGame<'_> {
         self.install_server_items();
         self.client_refresh_infiniburn(lp);
         self.refresh_creative_search_tags();
-        self.install_remote_tag_tables(lp);
+        self.publish_remote_tag_tables(lp, tables);
         self.refresh_tag_meshing(lp);
         if self.common.recipe_tables.server_stations.is_some()
             && tags
@@ -253,55 +276,65 @@ impl ClientGame<'_> {
         self.client.creative_screen.0.set_item_tags(tags.as_ref());
     }
 
-    /// Publishes the configured registries' tag generation, then installs the tables derived from it.
-    /// A generation that fails its damage row check leaves everything the connection already held untouched.
+    /// Stages the configured registries' tag generation and the tables derived from it, then publishes both.
+    /// A generation or parts refusal leaves everything the connection already held untouched.
     pub fn install_remote_tags(&mut self, lp: &mut crate::game::ClientTurn) {
-        if let Some(r) = self.client.remote.as_mut() {
-            match bind_valid_generation(&r.builtin, &r.registries) {
-                Ok(generation) => r.tag_generation = Some(generation),
-                Err(error) => {
-                    log::error!(
-                        "Sunrise: synced tag generation refused; keeping previous tags unchanged: {error}"
-                    );
-                    return;
-                }
+        let (generation, tables) = match self.stage_configured_tags() {
+            Ok(staged) => staged,
+            Err(error) => {
+                log::error!(
+                    "Sunrise: synced tags refused; keeping previous tags unchanged: {error}"
+                );
+                return;
             }
+        };
+        if let (Some(r), Some(generation)) = (self.client.remote.as_mut(), generation) {
+            r.tag_generation = Some(generation);
         }
-        self.install_remote_tag_tables(lp);
+        self.publish_remote_tag_tables(lp, tables);
     }
 
-    /// Make the server's tags what native mods read, then tell them. Snapshot client
-    /// enchant answers only after the tags, rebound parts and tag listeners are published.
-    fn install_remote_tag_tables(&mut self, lp: &mut crate::game::ClientTurn) {
-        if mod_api::__private::mods().is_empty() {
-            self.resolve_enchant_particles(lp);
-            return;
-        }
-        let Some(r) = self.client.remote.as_mut() else {
-            return;
+    fn stage_configured_tags(&self) -> Result<(Option<Arc<TagGeneration>>, StagedTables), String> {
+        let Some(r) = self.client.remote.as_ref() else {
+            let tables = if mod_api::__private::mods().is_empty() {
+                StagedTables::ParticlesOnly
+            } else {
+                StagedTables::Unchanged
+            };
+            return Ok((None, tables));
         };
-        let damage_types = r.registries.registries.get(DAMAGE_TYPE);
-        if r.registries.tags.is_empty() && damage_types.is_none() {
-            r.tags = None;
-            self.refresh_recipe_property_context();
-            return;
+        let generation = bind_valid_generation(&r.builtin, &r.registries)?;
+        let tables = self.stage_remote_tag_tables(&r.builtin, &r.registries)?;
+        Ok((Some(generation), tables))
+    }
+
+    /// Builds everything native mods read from `registries`' tags, parts included, without changing any state.
+    fn stage_remote_tag_tables(
+        &self,
+        builtin: &Builtin,
+        registries: &Dynamic,
+    ) -> Result<StagedTables, String> {
+        if mod_api::__private::mods().is_empty() {
+            return Ok(StagedTables::ParticlesOnly);
+        }
+        let damage_types = registries.registries.get(DAMAGE_TYPE);
+        if registries.tags.is_empty() && damage_types.is_none() {
+            return Ok(StagedTables::Cleared);
         }
         let names = SyncedNames {
-            builtin: &r.builtin,
-            dynamic: &r.registries,
+            builtin,
+            dynamic: registries,
         };
         let mut items = Items::empty();
         for (key, registry) in READ_REGISTRIES {
-            let Some(tags) = r.registries.tags.get(key) else {
+            let Some(tags) = registries.tags.get(key) else {
                 continue;
             };
             let members = |ids: &[i32]| ids.iter().filter_map(|&id| names.name(key, id)).collect();
             let tags = tags.iter().map(|(tag, ids)| (tag.clone(), members(ids)));
             items.set_tags(registry, tags.collect());
         }
-        // The damage type registry and its tags, for `Tags::damage_type_in_tag`. A registry
-        // sent with no tag group binds its types with no tags, as vanilla binds received
-        // elements whose tag payload was omitted.
+        // A registry sent with no tag group binds its types with no tags, as vanilla binds received elements.
         if let Some(types) = damage_types {
             let members = |ids: &[i32]| -> Vec<String> {
                 ids.iter()
@@ -310,7 +343,7 @@ impl ClientGame<'_> {
             };
             items.bind_damage_registry(
                 types.iter().map(|(name, _)| name.clone()).collect(),
-                r.registries
+                registries
                     .tags
                     .get(DAMAGE_TYPE)
                     .into_iter()
@@ -326,26 +359,47 @@ impl ClientGame<'_> {
         part_items.block_tags = items.block_tags.clone();
         part_items.rebuild_block_tag_flags(names);
         part_items.item_tags = items.item_tags.clone();
-        let parts = match self.prepare_parts(&part_items) {
-            Ok(parts) => parts,
-            Err(error) => {
-                log::warn!("Sunrise: client tag parts refused: {error}");
-                return;
+        let parts = self
+            .prepare_parts(&part_items)
+            .map_err(|error| error.to_string())?;
+        Ok(StagedTables::Bound {
+            items: Box::new(items),
+            parts,
+        })
+    }
+
+    /// Makes the staged tables what native mods read, then tells them; nothing here can refuse.
+    /// Snapshot client enchant answers only after the tags, rebound parts and tag listeners are published.
+    fn publish_remote_tag_tables(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        tables: StagedTables,
+    ) {
+        match tables {
+            StagedTables::Unchanged => {}
+            StagedTables::ParticlesOnly => self.resolve_enchant_particles(lp),
+            StagedTables::Cleared => {
+                if let Some(r) = self.client.remote.as_mut() {
+                    r.tags = None;
+                }
+                self.refresh_recipe_property_context();
             }
-        };
-        if let Some(r) = self.client.remote.as_mut() {
-            r.tags = Some(items);
+            StagedTables::Bound { items, parts } => {
+                if let Some(r) = self.client.remote.as_mut() {
+                    r.tags = Some(*items);
+                }
+                self.bind_parts(lp, parts);
+                self.refresh_recipe_property_context();
+                self.announce_data_bound(
+                    lp,
+                    mod_api::TagsUpdateCause::ClientPacketReceived {
+                        integrated_server: self.client.integrated.is_some(),
+                    },
+                );
+                self.resolve_primary_items(lp);
+                self.resolve_enchant_particles(lp);
+            }
         }
-        self.bind_parts(lp, parts);
-        self.refresh_recipe_property_context();
-        self.announce_data_bound(
-            lp,
-            mod_api::TagsUpdateCause::ClientPacketReceived {
-                integrated_server: self.client.integrated.is_some(),
-            },
-        );
-        self.resolve_primary_items(lp);
-        self.resolve_enchant_particles(lp);
     }
 
     /// Recompile tag-based face rules and connected-texture neighbour entries against the synced
@@ -434,6 +488,7 @@ use sunrise_gameplay_common::game::native_data_bound::NativeDataBoundGameExt1 as
 mod update_tags_rebind_tests {
     use super::*;
     use crate::game::native_entity_refs::tests::{run_fresh_cases, with_client_game};
+    use mod_api::{BlockPart, Hooks, ModEntry, Mods, Registrar, RegistrationContext};
     use sunrise_protocol::{
         connection::Pipe,
         packets::configuration::{RegistryTags, TagEntry, UpdateTags},
@@ -578,6 +633,98 @@ mod update_tags_rebind_tests {
                     (None, None) => true,
                     _ => false,
                 });
+            });
+        });
+    }
+
+    struct Guard;
+    #[mod_api::sunrise_part]
+    impl BlockPart for Guard {}
+
+    /// A mod whose block part names `self.0`: a block the game lacks makes parts preparation refuse.
+    struct Reserve(&'static str);
+    #[mod_api::__subscriptions]
+    impl Hooks for Reserve {
+        fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+            let block = r.block_key(self.0);
+            r.block_part(block, Guard);
+        }
+    }
+
+    fn reserve(block: &'static str) -> Mods {
+        vec![ModEntry::new("reserve", Box::new(Reserve(block)))].into()
+    }
+
+    fn update_with(
+        game: &mut ClientGame<'_>,
+        lp: &mut crate::game::ClientTurn,
+        block: &'static str,
+        tags: &UpdateTags,
+    ) {
+        let mods = reserve(block);
+        mod_platform::testing::with_mods(mods.clone(), || {
+            mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
+            game.remote_update_tags(lp, tags);
+        });
+    }
+
+    /// A mod part naming a block the game lacks refuses at parts preparation, after every earlier
+    /// step passed: the prior generation, registries, gameplay tags and mod-facing tags all stay.
+    #[test]
+    #[ignore = "daily"]
+    fn update_tags_refused_by_late_parts_keeps_the_whole_prior_published_state() {
+        if run_fresh_cases(
+            "game::client_side::remote_tags::update_tags_rebind_tests::update_tags_refused_by_late_parts_keeps_the_whole_prior_published_state",
+            "SUNRISE_UPDATE_TAGS_PARTS_CHILD",
+            &["game"],
+        ) {
+            return;
+        }
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (client, _server) = Pipe::pair();
+                game.connect_local(lp, client, "UpdateTagsParts").unwrap();
+                let remote = game.client.remote.as_ref().unwrap();
+                let sword = remote
+                    .builtin
+                    .get("minecraft:item")
+                    .unwrap()
+                    .names
+                    .iter()
+                    .position(|name| name == "minecraft:diamond_sword")
+                    .unwrap() as i32;
+
+                update_with(
+                    game,
+                    lp,
+                    "minecraft:stone",
+                    &item_tags("minecraft:swords", sword),
+                );
+                let remote = game.client.remote.as_ref().unwrap();
+                let tags = remote
+                    .tags
+                    .as_ref()
+                    .expect("the first update bound the tables");
+                let item_tags_before = tags.item_tags.clone();
+                let generation = remote.tag_generation().cloned().unwrap();
+                let registries = Arc::clone(&remote.registries);
+                let gameplay = game.common.server_items.clone().unwrap();
+
+                update_with(
+                    game,
+                    lp,
+                    "test:missing_block",
+                    &item_tags("minecraft:axes", sword),
+                );
+                let remote = game.client.remote.as_ref().unwrap();
+                assert!(Arc::ptr_eq(remote.tag_generation().unwrap(), &generation));
+                assert!(Arc::ptr_eq(&remote.registries, &registries));
+                assert!(!remote.registries.tags["minecraft:item"].contains_key("minecraft:axes"));
+                assert_eq!(remote.tags.as_ref().unwrap().item_tags, item_tags_before);
+                assert!(Arc::ptr_eq(
+                    game.common.server_items.as_ref().unwrap(),
+                    &gameplay
+                ));
             });
         });
     }

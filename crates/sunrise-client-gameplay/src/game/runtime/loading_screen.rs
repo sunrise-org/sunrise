@@ -427,7 +427,9 @@ impl Loading {
             Audio::with_device(&loaded.pack.source, &self.settings.sound_device)
         };
         // `load_resources` skips the language on this path: publish the menu's pick again with the mods' layers.
-        self.menu.publish_language_from(&loaded.pack.source);
+        if let Some(code) = self.menu.publish_language_from(&loaded.pack.source) {
+            self.settings.language = code.to_string();
+        }
         let pack_error = loaded.pack_error.or_else(|| self.pack_error.take());
         // The game borrows its shared resources for the process's lifetime,
         // like the single copy an integrated server would share.

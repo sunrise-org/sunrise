@@ -2,12 +2,13 @@
 #[cfg(test)]
 mod tests {
     use crate::lan::player_record::{BodyGuard, PlayerBody};
-    use crate::lan::{BodyCell, BodyRef, BodyState, HealthApply, PlayerKey};
+    use crate::lan::{
+        BodyCell, BodyRef, BodyState, HealthApply, PlayerBodies as _, PlayerEntity, TestSlab,
+    };
     use crate::motion::PlayerMotion;
     use crate::store::tags::{
         BodyUndoTags, LiveTagsMut, MAX_ENTITY_TAGS, TagAuthority, TagSet, TagUndoSlot,
     };
-    use std::num::NonZeroU32;
     use sunrise_core::{geometry::Vec3, nbt::JavaString};
 
     fn js(text: &str) -> JavaString {
@@ -232,14 +233,46 @@ mod tests {
                 live.cold().tags().contains(&js("c")) && !live.cold().tags().contains(&js("a"))
             );
         }
+        let taken = state.take_live().expect("a settled body");
+        assert!(state.entity().is_none());
+        state.restore_taken(taken);
+        assert!(
+            state
+                .entity()
+                .is_some_and(|live| live.cold().tags().contains(&js("c")))
+        );
+        let wiped = Box::new(PlayerEntity::new(PlayerMotion::new(&v.motion, Vec3::ZERO)));
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            state.restore_taken(wiped);
+        }));
+        assert!(refused.is_err(), "a live body is never replaced whole");
+        assert!(
+            state
+                .entity()
+                .is_some_and(|live| live.cold().tags().contains(&js("c")))
+        );
+        let mut slab = TestSlab::new();
+        let (key, other) = (slab.alloc(), slab.alloc());
+        slab.record_mut(key).expect("a fresh key is live").body = state;
         let player = PlayerBody {
-            key: PlayerKey::from_parts(0, NonZeroU32::MIN),
+            key,
             guard: BodyGuard::FIRST,
         };
-        assert_eq!(state.bind(player).map(|bound| bound.player()), Some(player));
-        state.clear();
-        assert!(state.bind(player).is_none());
-        let left = BodyRef::new(&state).tags();
+        let foreign = PlayerBody {
+            key: other,
+            ..player
+        };
+        assert_eq!(
+            slab.bind_player_body(player).map(|bound| bound.player()),
+            Some(player)
+        );
+        assert!(
+            slab.bind_player_body(foreign).is_none(),
+            "a record with no settled body never lends the live one of another"
+        );
+        slab.record_mut(key).expect("live").body.clear();
+        assert!(slab.bind_player_body(player).is_none());
+        let left = BodyRef::new(&slab.record(key).expect("live").body).tags();
         assert!(left.contains("b") && left.contains("c") && !left.contains("a"));
     }
 }

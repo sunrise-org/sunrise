@@ -1498,6 +1498,7 @@ mod hub_tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
+        hub.hub.begin_ingress();
         hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         let g = &hub.guests[0];
         assert_eq!(hub.position(0), before, "a held player does not move");
@@ -2039,6 +2040,7 @@ mod hub_tests {
         let border = crate::worldborder::WorldBorder::default();
         let mut next = 100;
         let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
+        hub.hub.begin_ingress();
         hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         assert_eq!(hub.position(i), before, "a frozen player does not move");
         assert_eq!(
@@ -2112,6 +2114,9 @@ mod hub_tests {
         let mut next = 100;
         let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         for _ in 0..200 {
+            if !hub.hub.packets_paused() {
+                hub.hub.begin_ingress();
+            }
             hub.hub.drain_packets(&mut ctx, &mut hub.slab);
         }
         assert_eq!(hub.guests[i].above_ground_ticks, 0);

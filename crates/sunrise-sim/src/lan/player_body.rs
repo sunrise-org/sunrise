@@ -317,17 +317,11 @@ impl BodyState {
         }
     }
 
-    pub fn entity_mut(&mut self) -> Option<&mut PlayerEntity> {
+    fn entity_mut(&mut self) -> Option<&mut PlayerEntity> {
         match self {
             Self::Live(entity) => Some(&mut **entity),
             _ => None,
         }
-    }
-
-    /// The settled body bound to the exact `(key, guard)` its record owner names, for `ServerEdit::record_player`; none unless live.
-    pub fn bind(&mut self, player: PlayerBody) -> Option<BoundPlayerBody<'_>> {
-        self.entity_mut()
-            .map(|entity| BoundPlayerBody::mint(player, entity))
     }
 
     pub fn staging_entity(&self) -> Option<&PlayerEntity> {
@@ -337,7 +331,7 @@ impl BodyState {
         }
     }
 
-    pub fn staging_entity_mut(&mut self) -> Option<&mut PlayerEntity> {
+    fn staging_entity_mut(&mut self) -> Option<&mut PlayerEntity> {
         match self {
             Self::Staging { body, .. } => Some(&mut **body),
             _ => None,
@@ -357,7 +351,12 @@ impl BodyState {
         *self = Self::live_boxed(motion);
     }
 
-    pub fn set_entity(&mut self, entity: Box<PlayerEntity>) {
+    /// Puts back a body `take_live` removed; panics unless the state is `Bodyless`, so a live body's tags are never wiped.
+    pub fn restore_taken(&mut self, entity: Box<PlayerEntity>) {
+        assert!(
+            matches!(self, Self::Bodyless(_)),
+            "a guest record gets one body at a time"
+        );
         *self = Self::Live(entity);
     }
 
@@ -460,10 +459,6 @@ impl<'a> BodyCell<'a> {
         self.state
     }
 
-    pub fn state_mut(&mut self) -> &mut BodyState {
-        self.state
-    }
-
     /// The settled body only: a staging body's defaults are not its values.
     pub fn motion(&self) -> Option<&PlayerMotion> {
         self.state.entity().map(|entity| &entity.motion)
@@ -481,9 +476,12 @@ impl<'a> BodyCell<'a> {
         }
     }
 
-    /// See `BodyState::bind`: the record's one settled body with its exact identity.
-    pub fn bind(&mut self, player: PlayerBody) -> Option<BoundPlayerBody<'_>> {
-        self.state.bind(player)
+    /// Mints the record's settled body for `player`; only `PlayerBodies::bind_player_body` calls it, with the cell of `player.key`'s own record.
+    fn into_bound(self, player: PlayerBody) -> Option<BoundPlayerBody<'a>> {
+        match self.state {
+            BodyState::Live(entity) => Some(BoundPlayerBody::mint(player, &mut **entity)),
+            _ => None,
+        }
     }
 
     /// The loader's body, settled or staged, never a body-less record's held values.
@@ -914,6 +912,11 @@ pub trait PlayerBodies: PlayerRecords {
     fn body_view(&self, key: PlayerKey) -> Option<BodyPartsRef<'_>>;
     /// Items and body of one record at once (disjoint borrows).
     fn both(&mut self, key: PlayerKey) -> Option<(PlayerParts<'_>, BodyParts<'_>)>;
+
+    /// The one mint of `BoundPlayerBody`: `player.key` picks the record and its own settled body is the one borrowed, so no caller pairs one record's identity with another's body.
+    fn bind_player_body(&mut self, player: PlayerBody) -> Option<BoundPlayerBody<'_>> {
+        self.body_parts(player.key)?.body.into_bound(player)
+    }
 }
 
 /// A guest row, its record's items, body, progression and mode: the read shape for reach, projection, hits and mod reads.

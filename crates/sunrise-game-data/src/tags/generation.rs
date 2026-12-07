@@ -315,6 +315,25 @@ mod tests {
     }
 
     #[test]
+    fn ids_answer_back_from_the_rows_the_same_binding_gave() {
+        let order = ["minecraft:pillager", "minecraft:zombie", "test:illusioner"];
+        let generation = TagGeneration::bind(&Order(order.to_vec()), &sources(&order));
+        let rows = generation.rows();
+        for (row, name) in order.iter().enumerate() {
+            let row = row as u32;
+            assert_eq!(rows.row(RowRegistry::ENTITY_TYPE, name), Some(row));
+            assert_eq!(
+                rows.id_of(RowRegistry::ENTITY_TYPE, row)
+                    .map(Identifier::as_str),
+                Some(*name)
+            );
+        }
+        assert!(rows.id_of(RowRegistry::ENTITY_TYPE, 3).is_none());
+        assert!(rows.id_of(RowRegistry::DAMAGE_TYPE, 0).is_some());
+        assert!(rows.id_of(RowRegistry::ITEM, 0).is_none());
+    }
+
+    #[test]
     fn damage_tags_answer_by_registry_row() {
         let generation = TagGeneration::bind(
             &Order(vec!["minecraft:freeze", "minecraft:generic"]),

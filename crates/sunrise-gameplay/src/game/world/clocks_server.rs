@@ -11,7 +11,7 @@ const WORLD_CLOCKS_DAT: &str = "data/minecraft/world_clocks.dat";
 
 impl crate::game::ServerGame<'_> {
     /// The clock snapshot a hub publication reads: its key under `hub` at wire generation `wire`, and the live clock values.
-    fn clock_seed<'a>(
+    pub(in crate::game) fn clock_seed<'a>(
         hub: sunrise_sim::lan::hub::levels::HubIdentity,
         wire: u64,
         common: &'a sunrise_gameplay_common::game::CommonGame<'_>,

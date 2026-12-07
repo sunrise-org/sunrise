@@ -43,19 +43,37 @@ impl RowBits {
 pub struct RowMap {
     // LOOKUP
     by_id: FxHashMap<Box<str>, u32>,
+    by_row: Box<[Option<Identifier>]>,
 }
 
 impl RowMap {
     pub(super) fn bind(ids: &[Identifier], row_of: impl Fn(&Identifier) -> Option<u32>) -> Self {
-        let by_id = ids
-            .iter()
-            .filter_map(|id| Some((id.as_str().into(), row_of(id)?)))
-            .collect();
-        Self { by_id }
+        let mut by_id = FxHashMap::default();
+        let mut by_row: Vec<Option<Identifier>> = Vec::new();
+        for id in ids {
+            let Some(row) = row_of(id) else {
+                continue;
+            };
+            by_id.insert(id.as_str().into(), row);
+            let slot = row as usize;
+            if by_row.len() <= slot {
+                by_row.resize(slot + 1, None);
+            }
+            by_row[slot] = Some(id.clone());
+        }
+        Self {
+            by_id,
+            by_row: by_row.into(),
+        }
     }
 
     pub fn row(&self, id: &str) -> Option<u32> {
         self.by_id.get(id).copied()
+    }
+
+    /// The id bound at `row` by the same `bind` as [`Self::row`].
+    pub fn id(&self, row: u32) -> Option<&Identifier> {
+        self.by_row.get(row as usize)?.as_ref()
     }
 
     pub fn len(&self) -> usize {
@@ -89,6 +107,10 @@ impl RegistryRowMaps {
 
     pub fn row(&self, registry: RowRegistry, id: &str) -> Option<u32> {
         self.map(registry)?.row(id)
+    }
+
+    pub fn id_of(&self, registry: RowRegistry, row: u32) -> Option<&Identifier> {
+        self.map(registry)?.id(row)
     }
 
     pub fn entity_row(&self, key: EntityTypeKey) -> Option<EntityTypeRow> {

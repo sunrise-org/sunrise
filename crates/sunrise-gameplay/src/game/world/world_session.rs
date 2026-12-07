@@ -406,14 +406,6 @@ pub(in crate::game) fn dimension_rel(id: &str, tail: &str) -> sunrise_sim::save:
     rel(&format!("{}/{tail}", dir.to_string_lossy()))
 }
 
-/// Runs a sim helper that takes a directory on the open world under one admission; a closed session or world is an error.
-pub(in crate::game) fn in_root<T>(
-    root: std::result::Result<&RootHandle, SessionClosed>,
-    f: impl FnOnce(&std::path::Path) -> sunrise_game_data::Result<T>,
-) -> sunrise_game_data::Result<T> {
-    root?.with_dir(f)?
-}
-
 impl crate::game::ServerGame<'_> {
     /// Runs `f` on the open world's directory under one admission; `None` when no world is open.
     pub(in crate::game) fn with_world_dir<T>(

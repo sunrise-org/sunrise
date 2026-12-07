@@ -2744,32 +2744,42 @@ impl crate::game::ServerGame<'_> {
             }
         });
     }
-    /// `trigger_player` for the exact record `key` names: the installed actor in place, a parked guest in its own turn, and no one when it cannot take one (suspended or gone); `None` is the actor.
+    /// `trigger_player` for the exact body `lock` captured: the installed actor in place, a parked guest in its own turn, a suspended one by a deferred award keyed to that same body, and no one once the record's body or level is another; `None` is the actor.
     pub(in crate::game) fn trigger_player_of(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        key: Option<PlayerKey>,
+        lock: Option<crate::game::server_side::respawn_scope::ActorLock>,
         name: &'static str,
     ) {
-        let Some(key) = key else {
+        let Some(lock) = lock else {
             return self.trigger_player(lp, name);
         };
-        if self.server.players.actor().unwrap_or(PlayerKey::CONSOLE) == key {
-            return self.trigger_player(lp, name);
+        let key = lock.key;
+        if self.record_body(key) != Some(lock.body) {
+            return;
         }
-        if self.server.players.is_suspended(key) {
-            if let Some(body) = self.record_body(key)
-                && let Some(record) = self.server.players.get_mut(key)
-            {
+        let actor = self.server.players.actor().unwrap_or(PlayerKey::CONSOLE);
+        if actor != key && self.server.players.is_suspended(key) {
+            if let Some(record) = self.server.players.get_mut(key) {
                 record.server.deferred.push(
                     sunrise_gameplay_common::game::transactions::After::TriggerPlayer {
                         player: key,
-                        body,
+                        body: lock.body,
                         trigger: name,
                     },
                 );
             }
             return;
+        }
+        let here = sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
+        let in_place = self
+            .resolve_lock_target(lp, lock)
+            .is_ok_and(|target| target.live.is_some_and(|body| body.level == here));
+        if !in_place {
+            return;
+        }
+        if actor == key {
+            return self.trigger_player(lp, name);
         }
         let Some(conn) = self.server.players.identity(key).map(|id| id.conn) else {
             return;

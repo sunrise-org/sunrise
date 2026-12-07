@@ -590,12 +590,8 @@ impl crate::game::ClientGame<'_> {
                     self.leave_options(lp);
                 }
                 Event::Language(code) => {
-                    if self.load_language(&code) {
-                        self.client.settings.language = code;
-                        self.client.chat_ui.options.layout_changed();
-                        self.client
-                            .settings
-                            .save(&sunrise_gameplay_common::game::options_path());
+                    if let Some(live) = self.load_language(&code) {
+                        self.commit_language(&live);
                     }
                 }
                 Event::Packs(_) => {
@@ -719,16 +715,26 @@ impl crate::game::ClientGame<'_> {
         Ok(())
     }
     /// LanguageManager.setSelected + reload: translations, then re-wrap chat; a refused stack changes nothing.
-    pub(in crate::game::client_side) fn load_language(&mut self, code: &str) -> bool {
-        if !self.select_language(code) {
-            return false;
-        }
+    pub(in crate::game::client_side) fn load_language(
+        &mut self,
+        code: &str,
+    ) -> Option<crate::game::packs::LangCode> {
+        let live = self.select_language(code)?;
         self.client.chat_ui.chat.rescale(&self.client.gui.atlas);
         self.client.creative_screen.0.forget_items();
         // Text meshes keep the old language's translations and direction: they go stale, as on
         // the resource reload vanilla's language switch is.
         self.client.text_meshes.get_mut().clear();
-        true
+        Some(live)
+    }
+
+    /// Makes `Settings.language`, the options layout and the saved options follow the live language.
+    pub(in crate::game) fn commit_language(&mut self, live: &crate::game::packs::LangCode) {
+        self.client.settings.language = live.to_string();
+        self.client.chat_ui.options.layout_changed();
+        self.client
+            .settings
+            .save(&sunrise_gameplay_common::game::options_path());
     }
     /// Window.updateFullscreenIfChanged: only a changed option asks the
     /// window to change, so applying settings never undoes a fullscreen

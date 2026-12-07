@@ -418,6 +418,7 @@ pub struct Hub {
     pub departing: Option<u32>,
     /// A native mod listens to `player_move`: a changed report waits for the game ([`pending_move`]).
     pub moves_listened: bool,
+    section_events: Vec<pending_move::GuestSection>,
     /// This hub's game owns the movement effects that need an acting player and a live level.
     pub dispatch_move_effects: bool,
     /// `[transfer]` on (a dedicated server's `--transfers`): the players a proxy
@@ -526,6 +527,8 @@ pub struct Hub {
     level_ids: crate::fast_hash::FxHashMap<&'static str, HubLevelId>,
     /// The published clock rows every time packet reads (I-CLK.4).
     pub(in crate::lan) clocks: clock_sync::ClockWireSnapshot,
+    /// Complete clock snapshots of staged rows whose layout changed, installed by `commit_row`.
+    staged_clocks: Vec<(HubLevelId, Box<clock_sync::ClockWireSnapshot>)>,
     sync_generation: u64,
     item_ids: std::collections::HashMap<Arc<str>, i32>,
     entity_types: std::collections::HashMap<String, i32>,
@@ -1110,6 +1113,7 @@ impl Hub {
             levels: levels::HubRows::new(),
             level_ids: Default::default(),
             clocks: Default::default(),
+            staged_clocks: Vec::new(),
             sync_generation: 0,
             item_ids: Default::default(),
             entity_types: Default::default(),
@@ -1125,6 +1129,7 @@ impl Hub {
             pending_kicks: Vec::new(),
             departing: None,
             moves_listened: false,
+            section_events: Vec::new(),
             dispatch_move_effects: false,
             transfers: None,
             native_tracking: Vec::new(),
@@ -4294,6 +4299,18 @@ pub(super) mod tests {
             .expect("overworld registered")
     }
 
+    /// One tick's packet pass: a fresh pass freezes the connections first, a paused one resumes as it is.
+    pub(super) fn drain_ingress(
+        hub: &mut Hub,
+        ctx: &mut TickCtx,
+        players: &mut impl PlayerProgress,
+    ) -> Vec<HostEvent> {
+        if !hub.packets_paused() {
+            hub.begin_ingress();
+        }
+        hub.drain_packets(ctx, players)
+    }
+
     /// The body values of the record behind guest `i`.
     pub(super) fn view_of<'a>(
         hub: &Hub,
@@ -5567,7 +5584,7 @@ pub(super) mod tests {
             streaming: None,
             ticking: None,
         };
-        let _ = hub.drain_packets(&mut ctx, slab);
+        let _ = drain_ingress(hub, &mut ctx, slab);
     }
 
     /// One tick of the hub that handles a single position move from the guest.
@@ -6863,7 +6880,7 @@ pub(super) mod tests {
             streaming: None,
             ticking: None,
         };
-        let events = hub.drain_packets(&mut ctx, &mut slab);
+        let events = drain_ingress(&mut hub, &mut ctx, &mut slab);
         let handled: Vec<&S> = events
             .iter()
             .filter_map(|e| match e {
@@ -6953,8 +6970,7 @@ pub(super) mod tests {
             streaming: None,
             ticking: None,
         };
-        let handled = hub
-            .drain_packets(&mut ctx, &mut slab)
+        let handled = drain_ingress(&mut hub, &mut ctx, &mut slab)
             .into_iter()
             .filter_map(|e| match e {
                 HostEvent::Packet(_, p) => Some(*p),

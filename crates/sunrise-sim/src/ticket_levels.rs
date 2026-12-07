@@ -1237,6 +1237,13 @@ pub enum Occupant {
 /// One player's membership: who, and the chunk of their ticket section.
 pub type Seat = (Occupant, (i32, i32));
 
+/// One accepted change of a player's ticket section: `to` is the chunk they now stand in, `None` when they left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerSectionEvent {
+    pub occupant: Occupant,
+    pub to: Option<(i32, i32)>,
+}
+
 /// The seats of players a caller lists with no identities, equal chunks told apart by their order.
 fn anonymous_seats(players: &[(i32, i32)]) -> Vec<Seat> {
     // LOOKUP
@@ -1338,6 +1345,8 @@ pub struct ChunkTickets {
     /// Whether the simulating tickets are live (`update(Some(..))`); `None` ticks everywhere and holds none.
     sim_live: bool,
     sim_inputs: SimInputs,
+    /// The section changes accepted since the last update, in arrival order; each replays before the seats reconcile.
+    section_queue: Vec<PlayerSectionEvent>,
     portal: Vec<PortalTicket>,
     spawn: Vec<SpawnTicket>,
     next_lease: u64,
@@ -1357,11 +1366,17 @@ impl ChunkTickets {
         self.update_occupied(&seats, sources);
     }
 
-    /// `seats` lists the players in arrival order and sets `sources.players`; each one that joined, moved section or left
-    /// since the last update feeds the natural-spawn counter and the simulation tickets in that order, whatever the chunk set did.
-    /// `None`: tick everywhere.
+    /// A seated player's accepted section change, queued in arrival order for the next update; one who is not seated is left to the seat reconcile.
+    pub fn record_player_section_change(&mut self, occupant: Occupant, to: Option<(i32, i32)>) {
+        self.section_queue.push(PlayerSectionEvent { occupant, to });
+    }
+
+    /// `seats` sets `sources.players`; queued section changes replay in arrival order, then unqueued joins, moves and leaves in seat order; `None`: tick everywhere.
     pub fn update_occupied(&mut self, seats: &[Seat], mut sources: Option<Sources>) {
         let seats = if sources.is_some() { seats } else { &[] };
+        if sources.is_none() {
+            self.section_queue.clear();
+        }
         if let Some(s) = sources.as_mut() {
             s.players.clear();
             s.players.extend(seats.iter().map(|&(_, chunk)| chunk));
@@ -1375,6 +1390,7 @@ impl ChunkTickets {
         // remains authoritative.
         if let (Some(next), Some(old)) = (&sources, &self.sources)
             && seats == self.sim_inputs.players
+            && self.section_queue.is_empty()
             && next.view_distance == old.view_distance
             && next.simulation_distance == old.simulation_distance
             && next.forced == old.forced
@@ -1397,7 +1413,7 @@ impl ChunkTickets {
             s.spawn = self.spawn_areas().collect();
         }
         let levels_unchanged = sources == self.sources;
-        if levels_unchanged && seats == self.sim_inputs.players {
+        if levels_unchanged && seats == self.sim_inputs.players && self.section_queue.is_empty() {
             return;
         }
         let levels = match (sources.as_ref(), arrived) {
@@ -1440,7 +1456,7 @@ impl ChunkTickets {
                 self.portal_sim_ticket(&ticket, true);
             }
         }
-        let old = std::mem::take(&mut self.sim_inputs);
+        let mut old = std::mem::take(&mut self.sim_inputs);
         let level = player_ticket_level(arrived.simulation_distance);
         let mut held = Vec::new();
         for &(_, chunk) in &old.players {
@@ -1453,7 +1469,9 @@ impl ChunkTickets {
             }
         }
         self.sim_inputs.player_level = level;
-        self.move_players(&old.players, seats);
+        let mut was = std::mem::take(&mut old.players);
+        self.replay_section_events(&mut was);
+        self.move_players(&was, seats);
         self.sim_inputs.players = seats.to_vec();
         let forced = SimKind::Forced;
         for (x, z) in multiset_minus(&old.forced, &arrived.forced) {
@@ -1490,6 +1508,28 @@ impl ChunkTickets {
                 .add_ticket(key, SimKind::Viewed, ENTITY_TICKING);
         }
         self.sim_inputs.viewed.clone_from(&arrived.viewed);
+    }
+
+    /// Replays the queued section changes one by one in arrival order against `was`, which ends as the seats they leave.
+    fn replay_section_events(&mut self, was: &mut Vec<Seat>) {
+        for PlayerSectionEvent { occupant, to } in std::mem::take(&mut self.section_queue) {
+            let Some(at) = was.iter().position(|&(who, _)| who == occupant) else {
+                continue;
+            };
+            let from = was[at].1;
+            match to {
+                Some(to) if to == from => {}
+                Some(to) => {
+                    self.remove_player(SectionPos::new(from.0, 0, from.1));
+                    self.add_player(SectionPos::new(to.0, 0, to.1));
+                    was[at].1 = to;
+                }
+                None => {
+                    self.remove_player(SectionPos::new(from.0, 0, from.1));
+                    was.remove(at);
+                }
+            }
+        }
     }
 
     /// `ChunkMap.move` and `updatePlayerStatus`: a player who changed section is removed from the old one and added to the new at once,
@@ -3049,5 +3089,62 @@ mod tiled_tests {
         counter.add_player(SectionPos::new(a.0, 0, a.1));
         let owned: Vec<ChunkPos> = tickets.spawn_candidates().collect();
         assert_eq!(owned, counter.candidates().collect::<Vec<_>>());
+    }
+
+    fn counter_after(steps: &[(bool, (i32, i32))]) -> Vec<ChunkPos> {
+        let mut counter = NaturalSpawnChunks::new();
+        for &(add, (x, z)) in steps {
+            let section = SectionPos::new(x, 0, z);
+            if add {
+                counter.add_player(section);
+            } else {
+                counter.remove_player(section);
+            }
+        }
+        counter.candidates().collect()
+    }
+
+    #[test]
+    fn moves_replay_in_the_order_they_were_accepted_not_in_seat_order() {
+        let (a, b, c, d) = ((0, 0), (3, 0), (6, 4), (-5, 2));
+        let (first, second) = (Occupant::Guest(1), Occupant::Guest(2));
+        let mut tickets = ChunkTickets::default();
+        tickets.update_occupied(&[(first, a), (second, b)], one(Vec::new()));
+        tickets.record_player_section_change(second, Some(c));
+        tickets.record_player_section_change(first, Some(d));
+        tickets.update_occupied(&[(first, d), (second, c)], one(Vec::new()));
+        let arrival = [
+            (true, a),
+            (true, b),
+            (false, b),
+            (true, c),
+            (false, a),
+            (true, d),
+        ];
+        let owned: Vec<ChunkPos> = tickets.spawn_candidates().collect();
+        assert_eq!(owned, counter_after(&arrival));
+        assert!(tickets.section_queue.is_empty());
+    }
+
+    #[test]
+    fn a_move_out_and_back_before_the_update_applies_both_section_changes() {
+        let (a, b, far) = ((0, 0), (3, 0), (40, 40));
+        let (first, second) = (Occupant::Guest(1), Occupant::Guest(2));
+        let mut tickets = ChunkTickets::default();
+        tickets.update_occupied(&[(first, a), (second, b)], one(Vec::new()));
+        tickets.record_player_section_change(first, Some(far));
+        tickets.record_player_section_change(first, Some(a));
+        tickets.update_occupied(&[(first, a), (second, b)], one(Vec::new()));
+        let churn = [
+            (true, a),
+            (true, b),
+            (false, a),
+            (true, far),
+            (false, far),
+            (true, a),
+        ];
+        let owned: Vec<ChunkPos> = tickets.spawn_candidates().collect();
+        assert_eq!(owned, counter_after(&churn));
+        assert!(tickets.section_queue.is_empty());
     }
 }

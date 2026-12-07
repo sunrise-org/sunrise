@@ -2193,10 +2193,10 @@ impl crate::game::ServerGame<'_> {
                         ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl);
                     *players.body_parts(key).expect(NO_RECORD).vehicle = t.vehicle;
                 }
+                g.bind_player_attachments(lp, conn, false);
                 if let Err(payload) = heard {
                     std::panic::resume_unwind(payload);
                 }
-                g.bind_player_attachments(lp, conn, false);
                 if let Some(hold) = menu_hold.take() {
                     g.resume_menu_opens(lp, hold);
                 }

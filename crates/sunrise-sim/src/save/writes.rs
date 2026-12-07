@@ -8,6 +8,7 @@ use super::{
     region::RegionWriteOutcome,
     root::LevelStorage,
 };
+use sunrise_world::region::ChunkRecord;
 mod saved_portals;
 
 /// The background thread that encodes chunks and writes them into the region files, grouped
@@ -40,6 +41,23 @@ pub(super) struct OwnershipBinding {
 }
 
 type OwnedKey = (Folder, i32, i32, u64);
+
+/// What an admitted read of one record captured.
+pub(super) enum Snapshot {
+    Queued(Record),
+    Saved(Option<ChunkRecord>),
+}
+
+/// The record's saved bytes through a fresh read-only handle, for a region no cache holds.
+fn saved_fresh(storage: RegionStorage<'_>, x: i32, z: i32) -> Result<Option<ChunkRecord>> {
+    let path = region::region_path(storage.root, storage.folder.name(), x >> 5, z >> 5);
+    let mut region = match RegionFile::open(&path) {
+        Ok(region) => region,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(region.read(ChunkPos::new(x, z))?)
+}
 
 fn region_folder(folder: Folder) -> RegionFolder {
     match folder {
@@ -122,6 +140,33 @@ impl OwnershipBinding {
         )
     }
 
+    /// One record's current snapshot, the queued write else the saved bytes, captured in a single admission; callers encode and decode after it returns.
+    pub(super) fn admitted_snapshot(
+        &self,
+        storage: RegionStorage<'_>,
+        pending: &PendingWrites,
+        (x, z): (i32, i32),
+        open: bool,
+    ) -> Result<Snapshot> {
+        let key = (storage.folder, x, z);
+        self.admitted_record(storage, x, z, open, |held| {
+            let queued = pending
+                .lock()
+                .map_err(|_| "pending writes poisoned")?
+                .get(&key)
+                .map(|(_, record)| record.clone());
+            if let Some(record) = queued {
+                return Ok(Snapshot::Queued(record));
+            }
+            let saved = match held {
+                Some(region) => region.read(ChunkPos::new(x, z))?,
+                None if open => None,
+                None => saved_fresh(storage, x, z)?,
+            };
+            Ok(Snapshot::Saved(saved))
+        })
+    }
+
     /// The header of region `(rx, rz)`, captured in the admission that settles every record of it.
     pub(super) fn admitted_header<R>(
         &self,
@@ -160,12 +205,40 @@ impl OwnershipBinding {
             .lock()
             .map_err(|_| "the ownership log is poisoned")?;
         let file = world.layout().data_file(path)?;
-        match world.publish_file(&file, bytes, None).outcome {
-            WriteOutcome::Durable { .. } => Ok(()),
-            WriteOutcome::RolledBack { error, .. } => Err(std::io::Error::from(error).into()),
-            WriteOutcome::Uncertain { commit, .. } => {
-                Err(format!("publication {} is undecided", commit.0).into())
-            }
+        durable_only(world.publish_file(&file, bytes, None).outcome)
+    }
+
+    /// Runs `f` on a level data file once its undecided publications are settled, holding the world so no successor interleaves.
+    pub(super) fn settled_data<T>(&self, path: &Path, f: impl FnOnce() -> T) -> Result<T> {
+        let mut world = self
+            .world
+            .lock()
+            .map_err(|_| "the ownership log is poisoned")?;
+        let file = world.layout().data_file(path)?;
+        world.settle_readers(&file)?;
+        Ok(f())
+    }
+
+    /// Moves an unreadable level data file aside: its bytes are kept at `aside`, then its removal is published.
+    pub(super) fn set_data_aside(&self, path: &Path, aside: &Path) -> Result<()> {
+        let mut world = self
+            .world
+            .lock()
+            .map_err(|_| "the ownership log is poisoned")?;
+        let file = world.layout().data_file(path)?;
+        world.settle_readers(&file)?;
+        fs::copy(path, aside)?;
+        durable_only(world.publish_file(&file, None, None).outcome)
+    }
+}
+
+/// Only a durable decision succeeds.
+fn durable_only(outcome: WriteOutcome) -> Result<()> {
+    match outcome {
+        WriteOutcome::Durable { .. } => Ok(()),
+        WriteOutcome::RolledBack { error, .. } => Err(std::io::Error::from(error).into()),
+        WriteOutcome::Uncertain { commit, .. } => {
+            Err(format!("publication {} is undecided", commit.0).into())
         }
     }
 }

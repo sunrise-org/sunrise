@@ -121,7 +121,7 @@ pub(super) fn drain(hub: &mut Standing) -> Vec<HostEvent> {
     let level = hub
         .hub
         .register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
-    with_input_context_in(level, |ctx| hub.hub.drain_packets(ctx, &mut hub.slab))
+    with_input_context_in(level, |ctx| drain_ingress(&mut hub.hub, ctx, &mut hub.slab))
 }
 
 pub(super) fn moves(events: &[HostEvent]) -> Vec<u32> {

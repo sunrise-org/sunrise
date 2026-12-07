@@ -1,4 +1,5 @@
 # Daily proofs for W2 K-TAG, ActorScope, and client K-ENV publication.
+sunrise-client-gameplay game::client_side::remote_tags::update_tags_rebind_tests::update_tags_refused_by_late_parts_keeps_the_whole_prior_published_state lib daily resources
 sunrise-client-gameplay game::client_side::remote_tags::update_tags_rebind_tests::update_tags_refused_for_a_missing_damage_type_keeps_the_prior_published_state lib daily resources
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::a_console_lease_retires_its_body_on_unwind lib daily resources
 sunrise-gameplay game::server_side::lan_actions_server::turns::tests::a_rebody_moves_the_installed_guard_that_reentry_checks lib daily resources

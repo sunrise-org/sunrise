@@ -1701,7 +1701,7 @@ pub struct BoundPlayerBody<'a> {
 }
 
 impl<'a> BoundPlayerBody<'a> {
-    /// Only the record that owns `entity` mints this (`BodyState::bind`).
+    /// Only the record owner mints this (`PlayerBodies::bind_player_body`), from the body of `player.key`'s own record.
     pub(crate) fn mint(player: PlayerBody, entity: &'a mut PlayerEntity) -> Self {
         Self { player, entity }
     }

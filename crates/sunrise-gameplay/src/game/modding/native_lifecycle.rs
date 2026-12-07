@@ -49,12 +49,17 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Retires the world epoch and clears per-world mod state without `LevelEvent.Unload` (only `close_loaded_levels_for_stop` fires those); returns the levels a pin or owed departures kept registered.
+    /// Retires the world epoch and clears per-world mod state without `LevelEvent.Unload` (only `close_loaded_levels_for_stop` fires those); returns the levels a pin, a transaction or owed departures kept registered, which a caller finishing a shutdown settles first.
     pub(in crate::game) fn server_lifecycle_world_closed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Vec<crate::game::server_side::levels::RetainedLevel> {
-        let retained = self.server.levels.0.clear_retired();
+        let transactions = &self.common.transactions;
+        let retained = self
+            .server
+            .levels
+            .0
+            .clear_retired(&|instance| !transactions.releases(instance));
         self.finish_world_closed_common(lp, |game, lp| {
             game.clear_all_async_chunk_requests(lp);
             game.close_all_saved_chunk_readers();

@@ -105,6 +105,70 @@ impl ClockWireSnapshot {
         self.map = Some(map);
     }
 
+    /// Rewrites the rows in place from `fill` under the held map; false when `key` is already published.
+    fn fill_rows(
+        &mut self,
+        key: ClockSyncKey,
+        layout: &ClockLayout,
+        fill: impl Fn(ClockId) -> (i64, f32, f32),
+    ) -> bool {
+        if self.key == Some(key) {
+            return false;
+        }
+        let map = self.map.as_ref().expect("a map was resolved before");
+        self.rows.clear();
+        for id in layout.ids() {
+            let Some(clock) = map.wire(id) else {
+                continue;
+            };
+            let (total_ticks, partial_tick, rate) = fill(id);
+            self.rows.push(play::ClockState {
+                clock,
+                total_ticks,
+                partial_tick,
+                rate,
+            });
+        }
+        self.rows.sort_unstable_by_key(|row| row.clock);
+        self.overworld_row = self
+            .rows
+            .binary_search_by_key(&map.overworld, |row| row.clock)
+            .ok();
+        self.key = Some(key);
+        true
+    }
+
+    /// A complete snapshot of `layout` with its rows filled, built without touching any live one.
+    pub(super) fn candidate(
+        layout: &ClockLayout,
+        sync: &SyncData,
+        key: ClockSyncKey,
+        fill: impl Fn(ClockId) -> (i64, f32, f32),
+    ) -> Result<Self, ClockPublishError> {
+        let map = ClockWireMap::resolve(layout, sync)?;
+        let mut snapshot = Self::default();
+        snapshot.install(layout, map);
+        snapshot.fill_rows(key, layout, fill);
+        Ok(snapshot)
+    }
+
+    pub(super) fn row(&self, id: ClockId) -> Option<&play::ClockState> {
+        if id == ClockId::OVERWORLD {
+            return self.overworld_row.and_then(|at| self.rows.get(at));
+        }
+        let wire = self.map.as_ref()?.wire(id)?;
+        let at = self
+            .rows
+            .binary_search_by_key(&wire, |row| row.clock)
+            .ok()?;
+        self.rows.get(at)
+    }
+
+    /// Whether the snapshot carries the Overworld row and the row of `binding`, so a row bound to it can go live.
+    pub(super) fn ready(&self, binding: ClockBinding) -> bool {
+        self.overworld_row.is_some() && binding.is_none_or(|id| self.row(id).is_some())
+    }
+
     /// Whether `new` negotiates the same clock ids as the live map; the live map is kept either way.
     pub(super) fn check_remap(&self, new: &SyncData) -> Result<(), ClockRemapRefused> {
         let Some(map) = &self.map else {
@@ -158,36 +222,13 @@ impl Hub {
             });
         }
         self.resolve_clock_map(layout)?;
-        let snapshot = &mut self.clocks;
-        if snapshot.key == Some(key) {
-            return Ok(false);
-        }
-        let map = snapshot.map.as_ref().expect("a map was resolved above");
-        snapshot.rows.clear();
-        for id in layout.ids() {
-            let Some(clock) = map.wire(id) else {
-                continue;
-            };
-            let (total_ticks, partial_tick, rate) = fill(id);
-            snapshot.rows.push(play::ClockState {
-                clock,
-                total_ticks,
-                partial_tick,
-                rate,
-            });
-        }
-        snapshot.rows.sort_unstable_by_key(|row| row.clock);
-        snapshot.overworld_row = snapshot
-            .rows
-            .binary_search_by_key(&map.overworld, |row| row.clock)
-            .ok();
-        snapshot.key = Some(key);
-        Ok(true)
+        Ok(self.clocks.fill_rows(key, layout, fill))
     }
 
-    /// Whether a snapshot is published that carries the Overworld row and the row of `binding`, so a row bound to it can go live.
-    pub(super) fn clock_snapshot_ready(&self, binding: ClockBinding) -> bool {
-        self.clocks.overworld_row.is_some() && binding.is_none_or(|id| self.clock_row(id).is_some())
+    /// Installs a changed layout's complete snapshot as the live one; the last tell is kept.
+    pub(super) fn install_clocks(&mut self, mut next: Box<ClockWireSnapshot>) {
+        next.told = self.clocks.told;
+        self.clocks = *next;
     }
 
     pub(in crate::lan) fn clock_rows(&self) -> &[play::ClockState] {
@@ -195,16 +236,7 @@ impl Hub {
     }
 
     pub(in crate::lan) fn clock_row(&self, id: ClockId) -> Option<&play::ClockState> {
-        let snapshot = &self.clocks;
-        if id == ClockId::OVERWORLD {
-            return snapshot.overworld_row.and_then(|at| snapshot.rows.get(at));
-        }
-        let wire = snapshot.map.as_ref()?.wire(id)?;
-        let at = snapshot
-            .rows
-            .binary_search_by_key(&wire, |row| row.clock)
-            .ok()?;
-        snapshot.rows.get(at)
+        self.clocks.row(id)
     }
 
     /// The published rows a full sync of `dimension` sends, or `None` when that level's required state is missing: no validated map, no Overworld row, no live row for the level, or no row for its bound clock.

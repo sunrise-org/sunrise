@@ -1251,6 +1251,13 @@ mod tests {
     use super::*;
     use sunrise_gameplay_common::game::server_side::world_loading::tests::PACK_BIOME;
 
+    fn bound_root(world: &std::path::Path) -> sunrise_sim::save::root::RootHandle {
+        let ownership = sunrise_sim::save::ownership_log::WorldOwnership::open(world)
+            .unwrap()
+            .shared();
+        sunrise_sim::save::root::RootHandle::bound(world.to_path_buf(), ownership)
+    }
+
     #[test]
     fn report_root_follows_the_server_role() {
         use execution_role::ExecutionRole::{DedicatedServer, IntegratedServer};
@@ -1424,7 +1431,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
+                    &bound_root(root),
                     Dim::Extra(mod_api::__private::dimension_key("test:flat")),
                     shape,
                     29,
@@ -1631,7 +1638,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
+                    &bound_root(root),
                     dim,
                     LevelShape::OVERWORLD,
                     29,
@@ -1750,7 +1757,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
+                    &bound_root(root),
                     Dim::Overworld,
                     shape,
                     7,
@@ -1846,7 +1853,7 @@ mod tests {
                     &game.pack,
                     &game.options,
                     &game.server.settings,
-                    &sunrise_sim::save::root::RootHandle::new(root.to_path_buf()),
+                    &bound_root(root),
                     Dim::Overworld,
                     shape,
                     7,

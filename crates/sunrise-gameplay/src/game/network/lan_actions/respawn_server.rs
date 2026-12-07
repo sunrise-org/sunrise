@@ -957,6 +957,8 @@ impl crate::game::ServerGame<'_> {
             );
         }
         self.bind_player_attachments(lp, conn, false);
+        // The listener follows the new body before any callback can unwind past it.
+        self.adopt_respawned_body(conn);
         if hooks
             && mod_api::__private::listened(mod_api::HookId::PlayerRespawned)
             && let Some(guest) = self.command_guest(conn)
@@ -966,7 +968,6 @@ impl crate::game::ServerGame<'_> {
                 g.native_player_respawned(lp, uuid, &name, !was_death)
             });
         }
-        self.adopt_respawned_body(conn);
         if !hooks {
             return;
         }

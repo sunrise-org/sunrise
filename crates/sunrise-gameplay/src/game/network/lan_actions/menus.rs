@@ -784,56 +784,59 @@ impl crate::game::ServerGame<'_> {
             }
         }
 
-        // Player.remove removes the inventory menu before the open window.
-        if removal != MenuRemoval::Live {
-            self.lan_crafting_removed(lp, conn, Some(0), removal);
-        }
-        if let Some(gi) = self.guest_index(conn) {
-            if removal.drops_items() {
-                self.guest_drop_carried(lp, gi);
-            } else if let Some(host) = self.server.lan.as_mut() {
-                let returned = host.hub.take_closed_menu_cursors(conn).collect();
-                // Inputs of a processing menu the hub closed itself keep the drop decision made
-                // when it closed (a dead player's drop), even though this removal is live.
-                let (to_return, to_drop) = host.hub.take_closed_processing_inputs(conn);
-                self.lan_place_back(lp, gi, returned);
-                if let Some(gi) = self.guest_index(conn) {
-                    self.lan_place_back(lp, gi, to_return);
+        // The callbacks may unwind: the window finalizes and `closing` clears before the panic resumes.
+        let callbacks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // Player.remove removes the inventory menu before the open window.
+            if removal != MenuRemoval::Live {
+                self.lan_crafting_removed(lp, conn, Some(0), removal);
+            }
+            if let Some(gi) = self.guest_index(conn) {
+                if removal.drops_items() {
+                    self.guest_drop_carried(lp, gi);
+                } else if let Some(host) = self.server.lan.as_mut() {
+                    let returned = host.hub.take_closed_menu_cursors(conn).collect();
+                    // Inputs of a processing menu the hub closed itself keep the drop decision made
+                    // when it closed (a dead player's drop), even though this removal is live.
+                    let (to_return, to_drop) = host.hub.take_closed_processing_inputs(conn);
+                    self.lan_place_back(lp, gi, returned);
+                    if let Some(gi) = self.guest_index(conn) {
+                        self.lan_place_back(lp, gi, to_return);
+                    }
+                    if !to_drop.is_empty()
+                        && let Some(gi) = self.guest_index(conn)
+                    {
+                        self.drop_guest_items(lp, gi, to_drop);
+                    }
                 }
-                if !to_drop.is_empty()
-                    && let Some(gi) = self.guest_index(conn)
+            }
+            if let Some((window, slots)) = hub_menu {
+                self.guest_container_closed(lp, conn);
+                if let Slots::Block(key) = slots
+                    && key.1 == sunrise_gameplay_common::game::minecarts::CART_KEY_Y
                 {
-                    self.drop_guest_items(lp, gi, to_drop);
+                    self.close_guest_vehicle_menu(lp, conn, key);
+                }
+                // Returning a cursor and closing a container can call listeners that
+                // remove another player, shifting the guest list.
+                if let Some((closed, removed)) = self.with_lan_records(lp, |host, players, _, _| {
+                    host.hub.remove_container_menu(conn, window, players)
+                }) {
+                    self.settle_closed_hub_menu(lp, conn, closed, removal);
+                    if let Some(removed) = removed {
+                        self.deliver_menu_removed(lp, removed);
+                    }
                 }
             }
-        }
-        if let Some((window, slots)) = hub_menu {
-            self.guest_container_closed(lp, conn);
-            if let Slots::Block(key) = slots
-                && key.1 == sunrise_gameplay_common::game::minecarts::CART_KEY_Y
-            {
-                self.close_guest_vehicle_menu(lp, conn, key);
+            self.lan_merchant_removed(lp, conn, window, removal);
+            self.lan_crafting_removed(lp, conn, window, removal);
+            self.lan_station_removed(lp, conn, window, removal);
+            self.lan_mount_removed(lp, conn, window);
+            // `PlayerContainerEvent.Close`, after the menu's `removed` and before
+            // `containerMenu = inventoryMenu`.
+            if let Some(window) = window {
+                self.player_menu_closing(lp, conn, window, generation);
             }
-            // Returning a cursor and closing a container can call listeners that
-            // remove another player, shifting the guest list.
-            if let Some((closed, removed)) = self.with_lan_records(lp, |host, players, _, _| {
-                host.hub.remove_container_menu(conn, window, players)
-            }) {
-                self.settle_closed_hub_menu(lp, conn, closed, removal);
-                if let Some(removed) = removed {
-                    self.deliver_menu_removed(lp, removed);
-                }
-            }
-        }
-        self.lan_merchant_removed(lp, conn, window, removal);
-        self.lan_crafting_removed(lp, conn, window, removal);
-        self.lan_station_removed(lp, conn, window, removal);
-        self.lan_mount_removed(lp, conn, window);
-        // `PlayerContainerEvent.Close`, after the menu's `removed` and before
-        // `containerMenu = inventoryMenu`.
-        if let Some(window) = window {
-            self.player_menu_closing(lp, conn, window, generation);
-        }
+        }));
         if hub_menu.is_some()
             && let Some(host) = self.server.lan.as_mut()
         {
@@ -841,6 +844,9 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(menus) = self.guest_menus_mut(lp, conn) {
             menus.closing = false;
+        }
+        if let Err(payload) = callbacks {
+            std::panic::resume_unwind(payload);
         }
         window
     }

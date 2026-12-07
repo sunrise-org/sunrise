@@ -10,30 +10,14 @@ use sunrise_world::loot::access::{LootItems, LootRegistries, LootRootModifier, L
 use sunrise_world::loot::roll_random::RollRandom;
 use sunrise_world::rows::{ItemRow, RegistryRows, RowRegistry};
 
-/// Item rows and ids of one registry generation: rows and tags through its `TagGeneration`, ids by row.
+/// Rows, tags and ids of one registry generation, all answered by its `TagGeneration`.
 pub struct ItemRegistries<'g> {
     generation: &'g TagGeneration,
-    ids: Box<[Option<Identifier>]>,
 }
 
 impl<'g> ItemRegistries<'g> {
-    /// `item_ids` are the ids the generation was bound with; an id the generation holds no row for is skipped.
-    pub fn bind(generation: &'g TagGeneration, item_ids: &[Identifier]) -> Self {
-        let mut ids: Vec<Option<Identifier>> = Vec::new();
-        for id in item_ids {
-            let Some(row) = generation.rows().row(RowRegistry::ITEM, id.as_str()) else {
-                continue;
-            };
-            let slot = row as usize;
-            if ids.len() <= slot {
-                ids.resize(slot + 1, None);
-            }
-            ids[slot] = Some(id.clone());
-        }
-        Self {
-            generation,
-            ids: ids.into(),
-        }
+    pub fn bind(generation: &'g TagGeneration) -> Self {
+        Self { generation }
     }
 }
 
@@ -49,13 +33,11 @@ impl RegistryRows for ItemRegistries<'_> {
 
 impl LootRegistries for ItemRegistries<'_> {
     fn item_id(&self, row: ItemRow) -> Option<&Identifier> {
-        self.ids.get(row.0 as usize)?.as_ref()
+        self.id_of(RowRegistry::ITEM, row.0)
     }
 
     fn id_of(&self, registry: RowRegistry, row: u32) -> Option<&Identifier> {
-        (registry == RowRegistry::ITEM)
-            .then(|| self.item_id(ItemRow(row)))
-            .flatten()
+        self.generation.rows().id_of(registry, row)
     }
 }
 

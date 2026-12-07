@@ -3,6 +3,7 @@
 //! ticker, redstone output, resonance, shrieks, warden summoning, and catalysts.
 use super::Result;
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
+use crate::game::server_side::respawn_scope::ActorLock;
 use mod_api::PositionSource;
 use std::collections::HashSet;
 use sunrise_core::{
@@ -14,7 +15,6 @@ use sunrise_game_data::who::EventSource;
 use sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer;
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 use sunrise_sim::join_seq::ListStamp;
-use sunrise_sim::lan::PlayerKey;
 use sunrise_world::registry::BlockStateId;
 use {
     sunrise_level::containers::BlockEntity, sunrise_level::fast_hash::FxHashMap,
@@ -537,9 +537,8 @@ impl crate::game::ServerGame<'_> {
         cause: Option<u32>,
         player: Option<DeferredGameEventPlayer>,
     ) {
-        use crate::game::server_side::respawn_scope::ActorLock;
         use sunrise_gameplay_common::game::transactions::LevelKey;
-        let mut source_player = None;
+        let mut source_lock = None;
         let ctx = match player {
             Some(player) => {
                 let lock = ActorLock {
@@ -548,14 +547,13 @@ impl crate::game::ServerGame<'_> {
                 };
                 let here = LevelKey::of(&lp.common.lv);
                 let facts = self
-                    .resolve_lock_target(lp, lock)
-                    .ok()
-                    .filter(|target| target.live.is_some_and(|body| body.level == here))
-                    .and_then(|_| self.source_facts(lp, lock.key))
+                    .lock_in_level(lp, lock, here)
+                    .then(|| self.source_facts(lp, lock.key))
+                    .flatten()
                     .filter(|facts| !facts.dead);
                 match facts {
                     Some(facts) => {
-                        source_player = Some(lock.key);
+                        source_lock = Some(lock);
                         with_player_uuids(ctx, &PlayerSource { lock, facts })
                     }
                     None => Context {
@@ -568,7 +566,17 @@ impl crate::game::ServerGame<'_> {
             }
             None => ctx,
         };
-        self.post_recorded_game_event(lp, event, pos, ctx, Some(cause), source_player);
+        self.post_recorded_game_event(lp, event, pos, ctx, Some(cause), source_lock);
+    }
+    /// Whether `lock`'s body is still its record's current one, placed in the level `here`.
+    fn lock_in_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        lock: ActorLock,
+        here: sunrise_gameplay_common::game::transactions::LevelKey,
+    ) -> bool {
+        self.resolve_lock_target(lp, lock)
+            .is_ok_and(|target| target.live.is_some_and(|body| body.level == here))
     }
     /// The hook cause of `ctx` as it stands now: a `Player` source is the acting player.
     pub(in crate::game) fn game_event_cause(
@@ -584,7 +592,7 @@ impl crate::game::ServerGame<'_> {
         pos: [f64; 3],
         ctx: Context,
         frozen_cause: Option<Option<u32>>,
-        source_player: Option<PlayerKey>,
+        source: Option<ActorLock>,
     ) {
         #[cfg(any(test, feature = "test-support"))]
         TEST_POSTED_EVENTS.with(|events| {
@@ -613,7 +621,7 @@ impl crate::game::ServerGame<'_> {
             pos,
             ctx.source.and_then(|source| source.actor()),
         );
-        self.post_game_event_caused(lp, event, pos, frozen_cause, source_player, |_, _lp| ctx);
+        self.post_game_event_caused(lp, event, pos, frozen_cause, source, |_, _lp| ctx);
     }
     /// [`Self::post_game_event`] with the context worked out only when some
     /// listener may hear the event (`GameEventDispatcher.post` visits only the
@@ -628,16 +636,18 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.post_game_event_caused(lp, event, pos, None, None, make_ctx);
     }
-    /// `frozen_cause` is the hook cause fixed when the event was queued; `None` derives it from the context now. `source_player` is the exact record a replayed `Player` source resolved to; `None` is the installed actor.
+    /// `frozen_cause` is the hook cause fixed when the event was queued; `None` derives it from the context now. `source` is the exact record and body a replayed `Player` source resolved to, revalidated in this level after the game-event hook and before any listener hears it; `None` is the installed actor.
     fn post_game_event_caused(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         event: &'static str,
         pos: [f64; 3],
         frozen_cause: Option<Option<u32>>,
-        source_player: Option<PlayerKey>,
+        source: Option<ActorLock>,
         mut make_ctx: impl FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> Context,
     ) {
+        let here = source
+            .map(|_| sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv));
         super::dispense_fixture::record(|| {
             format!(
                 "G {},{},{} {event}",
@@ -707,14 +717,26 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let ctx = ctx.unwrap_or_else(|| make_ctx(self, lp));
+        let (ctx, source) = match source.zip(here) {
+            Some((lock, here)) if !self.lock_in_level(lp, lock, here) => (
+                Context {
+                    source: None,
+                    source_uuid: None,
+                    player: false,
+                    ..ctx
+                },
+                None,
+            ),
+            _ => (ctx, source),
+        };
         let ctx = self.with_vibration_uuids(lp, ctx);
         for key in near {
-            self.sculk_listen(lp, key, event, pos, &ctx, source_player);
+            self.sculk_listen(lp, key, event, pos, &ctx, source);
         }
         match mobs {
             Some(mobs) => {
                 for i in mobs {
-                    self.mob_listen(lp, i, event, pos, &ctx, source_player);
+                    self.mob_listen(lp, i, event, pos, &ctx, source);
                 }
             }
             None => {
@@ -722,7 +744,7 @@ impl crate::game::ServerGame<'_> {
                 let slots = self.listener_slots(lp, stamp);
                 for &i in &slots {
                     if (i as usize) < lp.common.lv.entities.mobs.len() {
-                        self.mob_listen(lp, i as usize, event, pos, &ctx, source_player);
+                        self.mob_listen(lp, i as usize, event, pos, &ctx, source);
                     }
                 }
                 self.server.sculk.listeners = slots;
@@ -1715,12 +1737,12 @@ impl crate::game::ServerGame<'_> {
         event: &'static str,
         pos: [f64; 3],
         ctx: &Context,
-        source_player: Option<PlayerKey>,
+        source: Option<ActorLock>,
     ) {
         if lp.common.lv.entities.mobs[index].species() == Species::Warden
             && lp.common.lv.entities.mobs[index].alive()
         {
-            self.warden_listen(lp, index, event, pos, ctx, source_player);
+            self.warden_listen(lp, index, event, pos, ctx, source);
         }
         if lp.common.lv.entities.mobs[index].species() == Species::Allay
             && lp.common.lv.entities.mobs[index].alive()
@@ -1826,7 +1848,7 @@ impl crate::game::ServerGame<'_> {
         event: &'static str,
         pos: [f64; 3],
         ctx: &Context,
-        source_player: Option<PlayerKey>,
+        source: Option<ActorLock>,
     ) {
         let Some(entity) = self.sculk_entity(lp, key) else {
             lp.lv.sculk.index.remove(&key);
@@ -1859,7 +1881,7 @@ impl crate::game::ServerGame<'_> {
             && ctx.stepping_carefully
             && sculk::ignored_when_sneaking(&tags, event)
         {
-            self.trigger_player_of(lp, source_player, "minecraft:avoid_vibration");
+            self.trigger_player_of(lp, source, "minecraft:avoid_vibration");
         }
         if !sculk::valid_vibration(&tags, listens, event, ctx) {
             return;
@@ -1946,7 +1968,7 @@ impl crate::game::ServerGame<'_> {
         event: &'static str,
         pos: [f64; 3],
         ctx: &Context,
-        source_player: Option<PlayerKey>,
+        source: Option<ActorLock>,
     ) {
         let now = self.common.level_data.game_time;
         let ctx = warden::heard_by(
@@ -1971,7 +1993,7 @@ impl crate::game::ServerGame<'_> {
             },
         );
         if avoided {
-            self.trigger_player_of(lp, source_player, "minecraft:avoid_vibration");
+            self.trigger_player_of(lp, source, "minecraft:avoid_vibration");
         }
     }
 

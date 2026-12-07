@@ -263,6 +263,9 @@ fn drain_packets(
 ) {
     let mut host = game.server.lan.take().unwrap();
     let (mut ctx, players) = game.server_ctx_and_players(lp);
+    if !host.hub.packets_paused() {
+        host.hub.begin_ingress();
+    }
     host.hub.drain_packets(&mut ctx, &mut *players);
     game.server.lan = Some(host);
 }

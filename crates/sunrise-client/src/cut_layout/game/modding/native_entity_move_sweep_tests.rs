@@ -500,7 +500,7 @@ fn the_off_walk_movers_fire_too() {
                     .server_travel()
                     .unwrap();
                     std::mem::swap(&mut lp.common.lv.world, &mut world);
-                    lp.common.pl.player.set_entity(entity);
+                    lp.common.pl.player.restore_taken(entity);
                 }
                 let heard = std::mem::take(&mut *log.lock().unwrap());
                 assert!(

@@ -674,23 +674,25 @@ mod registered_facts_tests {
         position::BlockPos,
         random::{LegacyRandom, RandomSource},
     };
+    use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
+    use sunrise_items::{
+        items::{ItemStack, Items},
+        loot_caps::{ItemCaps, ItemRegistries},
+    };
     use sunrise_world::loot::{
-        LootStack, LootStackAccess, LootStackEditAccess,
+        LootStack, LootStackAccess,
         access::{
             BlockFacts, BlockPropertyKind, ClockLayout, ClockValues, DamageFacts, EffectFacts,
             EntityFlagFacts, EntityKindFacts, EnvAttr, EnvValue, HolderSetRef, LevelFacts,
             LootBlockDefinition, LootEffects, LootEffectsRead, LootEntityFacts, LootEntityReads,
-            LootError, LootFacts, LootItems, LootLevelReads, LootNbtRead, LootOps, LootParam,
-            LootRegistries, LootRootModifier, LootSlotSource, LootStreams, MapId, MapSpec,
-            ParamSet, SlotRange, WeatherFacts,
+            LootError, LootFacts, LootLevelReads, LootNbtRead, LootOps, LootParam, LootSlotSource,
+            LootStreams, MapId, MapSpec, ParamSet, SlotRange, WeatherFacts,
         },
         bind::{GenerationSources, LootGeneration, LootRegistry, NamedFamily, NamedValues},
         eval::roll_root,
         kinds::RegistryKind,
     };
-    use sunrise_world::rows::{
-        BlockRow, DamageTypeRow, EntityTypeRow, ItemRow, RegistryRows, RowRegistry,
-    };
+    use sunrise_world::rows::{BlockRow, DamageTypeRow, EntityTypeRow, RegistryRows, RowRegistry};
 
     const ENTITIES: [&str; 6] = [
         "test:victim",
@@ -703,54 +705,44 @@ mod registered_facts_tests {
     const DAMAGES: [&str; 1] = ["test:spear"];
     const ITEMS: [&str; 1] = ["minecraft:stick"];
 
-    struct Registries {
-        entities: Vec<Identifier>,
-        damages: Vec<Identifier>,
-        items: Vec<Identifier>,
+    fn ids(names: &[&str]) -> Vec<Identifier> {
+        names
+            .iter()
+            .map(|name| Identifier::parse(name).unwrap())
+            .collect()
     }
-    impl Registries {
-        fn new() -> Self {
-            let ids = |names: &[&str]| {
-                names
-                    .iter()
-                    .map(|name| Identifier::parse(name).unwrap())
-                    .collect()
-            };
-            Self {
-                entities: ids(&ENTITIES),
-                damages: ids(&DAMAGES),
-                items: ids(&ITEMS),
-            }
-        }
-        fn table(&self, registry: RowRegistry) -> &[Identifier] {
-            match registry {
-                RowRegistry::ENTITY_TYPE => &self.entities,
-                RowRegistry::DAMAGE_TYPE => &self.damages,
-                RowRegistry::ITEM => &self.items,
-                _ => &[],
-            }
-        }
-    }
-    impl RegistryRows for Registries {
-        fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
-            let at = self.table(registry).iter().position(|known| known == id)?;
-            u32::try_from(at).ok()
-        }
-        fn has_tag(&self, _registry: RowRegistry, _tag: &Identifier, _row: u32) -> bool {
-            false
-        }
-    }
-    impl LootRegistries for Registries {
-        fn item_id(&self, row: ItemRow) -> Option<&Identifier> {
-            self.id_of(RowRegistry::ITEM, row.0)
-        }
-        fn id_of(&self, registry: RowRegistry, row: u32) -> Option<&Identifier> {
-            self.table(registry).get(usize::try_from(row).ok()?)
-        }
+
+    /// The production binding: rows given entry by entry, ids answered back by the same generation.
+    fn generation() -> TagGeneration {
+        let rows = [
+            (RowRegistry::ENTITY_TYPE, &ENTITIES[..]),
+            (RowRegistry::DAMAGE_TYPE, &DAMAGES[..]),
+            (RowRegistry::ITEM, &ITEMS[..]),
+        ]
+        .into_iter()
+        .flat_map(|(registry, names)| {
+            names
+                .iter()
+                .enumerate()
+                .map(move |(row, name)| (registry, *name, row as u32))
+        });
+        let source = |names: &[&str]| RegistrySource {
+            ids: ids(names),
+            tags: Vec::new(),
+        };
+        TagGeneration::bind_with_rows(
+            rows,
+            &TagSources {
+                entity_type: source(&ENTITIES),
+                damage_type: source(&DAMAGES),
+                item: source(&ITEMS),
+                ..TagSources::default()
+            },
+        )
     }
 
     struct Sources<'a> {
-        rows: &'a Registries,
+        rows: &'a TagGeneration,
         rules: Arc<dyn LootRegistry>,
     }
     impl GenerationSources for Sources<'_> {
@@ -787,41 +779,6 @@ mod registered_facts_tests {
             stew_effects: Vec::new(),
             names: Vec::new(),
             components: Vec::new(),
-        }
-    }
-
-    struct Candidate(ItemRow, LootStack);
-    struct Items {
-        registries: Registries,
-    }
-    impl LootItems for Items {
-        type Stack = (ItemRow, i32);
-        type Candidate = Candidate;
-        fn registries(&self) -> &dyn LootRegistries {
-            &self.registries
-        }
-        fn candidate(&self, item: ItemRow, count: i32) -> Candidate {
-            Candidate(item, stack(ITEMS[item.0 as usize], count))
-        }
-        fn from_stack(&self, stack: (ItemRow, i32)) -> Candidate {
-            self.candidate(stack.0, stack.1)
-        }
-        fn edit<'c>(&self, c: &'c mut Candidate) -> &'c mut dyn LootStackEditAccess {
-            &mut c.1
-        }
-        fn max_stack(&self, _c: &Candidate) -> i32 {
-            i32::MAX
-        }
-        fn split(&self, mut c: Candidate, at: i32) -> (Candidate, Candidate) {
-            let tail = Candidate(c.0, stack(ITEMS[c.0.0 as usize], c.1.count - at));
-            c.1.count = at;
-            (c, tail)
-        }
-        fn into_stack(&self, c: Candidate) -> (ItemRow, i32) {
-            (c.0, c.1.count)
-        }
-        fn root_modifiers(&self) -> &[Arc<dyn LootRootModifier<Self>>] {
-            &[]
         }
     }
 
@@ -1147,7 +1104,7 @@ mod registered_facts_tests {
     }
 
     /// Binds the mod rules through `registry()` and rolls the root on a `Given` stream seeded with 5, with the mod installed.
-    fn roll(facts: &LootFacts<'_>) -> (Result<Vec<(ItemRow, i32)>, LootError>, LegacyRandom) {
+    fn roll(facts: &LootFacts<'_>) -> (Result<Vec<ItemStack>, LootError>, LegacyRandom) {
         let mut out = None;
         mod_platform::testing::with_mods(
             vec![ModEntry::new("proof", Box::new(Rules))].into(),
@@ -1156,16 +1113,17 @@ mod registered_facts_tests {
                     mod_api::__private::mods(),
                 )
                 .unwrap();
-                let items = Items {
-                    registries: Registries::new(),
-                };
+                let generation = generation();
+                let registries = ItemRegistries::bind(&generation);
+                let items = Items::for_tests(Default::default());
+                let caps = ItemCaps::new(&items, &registries);
                 let id = Identifier::parse("proof:table").unwrap();
                 let mut named = NamedValues::default();
                 named.insert(NamedFamily::Table, &id, table());
                 let loot = LootGeneration::bind(
                     &named,
                     &Sources {
-                        rows: &items.registries,
+                        rows: &generation,
                         rules: super::registry(),
                     },
                 )
@@ -1180,7 +1138,7 @@ mod registered_facts_tests {
                     LootOps {
                         facts,
                         reads: &reads,
-                        items: &items,
+                        items: &caps,
                         dynamic: None,
                         effects: &mut effects,
                     },
@@ -1192,13 +1150,19 @@ mod registered_facts_tests {
         out.unwrap()
     }
 
+    /// The total stick count, whatever the real item table splits the roll into.
+    fn counted(stacks: Vec<ItemStack>) -> i32 {
+        assert!(stacks.iter().all(|stack| &*stack.item == "minecraft:stick"));
+        stacks.iter().map(|stack| stack.count as i32).sum()
+    }
+
     #[test]
     fn registered_rules_read_entity_damage_and_level_and_draw_from_the_selected_stream() {
         let scene = Scene::new();
         let (rolled, mut random) = roll(&scene.facts(0));
         let mut reference = LegacyRandom::new(5);
         let draw = RandomSource::next_int_bound(&mut reference, 1000).unwrap();
-        assert_eq!(rolled.unwrap(), vec![(ItemRow(0), draw + 3)]);
+        assert_eq!(counted(rolled.unwrap()), draw + 3);
         assert_eq!(
             RandomSource::next_long(&mut random),
             RandomSource::next_long(&mut reference)
@@ -1211,7 +1175,7 @@ mod registered_facts_tests {
         let mut facts = scene.facts(0);
         facts.this = None;
         let (rolled, mut random) = roll(&facts);
-        assert_eq!(rolled.unwrap(), vec![(ItemRow(0), 1)]);
+        assert_eq!(counted(rolled.unwrap()), 1);
         assert_eq!(
             RandomSource::next_long(&mut random),
             RandomSource::next_long(&mut LegacyRandom::new(5))

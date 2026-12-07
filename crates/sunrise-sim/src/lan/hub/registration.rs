@@ -1,5 +1,5 @@
 //! Level rows: validated, staged registration bound to one instance (§3.6), and fixture registration by name.
-use super::clock_sync::{ClockBinding, ClockPublishError, ClockSeed};
+use super::clock_sync::{ClockBinding, ClockPublishError, ClockSeed, ClockWireSnapshot};
 use super::levels::{HubIdentity, HubLevel, HubLevelId, HubRowState};
 use super::*;
 use crate::chunk::LevelShape;
@@ -26,6 +26,12 @@ pub enum RowRefused {
     NotStaged(HubRowState),
 }
 
+/// The clock state a row's commit publishes: the live snapshot of an unchanged layout, or a changed layout's complete replacement.
+enum PreparedClocks {
+    Live,
+    Replace(Box<ClockWireSnapshot>),
+}
+
 /// A validated row not yet published: it names no row and holds no lifetime until [`Hub::commit_prepared_row`].
 #[must_use]
 pub struct PreparedRow {
@@ -33,6 +39,7 @@ pub struct PreparedRow {
     dimension_type: i32,
     shape: LevelShape,
     clock: ClockBinding,
+    clocks: PreparedClocks,
     hub: HubIdentity,
     sync: u64,
 }
@@ -74,9 +81,12 @@ impl Hub {
         id
     }
 
-    /// Refuses any row while no validated clock map is live, and a clock the negotiated registry does not carry; `None` (a level with no clock) is bound.
-    fn check_clock_bound(&self, clock: ClockBinding) -> Result<(), RegistrationError> {
-        let Some(map) = self.clocks.map() else {
+    /// Refuses any row while `clocks` holds no validated wire map, and a clock the negotiated registry does not carry; `None` (a level with no clock) is bound.
+    fn check_clock_bound(
+        clocks: &ClockWireSnapshot,
+        clock: ClockBinding,
+    ) -> Result<(), RegistrationError> {
+        let Some(map) = clocks.map() else {
             return Err(RegistrationError::Clocks(
                 ClockPublishError::MissingOverworld,
             ));
@@ -87,11 +97,49 @@ impl Hub {
         if map.wire(id).is_some() {
             return Ok(());
         }
-        let name = self
-            .clocks
+        let name = clocks
             .name_of(id)
             .map_or_else(|| format!("clock #{}", id.index()), str::to_owned);
         Err(RegistrationError::UnknownClock(name.into()))
+    }
+
+    /// Validates `seed` for a row bound to `clock` and builds its clock state: a changed layout's candidate is complete and held aside, and only an unchanged layout refreshes its live rows in place.
+    fn prepare_clocks(
+        &mut self,
+        seed: ClockSeed<'_, impl Fn(ClockId) -> (i64, f32, f32)>,
+        clock: ClockBinding,
+    ) -> Result<PreparedClocks, RegistrationError> {
+        let ClockSeed { key, layout, fill } = seed;
+        if key.hub != self.identity() || key.layout != layout.id() {
+            return Err(RegistrationError::Clocks(
+                ClockPublishError::LayoutMismatch {
+                    expected: layout.id(),
+                    got: key.layout,
+                },
+            ));
+        }
+        let not_ready = || RegistrationError::Clocks(ClockPublishError::MissingOverworld);
+        if self
+            .clocks
+            .map()
+            .is_some_and(|map| map.layout() == layout.id())
+        {
+            Self::check_clock_bound(&self.clocks, clock)?;
+            self.publish_clocks(key, layout, fill)
+                .map_err(RegistrationError::Clocks)?;
+            return if self.clocks.ready(clock) {
+                Ok(PreparedClocks::Live)
+            } else {
+                Err(not_ready())
+            };
+        }
+        let next = ClockWireSnapshot::candidate(layout, &self.sync, key, fill)
+            .map_err(RegistrationError::Clocks)?;
+        Self::check_clock_bound(&next, clock)?;
+        if !next.ready(clock) {
+            return Err(not_ready());
+        }
+        Ok(PreparedClocks::Replace(Box::new(next)))
     }
 
     /// Binds `level` to `clock`; an unbound clock is refused and the row keeps its binding.
@@ -100,7 +148,7 @@ impl Hub {
         level: HubLevelId,
         clock: ClockBinding,
     ) -> Result<(), RegistrationError> {
-        self.check_clock_bound(clock)?;
+        Self::check_clock_bound(&self.clocks, clock)?;
         self.levels
             .row_any_mut(level)
             .expect("the caller holds an id this hub handed out")
@@ -120,7 +168,7 @@ impl Hub {
         Ok(self.commit_prepared_row(prepared, instance))
     }
 
-    /// Validates a row for `name` and readies its clock snapshot without touching any row: the wire map resolves (Overworld mandatory), the binding is checked and the snapshot of `seed` is published, so the committed row never goes live over empty clocks.
+    /// Validates a row for `name` and readies its clock snapshot without touching any row: the wire map resolves (Overworld mandatory), the binding is checked and the snapshot of `seed` is built, so the committed row never goes live over empty clocks. A refusal leaves every live snapshot as it was.
     pub fn prepare_row(
         &mut self,
         name: DimName,
@@ -128,21 +176,13 @@ impl Hub {
         clock: ClockBinding,
     ) -> Result<PreparedRow, RegistrationError> {
         let (dimension_type, shape) = self.level_facts(name)?;
-        self.resolve_clock_map(seed.layout)
-            .map_err(RegistrationError::Clocks)?;
-        self.check_clock_bound(clock)?;
-        self.publish_clocks(seed.key, seed.layout, seed.fill)
-            .map_err(RegistrationError::Clocks)?;
-        if !self.clock_snapshot_ready(clock) {
-            return Err(RegistrationError::Clocks(
-                ClockPublishError::MissingOverworld,
-            ));
-        }
+        let clocks = self.prepare_clocks(seed, clock)?;
         Ok(PreparedRow {
             name,
             dimension_type,
             shape,
             clock,
+            clocks,
             hub: self.identity(),
             sync: self.sync_generation,
         })
@@ -163,8 +203,12 @@ impl Hub {
             dimension_type,
             shape,
             clock,
+            clocks,
             ..
         } = prepared;
+        if let PreparedClocks::Replace(next) = clocks {
+            self.install_clocks(next);
+        }
         let id = match self.level_ids.get(name.id()) {
             Some(&old) => {
                 self.levels
@@ -204,15 +248,16 @@ impl Hub {
             .expect("hub row generations exhausted");
     }
 
-    /// Stages `name`'s row for `instance` from the hub's own level configuration (§3.3 open step 3): views, tracking and joins skip it until `commit_row`. Refused while no validated clock map is live.
+    /// Stages `name`'s row for `instance` from the hub's own level configuration (§3.3 open step 3): views, tracking and joins skip it until `commit_row`. It takes the same clock-ready `seed` as [`Self::prepare_row`], and a changed layout's snapshot installs only at `commit_row`.
     pub fn stage_row(
         &mut self,
         name: DimName,
         instance: LevelInstance,
+        seed: ClockSeed<'_, impl Fn(ClockId) -> (i64, f32, f32)>,
         clock: ClockBinding,
     ) -> Result<HubLevelId, RegistrationError> {
         let (dimension_type, shape) = self.level_facts(name)?;
-        self.check_clock_bound(clock)?;
+        let clocks = self.prepare_clocks(seed, clock)?;
         let id = match self.level_ids.get(name.id()) {
             Some(&old) => {
                 self.levels
@@ -232,30 +277,43 @@ impl Hub {
         row.instance = Some(instance);
         row.binding = clock;
         self.level_ids.insert(name.id(), id);
+        self.staged_clocks
+            .retain(|(staged, _)| staged.index() != id.index());
+        if let PreparedClocks::Replace(next) = clocks {
+            self.staged_clocks.push((id, next));
+        }
         Ok(id)
     }
 
-    /// Publishes a staged row (`Staged -> Live`); callback-free.
+    fn take_staged_clocks(&mut self, id: HubLevelId) -> Option<Box<ClockWireSnapshot>> {
+        let at = self
+            .staged_clocks
+            .iter()
+            .position(|(staged, _)| *staged == id)?;
+        Some(self.staged_clocks.swap_remove(at).1)
+    }
+
+    /// Publishes a staged row (`Staged -> Live`) with the clock snapshot it was staged with; callback-free.
     pub fn commit_row(&mut self, id: HubLevelId) -> Result<(), RowRefused> {
         let row = self.levels.row_any_mut(id).ok_or(RowRefused::Stale)?;
         match row.state {
-            HubRowState::Staged => {
-                row.state = HubRowState::Live;
-                Ok(())
-            }
-            state => Err(RowRefused::NotStaged(state)),
+            HubRowState::Staged => row.state = HubRowState::Live,
+            state => return Err(RowRefused::NotStaged(state)),
         }
+        if let Some(next) = self.take_staged_clocks(id) {
+            self.install_clocks(next);
+        }
+        Ok(())
     }
 
     /// Retires a staged row that never published (`Staged -> Quarantined`); its `row_gen` never resolves again.
     pub fn quarantine_row(&mut self, id: HubLevelId) -> Result<(), RowRefused> {
         let row = self.levels.row_any_mut(id).ok_or(RowRefused::Stale)?;
         match row.state {
-            HubRowState::Staged => {
-                Self::quarantine(row);
-                Ok(())
-            }
-            state => Err(RowRefused::NotStaged(state)),
+            HubRowState::Staged => Self::quarantine(row),
+            state => return Err(RowRefused::NotStaged(state)),
         }
+        drop(self.take_staged_clocks(id));
+        Ok(())
     }
 }

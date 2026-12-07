@@ -191,7 +191,7 @@ impl<'a> Guestside<'a> {
         };
         let hub = &mut self.hub;
         let slab = &mut self.slab;
-        rig.within(|| hub.drain_packets(&mut ctx, slab))
+        rig.within(|| drain_ingress(hub, &mut ctx, slab))
     }
 
     /// A client's position report, with the age of its copy of the collider if it says, and the

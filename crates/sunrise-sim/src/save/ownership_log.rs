@@ -547,6 +547,7 @@ pub struct OwnershipLog {
     len: u64,
     intents: BTreeSet<u64>,
     decided: BTreeMap<u64, Decision>,
+    retired: BTreeSet<u64>,
 }
 
 impl OwnershipLog {
@@ -560,17 +561,20 @@ impl OwnershipLog {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e),
         };
-        let (entries, valid) = scan(&bytes)?;
+        let (mut entries, valid) = scan(&bytes)?;
         let mut log = Self {
             path: path.to_owned(),
             file: None,
             len: 0,
             intents: BTreeSet::new(),
             decided: BTreeMap::new(),
+            retired: BTreeSet::new(),
         };
         for entry in &entries {
             log.index(entry);
         }
+        let mut seen = BTreeSet::new();
+        entries.retain(|entry| !matches!(entry, LogEntry::Retired { id } if !seen.insert(id.0)));
         log.reopen_at(valid, bytes.len())?;
         Ok((log, entries))
     }
@@ -582,6 +586,9 @@ impl OwnershipLog {
             }
             LogEntry::Decided { id, outcome } => {
                 self.decided.entry(id.0).or_insert_with(|| outcome.clone());
+            }
+            LogEntry::Retired { id } => {
+                self.retired.insert(id.0);
             }
             _ => {}
         }
@@ -616,6 +623,7 @@ impl OwnershipLog {
         let (entries, valid) = scan(&bytes)?;
         self.intents.clear();
         self.decided.clear();
+        self.retired.clear();
         for entry in &entries {
             self.index(entry);
         }
@@ -636,6 +644,10 @@ impl OwnershipLog {
 
     pub fn has_intent(&self, id: CommitId) -> bool {
         self.intents.contains(&id.0)
+    }
+
+    pub fn has_retired(&self, id: CommitId) -> bool {
+        self.retired.contains(&id.0)
     }
 
     pub fn decision_on_disk(&self, id: CommitId) -> Option<Decision> {
@@ -1956,15 +1968,13 @@ impl WorldOwnership {
     /// Step 8, strictly after `Decided` and replayable: establish `.dat_old`, remove pinned inputs and installs, append `Retired`; the dropped sectors stay pinned until then.
     fn cleanup(&mut self, id: CommitId) -> io::Result<()> {
         let Some(intent) = self.authority.publications().intent(id).cloned() else {
-            // Retired in the authority: only its appended `Retired` entry ends the lifecycle.
-            self.flush_pending()?;
             self.unretired.remove(&id);
             return Ok(());
         };
         if !self.authority.may_cleanup(id) {
             return Err(io::Error::other("cleanup before Decided"));
         }
-        let owner = !self.has_later_publication(&intent);
+        let owner = self.owns_canonical(&intent);
         let durable = matches!(
             self.authority.publications().decision(id),
             Some(Decision::Durable(_))
@@ -2019,21 +2029,40 @@ impl WorldOwnership {
                 }
             }
         }
-        self.authority.retire_commit(id).map_err(refusal_error)?;
+        self.retire(id)
+    }
+
+    /// The one retirement: `Retired` is forced first, the authority drops the intent only after, and a `Retired` frame that survived a failed force is not appended twice.
+    fn retire(&mut self, id: CommitId) -> io::Result<()> {
+        let entry = self
+            .authority
+            .prepare_retirement(id)
+            .map_err(refusal_error)?;
         self.flush_pending()?;
+        self.log.ensure_open()?;
+        if !self.log.has_retired(id) {
+            self.log.append(&[entry])?;
+        }
+        self.authority.retire_forced(id).map_err(refusal_error)?;
         self.unretired.remove(&id);
         Ok(())
     }
 
-    /// Whether a later publication of the same record is still open, so this one no longer owns the canonical pointer or the shared backup.
-    fn has_later_publication(&self, intent: &PublishIntent) -> bool {
-        self.unretired
+    /// Whether this publication's generation is the record's authoritative one: not superseded by a newer durable generation and no later install of the record unresolved.
+    fn owns_canonical(&self, intent: &PublishIntent) -> bool {
+        let file = &intent.target.file;
+        let superseded = self
+            .authority
+            .publications()
+            .last_decided_seq(file)
+            .is_some_and(|durable| durable > intent.target.seq);
+        let later_open = self
+            .unretired
             .iter()
             .filter(|other| **other != intent.id)
             .filter_map(|other| self.authority.publications().intent(*other))
-            .any(|other| {
-                other.target.file == intent.target.file && other.target.seq > intent.target.seq
-            })
+            .any(|other| other.target.file == *file && other.target.seq > intent.target.seq);
+        !superseded && !later_open
     }
 
     /// Retries the cleanup of every decided publication and compacts a large log; returns the commits still open.

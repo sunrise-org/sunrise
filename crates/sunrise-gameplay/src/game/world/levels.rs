@@ -968,6 +968,7 @@ pub(in crate::game) struct StopTicket(());
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Retention {
     Held { pins: u32 },
+    Transaction,
     Departures,
     Unfinished,
 }
@@ -984,6 +985,7 @@ impl std::fmt::Display for RetainedLevel {
         let id = self.dim.id();
         match self.why {
             Retention::Held { pins } => write!(f, "{id} is still held ({pins} pins)"),
+            Retention::Transaction => write!(f, "{id} is referenced by an unsettled transaction"),
             Retention::Departures => write!(f, "{id} still owes leave notices"),
             Retention::Unfinished => write!(f, "{id} has close steps nobody could run"),
         }
@@ -1010,6 +1012,14 @@ impl StopOutcome {
         }
         (!parts.is_empty()).then(|| parts.join("; "))
     }
+}
+
+/// A shutdown that left levels open: what it still owes once they settle, parked beside the levels it waits on.
+#[derive(Debug)]
+pub(in crate::game) struct RetainedShutdown {
+    pub(in crate::game) levels: Vec<RetainedLevel>,
+    pub(in crate::game) dedicated: bool,
+    pub(in crate::game) failure: Option<String>,
 }
 
 /// Every open level of the server, in a generation-checked slab kept in `MinecraftServer.levels` order.
@@ -1046,6 +1056,8 @@ pub struct Levels {
     lives: LevelLives,
     /// What the hub's clocks were last synced against; entering the same level with nothing changed skips the sync.
     clock_synced: Option<ClockSyncMark>,
+    /// The shutdown that stopped with levels still open, until they settle and it finishes.
+    retained_shutdown: Option<RetainedShutdown>,
 }
 
 /// Every input of the hub clock sync, with the level it was entered for.
@@ -1273,18 +1285,40 @@ impl Levels {
 
     /// Clears the registry like `clear_retired`; a level it had to keep is logged.
     pub fn clear(&mut self) {
-        for kept in self.clear_retired() {
+        for kept in self.clear_retired(&|_| false) {
             log::error!("a registry clear kept a level: {kept}");
         }
     }
 
-    /// Why `slot` must outlive a clear or a stop: a hold on its lifetime, or leave notices it still owes.
-    fn retention(slot: &mut LevelSlot) -> Option<Retention> {
+    /// The shutdown parked for the levels it waits on, replacing an older one.
+    pub(in crate::game) fn park_shutdown(&mut self, shutdown: RetainedShutdown) {
+        self.retained_shutdown = Some(shutdown);
+    }
+
+    /// The parked shutdown, handed to whoever resumes it.
+    pub(in crate::game) fn take_shutdown(&mut self) -> Option<RetainedShutdown> {
+        self.retained_shutdown.take()
+    }
+
+    /// Whether a shutdown still waits on levels.
+    pub(in crate::game) fn has_parked_shutdown(&self) -> bool {
+        self.retained_shutdown.is_some()
+    }
+
+    /// Why `slot` must outlive a clear or a stop: a hold on its lifetime, a transaction that still references a parked level (`busy` by instance), or leave notices it still owes.
+    fn retention(slot: &mut LevelSlot, busy: &dyn Fn(u64) -> bool) -> Option<Retention> {
         let pins = slot
             .pins
             .saturating_add(slot.state.life().map_or(0, |life| life.pins()));
         if pins > 0 {
             return Some(Retention::Held { pins });
+        }
+        if matches!(
+            slot.state,
+            SlotState::Home { .. } | SlotState::Faulted { .. }
+        ) && slot.state.instance().is_some_and(busy)
+        {
+            return Some(Retention::Transaction);
         }
         let owes = match &mut slot.state {
             SlotState::Home { record, .. }
@@ -1312,10 +1346,14 @@ impl Levels {
     }
 
     /// What keeps `dim` registered after stop's close ran: nothing once its slot is gone or is the root shell.
-    pub(in crate::game) fn stop_leftover(&mut self, dim: Dim) -> Option<RetainedLevel> {
+    pub(in crate::game) fn stop_leftover(
+        &mut self,
+        dim: Dim,
+        busy: &dyn Fn(u64) -> bool,
+    ) -> Option<RetainedLevel> {
         let id = self.slot(dim)?;
         let slot = self.live_mut(id)?;
-        let why = Self::retention(slot).or_else(|| match &slot.state {
+        let why = Self::retention(slot, busy).or_else(|| match &slot.state {
             SlotState::Shell { .. } => None,
             state => {
                 let drained = state.life().is_some_and(|life| {
@@ -1331,8 +1369,11 @@ impl Levels {
         Some(RetainedLevel { dim, why })
     }
 
-    /// Clears every level nothing holds and announced order, keeping the active turn's slot and every level a pin or owed departures still hold; the kept ones come back.
-    pub(in crate::game) fn clear_retired(&mut self) -> Vec<RetainedLevel> {
+    /// Clears every level nothing holds, keeping the active turn's slot and every level a pin, a transaction or owed departures still hold, each at its place in the announced order; the kept ones come back.
+    pub(in crate::game) fn clear_retired(
+        &mut self,
+        busy: &dyn Fn(u64) -> bool,
+    ) -> Vec<RetainedLevel> {
         assert_eq!(
             self.depth, 0,
             "Levels::clear called inside an open level scope"
@@ -1364,7 +1405,7 @@ impl Levels {
             if is_turn {
                 debug_assert!(slot.state.holds_turn_boxes(), "turn slot is not in turn");
                 kept.push((slot, true));
-            } else if let Some(why) = Self::retention(&mut slot) {
+            } else if let Some(why) = Self::retention(&mut slot, busy) {
                 retained.push(RetainedLevel { dim: slot.dim, why });
                 kept.push((slot, false));
             } else {
@@ -1383,12 +1424,14 @@ impl Levels {
         self.depth = 0;
         self.ticket = None;
         self.clock_synced = None;
-        self.order.clear();
+        self.order
+            .retain(|dim| retained.iter().any(|kept| kept.dim == *dim));
         self.reset_generation = self
             .reset_generation
             .checked_add(1)
             .expect("level registry generations exhausted");
-        self.incarnations.clear();
+        self.incarnations
+            .retain(|level| retained.iter().any(|kept| kept.dim == level.dim));
         self.tick_order.clear();
         self.requested_saves.clear();
         self.runtime.clear();
@@ -2817,9 +2860,14 @@ impl crate::game::ServerGame<'_> {
             .as_deref()
             .is_some_and(|name| !name.is_empty());
         let binding = declared.then(|| record.common.clock());
+        let seed = Self::clock_seed(
+            host.hub.identity(),
+            host.hub.sync_generation(),
+            &self.common,
+        );
         let row = host
             .hub
-            .stage_row(lifetime.key, lifetime.instance, binding)
+            .stage_row(lifetime.key, lifetime.instance, seed, binding)
             .map_err(|why| format!("{} cannot be registered: {why:?}", dim.id()))?;
         record.server.set_hub_level(Some(row));
         Ok(Some(row))
@@ -4728,7 +4776,12 @@ impl crate::game::ServerGame<'_> {
             if let Some(text) = panicked {
                 outcome.panic.get_or_insert(text);
             }
-            if let Some(kept) = self.server.levels.0.stop_leftover(dim)
+            let transactions = &self.common.transactions;
+            if let Some(kept) = self
+                .server
+                .levels
+                .0
+                .stop_leftover(dim, &|instance| !transactions.releases(instance))
                 && !outcome.retained.iter().any(|seen| seen.dim == kept.dim)
             {
                 outcome.retained.push(kept);
@@ -4737,9 +4790,13 @@ impl crate::game::ServerGame<'_> {
         if let Some(text) = self.stop_contained(root_dim, |g| g.close_root_for_stop(lp, &ticket)) {
             outcome.panic.get_or_insert(text);
         }
-        outcome
-            .retained
-            .extend(self.server.levels.0.stop_leftover(root_dim));
+        let transactions = &self.common.transactions;
+        outcome.retained.extend(
+            self.server
+                .levels
+                .0
+                .stop_leftover(root_dim, &|instance| !transactions.releases(instance)),
+        );
         for kept in &outcome.retained {
             log::error!("stop kept a level open: {kept}");
         }

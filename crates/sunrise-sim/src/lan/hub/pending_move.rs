@@ -15,8 +15,9 @@
 //! while a teleport is unconfirmed never gets here (the hub only applies its rotation), so the
 //! correction a veto sends is not heard either.
 
-use super::{HostEvent, Hub};
+use super::{HostEvent, Hub, HubLevelId};
 use crate::lan::{PlayerBodies, guest::GuestMove, player_parts::NO_RECORD};
+use crate::ticket_levels::{Occupant, PlayerSectionEvent};
 use sunrise_core::geometry::Vec3;
 
 /// How many ticks a report may stay pending, the tick it was held at the first of them: it can be
@@ -73,6 +74,13 @@ pub struct MoveReport {
     pub from_rotation: [f32; 2],
     pub to: [f64; 3],
     pub to_rotation: [f32; 2],
+}
+
+/// A guest's ticket section change as it was accepted, for the ticket owner of the level named `dimension`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuestSection {
+    pub dimension: String,
+    pub event: PlayerSectionEvent,
 }
 
 /// The committed position and the pre-move state needed by the game's movement effects.
@@ -160,11 +168,18 @@ impl Hub {
             .expect(NO_RECORD)
             .spectator();
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
-        self.guests.update(i, |g| {
+        let mut section = None;
+        let committed = self.guests.update(i, |g| {
             g.client_is_floating = floating;
             // Entity.move's verticalCollisionBelow, which the check above reads of the last move.
             g.rests_on_ground = stands;
+            let was_in = g.ticket_chunk(body.view());
             g.accept_move(&mut body, to);
+            let now_in = g.ticket_chunk(body.view());
+            section = (was_in != now_in).then_some(PlayerSectionEvent {
+                occupant: Occupant::Guest(g.uuid),
+                to: Some(now_in),
+            });
             // ServerChunkCache.move: its pairs are checked again.
             g.moved = true;
             let from = body.presence.previous_position;
@@ -196,7 +211,29 @@ impl Hub {
                 from,
                 jump_yaw,
             }
-        })
+        });
+        if let Some(event) = section {
+            let dimension = self.guests[i].dimension.clone();
+            self.section_events.push(GuestSection { dimension, event });
+        }
+        committed
+    }
+
+    /// The accepted section changes of the guests in `level`, in arrival order; other levels' stay queued.
+    pub fn take_section_events(&mut self, level: HubLevelId) -> Vec<PlayerSectionEvent> {
+        if self.section_events.is_empty() {
+            return Vec::new();
+        }
+        let dimension = self.row(level).key.id().to_owned();
+        let mut mine = Vec::new();
+        for entry in std::mem::take(&mut self.section_events) {
+            if entry.dimension == dimension {
+                mine.push(entry.event);
+            } else {
+                self.section_events.push(entry);
+            }
+        }
+        mine
     }
 
     /// Whether guest `i`'s inbox waits behind a pending report. A report past its time, or whose

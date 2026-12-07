@@ -191,7 +191,6 @@ impl GenerationSources for ProofSources<'_> {
 /// One bound data generation: its tag rows, the item ids those rows name and the loot tree.
 pub struct Bound {
     tags: TagGeneration,
-    item_ids: Vec<Identifier>,
     loot: LootGeneration,
 }
 
@@ -360,11 +359,7 @@ pub fn bind() -> Result<Bound, ProofError> {
             tags: &sources,
         },
     )?;
-    Ok(Bound {
-        tags,
-        item_ids,
-        loot,
-    })
+    Ok(Bound { tags, loot })
 }
 
 /// A slab's or a crop's `StateDefinition`.
@@ -477,7 +472,7 @@ fn with_ops<R>(
     block: Option<BlockFacts<'_>>,
     run: impl FnOnce(LootOps<'_, ItemCaps<'_>>) -> Result<R, ProofError>,
 ) -> Result<R, ProofError> {
-    let registries = ItemRegistries::bind(&bound.tags, &bound.item_ids);
+    let registries = ItemRegistries::bind(&bound.tags);
     let caps = ItemCaps::new(items, &registries);
     let layout = ClockLayout::builtin();
     let totals: Arc<[i64]> = layout.ids().map(|_| 24_000).collect();

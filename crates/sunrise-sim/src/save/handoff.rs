@@ -31,6 +31,7 @@ pub enum RetargetRefusal {
     UnknownHandoff,
     NotOpen,
     PendingDecision { commit: CommitId },
+    StaleSource { durable: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -540,7 +541,7 @@ impl OwnershipAuthority {
         Ok((handoff, assign))
     }
 
-    /// Refused while an attempted decision of the source's handoff awaits its log force, so live order equals replay order.
+    /// Refused while a decision of the source's handoff awaits its log force; a new handoff also needs the source record settled and still durable.
     pub fn begin_with_transition(
         &mut self,
         source: OccurrenceRef,
@@ -558,7 +559,31 @@ impl OwnershipAuthority {
                 return Err(RetargetRefusal::PendingDecision { commit });
             }
         }
+        if open.is_none() {
+            self.check_source_settled(&source)?;
+        }
         self.tracker().begin_with_transition(source, nodes, to)
+    }
+
+    /// The logical-record fence of a new handoff: no rewrite of the source record is in flight, and the reference is its current durable generation.
+    fn check_source_settled(&self, source: &OccurrenceRef) -> Result<(), RetargetRefusal> {
+        let file = &source.r#gen.file;
+        let in_flight = self.publications.fence_state(file).holder().or_else(|| {
+            self.publications.reconcile_order().into_iter().find(|id| {
+                self.publications
+                    .intent(*id)
+                    .is_some_and(|intent| intent.target.file == *file)
+            })
+        });
+        if let Some(commit) = in_flight {
+            return Err(RetargetRefusal::PendingDecision { commit });
+        }
+        match self.publications.last_decided_seq(file) {
+            Some(durable) if durable != source.r#gen.seq => {
+                Err(RetargetRefusal::StaleSource { durable })
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Refused without any change while an attempted decision of `handoff` awaits its log force.
@@ -657,10 +682,20 @@ impl OwnershipAuthority {
         })
     }
 
-    pub fn retire_commit(&mut self, id: CommitId) -> Result<(), RetireRefusal> {
-        self.publications.retire(id)?;
-        self.pending_log.push(LogEntry::Retired { id });
-        Ok(())
+    /// The `Retired` entry of a decided commit; its intent stays registered, and eligible for cleanup retries, until `retire_forced`.
+    pub fn prepare_retirement(&self, id: CommitId) -> Result<LogEntry, RetireRefusal> {
+        if self.publications.intent(id).is_none() {
+            return Err(RetireRefusal::UnknownCommit);
+        }
+        if !self.publications.may_cleanup(id) {
+            return Err(RetireRefusal::NotDecided);
+        }
+        Ok(LogEntry::Retired { id })
+    }
+
+    /// Drops the intent once its `Retired` entry is durable in the log.
+    pub fn retire_forced(&mut self, id: CommitId) -> Result<(), RetireRefusal> {
+        self.publications.retire(id).map(|_| ())
     }
 
     /// Rebuilds publication and lineage state from one log entry; appends nothing.

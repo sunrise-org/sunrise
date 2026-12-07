@@ -782,7 +782,11 @@ impl crate::game::ClientGame<'_> {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 std::mem::take(&mut game.client.gui.atlas.blinks);
-            game.publish_language(language);
+            if let Some(code) = game.publish_language(language)
+                && *code != *game.client.settings.language
+            {
+                game.commit_language(&code);
+            }
             game.client
                 .audio
                 .0
@@ -1194,7 +1198,8 @@ impl StagedLanguage {
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// Publishes a reload's language, re-preparing the selected code if it changed; a refused stack changes nothing.
-    pub(in crate::game) fn publish_language(&mut self, staged: StagedLanguage) -> bool {
+    /// Returns the code now live, which the caller commits to `Settings.language`.
+    pub(in crate::game) fn publish_language(&mut self, staged: StagedLanguage) -> Option<LangCode> {
         let StagedLanguage {
             requested,
             generation,
@@ -1210,17 +1215,17 @@ impl crate::game::ClientGame<'_> {
             }
             settled => settled,
         };
-        if !matches!(publication, Publication::Applied(_)) {
-            return false;
-        }
+        let Publication::Applied(published) = publication else {
+            return None;
+        };
         // Book search terms and resolved result icons belong to these resources.
         self.client.recipe_ui.0.reset_screen();
         self.refresh_remote_language();
-        true
+        Some(published.code)
     }
 
-    /// `LanguageManager.setSelected` through the shared publisher: false when the stack was refused.
-    pub fn select_language(&mut self, code: &str) -> bool {
+    /// `LanguageManager.setSelected` through the shared publisher: the live code, or `None` when the stack was refused.
+    pub fn select_language(&mut self, code: &str) -> Option<LangCode> {
         let code: LangCode = code.into();
         LANGUAGE.with_borrow_mut(|publisher| publisher.select(code.clone()));
         let (generation, stack) = packs::prepared_language(&self.pack.source, &code);

@@ -107,26 +107,27 @@ impl StartupMenu {
         Ok(menu)
     }
 
-    /// Publishes `code` prepared from the menu's resources: false when the stack was refused and the live language stays.
-    fn publish_language(&mut self, code: &str) -> bool {
+    /// Publishes `code` prepared from the menu's resources: the code now live, or `None` when the stack was refused and the live language stays.
+    fn publish_language(&mut self, code: &str) -> Option<packs::LangCode> {
         let code: packs::LangCode = code.into();
         packs::with_language_publisher(|publisher| publisher.select(code.clone()));
         self.publish_selected_language(&code)
     }
 
-    fn publish_selected_language(&mut self, code: &packs::LangCode) -> bool {
+    fn publish_selected_language(&mut self, code: &packs::LangCode) -> Option<packs::LangCode> {
         let (generation, stack) = sunrise_client::packs::prepared_language(&self.resources, code);
-        matches!(
-            packs::with_language_publisher(|publisher| publisher.publish(code, generation, stack)),
-            packs::Publication::Applied(_)
-        )
+        match packs::with_language_publisher(|publisher| publisher.publish(code, generation, stack))
+        {
+            packs::Publication::Applied(published) => Some(published.code),
+            _ => None,
+        }
     }
 
-    /// Publishes the picked language again from `resources`, the mods' layers included.
+    /// Publishes the picked language again from `resources`, the mods' layers included; the live code is what the caller commits to `Settings.language`.
     pub(in crate::game::client_side) fn publish_language_from(
         &mut self,
         resources: &sunrise_assets::resource_source::ResourceSource,
-    ) -> bool {
+    ) -> Option<packs::LangCode> {
         self.resources = resources.clone();
         let code = packs::with_language_publisher(|publisher| publisher.selected());
         self.publish_selected_language(&code)
@@ -734,8 +735,8 @@ impl Loading {
                     self.save_menu_settings();
                 }
                 Event::Language(code) => {
-                    if self.menu.publish_language(&code) {
-                        self.settings.language = code;
+                    if let Some(live) = self.menu.publish_language(&code) {
+                        self.settings.language = live.to_string();
                         self.menu.options.layout_changed();
                         self.save_menu_settings();
                     }

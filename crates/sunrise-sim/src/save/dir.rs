@@ -1,5 +1,22 @@
-use super::writes::Captured;
+use super::writes::{Captured, Snapshot};
 use super::*;
+
+/// Encodes a captured queued record or decodes the captured saved bytes; it runs after every lock is released.
+fn decode_snapshot(
+    snapshot: Snapshot,
+    read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+) -> Result<Option<NamedTag>> {
+    match snapshot {
+        Snapshot::Queued(record) => {
+            let tag = compression_pool::catch_encoding_panic(|| Ok(read_pending(&record)))?;
+            Ok(tag.map(|tag| (*tag).clone()))
+        }
+        Snapshot::Saved(stored) => Ok(match stored {
+            Some(record) => Some(record.nbt(Limits::saved())?),
+            None => None,
+        }),
+    }
+}
 
 /// One dimension folder (`dimensions/minecraft/<name>`). Region files are
 /// read lazily by worker threads.
@@ -50,11 +67,16 @@ impl SaveDir {
     /// saved data over when its file is broken), so the next save can't overwrite it.
     pub fn load_attachments(&self) -> sunrise_mod_runtime::attachments::Attachments {
         let mut path = self.attachments_path();
-        let mut read = try_read_dat(&path);
+        let Some(mut read) = self.read_level_dat_settled(&path) else {
+            return Default::default();
+        };
         if matches!(read, Err(DatIssue::Missing)) {
             // A dimension Horizon saved: its file, written under Sunrise's name at the next save.
             path = horizon_names::horizon_attachments_path(&self.root);
-            read = try_read_dat(&path);
+            let Some(horizon) = self.read_level_dat_settled(&path) else {
+                return Default::default();
+            };
+            read = horizon;
         }
         let data = match read {
             Err(DatIssue::Missing) => return Default::default(),
@@ -72,11 +94,54 @@ impl SaveDir {
                     path.display(),
                     aside.display()
                 );
-                if let Ok(_ticket) = self.admit() {
-                    let _ = fs::rename(&path, &aside);
-                }
+                self.set_level_dat_aside(&path, &aside);
                 Default::default()
             })
+    }
+
+    /// A level data file read once its publications are decided when this level is bound; `None` (with a warning) while one stays undecided, which leaves the file untouched.
+    fn read_level_dat_settled(&self, path: &Path) -> Option<std::result::Result<Tag, DatIssue>> {
+        let Some(binding) = self.outstanding.binding() else {
+            return Some(try_read_dat(path));
+        };
+        match binding.settled_data(path, || try_read_dat(path)) {
+            Ok(read) => Some(read),
+            Err(why) => {
+                log::warn!(
+                    "{}: not read, a publication is undecided: {why}",
+                    path.display()
+                );
+                None
+            }
+        }
+    }
+
+    /// `read_dat` through the world's reader fence.
+    fn read_level_dat_ok(&self, path: &Path) -> Option<Tag> {
+        self.read_level_dat_settled(path)?.ok()
+    }
+
+    /// `read_saved_data` through the world's reader fence.
+    fn read_saved_level_data(&self, name: &str) -> Option<Tag> {
+        self.read_level_dat_ok(&saved_data_path(&self.root, name))?
+            .get("data")
+            .cloned()
+    }
+
+    /// Moves an unreadable level data file aside, as a published removal when this level is bound.
+    fn set_level_dat_aside(&self, path: &Path, aside: &Path) {
+        let Ok(_ticket) = self.admit() else {
+            return;
+        };
+        let moved = match self.outstanding.binding() {
+            Some(binding) => binding
+                .set_data_aside(path, aside)
+                .map_err(|why| why.to_string()),
+            None => fs::rename(path, aside).map_err(|why| why.to_string()),
+        };
+        if let Err(why) = moved {
+            log::warn!("{}: not moved aside: {why}", path.display());
+        }
     }
 
     /// Install the server's read-only attachment codec context for save-time
@@ -177,7 +242,10 @@ impl SaveDir {
     pub fn load_dragon_death_canceled(&self) -> (HashSet<[i32; 4]>, bool) {
         const VERSION: i32 = 1;
         let path = self.entity_metadata_path();
-        match try_read_dat(&path) {
+        let Some(read) = self.read_level_dat_settled(&path) else {
+            return (HashSet::new(), true);
+        };
+        match read {
             Err(DatIssue::Missing) => (HashSet::new(), false),
             Ok(root) => {
                 if root.get("version") != Some(&Tag::Int(VERSION)) {
@@ -206,9 +274,7 @@ impl SaveDir {
                     path.display(),
                     aside.display()
                 );
-                if let Ok(_ticket) = self.admit() {
-                    let _ = fs::rename(&path, &aside);
-                }
+                self.set_level_dat_aside(&path, &aside);
                 (HashSet::new(), false)
             }
         }
@@ -335,7 +401,7 @@ impl SaveDir {
     /// 26.3's TicketStorage: persistent tickets live in each dimension's
     /// data/minecraft/chunk_tickets.dat, with ChunkPos.CODEC's [x, z] int array.
     pub fn load_forced_chunks(&self) -> HashSet<(i32, i32)> {
-        let Some(data) = read_saved_data(&self.root, "chunk_tickets") else {
+        let Some(data) = self.read_saved_level_data("chunk_tickets") else {
             return HashSet::new();
         };
         let Some(Tag::List(tickets)) = data.get("tickets") else {
@@ -353,8 +419,9 @@ impl SaveDir {
     /// The saved `PORTAL` tickets, for `TicketStorage.activateAllDeactivatedTickets`
     /// (`Ticket.CODEC`: a non-negative level, `ticks_left` 0 when missing).
     pub fn load_portal_tickets(&self) -> Vec<crate::ticket_levels::PortalTicket> {
-        let Some(Tag::List(tickets)) =
-            read_saved_data(&self.root, "chunk_tickets").and_then(|d| d.get("tickets").cloned())
+        let Some(Tag::List(tickets)) = self
+            .read_saved_level_data("chunk_tickets")
+            .and_then(|d| d.get("tickets").cloned())
         else {
             return Vec::new();
         };
@@ -400,7 +467,7 @@ impl SaveDir {
         {
             return Ok(());
         }
-        let mut data = compound_or_empty(read_saved_data(&self.root, "chunk_tickets"));
+        let mut data = compound_or_empty(self.read_saved_level_data("chunk_tickets"));
         // Preserve persistent tickets Sunrise does not simulate.
         let mut tickets = match data.get("tickets") {
             Some(Tag::List(tickets)) => tickets
@@ -444,7 +511,7 @@ impl SaveDir {
     /// any other id (a mod that is gone, or a file from before controllers) is
     /// dropped with a warning, and one that doesn't read is skipped.
     pub fn load_mod_tickets(&self, slot_of: impl Fn(&str) -> Option<u32>) -> Vec<ModTicket> {
-        let Some(root) = read_dat(&self.mod_tickets_path()) else {
+        let Some(root) = self.read_level_dat_ok(&self.mod_tickets_path()) else {
             return Vec::new();
         };
         let Some(Tag::List(tickets)) = root.get("data").and_then(|data| data.get("tickets")) else {
@@ -577,24 +644,33 @@ impl SaveDir {
         z: i32,
         read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
     ) -> Result<Option<NamedTag>> {
-        let kind = Folder::of(folder);
-        let binding = self.outstanding.binding();
-        // A queued snapshot is exposed only once no earlier publication of the record is undecided.
-        if let Some(binding) = &binding {
-            binding.settle_record(kind, x, z)?;
-        }
-        let pending = self
-            .pending
-            .lock()
-            .map_err(|_| "pending writes poisoned")?
-            .get(&(kind, x, z))
-            .map(|(_, r)| r.clone());
-        if let Some(record) = pending
-            && let Ok(tag) = compression_pool::catch_encoding_panic(|| Ok(read_pending(&record)))
-        {
-            return Ok(tag.map(|t| (*t).clone()));
-        }
-        region::read_region_record_bound(self.region_storage(kind), binding.as_ref(), x, z)
+        self.read_current(Folder::of(folder), x, z, true, read_pending)
+    }
+    /// A record's current snapshot, the queued write else the saved one: a bound folder captures either under one admission (fence settled, region admitted), and the record is decoded after it.
+    fn read_current(
+        &self,
+        kind: Folder,
+        x: i32,
+        z: i32,
+        open: bool,
+        read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+    ) -> Result<Option<NamedTag>> {
+        let storage = self.region_storage(kind);
+        let Some(binding) = self.outstanding.binding() else {
+            let queued = self
+                .pending
+                .lock()
+                .map_err(|_| "pending writes poisoned")?
+                .get(&(kind, x, z))
+                .map(|(_, record)| record.clone());
+            return match queued {
+                Some(record) => decode_snapshot(Snapshot::Queued(record), read_pending),
+                None if open => region::read_region_record_bound(storage, None, x, z),
+                None => region::read_region_record_readonly(storage, None, x, z),
+            };
+        };
+        let snapshot = binding.admitted_snapshot(storage, &self.pending, (x, z), open)?;
+        decode_snapshot(snapshot, read_pending)
     }
     /// A record brought to the current version (`upgrade_record`); `Err` when that failed.
     fn try_read_record(
@@ -671,29 +747,10 @@ impl SaveDir {
         registry: &BlockRegistry,
         biomes: &Biomes,
     ) -> Result<Option<Chunk>> {
-        let binding = self.outstanding.binding();
-        if let Some(binding) = &binding {
-            binding.settle_record(Folder::Region, x, z)?;
-        }
-        let pending = self
-            .pending
-            .lock()
-            .map_err(|_| "pending writes poisoned")?
-            .get(&(Folder::Region, x, z))
-            .map(|(_, r)| r.clone());
-        let mut root = if let Some(record) = pending {
-            let tag = compression_pool::catch_encoding_panic(|| Ok(record.tag_for_metadata()))?;
-            let Some(tag) = tag else {
-                return Ok(None);
-            };
-            (*tag).clone()
-        } else {
-            let storage = self.region_storage(Folder::Region);
-            let Some(root) = region::read_region_record_readonly(storage, binding.as_ref(), x, z)?
-            else {
-                return Ok(None);
-            };
-            root
+        let Some(mut root) =
+            self.read_current(Folder::Region, x, z, false, Record::tag_for_metadata)?
+        else {
+            return Ok(None);
         };
         self.upgrade_record(Folder::Region, &mut root)?;
         let Some(mut chunk) = decode_readonly_full(&root, (x, z), registry, biomes, self.shape)?

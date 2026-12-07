@@ -3131,12 +3131,16 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|dim| LevelId::loaded(lp, self, dim))
                     .map(|id| id.key),
             };
+            // A held lease keeps the chunk; its `Placed` hand-off is the only regular contributor.
+            let leased = continuation.is_some();
             let spawned = match key {
                 Some(key) => self.in_level_key(lp, key, |g, lp| {
-                    lp.lv.chunk_ticking.tickets.add_spawn(
-                        prepared.chunk(),
-                        sunrise_sim::ticket_levels::SpawnTicketKind::Player,
-                    );
+                    if !leased {
+                        lp.lv.chunk_ticking.tickets.add_spawn(
+                            prepared.chunk(),
+                            sunrise_sim::ticket_levels::SpawnTicketKind::Player,
+                        );
+                    }
                     g.spawn_loaded_entities(lp);
                     lp.common.lv.world.entities_pending.clear();
                 }),

@@ -1463,6 +1463,27 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_description_inline_dialog_is_decoded_by_its_type() {
+        let refused = |dialog: serde_json::Value| {
+            let event = serde_json::json!({"action": "show_dialog", "dialog": dialog});
+            let meta =
+                serde_json::json!({"pack": {"description": {"text": "x", "click_event": event}}});
+            pack_description(&meta).is_none()
+        };
+        assert!(refused(serde_json::json!({"type": "minecraft:notice"})));
+        assert!(refused(
+            serde_json::json!({"type": "minecraft:bogus", "title": "t"})
+        ));
+        assert!(refused(
+            serde_json::json!({"type": "minecraft:confirmation", "title": "t"})
+        ));
+        assert!(!refused(
+            serde_json::json!({"type": "minecraft:notice", "title": "t"})
+        ));
+        assert!(!refused(serde_json::json!("minecraft:some_dialog")));
+    }
+
     /// `FolderRepositorySource.discoverPacks` + `PackDetector.detectPackResources`:
     /// an entry that is a link, or holds one, is not a pack the game lists.
     #[cfg(unix)]
