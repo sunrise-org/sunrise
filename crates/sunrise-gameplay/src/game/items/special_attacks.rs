@@ -52,6 +52,14 @@ impl crate::game::ServerGame<'_> {
             );
             self.attack_effects(area, sweep, None, false, super::mace::Spared::Nothing, None);
             self.remember_player_target(None);
+            // Player.itemAttackInteraction: `hurtEnemy` meets the part's
+            // parentMob, the dragon, before the post-attack enchantments.
+            if let (Some(stack), Some(dragon)) = (
+                self.common.held().cloned(),
+                self.common.entities.dragon.as_ref().map(|dragon| dragon.id),
+            ) {
+                self.native_hurt_enemy_event(&stack, dragon, "minecraft:ender_dragon");
+            }
             self.post_attack_dragon_burst();
             self.special_attack_slowdown(knockback);
             self.special_attack_exhaustion();

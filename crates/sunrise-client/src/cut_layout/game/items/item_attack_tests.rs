@@ -227,6 +227,55 @@ fn inventory_tick_edits_the_acting_guests_live_slot() {
     });
 }
 
+/// `hurt_enemy` hears a blow that lands on an Ender Dragon part as a hit on the dragon itself
+/// (`Player.itemAttackInteraction` hands `hurtEnemy` the part's `parentMob`), and still hears a
+/// blow on a mob as before.
+#[test]
+#[ignore = "daily"]
+fn hurt_enemy_hears_a_hit_on_a_dragon_part_as_the_dragon() {
+    use sunrise_gameplay_common::game::dragon_common::Dragon;
+    let probe = Probe::default();
+    with_probe(&probe, || {
+        with_game(|game| {
+            let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
+            player.entity_id = 7;
+            game.player = Some(player);
+            game.common.pitch = -90.0;
+            game.common.inventory[game.common.selected] =
+                Some(ItemStack::new("minecraft:iron_sword", 1));
+
+            // The dragon's body part hangs just above the player's eyes; the dragon
+            // itself is elsewhere.
+            let mut dragon = Dragon::new(Vec3::new(0.5, 90.0, 0.5), 0.0, 0);
+            dragon.id = 15;
+            dragon.parts[2].0 = Vec3::new(0.5, 66.0, 0.5);
+            game.entities.dragon.replace(dragon);
+            game.server.attack_ticks = 100;
+            assert!(game.attack());
+            assert!(game.entities.dragon.as_ref().unwrap().health < 200.0);
+            assert_eq!(
+                probe.0.lock().unwrap().hits,
+                [(15, "minecraft:ender_dragon".to_owned())]
+            );
+
+            // A zombie in the same place: heard as the zombie.
+            game.entities.dragon.discard();
+            let zombie = game
+                .spawn_mob("minecraft:zombie", [0.5, 66.0, 0.5], true, SpawnSite::Raw)
+                .unwrap();
+            game.server.attack_ticks = 100;
+            assert!(game.attack());
+            assert_eq!(
+                probe.0.lock().unwrap().hits,
+                [
+                    (15, "minecraft:ender_dragon".to_owned()),
+                    (zombie, "minecraft:zombie".to_owned())
+                ]
+            );
+        });
+    });
+}
+
 /// `swing_hand` asks the item in that hand first: a cancel starts no swing, a pass swings as
 /// before, and a hand holding an item without the Part is not asked.
 #[test]

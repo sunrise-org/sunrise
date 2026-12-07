@@ -406,7 +406,7 @@ impl ServerGame<'_> {
         let weapon = items
             .weapon_damage(&stack)
             .map(|damage| (damage, items.get(&stack.item).map_or(0, |i| i.max_damage)));
-        self.native_hurt_enemy_event(&stack, index);
+        self.native_hurt_enemy_event(&stack, victim, &kind);
         let smash = self.smash_attack();
         if smash {
             self.mace_hurt_enemy(index);
