@@ -95,7 +95,26 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        Self::arrow_from_ammo(&ammo, arrow);
+        Self::mob_arrow_from_ammo(&ammo, arrow);
+    }
+    /// `ProjectileUtil.getMobArrow`: [`Self::arrow_from_ammo`], then
+    /// `setBaseDamageFromMob`, so the bow-shooting mob's base damage (already
+    /// on `arrow`) stays over the one `ammo`'s arrow type starts with.
+    pub(in crate::game::server_side) fn mob_arrow_from_ammo(
+        ammo: &ItemStack,
+        arrow: &mut Projectile,
+    ) {
+        let mob_damage = if let ProjectileKind::Arrow { base_damage, .. } = arrow.kind {
+            Some(base_damage)
+        } else {
+            None
+        };
+        Self::arrow_from_ammo(ammo, arrow);
+        if let (Some(mob_damage), ProjectileKind::Arrow { base_damage, .. }) =
+            (mob_damage, &mut arrow.kind)
+        {
+            *base_damage = mob_damage;
+        }
     }
     /// `Monster.getProjectile`: the projectile `weapon` supports in the off
     /// hand, then the main hand (`getHeldProjectile`), else a new arrow.
@@ -115,7 +134,9 @@ impl crate::game::ServerGame<'_> {
             .find(supported)
             .unwrap_or_else(|| ItemStack::new(ARROW, 1))
     }
-    /// `ProjectileUtil.getMobArrow`: `arrow` carries `ammo`'s item and effect.
+    /// `ArrowItem.createArrow` for a mob's `ammo`: `arrow` carries `ammo`'s item
+    /// and effect, and is `ammo`'s own arrow type with that type's base damage
+    /// (a mob's crossbow shot, `ProjectileWeaponItem.createProjectile`).
     pub(in crate::game::server_side) fn arrow_from_ammo(ammo: &ItemStack, arrow: &mut Projectile) {
         if let ProjectileKind::Arrow { effect, .. } = &mut arrow.kind {
             if &*ammo.item == "minecraft:spectral_arrow" {
@@ -127,9 +148,7 @@ impl crate::game::ServerGame<'_> {
                 *effect = Some(tipped);
             }
         }
-        if let Some(a) = arrow.arrow.as_mut() {
-            a.set_item(&sunrise_sim::entities::arrows::drawn_ammo(ammo, false));
-        }
+        arrow.set_arrow_item(&sunrise_sim::entities::arrows::drawn_ammo(ammo, false));
     }
     /// `CrossbowItem.onUseTick`'s `getProjectile` for a mob that finished
     /// charging `weapon` (pillagers and piglins: `Monster.getProjectile`). The
@@ -349,9 +368,10 @@ impl crate::game::ServerGame<'_> {
                     Vec3::new(eye[0], eye[1] - 0.1, eye[2]),
                     Some(Who::Player),
                 );
+                // ArrowItem.createArrow: the ammo's own arrow type, carrying it.
+                arrow.set_arrow_item(ammo);
                 let pierce = self.projectile_pierce(&weapon, ammo);
                 if let Some(a) = arrow.arrow.as_mut() {
-                    a.set_item(ammo);
                     a.set_owner(Some(Who::Player));
                     a.fired_from_weapon = Some(weapon.clone());
                     a.crossbow_hit_sound = true;

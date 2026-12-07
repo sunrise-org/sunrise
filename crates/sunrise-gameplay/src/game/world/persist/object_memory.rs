@@ -182,7 +182,17 @@ impl crate::game::ServerGame<'_> {
             advance_entity_id_counter(&mut self.server.next_entity);
             p.core.id = self.server.next_entity;
             self.restore_portal_cooldown(p.core.id, &tag);
-            self.remember_tags(p.core.id, &tag);
+            if p.arrow.as_ref().is_some_and(|a| a.mod_type.is_some()) {
+                // A content mod's arrow keeps the whole compound it was loaded
+                // with under its own entity id, for its chunk saves and `/data`:
+                // never another arrow's loaded at the same point, and still its
+                // own once it has flown on.
+                let mut kept = tag.clone();
+                entity_nbt::sanitize_custom_name(&mut kept);
+                self.common.persist.raw.insert(p.core.id, kept);
+            } else {
+                self.remember_tags(p.core.id, &tag);
+            }
             self.prepare_loaded_projectile_before_install(&mut p, &tag, uuid, transferred);
             self.add_projectile(p);
         }

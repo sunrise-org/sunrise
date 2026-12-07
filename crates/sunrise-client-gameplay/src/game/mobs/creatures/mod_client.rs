@@ -19,11 +19,25 @@ use sunrise_gameplay_common::game::creatures::*;
 use sunrise_gameplay_common::game::wither_common::skull_kind;
 use sunrise_sim::{
     mobs::{Mob, MobEvent, Species, Who},
-    projectiles::{Projectile, ProjectileKind},
+    projectiles::{ArrowTexture, Projectile, ProjectileKind},
 };
 
 #[path = "living_draw_client.rs"]
 pub(in crate::game) mod living_draw;
+
+/// The arrow renderer's sprite for `texture`. A content mod's arrow type the
+/// atlas has no texture for draws as the missing sprite
+/// (`MissingTextureAtlasSprite`), as a stitched atlas answers; one of
+/// vanilla's arrow textures the atlas lacks draws nothing.
+fn arrow_sprite(
+    atlas: &sunrise_client::hud::HudAtlas,
+    texture: ArrowTexture,
+) -> Option<sunrise_client::hud::Rect> {
+    match texture {
+        ArrowTexture::Stock(name) => atlas.sprites.get(name).copied(),
+        ArrowTexture::Custom(name) => atlas.sprite_or_missing(name),
+    }
+}
 
 /// `FlameFeatureRenderer`: fire quads stacked up a burning entity's box,
 /// turned to the camera around Y, at full block light. `at` is the entity's
@@ -607,15 +621,7 @@ impl crate::game::ClientGame<'_> {
                 let Some(model) = self.client.arrow_model.as_ref() else {
                     continue;
                 };
-                // SpectralArrowRenderer, and TippableArrowRenderer's `getColor() > 0`.
-                let texture = if a.is_spectral_arrow() {
-                    "entity/projectiles/arrow_spectral"
-                } else if a.arrow.as_ref().is_some_and(|s| s.effect_color > 0) {
-                    "entity/projectiles/arrow_tipped"
-                } else {
-                    "entity/projectiles/arrow"
-                };
-                let Some(r) = atlas.sprites.get(texture).copied() else {
+                let Some(r) = arrow_sprite(atlas, a.arrow_texture()) else {
                     continue;
                 };
                 // ArrowRenderer: `Mth.lerp(partialTick, state.yRotO, state.yRot)`
@@ -859,5 +865,54 @@ impl crate::game::ClientGame<'_> {
                 (a, at)
             });
         self.projectile_geometry(camera, alpha, live, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ArrowTexture, arrow_sprite};
+    use sunrise_assets::resource_source::ResourceSource;
+    use sunrise_client::hud::{HudAtlas, MISSING_SPRITE, Rect};
+
+    const MISSING: Rect = Rect {
+        u0: 0.0,
+        v0: 0.0,
+        u1: 0.5,
+        v1: 0.5,
+        w: 16,
+        h: 16,
+    };
+    const ARROW: Rect = Rect {
+        u0: 0.5,
+        v0: 0.0,
+        u1: 1.0,
+        v1: 0.5,
+        w: 16,
+        h: 16,
+    };
+
+    /// A content mod's arrow without its texture draws the missing sprite; vanilla's arrow
+    /// without its own draws nothing, as before content arrows, and each draws its sprite
+    /// when the atlas has it.
+    #[test]
+    fn only_a_mod_arrow_without_its_texture_draws_the_missing_sprite() {
+        let mut atlas = HudAtlas::build(&ResourceSource::directory(
+            "/nonexistent/sunrise-test-assets".into(),
+        ))
+        .unwrap();
+        atlas.sprites.clear();
+        atlas.sprites.insert(MISSING_SPRITE.into(), MISSING);
+        let stock = ArrowTexture::Stock("entity/projectiles/arrow");
+        let custom = ArrowTexture::Custom("ruby:entity/projectiles/dart");
+        assert_eq!(arrow_sprite(&atlas, stock), None);
+        assert_eq!(arrow_sprite(&atlas, custom), Some(MISSING));
+        atlas
+            .sprites
+            .insert("entity/projectiles/arrow".into(), ARROW);
+        atlas
+            .sprites
+            .insert("ruby:entity/projectiles/dart".into(), ARROW);
+        assert_eq!(arrow_sprite(&atlas, stock), Some(ARROW));
+        assert_eq!(arrow_sprite(&atlas, custom), Some(ARROW));
     }
 }

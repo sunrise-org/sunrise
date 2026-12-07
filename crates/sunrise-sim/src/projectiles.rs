@@ -169,6 +169,22 @@ pub(crate) fn register_test_types() {
         ("ruby:tabby".into(), "minecraft:cat".into()),
     ]);
 }
+/// the arrow type `ruby:dart`, shot as `ruby:shaft` with base damage 3.5, and
+/// its tracking template, in a fresh test process only
+/// ([`crate::fresh_process::in_fresh_test_process`]): both registries are set
+/// once per process, and the shared test process never sets the arrow one.
+#[cfg(test)]
+pub(crate) fn register_test_arrow_type() {
+    assert!(register_arrow_types([(
+        "ruby:dart".into(),
+        "ruby:shaft".into(),
+        3.5
+    )]));
+    assert!(crate::lan::tracking::register_templates([(
+        "ruby:dart".into(),
+        "minecraft:arrow".into()
+    )]));
+}
 /// the mod type with entity type `id`; out of line, as vanilla's never are.
 #[cold]
 #[inline(never)]
@@ -180,6 +196,91 @@ pub fn thrown_type(id: &str) -> Option<&'static ThrownType> {
 #[inline(never)]
 pub fn thrown_by_item(item: &str) -> Option<&'static ThrownType> {
     thrown_types().iter().find(|t| t.item == item)
+}
+
+/// a content mod's arrow type, a copy of vanilla's `Arrow` (`AbstractArrow`)
+/// with its own entity type, ammo item and base damage: what a mod's
+/// `ArrowItem` subclass makes in `createArrow`.
+#[derive(Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ArrowType {
+    /// `<mod id>:<path>`.
+    pub id: &'static str,
+    /// the mod's own item that is this arrow as ammo (`ArrowItem.createArrow`)
+    /// and its default pickup item (`getDefaultPickupItem`).
+    pub item: &'static str,
+    /// `AbstractArrow.baseDamage` it starts with ([`ARROW_BASE_DAMAGE`] by default).
+    pub base_damage: f64,
+    /// its `ArrowRenderer.getTextureLocation`, as an entity atlas sprite:
+    /// `<mod id>:entity/projectiles/<path>`.
+    pub texture: &'static str,
+}
+/// the entity atlas sprite an arrow is drawn with ([`Projectile::arrow_texture`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrowTexture {
+    /// vanilla's arrow renderers' own: a pack without it draws no arrow.
+    Stock(&'static str),
+    /// a content mod's arrow type's: a pack without it draws the missing sprite.
+    Custom(&'static str),
+}
+/// `AbstractArrow.ARROW_BASE_DAMAGE`: the base damage an arrow starts with.
+pub const ARROW_BASE_DAMAGE: f64 = 2.0;
+/// whether entity type `kind` is an `AbstractArrow`: vanilla's arrow, spectral
+/// arrow and trident, or a content mod's arrow type.
+pub fn is_abstract_arrow(kind: &str) -> bool {
+    matches!(
+        kind,
+        "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
+    ) || (!arrow_types().is_empty() && arrow_type(kind).is_some())
+}
+/// the arrow types content mods declare, in registry order.
+static ARROW_TYPES: std::sync::OnceLock<Vec<ArrowType>> = std::sync::OnceLock::new();
+/// registers the content mods' arrow types, `(id, item, base damage)`, a
+/// list set once per process (false when it already was).
+///
+/// # Panics
+///
+/// On an id with no namespace: the content checks (`sunrise-mod-package`)
+/// refuse one before it gets here.
+pub fn register_arrow_types(types: impl IntoIterator<Item = (String, String, f64)>) -> bool {
+    if ARROW_TYPES.get().is_some() {
+        return false;
+    }
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let types = types.into_iter().map(|(id, item, base_damage)| {
+        // The content checks (`sunrise-mod-package`) give every type a namespaced id.
+        let (namespace, path) = id
+            .split_once(':')
+            .expect("a content mod's entity type id is namespaced");
+        let texture = leak(format!("{namespace}:entity/projectiles/{path}"));
+        ArrowType {
+            id: leak(id),
+            item: leak(item),
+            base_damage,
+            texture,
+        }
+    });
+    ARROW_TYPES.set(types.collect()).is_ok()
+}
+/// the content mods' arrow types, in registry order.
+#[inline]
+pub fn arrow_types() -> &'static [ArrowType] {
+    ARROW_TYPES.get().map_or(&[], Vec::as_slice)
+}
+/// the mod arrow type with entity type `id`; out of line, as vanilla's never are.
+#[cold]
+#[inline(never)]
+pub fn arrow_type(id: &str) -> Option<&'static ArrowType> {
+    arrow_types().iter().find(|t| t.id == id)
+}
+/// the mod arrow type `item` is the ammo of; none for vanilla's arrows.
+#[inline]
+pub fn arrow_by_item(item: &str) -> Option<&'static ArrowType> {
+    let types = arrow_types();
+    if types.is_empty() {
+        return None;
+    }
+    types.iter().find(|t| t.item == item)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1126,7 +1227,17 @@ impl Projectile {
     }
     /// Whether it is a `SpectralArrow` (its own entity type): a spectral
     /// arrow's pickup item, or the glowing effect a dispenser shoots with.
+    /// A content mod's arrow type is never one: its entity type is its own.
     pub fn is_spectral_arrow(&self) -> bool {
+        // Only an arrow that carries one asks for a mod type: a stock arrow's
+        // tick and draw test what they tested before content arrows.
+        self.carries_spectral() && self.mod_arrow_type().is_none()
+    }
+    /// An arrow loaded as a spectral arrow, or carrying a spectral arrow or
+    /// the glowing effect a dispenser shoots with: a `SpectralArrow` unless
+    /// it is a content mod's arrow type.
+    #[inline]
+    fn carries_spectral(&self) -> bool {
         let ProjectileKind::Arrow { effect, .. } = &self.kind else {
             return false;
         };
@@ -1136,14 +1247,61 @@ impl Projectile {
                 .as_ref()
                 .is_some_and(|a| a.spectral || &*a.pickup_item.item == "minecraft:spectral_arrow")
     }
+    /// its content mod arrow type; none for vanilla's arrows and every other
+    /// projectile.
+    #[inline]
+    pub fn mod_arrow_type(&self) -> Option<&'static ArrowType> {
+        self.arrow.as_ref().and_then(|a| a.mod_type)
+    }
     /// Its entity type id (`minecraft:spectral_arrow` for a spectral arrow,
-    /// else its kind's id).
+    /// a content mod's arrow type's id, else its kind's id).
     pub fn entity_type(&self) -> &'static str {
-        if self.is_spectral_arrow() {
+        if !matches!(self.kind, ProjectileKind::Arrow { .. }) {
+            self.kind.id()
+        } else if let Some(t) = self.mod_arrow_type() {
+            t.id
+        } else if self.carries_spectral() {
             "minecraft:spectral_arrow"
         } else {
             self.kind.id()
         }
+    }
+    /// the entity atlas sprite the arrow renderer draws it with: a content
+    /// mod's arrow type's own (`ArrowRenderer.getTextureLocation`,
+    /// `<id>:textures/entity/projectiles/<path>.png`), else vanilla's:
+    /// `SpectralArrowRenderer`'s, `TippableArrowRenderer`'s for a
+    /// `getColor() > 0`, or the plain arrow's.
+    pub fn arrow_texture(&self) -> ArrowTexture {
+        if let Some(t) = self.mod_arrow_type() {
+            ArrowTexture::Custom(t.texture)
+        } else if self.carries_spectral() {
+            ArrowTexture::Stock("entity/projectiles/arrow_spectral")
+        } else if self.arrow.as_ref().is_some_and(|a| a.effect_color > 0) {
+            ArrowTexture::Stock("entity/projectiles/arrow_tipped")
+        } else {
+            ArrowTexture::Stock("entity/projectiles/arrow")
+        }
+    }
+    /// `ArrowItem.createArrow` for `item`: the arrow carries it as its pickup
+    /// item (`AbstractArrow`'s constructor, [`ArrowState::set_item`]), and a
+    /// content mod's arrow item makes that mod's type ([`arrow_by_item`]),
+    /// starting from its base damage. A projectile with no arrow state is left
+    /// as it is, and only a [`ProjectileKind::Arrow`] becomes a mod's type.
+    ///
+    /// [`ArrowState::set_item`]: crate::entities::arrows::ArrowState::set_item
+    pub fn set_arrow_item(&mut self, item: &crate::items::ItemStack) {
+        let Some(a) = self.arrow.as_mut() else {
+            return;
+        };
+        a.set_item(item);
+        let ProjectileKind::Arrow { base_damage, .. } = &mut self.kind else {
+            return;
+        };
+        let Some(t) = arrow_by_item(&item.item) else {
+            return;
+        };
+        a.mod_type = Some(t);
+        *base_damage = t.base_damage;
     }
     /// `Arrow.ID_EFFECT_COLOR` (`updateColor`): `PotionContents.getColor` of
     /// the contents the arrow carries, from its pickup item, or the effect a
@@ -4062,6 +4220,95 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// `ArrowItem.createArrow` of a mod's arrow item makes its own type, with
+    /// its base damage and texture; vanilla's arrow item keeps vanilla's. The
+    /// type is an `AbstractArrow` to every check that asks, and the arrow
+    /// renderer draws it with its own texture (`ArrowRenderer.getTextureLocation`)
+    /// where vanilla's arrows keep `SpectralArrowRenderer`'s and
+    /// `TippableArrowRenderer`'s. Its own process: the arrow types are set once
+    /// per process.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mod_arrow_item_makes_its_own_arrow_type_with_its_base_damage() {
+        if !crate::fresh_process::in_fresh_test_process(
+            "projectiles::tests::a_mod_arrow_item_makes_its_own_arrow_type_with_its_base_damage",
+        ) {
+            return;
+        }
+        register_test_arrow_type();
+        assert!(!register_arrow_types([(
+            "ruby:late".into(),
+            "ruby:x".into(),
+            1.0
+        )]));
+        let dart = arrow_type("ruby:dart").unwrap();
+        assert_eq!(
+            (dart.item, dart.base_damage, dart.texture),
+            ("ruby:shaft", 3.5, "ruby:entity/projectiles/dart")
+        );
+        assert_eq!(arrow_by_item("ruby:shaft"), Some(dart));
+        assert!(arrow_by_item("minecraft:arrow").is_none() && arrow_type("ruby:late").is_none());
+        let arrow = || {
+            Projectile::new(
+                ProjectileKind::Arrow {
+                    base_damage: 2.0,
+                    critical: true,
+                    effect: None,
+                },
+                Vec3::new(0.0, 100.0, 0.0),
+                Some(Who::Player),
+            )
+        };
+        let base_damage = |p: &Projectile| match p.kind {
+            ProjectileKind::Arrow { base_damage, .. } => base_damage,
+            _ => f64::NAN,
+        };
+        let mut shot = arrow();
+        shot.set_arrow_item(&crate::items::ItemStack::new("ruby:shaft", 1));
+        assert_eq!(shot.entity_type(), "ruby:dart");
+        assert!(!shot.is_spectral_arrow());
+        assert_eq!(base_damage(&shot), 3.5);
+        let state = shot.arrow.as_ref().unwrap();
+        assert_eq!(state.pickup_item.item.as_ref(), "ruby:shaft");
+        assert_eq!(state.mod_type, Some(dart));
+        let mut plain = arrow();
+        plain.set_arrow_item(&crate::items::ItemStack::new("minecraft:arrow", 1));
+        assert_eq!(plain.entity_type(), "minecraft:arrow");
+        assert_eq!(base_damage(&plain), 2.0);
+        assert!(plain.arrow.as_ref().unwrap().mod_type.is_none());
+        assert!(is_abstract_arrow("ruby:dart") && is_abstract_arrow("minecraft:arrow"));
+        assert!(!is_abstract_arrow("ruby:shaft") && !is_abstract_arrow("minecraft:snowball"));
+        assert_eq!(
+            shot.arrow_texture(),
+            ArrowTexture::Custom("ruby:entity/projectiles/dart")
+        );
+        assert_eq!(
+            plain.arrow_texture(),
+            ArrowTexture::Stock("entity/projectiles/arrow")
+        );
+        let mut spectral = arrow();
+        spectral.set_arrow_item(&crate::items::ItemStack::new("minecraft:spectral_arrow", 1));
+        assert!(spectral.is_spectral_arrow());
+        assert_eq!(spectral.entity_type(), "minecraft:spectral_arrow");
+        assert_eq!(
+            spectral.arrow_texture(),
+            ArrowTexture::Stock("entity/projectiles/arrow_spectral")
+        );
+        // A dart carrying a spectral arrow and the glowing effect stays a dart.
+        let mut glowing = shot.clone();
+        glowing.arrow.as_mut().unwrap().pickup_item =
+            crate::items::ItemStack::new("minecraft:spectral_arrow", 1);
+        if let ProjectileKind::Arrow { effect, .. } = &mut glowing.kind {
+            *effect = Some(("minecraft:glowing", 200));
+        }
+        assert!(!glowing.is_spectral_arrow());
+        assert_eq!(glowing.entity_type(), "ruby:dart");
+        assert_eq!(
+            glowing.arrow_texture(),
+            ArrowTexture::Custom("ruby:entity/projectiles/dart")
+        );
     }
 
     /// the registry is set once per process: every test registers the same.

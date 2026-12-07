@@ -939,10 +939,13 @@ impl crate::game::ServerGame<'_> {
         who: Who,
     ) {
         let from_item = p.arrow.as_ref().map(|a| &a.pickup_item);
+        // A content mod's arrow is an `Arrow` whatever its item: its
+        // `doPostHurtEffects` reads the item's potion contents only.
+        let mod_arrow = p.arrow.as_ref().is_some_and(|a| a.mod_type.is_some());
         let mut effects: Vec<(&'static str, i32, i32)> = match from_item {
             // SpectralArrow.doPostHurtEffects: Glowing for the arrow's own
             // (saved) Duration.
-            Some(s) if &*s.item == "minecraft:spectral_arrow" => {
+            Some(s) if &*s.item == "minecraft:spectral_arrow" && !mod_arrow => {
                 let ticks = p.arrow.as_ref().map_or(200, |a| a.spectral_duration);
                 vec![("glowing", ticks, 0)]
             }

@@ -63,6 +63,7 @@ Content {
             shadow_strength: None,
             item: None,
             damage: 0.0,
+            base_damage: None,
             attributes: {},
             passenger_attachments: [],
             sounds: EntitySounds {
@@ -99,6 +100,7 @@ Content {
             shadow_strength: None,
             item: None,
             damage: 0.0,
+            base_damage: None,
             attributes: {},
             passenger_attachments: [],
             sounds: EntitySounds {

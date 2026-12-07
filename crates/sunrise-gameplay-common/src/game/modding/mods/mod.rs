@@ -1689,9 +1689,9 @@ pub fn validate_entity_type_families(
 }
 
 /// the mods' entity types' templates, which the tracker reads their settings
-/// from, and their thrown types, as their mob effects: set once, from the
-/// startup root. Living types are mobs, loaded with vanilla's from the
-/// content root's `entity-types.json`.
+/// from, their thrown types and their arrow types, as their mob effects: set
+/// once, from the startup root. Living types are mobs, loaded with vanilla's
+/// from the content root's `entity-types.json`.
 pub(in crate::game) fn register_entity_types(mods: &[sunrise_sim::mod_content::ContentMod]) {
     use sunrise_sim::{lan::tracking, projectiles};
     let mut types = sunrise_sim::mod_content::entity_types(mods);
@@ -1703,8 +1703,9 @@ pub(in crate::game) fn register_entity_types(mods: &[sunrise_sim::mod_content::C
             .copied()
             .ne(types.iter().map(|t| (t.id.as_str(), t.template.as_str())));
     types.retain(|t| t.item.is_some());
+    let (arrows, thrown): (Vec<_>, Vec<_>) = types.into_iter().partition(|t| t.is_arrow());
     let set = projectiles::register_thrown_types(
-        types
+        thrown
             .iter()
             .filter_map(|t| Some((t.id.clone(), t.item.clone()?, t.damage))),
     );
@@ -1712,8 +1713,18 @@ pub(in crate::game) fn register_entity_types(mods: &[sunrise_sim::mod_content::C
         && projectiles::thrown_types()
             .iter()
             .map(|t| t.id)
-            .ne(types.iter().map(|t| t.id.as_str()));
-    if templates_changed || thrown_changed {
+            .ne(thrown.iter().map(|t| t.id.as_str()));
+    // `AbstractArrow.baseDamage` starts at `ARROW_BASE_DAMAGE` unless the type sets its own.
+    let set = projectiles::register_arrow_types(arrows.iter().filter_map(|t| {
+        let base_damage = t.base_damage.unwrap_or(projectiles::ARROW_BASE_DAMAGE);
+        Some((t.id.clone(), t.item.clone()?, base_damage))
+    }));
+    let arrows_changed = !set
+        && projectiles::arrow_types()
+            .iter()
+            .map(|t| t.id)
+            .ne(arrows.iter().map(|t| t.id.as_str()));
+    if templates_changed || thrown_changed || arrows_changed {
         log::warn!("Sunrise: the mods' entity types changed; restart the game to use them");
     }
 }

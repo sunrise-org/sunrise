@@ -147,6 +147,10 @@ pub struct ArrowState {
     pub pickup: Pickup,
     /// Its entity type is `SpectralArrow` (the type is its own, not the pickup item's).
     pub spectral: bool,
+    /// A content mod's arrow type, its entity type (`ArrowItem.createArrow`
+    /// of the mod's item, or a type loaded or summoned by its id); none for
+    /// vanilla's arrows.
+    pub mod_type: Option<&'static crate::projectiles::ArrowType>,
     /// `SpectralArrow` saved duration; its constructor default is 200.
     pub spectral_duration: i32,
     /// `pickupItemStack`: what picking the arrow up gives.
@@ -259,6 +263,7 @@ impl ArrowState {
             last_state: None,
             pickup: Pickup::Disallowed,
             spectral: false,
+            mod_type: None,
             spectral_duration: 200,
             pickup_item: crate::items::ItemStack::new("minecraft:arrow", 1),
             fired_from_weapon: None,
@@ -301,6 +306,18 @@ impl ArrowState {
         self.pickup_item = item.clone();
         if item.data().and_then(|d| d.other(INTANGIBLE)).is_some() {
             self.pickup = Pickup::CreativeOnly;
+        }
+    }
+    /// its entity type id: a content mod's arrow type's, `minecraft:spectral_arrow`
+    /// for a `SpectralArrow` (loaded as one, or carrying a spectral arrow), else
+    /// `minecraft:arrow`.
+    pub fn entity_type(&self) -> &'static str {
+        if let Some(t) = self.mod_type {
+            t.id
+        } else if self.spectral || &*self.pickup_item.item == "minecraft:spectral_arrow" {
+            "minecraft:spectral_arrow"
+        } else {
+            "minecraft:arrow"
         }
     }
     /// `AbstractArrow.setOwner`: a player's arrows may be picked up.

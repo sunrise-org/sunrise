@@ -462,12 +462,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         let victim = self.mob_entity(m);
                         let direct = sunrise_sim::advancements::EntityView {
-                            kind: if arrow.is_spectral_arrow() {
-                                "minecraft:spectral_arrow"
-                            } else {
-                                "minecraft:arrow"
-                            }
-                            .into(),
+                            kind: arrow.entity_type().into(),
                             position: [
                                 arrow.core.position.x,
                                 arrow.core.position.y,

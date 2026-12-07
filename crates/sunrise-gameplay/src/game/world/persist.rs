@@ -2739,8 +2739,10 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         };
         let owner = p.owner_uuid;
-        // Throwables own their typed Item and use id-keyed memory, never a position-keyed entry.
-        let raw = if p.kind.is_throwable_item() {
+        // Throwables own their typed Item, and a content mod's arrow its whole loaded
+        // compound (`load_arrow_transferred`): id-keyed memory, never a position-keyed entry.
+        let mod_arrow = p.arrow.as_ref().is_some_and(|a| a.mod_type.is_some());
+        let raw = if p.kind.is_throwable_item() || mod_arrow {
             self.common.persist.raw.get(&p.core.id).cloned()
         } else {
             anon_raw(&self.common.persist, p.kind.id(), p.core.position)
@@ -2770,7 +2772,12 @@ impl crate::game::ServerGame<'_> {
         // overlay also serves entity types whose fields are still opaque.
         let shot = tag.get("HasBeenShot").cloned();
         let fire = tag.get("Fire").cloned();
-        let mut tag = with_raw(tag, self.common.persist.raw.get(&p.core.id));
+        // A content mod's arrow's id-keyed record is already `raw` underneath `tag`: laid over
+        // again, it would bring back the keys its writer dropped (`inBlockState`, `LeftOwner`).
+        let overlay = (!mod_arrow)
+            .then(|| self.common.persist.raw.get(&p.core.id))
+            .flatten();
+        let mut tag = with_raw(tag, overlay);
         if let Tag::Compound(map) = &mut tag {
             if let Some(shot) = shot {
                 map.insert("HasBeenShot".into(), shot);

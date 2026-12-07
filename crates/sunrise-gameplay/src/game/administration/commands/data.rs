@@ -118,24 +118,20 @@ impl crate::game::ServerGame<'_> {
         self.entity_tag_in_level(t, true)
     }
 
-    /// `Entity.load` with `AbstractArrow.readAdditionalSaveData` on the resident arrow or
-    /// spectral arrow at `index` of the projectile list: the loader's decoding
-    /// (`arrow_from_nbt`), over the entity it already is. Its type, id, join,
-    /// random, UUID and tick count stay; so does what no save holds (its pierced
-    /// entities, `inGroundTime`, fluid state). None when the data has no position.
+    /// `Entity.load` with `AbstractArrow.readAdditionalSaveData` on the resident arrow,
+    /// spectral arrow or content mod arrow of type `kind` at `index` of the projectile
+    /// list: the loader's decoding (`arrow_from_nbt`), over the entity it already is.
+    /// Its type, id, join, random, UUID and tick count stay; so does what no save holds
+    /// (its pierced entities, `inGroundTime`, fluid state). None when the data has no
+    /// position.
     pub(in crate::game::server_side) fn load_resident_arrow(
         &mut self,
         index: usize,
-        spectral: bool,
+        kind: &str,
         tag: &Tag,
     ) -> Option<()> {
         // `Entity.load` cannot change the type, and `/data`'s compound has no `id`.
         let mut tag = tag.clone();
-        let kind = if spectral {
-            "minecraft:spectral_arrow"
-        } else {
-            "minecraft:arrow"
-        };
         set_key(&mut tag, "id", Tag::String(kind.into()));
         let (mut new, in_block) = entity_nbt::arrow_from_nbt(
             &tag,
