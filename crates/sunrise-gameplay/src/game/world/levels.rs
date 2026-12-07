@@ -1473,6 +1473,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(h) = self.server.lan.as_mut() {
             h.hub.set_dimension(target.id());
         }
+        // Refresh the encoder's update-tag send boundary for the entered level.
+        self.sync_encoder_send_level();
         self.sync_hub_clocks();
         Ok(())
     }

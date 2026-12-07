@@ -502,6 +502,7 @@ harnesses = ["wire_stream", "x11_mouse_look", "protocol_*", "item_wire", "stop_s
 name = "mod-api"
 about = "the native mod API: hooks, the Host, handles and parts"
 paths = [
+  "crates/sunrise-gameplay-common/src/game/native_hooks/block_entity_update_tag*.rs", "crates/sunrise-client/src/cut_layout/game/native_hooks/block_entity_update_tag_tests_server.rs",
   "crates/sunrise-mod-*", "crates/cargo-sunrise-mod/*", "crates/sunrise-native-build/*",
   "crates/sunrise-client/src/cut_layout/game/modding/native_entity_refs/parked_entities_tests.rs",
   "crates/sunrise-client/src/cut_layout/game/modding/native_datapack_values_tests.rs",

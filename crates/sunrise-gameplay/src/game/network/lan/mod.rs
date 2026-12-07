@@ -1874,6 +1874,8 @@ impl crate::game::ServerGame<'_> {
         if self.server.level_pass.packets_drained {
             return;
         }
+        // Refresh the encoder's update-tag send boundary before draining packets.
+        self.sync_encoder_send_level();
         let Some(mut host) = self.server.lan.take() else {
             return;
         };
@@ -2113,6 +2115,8 @@ impl crate::game::ServerGame<'_> {
     /// players get the blocks as they are then. What the tick writes from
     /// there on goes out with the next tick's.
     pub fn lan_broadcast_changes(&mut self) -> Option<usize> {
+        // Refresh clock, freeze, and mod state after packet drain and block ticks.
+        self.sync_encoder_send_level();
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.broadcast_changes(&mut self.common.world);
             // `ChunkMap.tick` right after: each player's view follows it.
@@ -2409,6 +2413,8 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .is_some_and(|host| !host.hub.guests.is_empty());
             self.fill_move_solids(&mut solids, guests);
+            // Refresh the encoder's update-tag send boundary for this level tick.
+            self.sync_encoder_send_level();
             let (events, last) = {
                 let clock_rate = self.network_clock_rate();
                 let Some(host) = self.server.lan.as_mut() else {
@@ -2805,6 +2811,8 @@ impl crate::game::ServerGame<'_> {
             }};
         }
         let joining = {
+            // Refresh the encoder's update-tag send boundary before join sends.
+            self.sync_encoder_send_level();
             let ctx = join_ctx!();
             self.server
                 .lan
@@ -2814,6 +2822,7 @@ impl crate::game::ServerGame<'_> {
         };
         if joining {
             self.send_player_command_tree(conn);
+            self.sync_encoder_send_level();
             let ctx = join_ctx!();
             if let Some(host) = self.server.lan.as_mut()
                 && let Some(i) = host.hub.guests.connection_index(conn)
