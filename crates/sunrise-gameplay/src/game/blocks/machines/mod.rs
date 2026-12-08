@@ -31,7 +31,6 @@ use sunrise_level::containers::ModContainer;
 use sunrise_level::containers::{BlockEntity, HOPPER_SLOTS};
 use sunrise_sim::save;
 use sunrise_sim::store::{
-    column::OccupantKey,
     entity_store::{EntityStore, FamilyBody},
     key::EntityKey,
     occupant::ServerOccupant,
@@ -912,6 +911,7 @@ impl ServerGame<'_> {
     /// tick: an item whose box meets the hopper's bowl (`Hopper.INSIDE`) and
     /// its suck area runs `tryMoveItems` with that item as the pickup, in the
     /// entity phase, before the hopper's own tick counts its cooldown down.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn hoppers_catch_items(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -978,6 +978,7 @@ impl ServerGame<'_> {
         }
     }
     /// `tryMoveItems(…, () -> addItem(hopper, itemEntity))`; true when the item entity was taken whole.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn hopper_take_item(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

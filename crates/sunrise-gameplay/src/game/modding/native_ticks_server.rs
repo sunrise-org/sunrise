@@ -4,6 +4,7 @@ use sunrise_gameplay_common::game::native_ticks::{TickRound, Told};
 use sunrise_sim::store::key::EntityKey;
 
 /// Whether an entity the server keeps without simulating it (`others`) is told its tick here.
+#[allow(dead_code)]
 pub(in crate::game) fn other_ticks(kind: &str) -> bool {
     !matches!(kind, "minecraft:leash_knot" | "minecraft:eye_of_ender")
         && !super::general::quarantined_kind(kind)
@@ -20,6 +21,7 @@ impl ServerGame<'_> {
     /// The entity the server keeps unsimulated at `others[i]` (`other_ticks`), at its own place
     /// in the join order: its Pre, then its Post, as nothing of it moves in between. One the Pre
     /// canceled or took out of the level hears no Post.
+    #[allow(dead_code)]
     pub(in crate::game) fn native_other_tick_alone(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

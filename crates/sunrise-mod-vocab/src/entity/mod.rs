@@ -39,5 +39,6 @@ pub(crate) mod pending_children;
 pub(crate) mod player_bots;
 pub(crate) mod types;
 pub(crate) mod unspawned_mob;
+// hidden: a table of vanilla entity names for the game and fixtures; not API for mod authors.
 #[doc(hidden)]
 pub mod vanilla_types;

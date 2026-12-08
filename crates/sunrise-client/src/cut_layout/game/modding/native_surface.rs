@@ -844,7 +844,8 @@ mod tests {
                     boat.leash_spin = 2.0;
                     boat.leash = Some(leash::Holder::Mob(99));
                     calls.store(0, Ordering::SeqCst);
-                    game.server_tick_boat_leash(lp, 11, &mut boat, at, &mut Vec3::ZERO);
+                    let mut vel = Vec3::ZERO;
+                    game.server_tick_boat_leash(lp, 11, &mut boat, at, &mut vel);
                     assert!(
                         (boat.leash_spin - spin).abs() < 1.0e-6,
                         "boat lead {block}: {}",

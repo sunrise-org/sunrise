@@ -334,16 +334,17 @@ impl crate::game::ServerGame<'_> {
     }
     /// Takes the hook out of the level (`Entity.discard`).
     fn discard_fishing_hook(&mut self, lp: &mut ServerTurn, key: EntityKey) {
-        let Some(id) = lp.common.lv.store.base(key).map(|b| b.id.get()) else {
+        let Some(base) = lp.common.lv.store.base(key) else {
             return;
         };
+        let _id = base.id.wire() as u32;
         let mut edit = self.edit_server(lp);
         edit.remove(key, RemovalReason::Discarded);
         drop(edit);
         lp.common.lv.bodies.hooks.remove(key);
         crate::game::record_departure!(
             lp.common.lv.dim(),
-            id,
+            _id,
             "minecraft:fishing_bobber",
             Some("discarded")
         );
@@ -1120,11 +1121,12 @@ impl crate::game::ServerGame<'_> {
         let Some(base) = lp.common.lv.store.base(key) else {
             return Ok(());
         };
-        let (id, mut pos, mut vel) = (base.id.get(), base.position(), base.velocity);
+        let _id = base.id.wire() as u32;
+        let (mut pos, mut vel) = (base.position(), base.velocity);
         let Some(hook) = lp.common.lv.bodies.hooks.remove(key) else {
             return Ok(());
         };
-        crate::game::record_turn!(lp.common.lv.dim(), id, "minecraft:fishing_bobber", None);
+        crate::game::record_turn!(lp.common.lv.dim(), _id, "minecraft:fishing_bobber", None);
         let owner = hook.owner_ref.and_then(|owner| self.hook_owner(lp, &owner));
         let kept = match owner {
             Some(Target::Guest(conn)) if Some(conn) != self.server.players.actor_conn() => {
@@ -1774,13 +1776,9 @@ fn bite_nibble(random: &mut impl RandomSource) -> i32 {
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 
-use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
-
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
 use sunrise_gameplay_common::game::entity_common::EntityCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 

@@ -58,7 +58,7 @@ fn guest_stonecutter_uses_packet_tags_components_and_authoritative_buttons() {
         server.with_turn(|server, lp| {
         let _serving =
             sunrise_gameplay::game::server_side::integrated::tests::install_serving(server, false);
-        server.server.session.install_fixture_root(root.to_owned());
+        server.server.session.install_fixture_root(root);
         let (tx, rx) = std::sync::mpsc::channel();
         let host = server.server.lan.as_mut().unwrap();
                 host.hub.update_guest(12, |guest| {
@@ -312,7 +312,7 @@ fn guest_stonecutter_waits_for_deferred_recipe_publication() {
             let _serving = sunrise_gameplay::game::server_side::integrated::tests::install_serving(
                 server, false,
             );
-            server.server.session.install_fixture_root(root.to_owned());
+            server.server.session.install_fixture_root(root);
             let (tx, rx) = std::sync::mpsc::channel();
             let host = server.server.lan.as_mut().unwrap();
             host.hub.update_guest(12, |guest| {

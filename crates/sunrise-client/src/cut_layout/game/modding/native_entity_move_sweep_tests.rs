@@ -2,7 +2,6 @@
 use super::native_entity_refs::tests::with_game;
 use mod_api::{EntityMoveEvent, Flow, Hooks, LoopContext, MoveCause};
 use std::sync::{Arc, Mutex};
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 /// `kind -> (fires, causes)` heard during the round.
 type Heard = Vec<(String, MoveCause)>;
@@ -457,7 +456,7 @@ fn a_general_row_moving_over_soul_sand_is_slowed() {
                     MoveCause::SelfMovement,
                 )
                 .unwrap();
-                let (row, base) = general_row_and_base(lp, id);
+                let (_row, base) = general_row_and_base(lp, id);
                 assert!(
                     (base.velocity.x - 0.3 * factor).abs() < 1.0e-6,
                     "{floor}: {:?}",

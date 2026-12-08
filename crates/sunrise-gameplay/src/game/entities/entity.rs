@@ -20,9 +20,6 @@ use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 use sunrise_sim::store::base::{EntityBase, u128_to_uuid};
 use sunrise_sim::thrown_trident::ThrownTrident;
 
-#[allow(unused_imports)]
-pub(in crate::game) use super::pick_entity_server::visit_server_section_members;
-
 /// The store key of the live non-player entity `id` in the level in place.
 fn entity_key_of(
     lp: &crate::game::server_side::ServerTurn,
@@ -70,6 +67,7 @@ pub struct ProjectileMotion<'a> {
 pub(in crate::game::server_side) trait ServerEntity: Entity {
     /// The kind's serializer overlays its object-owned attachments itself (for
     /// recursive object trees); the common save walk must not encode them twice.
+    #[allow(dead_code)]
     const SERIALIZES_ATTACHMENTS: bool = false;
     /// The entity type's registry key, written once at construction into the entity's base kind.
     #[cfg_attr(
@@ -80,6 +78,7 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     /// Saves entity `index` of this kind into its chunk's entity list: the
     /// chunk and the NBT when it lies in `keys` and is saved with its chunk.
     /// Required, so a new kind states how it saves.
+    #[allow(dead_code)]
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,

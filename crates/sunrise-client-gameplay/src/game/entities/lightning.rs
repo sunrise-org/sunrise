@@ -123,7 +123,7 @@ impl ClientGame<'_> {
                 let at = glam::DVec3::new(position.x, position.y, position.z);
                 (!self.hides_as_camera(lp, base.id.get())
                     && at.distance_squared(camera) < range * range)
-                    .then(|| sunrise_client::gfx::lightning::Bolt {
+                    .then_some(sunrise_client::gfx::lightning::Bolt {
                         at: [position.x, position.y, position.z],
                         seed: b.seed,
                     })

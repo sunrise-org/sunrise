@@ -876,7 +876,6 @@ pub(crate) mod tests {
              lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                 let hooks = game.damage_hooks.client_side();
                 let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world)
-                    .ok()
                     .expect("the level random is not lent");
                 let seen = {
                     let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(

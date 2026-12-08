@@ -18,7 +18,6 @@ use sunrise_core::{
 use sunrise_game_data::{Result, scoreboard::json_to_tag};
 use sunrise_gameplay_common::game::armor_stands_common::{TYPE_ID, swap_with_equipment_slot};
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
-use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
     entities::ArmorStand,

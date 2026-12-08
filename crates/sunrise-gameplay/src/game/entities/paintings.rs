@@ -9,10 +9,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_game_data::scoreboard::json_to_tag;
-use sunrise_gameplay_common::game::{
-    native_ticks::NativeTicksGameExt1 as _, resident_state::LevelBodies,
-    transactions::entities::EntityRemovalGameExt as _,
-};
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_items::items::ItemStack;
 use sunrise_level::random_source;
 use sunrise_protocol::entity_data::{PaintingHolder, PaintingVariant as WireVariant};
@@ -274,6 +271,7 @@ impl crate::game::ServerGame<'_> {
         if !lp.common.lv.bodies.paintings.contains(key) {
             return None;
         }
+        #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
         let id = self.remove_hanging_key(lp, key, RemovalReason::Discarded)?;
         let p = lp.common.lv.bodies.paintings.remove(key)?;
         crate::game::record_departure!(lp.common.lv.dim(), id, "minecraft:painting", None);
@@ -479,23 +477,6 @@ fn write_painting_slots(
     if let Some(mut view) = synced.view::<PaintingC>() {
         let _ = view.set(PaintingC::DATA_PAINTING_VARIANT_ID, variant);
     }
-}
-
-/// `HangingEntity.recalculateBoundingBox` after a synched change: the box of the painting or frame `at`.
-pub(in crate::game) fn hanging_recalculate_bounding_box(
-    edit: &mut ServerEdit<'_>,
-    bodies: &mut LevelBodies,
-    at: ServerOccupant,
-) {
-    let Some(key) = at.entity_key() else {
-        return;
-    };
-    let bounds = match (bodies.paintings.get(key), bodies.item_frames.get(key)) {
-        (Some(p), _) => p.bounds(),
-        (_, Some(f)) => f.bounds(),
-        _ => return,
-    };
-    edit.set_bounds(at, 0.0, 0.0, 0.0, hanging_box(bounds));
 }
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;

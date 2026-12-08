@@ -257,7 +257,6 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 );
                 pearl.previous = Vec3::new(2.0, 1.0, 0.0);
                 let pearl_key = admit_shot(game, lp, next_id, &pearl, Vec3::new(2.0, 1.0, 0.0));
-                next_id += 1;
                 game.projectile_hit(
                     lp,
                     pearl_key,

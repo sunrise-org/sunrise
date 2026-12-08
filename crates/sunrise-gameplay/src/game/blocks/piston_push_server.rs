@@ -380,10 +380,8 @@ impl crate::game::ServerGame<'_> {
                         self.break_frame_by(lp, key, None);
                     }
                 }
-                Some(Family::Cushion) => {
-                    if root != Some(id) {
-                        self.break_cushion_by(lp, key, None);
-                    }
+                Some(Family::Cushion) if root != Some(id) => {
+                    self.break_cushion_by(lp, key, None);
                 }
                 _ => {}
             }
@@ -2291,11 +2289,7 @@ impl crate::game::ServerGame<'_> {
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
-use sunrise_gameplay_common::game::boats_common::BoatsCommonGameExt1 as _;
-
 use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1 as _;
-
-use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::entity_sections::player::PlayerGameExt1 as _;
@@ -2303,7 +2297,5 @@ use sunrise_gameplay_common::game::entity_sections::player::PlayerGameExt1 as _;
 use sunrise_gameplay_common::game::move_gate::MoveGateGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1 as _;
-
-use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
 use sunrise_gameplay_common::game::tables::GameItems as _;

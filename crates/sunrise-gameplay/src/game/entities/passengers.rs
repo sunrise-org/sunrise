@@ -81,6 +81,7 @@ impl ServerGame<'_> {
     }
 
     /// `rider`'s seat index and the passenger count on `vehicle`.
+    #[allow(dead_code)]
     pub(in crate::game) fn passenger_place(
         &self,
         lp: &crate::game::server_side::ServerTurn,

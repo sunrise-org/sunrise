@@ -239,7 +239,7 @@ fn cart_index_finds_the_mobs_a_scan_finds() {
                 ),
             );
             for key in mob_keys.clone() {
-                if id_of(lp, key) % 7 == 0 {
+                if id_of(lp, key).is_multiple_of(7) {
                     discard(game, lp, key);
                 }
             }

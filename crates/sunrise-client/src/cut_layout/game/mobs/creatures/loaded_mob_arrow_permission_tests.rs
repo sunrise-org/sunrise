@@ -116,7 +116,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 .unwrap();
             let p_id = lp.common.lv.store.base(p_key).unwrap().id.get();
             let p = lp.common.lv.bodies.projectiles.get(p_key).unwrap().clone();
-            let base = lp.common.lv.store.base(p_key).unwrap().clone();
+            let base = *lp.common.lv.store.base(p_key).unwrap();
             assert_eq!(p.owner_ref.as_ref().map(|o| sunrise_sim::store::base::u128_to_uuid(o.uuid())), Some([197, 0, 0, 1]));
             assert_eq!(
                 p.owner,

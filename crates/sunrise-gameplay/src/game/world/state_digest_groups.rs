@@ -475,7 +475,7 @@ fn cold_random(
     base: &StoreBase,
 ) -> Option<(u64, Option<u64>)> {
     let cold = lp.common.lv.store.cold(base.key())?;
-    cold.random.as_ref().map(|random| random_words(random))
+    cold.random.as_ref().map(random_words)
 }
 
 fn display_of<'a>(

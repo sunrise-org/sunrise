@@ -787,15 +787,6 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    #[cfg(test)]
-    pub(in crate::game) fn test_pick_vehicle_step(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        entity: u32,
-    ) -> Option<u32> {
-        self.server_pick_vehicle_step(lp, entity)
-    }
-
     fn server_pick_vehicle_root(
         &self,
         lp: &crate::game::server_side::ServerTurn,

@@ -261,6 +261,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// One breath cloud leaves the store and its column, announcing the departure.
+    #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
     fn discard_cloud(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -280,6 +281,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Drop every breath cloud the predicate rejects and forget each one's
     /// stored `noPhysics` write (the dragon's flame going).
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn retain_breath_clouds(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

@@ -11,7 +11,7 @@ use super::{
     raids::RaidLevelState,
     sculk_server::{SculkLevelState, SculkState},
 };
-use mod_api::{DimensionKey, WorldEpoch};
+use mod_api::WorldEpoch;
 use std::rc::Rc;
 use std::{
     borrow::Cow,
@@ -23,11 +23,11 @@ use std::{
     time::{Duration, Instant},
 };
 use sunrise_game_data::Result;
+use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::end_state::EndLevelState;
 use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::transactions::LevelKey;
-use sunrise_gameplay_common::game::{CommonLevel, GameGameExt3};
 use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_level::spans::time as span;
 use sunrise_level::world::World;
@@ -1314,6 +1314,7 @@ impl Levels {
         &self.lives
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn lives_mut(&mut self) -> &mut LevelLives {
         &mut self.lives
     }
@@ -1335,6 +1336,7 @@ impl Levels {
         &self.player_homes
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn player_homes_mut(&mut self) -> &mut PlayerRecordHomes {
         &mut self.player_homes
     }
@@ -2322,6 +2324,7 @@ impl Levels {
     }
 
     /// Whether a resting level's store already admits any of these UUIDs.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn home_general_holds_any_uuid(
         &self,
         dim: Dim,

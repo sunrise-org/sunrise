@@ -6,7 +6,6 @@
 use crate::game::ServerGame;
 use crate::game::server_side::lan_actions_server::Struck;
 use crate::game::server_side::player_resolve::PlayerView;
-use mod_api::__private::game::Fields;
 use mod_api::{ActionRefused, AttackRefused, EntityRef, PlayerRef};
 use sunrise_gameplay_common::game::native_server::Acting;
 use sunrise_sim::attack_strength::{BASE_ATTACK_SPEED, delay};

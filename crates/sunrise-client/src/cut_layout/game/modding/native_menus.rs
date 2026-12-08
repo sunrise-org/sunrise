@@ -793,9 +793,7 @@ pub(crate) mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let world = tempfile::tempdir().unwrap();
-                game.server
-                    .session
-                    .install_fixture_root(world.path().to_owned());
+                game.server.session.install_fixture_root(world.path());
                 let _rx = watched_guest(game, lp);
                 let current = ItemStack::new("minecraft:lapis_lazuli", 3);
                 let parked = ItemStack::new("minecraft:iron_ingot", 4);

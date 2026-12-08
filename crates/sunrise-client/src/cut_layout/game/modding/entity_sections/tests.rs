@@ -5,11 +5,13 @@ use mod_api::{EntityId, EntityRef, Incarnation, PlayerRecord, WorldEpoch};
 #[cfg(feature = "client")]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "client")]
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::entity_sections::{
     Crossing, EntitySections, LiveSectionHost, Scope, SectionWriter, section_coord, section_of,
     tell_live,
 };
+#[cfg(feature = "client")]
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
 #[cfg(feature = "client")]
 use sunrise_sim::mobs::living::section_writes::PositionWrite;

@@ -191,7 +191,6 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
             velocity[1],
             velocity[2],
         ));
-        drop(actor);
         edit.commit();
         true
     }
@@ -237,6 +236,7 @@ impl crate::game::ServerGame<'_> {
         });
         canceled
     }
+    #[allow(dead_code)]
     pub(crate) fn item_update_round(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

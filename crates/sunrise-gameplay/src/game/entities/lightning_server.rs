@@ -947,7 +947,7 @@ impl crate::game::ServerGame<'_> {
                         self.hurt_cart(lp, key, 5.0, false, false, CartHit::default());
                     }
                 }
-                Family::Orb => {
+                Family::Orb
                     if !self.native_nonliving_invulnerable(
                         lp,
                         id,
@@ -960,10 +960,9 @@ impl crate::game::ServerGame<'_> {
                         .bodies
                         .orbs
                         .get_mut(key)
-                        .is_some_and(|orb| orb.hurt(5.0))
-                    {
-                        self.discard_orb_body(lp, key, "killed");
-                    }
+                        .is_some_and(|orb| orb.hurt(5.0)) =>
+                {
+                    self.discard_orb_body(lp, key, "killed");
                 }
                 _ => {}
             }
@@ -1047,7 +1046,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let mut scratch = std::mem::take(&mut lp.lv.spawn_scratch);
-        let players = self.with_level_players(lp, |players| std::mem::take(players));
+        let players = self.with_level_players(lp, std::mem::take);
         self.spawning_chunks(lp, &players, &mut scratch);
         let levels = lp.lv.chunk_ticking.tickets.levels();
         scratch
@@ -1125,8 +1124,6 @@ impl crate::game::ServerGame<'_> {
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
-
-use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 

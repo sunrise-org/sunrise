@@ -356,6 +356,7 @@ impl<'a> LevelWrite<'a> {
     }
 }
 
+#[allow(dead_code)]
 pub(super) struct EntitiesWrite<'a> {
     pub(super) store: &'a mut EntityStore<ServerOccupant>,
     pub(super) bodies: &'a mut LevelBodies,
@@ -363,6 +364,7 @@ pub(super) struct EntitiesWrite<'a> {
 
 impl<'a> EntitiesWrite<'a> {
     #[inline(always)]
+    #[allow(dead_code)]
     pub(super) fn resolve(
         lp: &'a mut crate::game::server_side::ServerTurn,
         game: &'a mut ServerGame<'_>,

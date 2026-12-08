@@ -633,6 +633,7 @@ impl crate::game::ServerGame<'_> {
         self.apply_player_waypoint_updates(lp);
     }
     /// `AbstractThrownPotion.onHit` and `ThrownExperienceBottle.onHit` for the thrown body `key` struck at `at`; the caller discards the body.
+    #[allow(dead_code)]
     pub(in crate::game) fn potion_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

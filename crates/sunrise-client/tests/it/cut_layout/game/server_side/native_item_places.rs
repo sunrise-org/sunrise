@@ -2897,9 +2897,7 @@ pub(crate) mod tests {
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 let save = tempfile::tempdir().unwrap();
-                game.server
-                    .session
-                    .install_fixture_root(save.path().to_owned());
+                game.server.session.install_fixture_root(save.path());
                 let maps_dir = save.path().join("data/minecraft/maps");
                 let source = game.new_map_id(MapData::fresh(0.0, 0.0, 0, "minecraft:overworld"));
                 let map = |directive| {

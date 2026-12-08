@@ -268,9 +268,7 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                     let scratch = tempfile::tempdir().unwrap();
-                    game.server
-                        .session
-                        .install_fixture_root(scratch.path().to_path_buf());
+                    game.server.session.install_fixture_root(scratch.path());
                     lp.common
                         .lv
                         .world

@@ -1876,6 +1876,7 @@ impl crate::game::ServerGame<'_> {
     /// vehicle. Not heard: a vehicle moved before anyone rode it, a mount
     /// (horse, pig...) or a vehicle carrying only a mob. Server-side, in the
     /// level the vehicle is in.
+    #[allow(dead_code)]
     pub(crate) fn native_vehicle_moved(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

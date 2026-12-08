@@ -10,7 +10,9 @@ use crate::{
 };
 pub use mod_api::item::recipe_book::RecipeBookCategory;
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+#[cfg(test)]
+use std::collections::HashMap;
 use sunrise_core::nbt::Tag;
 use sunrise_protocol::packets::recipes::{HolderSet, RecipeBookEntry, RecipeDisplay, SlotDisplay};
 use sunrise_world::loot::PackOverlay;

@@ -20,6 +20,7 @@ class BlockHighlightHookTests(unittest.TestCase):
         self.assertLess(source.index(".block_outline_hit(lp)"), start)
         gate_hit = rust_fn("block_outline_hit", owner="sunrise-client-gameplay")
         gate_fn = rust_fn("should_render_block_outline_for_hit", owner="sunrise-client-gameplay")
+        mob_body = rust_fn("mob_body", owner="ClientGame")
         fixture = r"""
 use std::cell::Cell;
 
@@ -72,12 +73,20 @@ impl Extra {
 
 struct Core { id: u32 }
 struct Mob { core: Core, extra: Extra }
-struct MobIndex;
-impl MobIndex {
-    fn find_ref(&self, mobs: &[Mob], id: u32) -> Option<usize> {
-        mobs.iter().position(|m| m.core.id == id)
-    }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EntityKey(u32);
+
+struct Replicas;
+impl Replicas {
+    fn key_by_wire_i32(&self, wire: i32) -> Option<EntityKey> { Some(EntityKey(wire as u32)) }
 }
+
+struct MobStore { mobs: Vec<Mob> }
+impl MobStore {
+    fn get(&self, key: EntityKey) -> Option<&Mob> { self.mobs.iter().find(|m| m.core.id == key.0) }
+}
+struct Bodies { mobs: MobStore }
 
 #[derive(Clone)]
 struct DetachedPlayerHud {
@@ -85,22 +94,18 @@ struct DetachedPlayerHud {
 }
 
 struct ChatUi { hide_gui: bool }
-struct ClientState { chat_ui: ChatUi }
-
-struct EntityStore { mobs: Vec<Mob> }
+struct ClientState { chat_ui: ChatUi, replicas: Replicas }
 
 struct CommonLevel {
     world: World,
-    entities: EntityStore,
+    bodies: Bodies,
 }
 struct CommonTurn {
     lv: Box<CommonLevel>,
     spectator_mode: bool,
     local_held: Option<ItemStack>,
 }
-struct CommonGame {
-    mob_index: MobIndex,
-}
+struct CommonGame;
 impl CommonGame {
     fn spectator(&self, lp: &CommonTurn) -> bool { lp.spectator_mode }
     fn held<'a>(&self, lp: &'a CommonTurn) -> Option<&'a ItemStack> { lp.local_held.as_ref() }
@@ -138,6 +143,7 @@ mod game_impl {
     }
 
     impl ClientGame {
+        MOB_BODY
         fn camera_subject(&self, _lp: &ClientTurn) -> Option<ResolvedCameraEntity> { self.camera.clone() }
         fn entity_targeted(&self, _lp: &mut ClientTurn) -> bool { self.entity_hit }
         fn pick(&self, _lp: &mut ClientTurn) -> Option<Hit> { self.hit }
@@ -171,7 +177,7 @@ use game_impl::ClientGame;
 fn base_turn() -> ClientTurn {
     ClientTurn {
         common: CommonTurn {
-            lv: Box::new(CommonLevel { world: World, entities: EntityStore { mobs: Vec::new() } }),
+            lv: Box::new(CommonLevel { world: World, bodies: Bodies { mobs: MobStore { mobs: Vec::new() } } }),
             spectator_mode: false,
             local_held: None,
         },
@@ -180,8 +186,8 @@ fn base_turn() -> ClientTurn {
 
 fn base_game() -> ClientGame {
     ClientGame {
-        common: CommonGame { mob_index: MobIndex },
-        client: ClientState { chat_ui: ChatUi { hide_gui: false } },
+        common: CommonGame,
+        client: ClientState { chat_ui: ChatUi { hide_gui: false }, replicas: Replicas },
         camera: Some(ResolvedCameraEntity {
             entity_id: 1,
             is_local_player: true,
@@ -262,7 +268,7 @@ fn camera_entity_and_mode_gate_block_outline_before_hook() {
     game.client.chat_ui.hide_gui = true;
     assert_eq!(game.run_outline(&mut lp), None);
 }
-""".replace("GATE_HIT", gate_hit).replace("GATE_FN", gate_fn).replace("FILTER", source[start:end])
+""".replace("GATE_HIT", gate_hit).replace("GATE_FN", gate_fn).replace("MOB_BODY", mob_body).replace("FILTER", source[start:end])
         with tempfile.TemporaryDirectory() as folder:
             src, exe = Path(folder) / "outline.rs", Path(folder) / "outline.exe"
             src.write_text(fixture, encoding="utf-8")

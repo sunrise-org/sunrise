@@ -136,7 +136,7 @@ impl ServerGame<'_> {
                     structures: &mut effects.structures,
                     maps: &mut effects.maps,
                 };
-                let caps = root_caps_with(*items, &*registries, &*generation, &*modifiers);
+                let caps = root_caps_with(items, &*registries, &*generation, &*modifiers);
                 let set = [
                     (true, LootParam::Origin),
                     (this.is_some(), LootParam::ThisEntity),
@@ -165,7 +165,7 @@ impl ServerGame<'_> {
                     luck,
                 };
                 roll_fill(
-                    &**generation,
+                    generation,
                     &pending,
                     LootOps {
                         facts: &facts,
@@ -175,7 +175,7 @@ impl ServerGame<'_> {
                         effects: &mut effects,
                     },
                     &mut loan.random,
-                    &mut **sequences,
+                    sequences,
                     *seed,
                 )
                 .map_err(|error| error.to_string())?

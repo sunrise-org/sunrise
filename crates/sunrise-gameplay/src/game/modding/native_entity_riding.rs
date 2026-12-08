@@ -175,6 +175,7 @@ impl crate::game::ServerGame<'_> {
         Some((target, self.riding_target_occupant(lp, target)?))
     }
 
+    #[allow(dead_code)]
     fn riding_vehicle_wire(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -1007,21 +1008,13 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-use sunrise_gameplay_common::game::tables::GameItems as _;
-
 use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
-
-use sunrise_gameplay_common::game::boats_common::BoatsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt2 as _;
-
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
-
-use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 
 #[cfg(test)]
 pub mod tests {
@@ -1047,7 +1040,6 @@ pub mod tests {
         native_entity_refs_common::{
             NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt5 as _,
         },
-        native_server::NativeServerGameExt1 as _,
     };
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::{

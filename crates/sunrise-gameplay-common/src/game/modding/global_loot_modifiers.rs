@@ -740,6 +740,7 @@ pub(crate) mod test_kit {
         }
 
         /// `ConditionNode` tested on `random`, as a root's evaluator tests one.
+        #[allow(dead_code)]
         pub(crate) fn test_condition(
             &self,
             generation: &LootGeneration,

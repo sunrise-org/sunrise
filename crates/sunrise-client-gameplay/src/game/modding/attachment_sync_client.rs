@@ -24,11 +24,11 @@ impl ClientGame<'_> {
                     return;
                 }
             }
-            Holder::Player(uuid) if uuid != remote.profile() => {
-                if remote.player_entity(uuid).is_none() {
-                    log::warn!("Sunrise: received attachment sync for unknown player {uuid:032x}");
-                    return;
-                }
+            Holder::Player(uuid)
+                if uuid != remote.profile() && remote.player_entity(uuid).is_none() =>
+            {
+                log::warn!("Sunrise: received attachment sync for unknown player {uuid:032x}");
+                return;
             }
             _ => {}
         }

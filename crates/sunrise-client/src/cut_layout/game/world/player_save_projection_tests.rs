@@ -49,7 +49,7 @@ fn actual_player_save_tracks_mutable_body_and_keeps_guest_context() {
         game.with_turn(|game, lp| {
         let scratch = tempfile::tempdir().unwrap();
         game.server.session.install_fixture_root(scratch.path().join("h157-owner"));
-        std::fs::create_dir_all(&game.server.session.fixture_root_path()).unwrap();
+        std::fs::create_dir_all(game.server.session.fixture_root_path()).unwrap();
         lp.common.lv
             .world
             .chunks

@@ -68,16 +68,17 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
-        let Some(id) = lp.common.lv.store.base(key).map(|b| b.id.get()) else {
+        let Some(base) = lp.common.lv.store.base(key) else {
             return;
         };
+        let _id = base.id.wire() as u32;
         let mut edit = self.edit_server(lp);
         edit.remove(key, RemovalReason::Discarded);
         drop(edit);
         lp.common.lv.bodies.rockets.remove(key);
         crate::game::record_departure!(
             lp.common.lv.dim(),
-            id,
+            _id,
             "minecraft:firework_rocket",
             Some("discarded")
         );
@@ -1104,8 +1105,6 @@ impl crate::game::ServerGame<'_> {
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 
 use sunrise_gameplay_common::game::entity_common::EntityCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 
 use sunrise_gameplay_common::game::fireworks::FireworksGameExt1 as _;
 

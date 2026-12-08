@@ -2,7 +2,7 @@
 //! `ItemFrame.survives`, `interact` (put an item in, then rotate it),
 //! `hurtServer` (take the item out, then break the frame) and
 //! `ItemFrameRenderer` (the frame model and the item at a 45 degree step).
-use super::paintings::{hanging_box, hanging_recalculate_bounding_box, with_invisible};
+use super::paintings::{hanging_box, with_invisible};
 use super::{Hit, InteractTarget};
 use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
 use crate::game::server_side::lan_entities::{advance_entity_id_counter, candidate_entity_id};
@@ -14,7 +14,6 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::commands_common::entity_key_of;
 use sunrise_gameplay_common::game::frames_common::center;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
-use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemFrame;
 use sunrise_sim::store::{
@@ -77,21 +76,6 @@ fn frame_box(f: &ItemFrame) -> Aabb {
         std::array::from_fn(|i| c[i] - half(i)),
         std::array::from_fn(|i| c[i] + half(i)),
     ))
-}
-/// `HangingEntity.setDirection` for the hanging entity `at`: its box for the facing it now holds.
-pub(in crate::game) fn hanging_set_direction(
-    edit: &mut ServerEdit<'_>,
-    bodies: &mut LevelBodies,
-    at: ServerOccupant,
-) {
-    if at
-        .entity_key()
-        .is_some_and(|key| bodies.item_frames.contains(key))
-    {
-        item_frame_on_item_changed(edit, bodies, at);
-    } else {
-        hanging_recalculate_bounding_box(edit, bodies, at);
-    }
 }
 /// `ItemFrame.onItemChanged`: `recalculateBoundingBox` for the item now held.
 pub(crate) fn item_frame_on_item_changed(

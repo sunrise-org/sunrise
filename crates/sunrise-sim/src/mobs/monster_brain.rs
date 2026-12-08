@@ -1115,10 +1115,9 @@ impl B {
                 if let Some(walk) = mem(m).walk_target.value()
                     && !reached(m, cx.base, cx.w, &walk)
                     && m.ai.nav.stuck
+                    && let Ok(random) = cx.level.random()
                 {
-                    if let Ok(random) = cx.level.random() {
-                        *cooldown = random.next_int_bound(40).unwrap_or(0);
-                    }
+                    *cooldown = random.next_int_bound(40).unwrap_or(0);
                 }
                 m.nav_stop();
                 let mm = mem(m);

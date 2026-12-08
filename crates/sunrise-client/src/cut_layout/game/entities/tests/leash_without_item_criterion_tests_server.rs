@@ -27,7 +27,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
         "sunrise-leash-criterion-world-{}",
         std::process::id()
     )));
-    let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());
+    let _ = std::fs::remove_dir_all(game.server.session.fixture_root_path());
     game.build_registries();
     game.set_allow_commands(true);
     assert!(game.run_command(lp, "reload"));
@@ -95,7 +95,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
         !lp.common.pl.adv_progress.has(ADV, CRITERION),
         "holder detach is a without-item success, not a second held-lead use"
     );
-    let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());});
+    let _ = std::fs::remove_dir_all(game.server.session.fixture_root_path());});
 }
 
 fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {

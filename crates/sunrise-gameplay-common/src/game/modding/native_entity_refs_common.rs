@@ -865,54 +865,48 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         let target = self.native_entity_read_target(lp, entity);
         let bodies = &lp.common.lv.bodies;
         let reaction = match (target, self.side_entity_key(lp, entity)) {
-            (Some(Target::Mob(_)), Some(key)) => bodies
-                .mobs
-                .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
-            (Some(Target::Item(_)), Some(key)) => bodies
-                .items
-                .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
-            (Some(Target::Orb(_)), Some(key)) => bodies
-                .orbs
-                .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
-            (Some(Target::Boat(_)), Some(key)) => bodies
-                .boats
-                .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
-            (Some(Target::Cart(_)), Some(key)) => bodies
-                .carts
-                .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Mob(_)), Some(key)) => {
+                bodies.mobs.get(key).map(Entity::get_piston_push_reaction)
+            }
+            (Some(Target::Item(_)), Some(key)) => {
+                bodies.items.get(key).map(Entity::get_piston_push_reaction)
+            }
+            (Some(Target::Orb(_)), Some(key)) => {
+                bodies.orbs.get(key).map(Entity::get_piston_push_reaction)
+            }
+            (Some(Target::Boat(_)), Some(key)) => {
+                bodies.boats.get(key).map(Entity::get_piston_push_reaction)
+            }
+            (Some(Target::Cart(_)), Some(key)) => {
+                bodies.carts.get(key).map(Entity::get_piston_push_reaction)
+            }
             (Some(Target::Stand(_)), Some(key)) => bodies
                 .armor_stands
                 .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
-            (Some(Target::Tnt(_)), Some(key)) => bodies
-                .tnts
-                .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
+                .map(Entity::get_piston_push_reaction),
+            (Some(Target::Tnt(_)), Some(key)) => {
+                bodies.tnts.get(key).map(Entity::get_piston_push_reaction)
+            }
             (Some(Target::Falling(_)), Some(key)) => bodies
                 .falling
                 .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
+                .map(Entity::get_piston_push_reaction),
             (Some(Target::Projectile(_)), Some(key)) => bodies
                 .projectiles
                 .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
+                .map(Entity::get_piston_push_reaction),
             (Some(Target::Rocket(_)), Some(key)) => bodies
                 .rockets
                 .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
+                .map(Entity::get_piston_push_reaction),
             (Some(Target::Trident(_)), Some(key)) => bodies
                 .tridents
                 .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
+                .map(Entity::get_piston_push_reaction),
             (Some(Target::General(_)), Some(key)) => bodies
                 .general
                 .get(key)
-                .map(|row| Entity::get_piston_push_reaction(row)),
+                .map(Entity::get_piston_push_reaction),
             _ => None,
         };
         if let Some(reaction) = reaction {

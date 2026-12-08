@@ -19,7 +19,6 @@ use sunrise_sim::{
 
 #[path = "state_digest_groups.rs"]
 mod groups;
-use groups::BodyDigest as _;
 
 struct Sink {
     out: std::io::BufWriter<std::fs::File>,
@@ -203,7 +202,7 @@ impl Walk<'_, '_> {
             cold.random
                 .as_ref()
                 .filter(|_| E::COLD_RANDOM)
-                .map(|random| random_words(random))
+                .map(random_words)
         });
         if let Some(words) = random {
             id.hash(&mut self.randoms);

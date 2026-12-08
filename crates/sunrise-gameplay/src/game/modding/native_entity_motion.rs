@@ -929,7 +929,6 @@ pub(in crate::game) mod tests {
         use crate::game::native_entity_refs::tests::with_game;
         use mod_api::BlockFace;
         use std::sync::Arc;
-        use sunrise_gameplay_common::game::commands_common::OtherEntity;
         use sunrise_level::chunk::Chunk;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {

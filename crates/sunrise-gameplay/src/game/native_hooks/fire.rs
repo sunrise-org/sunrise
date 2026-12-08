@@ -1,3 +1,6 @@
+// `fire_enchanted_entity_loot` and `fire_vehicle_moved` are unwired pending W5 proof.
+#![allow(dead_code)]
+
 use mod_api::game::{PhantomSpawnResult, SleepProblem};
 use mod_api::{
     ActiveEffect, BlockEntityRef, BlockFace, ChunkRef, ClockAdjustment, EffectKey,

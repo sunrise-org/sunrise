@@ -67,6 +67,7 @@ pub struct ProjectileHit {
 pub type ProjectileShot = (Option<Who>, Option<u32>, [f64; 3]);
 
 /// A notified hit still waiting to be applied after the intervening callbacks.
+#[allow(dead_code)]
 pub struct PendingImpact {
     keep: bool,
     canceled: bool,
@@ -79,6 +80,7 @@ fn projectile_type(p: &Projectile) -> &'static str {
 }
 
 /// Events produced by applying the contact, not the arrow's earlier flight.
+#[allow(dead_code)]
 pub(in crate::game) fn projectile_impact_event(event: &ArrowEvent) -> bool {
     matches!(
         event,
@@ -498,6 +500,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The contact still belongs to the same projectile with the same motion.
+    #[allow(dead_code)]
     fn captured_projectile_live(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -593,6 +596,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Tell the actual contact in tick order; a listener-invalidated contact never asks the world for another hit.
+    #[allow(dead_code)]
     pub(in crate::game) fn apply_vehicle_wind_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -635,6 +639,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Recheck and apply the captured response after the earlier callbacks.
+    #[allow(dead_code)]
     pub(in crate::game) fn apply_captured_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -695,6 +700,7 @@ impl crate::game::ServerGame<'_> {
 
     /// `AbstractArrow.tick` resumes after a refused contact or after publishing
     /// the accepted hit and `PROJECTILE_LAND`. A discarded arrow is already done.
+    #[allow(dead_code)]
     pub(in crate::game) fn finish_deferred_arrow_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

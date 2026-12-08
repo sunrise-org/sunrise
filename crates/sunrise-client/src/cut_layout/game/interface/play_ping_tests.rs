@@ -157,7 +157,7 @@ pub(crate) fn fixture(
             let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
-                    conn: conn,
+                    conn,
                     uuid: u128::from(conn),
                     entity_id: conn as i32,
                     fake: false,

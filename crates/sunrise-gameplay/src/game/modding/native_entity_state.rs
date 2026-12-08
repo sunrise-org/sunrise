@@ -730,7 +730,6 @@ pub mod tests {
     #[ignore = "daily"]
     fn mob_setters_update_stored_state() {
         use super::super::native_entity_refs::tests::with_resident_game;
-        use sunrise_core::geometry::Vec3;
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());

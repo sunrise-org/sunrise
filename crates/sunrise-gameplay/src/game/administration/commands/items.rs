@@ -740,6 +740,7 @@ impl crate::game::ServerGame<'_> {
 }
 
 /// Edit a stack's components as their saved compound.
+#[allow(dead_code)]
 pub(in crate::game) fn edit_components(
     stack: &mut ItemStack,
     f: impl FnOnce(&mut sunrise_core::nbt::Compound),
@@ -756,6 +757,7 @@ pub(in crate::game) fn edit_components(
     stack.tidy();
 }
 /// `SetCustomDataFunction.run`: `CustomData.update(stack, tag -> tag.merge(value))`.
+#[allow(dead_code)]
 pub(in crate::game) fn set_custom_data(stack: &mut ItemStack, value: &Tag) {
     edit_components(stack, |c| {
         let mut data = match c.get_str("minecraft:custom_data") {
@@ -772,6 +774,7 @@ pub(in crate::game) fn set_custom_data(stack: &mut ItemStack, value: &Tag) {
     });
 }
 /// `CompoundTag.merge`: nested compounds merge, other values replace.
+#[allow(dead_code)]
 pub(in crate::game) fn merge_compound(into: &mut Tag, from: &Tag) {
     let (Tag::Compound(a), Tag::Compound(b)) = (into, from) else {
         return;
@@ -790,6 +793,7 @@ pub(in crate::game) fn merge_compound(into: &mut Tag, from: &Tag) {
 /// replacement that cannot be done, an offset past the end or a result over the limit, gives
 /// the old list back unchanged, as vanilla does (it logs an error). `replace_all` is the new
 /// list as it is in vanilla, whose `ItemLore` then refuses more than 256 lines; here it is cut.
+#[allow(dead_code)]
 pub(in crate::game) fn list_operation(
     m: &serde_json::Value,
     old: Vec<Tag>,

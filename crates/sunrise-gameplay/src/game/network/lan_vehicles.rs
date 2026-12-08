@@ -37,6 +37,7 @@ pub fn input_keys(flags: u8) -> Keys {
 }
 
 /// A boat or minecart a server player rode, followed for `native_vehicle_moved`.
+#[allow(dead_code)]
 pub(in crate::game) struct WatchedVehicle {
     pub(in crate::game) id: u32,
     pub(in crate::game) dim: Dim,
@@ -76,6 +77,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Where the boat or minecart `id` of this level is.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn watched_vehicle_position(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -98,6 +100,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `VehicleMoveEvent` for the boats and minecarts server players ride (and left less than ten seconds ago): once a tick, after they moved.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn tick_vehicle_watch(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -824,6 +827,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Entity.getControllingPassenger` of a vehicle a server player rides: whether the guest on connection `conn` is the one driving `vehicle` (a boat has two seats, and only the front one drives).
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn guest_controls_vehicle(
         &self,
         lp: &crate::game::server_side::ServerTurn,

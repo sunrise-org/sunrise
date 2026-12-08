@@ -2742,7 +2742,7 @@ mod target_change_hook_tests {
                 world.mob_hooks = Some(&hook);
                 let kind = Arc::new(types.types["minecraft:zombie"].clone());
                 let TestMob {
-                    mob: mut mob,
+                    mut mob,
                     base: mut mob_base,
                 } = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 let mut goal = NearestTarget::player(false);

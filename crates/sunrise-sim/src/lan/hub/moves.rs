@@ -858,7 +858,6 @@ impl Hub {
         let start = match begin {
             std::ops::ControlFlow::Continue(start) => start,
             std::ops::ControlFlow::Break(resend) => {
-                drop(body);
                 if let Some(now_in) = passenger_moved {
                     self.record_guest_section_move(i, now_in, players);
                 }

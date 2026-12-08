@@ -619,7 +619,7 @@ fn short_enchantment_item_holders_bind_for_both_selectors() {
             serde_json::to_vec(&sharpness).unwrap(),
         )
         .unwrap();
-        game.server.session.install_fixture_root(root.path().to_owned());
+        game.server.session.install_fixture_root(root.path());
         let packs = game.reload_datapacks(lp, false, &[]).unwrap();
         game.server.world_tables.0 = game
             .stage_world_tables(lp, &packs, false, &resources)

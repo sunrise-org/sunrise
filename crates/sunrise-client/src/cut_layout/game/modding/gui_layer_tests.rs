@@ -957,7 +957,6 @@ fn enter_test_world(
 fn hotbar_attack_indicator_progress_edits_only_stock_hotbar_paint() {
     use mod_api::{HotbarAttackIndicatorProgressEvent, ItemDecorationsEvent, ItemPart, Registrar};
     use sunrise_items::items::ItemStack;
-    use sunrise_sim::mobs::Mob;
 
     const HOTBAR: &str = "minecraft:hotbar";
     const CASE: &str = "SUNRISE_HOTBAR_ATTACK_INDICATOR_FIXTURE";

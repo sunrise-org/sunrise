@@ -30,9 +30,11 @@ impl TickWalkState {
 }
 
 /// A decision that crosses a hook fire, naming the level and exact actor it was made for.
+#[allow(dead_code)]
 pub(in crate::game) type TurnContinuation<T> = Continuation<LevelInstance, ActorRef, T>;
 
 /// What must still be true of an actor when a decision made before a fire is applied after it.
+#[allow(dead_code)]
 pub(in crate::game) trait StillHolds {
     fn still_holds(
         &self,
@@ -157,7 +159,7 @@ impl crate::game::ServerGame<'_> {
             name,
             frame
                 .parent
-                .and_then(|parent| self.occupant_wire_id(lp, parent))
+                .and_then(|parent| self.occupant_wire(lp, parent))
         );
         if !self.native_tick_pre_one(lp, hooks, id, name) {
             return Ok(());
@@ -304,6 +306,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The live holder of a continuation's actor, or none once the actor, its level or what the decision relied on changed.
+    #[allow(dead_code)]
     pub(in crate::game) fn revalidate_continuation<T: StillHolds>(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -314,21 +317,6 @@ impl crate::game::ServerGame<'_> {
             .ok()?;
         (located.level == continuation.level && continuation.then.still_holds(self, lp, &located))
             .then_some(located)
-    }
-
-    fn occupant_wire_id(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        at: ServerOccupant,
-    ) -> Option<u32> {
-        match at {
-            ServerOccupant::Entity(key) => lp.common.lv.store.base(key).map(|b| b.id.wire() as u32),
-            ServerOccupant::Player(body) => self
-                .server
-                .players
-                .header(body.key)
-                .map(|header| header.identity.entity_id as u32),
-        }
     }
 }
 

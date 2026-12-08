@@ -38,9 +38,7 @@ pub(crate) mod tests {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let dir = tempfile::tempdir().unwrap();
-                    game.server
-                        .session
-                        .install_fixture_root(dir.path().to_path_buf());
+                    game.server.session.install_fixture_root(dir.path());
                     lp.lv.save.0 = Arc::new(SaveDir::new(
                         game.server.session.fixture_root_path().clone(),
                         LevelShape::OVERWORLD,

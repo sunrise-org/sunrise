@@ -1025,7 +1025,6 @@ pub(crate) mod wind_charge_burst_tests {
     use sunrise_core::position::ChunkPos;
     use sunrise_gameplay::game::wind::above_the_top;
     use sunrise_level::chunk::{Chunk, LevelShape};
-    use sunrise_sim::store::column::OccupantKey as _;
     use sunrise_sim::{
         mobs::Who,
         projectiles::{Hit, Projectile, ProjectileKind},

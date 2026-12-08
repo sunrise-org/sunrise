@@ -532,7 +532,7 @@ mod tests {
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES").expect("SUNRISE_TEST_RESOURCES");
         let types = MobTypes::load(Path::new(&root)).unwrap();
         let cow = Arc::new(types.types["minecraft:cow"].clone());
-        let mut mobs = vec![
+        let mut mobs = [
             TestMob::new(1, cow.clone(), Vec3::ZERO, 0.0),
             TestMob::new(2, cow.clone(), Vec3::new(3.0, 0.0, 0.0), 0.0),
             TestMob::new(3, cow.clone(), Vec3::ZERO, 0.0),

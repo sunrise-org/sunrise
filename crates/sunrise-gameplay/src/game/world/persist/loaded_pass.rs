@@ -165,9 +165,8 @@ impl crate::game::ServerGame<'_> {
                 },
                 None => (0, vec![false; roots.len()]),
             };
-            let has_disk_section = reasons
-                .iter()
-                .any(|r| *r == sunrise_level::world::EntityLoadReason::DiskSection);
+            let has_disk_section =
+                reasons.contains(&sunrise_level::world::EntityLoadReason::DiskSection);
             let source = Provenance {
                 origin: if has_disk_section || owns_disk_section {
                     RecordOrigin::Region {

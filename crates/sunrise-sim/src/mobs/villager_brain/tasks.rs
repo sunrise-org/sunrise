@@ -912,7 +912,7 @@ impl B {
                 if find_closest(m, cx.base, w, |_, who| valid(who)).is_none() {
                     return false;
                 }
-                if let Some(t) = find_closest(m, cx.base, w, |m, who| {
+                if let Some(t) = find_closest(m, cx.base, w, |_, who| {
                     valid(who)
                         && w.target_info(who).is_some_and(|t| {
                             t.position.distance_squared(cx.base.position()) <= 64.0
@@ -1000,7 +1000,7 @@ impl B {
                         return false;
                     }
                     let w = cx.w;
-                    let found = find_closest(m, cx.base, w, |m, who| {
+                    let found = find_closest(m, cx.base, w, |_, who| {
                         who == Who::Player
                             && w.target_info(who).is_some_and(|t| {
                                 t.position.distance_squared(cx.base.position()) <= 16.0
@@ -1021,7 +1021,7 @@ impl B {
                 }
                 let what = *what;
                 let w = cx.w;
-                let found = find_closest(m, cx.base, w, |m, who| {
+                let found = find_closest(m, cx.base, w, |_, who| {
                     let ok = match (what, who) {
                         (LookAt::Player, Who::Player) => true,
                         (LookAt::Species(sp), Who::Mob(id)) => {
@@ -1321,7 +1321,7 @@ impl B {
                     {
                         return false;
                     }
-                    if let Some(t) = find_closest(m, cx.base, w, |m, who| {
+                    if let Some(t) = find_closest(m, cx.base, w, |_, who| {
                         is_villager(who)
                             && w.target_info(who).is_some_and(|i| {
                                 i.position.distance_squared(cx.base.position()) <= 32.0
@@ -2088,10 +2088,9 @@ impl B {
                 if let Some(walk) = mem(m).walk_target.value()
                     && !reached(m, cx.base, cx.w, &walk)
                     && m.ai.nav.stuck
+                    && let Ok(random) = cx.level.random()
                 {
-                    if let Ok(random) = cx.level.random() {
-                        *cooldown = random.next_int_bound(40).unwrap_or(0);
-                    }
+                    *cooldown = random.next_int_bound(40).unwrap_or(0);
                 }
                 m.nav_stop();
                 let mm = mem(m);

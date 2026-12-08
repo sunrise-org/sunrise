@@ -194,9 +194,7 @@ fn datapack_sync_decision_precedes_join_recipe_packets() {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
                     let scratch = tempfile::tempdir().unwrap();
-                    game.server
-                        .session
-                        .install_fixture_root(scratch.path().to_path_buf());
+                    game.server.session.install_fixture_root(scratch.path());
                     game.native_lifecycle.world_open_ready().unwrap();
                     let mut receivers = Vec::new();
                     for conn in [12, 13] {

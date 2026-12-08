@@ -1788,6 +1788,4 @@ use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
-use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
-
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;

@@ -3,10 +3,11 @@
 pub(crate) mod attach_tests {
     use mod_api::EntityId;
     use sunrise_core::geometry::Vec3;
+    #[cfg(feature = "client")]
+    use sunrise_sim::store::key::EntityKey;
     use sunrise_sim::store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         cold::ColdBase,
-        key::EntityKey,
     };
     use {
         crate::game::load_resources, crate::settings::Settings,

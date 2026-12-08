@@ -1228,6 +1228,7 @@ pub struct ServerState {
     pub(in crate::game) mob_boxes: std::cell::Cell<natural_spawning::MobBoxes>,
     pub(in crate::game) mob_boxes_near: std::cell::Cell<Vec<u32>>,
     pub(in crate::game) cart_index: minecarts_server::CartIndex,
+    #[allow(dead_code)]
     pub(in crate::game) cart_push_scratch: minecarts_server::CartPushScratch,
     /// Negative staged-open identity counter, separate from live protocol IDs.
     pub(in crate::game) staged_menu_open: i32,
@@ -1239,6 +1240,7 @@ pub struct ServerState {
     /// The boats a mob's lead can hang on, for this tick's mob ticks.
     pub(in crate::game::server_side) leash_boats: Vec<(u32, sunrise_sim::mobs::leash::HolderState)>,
     /// The boats and minecarts `native_vehicle_moved` follows (lan_vehicles.rs).
+    #[allow(dead_code)]
     pub(in crate::game::server_side) watched_vehicles: Vec<lan_vehicles::WatchedVehicle>,
     /// Vehicles that gained a rider this tick whose `START_RIDING_TRIGGER` was
     /// not fired yet (`game/entities/boarding.rs`), for a guest's turn.
@@ -2249,7 +2251,7 @@ impl<'a> ServerGame<'a> {
             common,
             server: *server,
         };
-        let mut turn = ServerTurn {
+        let turn = ServerTurn {
             common: common_turn,
             lv,
             pl,

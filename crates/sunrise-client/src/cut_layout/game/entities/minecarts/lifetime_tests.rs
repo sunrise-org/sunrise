@@ -12,7 +12,6 @@ use sunrise_mod_runtime::attachments::{
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
-    column::OccupantKey,
     key::EntityKey,
 };
 

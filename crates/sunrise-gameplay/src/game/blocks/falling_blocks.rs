@@ -112,11 +112,11 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
-        id: u32,
+        _id: u32,
     ) {
         crate::game::record_departure!(
             lp.common.lv.dim(),
-            id,
+            _id,
             "minecraft:falling_block",
             Some("discarded")
         );

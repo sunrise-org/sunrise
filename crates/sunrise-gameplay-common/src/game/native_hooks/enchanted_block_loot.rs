@@ -5,6 +5,7 @@ use sunrise_items::items::BlockLootRoll;
 impl GameLevel<'_> {
     /// NeoForge's `EnchantedBlockLootEvent`: a mod changes the enchantment level a block's loot table reads (authoritative levels only).
     #[inline(always)]
+    #[allow(dead_code)]
     pub(in crate::game) fn native_enchanted_block_loot(
         &self,
         call: super::fire::EnchantedBlockLootCall<'_>,

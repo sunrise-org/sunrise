@@ -610,8 +610,6 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
-
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
 const OWN_CAUSE: [&str; 5] = [

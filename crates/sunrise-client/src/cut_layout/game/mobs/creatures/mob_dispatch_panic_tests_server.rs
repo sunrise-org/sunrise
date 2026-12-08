@@ -86,9 +86,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server
-                    .session
-                    .install_fixture_root(root.path().to_owned());
+                game.server.session.install_fixture_root(root.path());
                 game.set_root_dim(lp, dimension).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 lp.common

@@ -230,7 +230,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(21).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 21 as i32],
+                        [0, 0, 0, 21_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -450,7 +450,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -726,7 +726,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -870,7 +870,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(100).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 100 as i32],
+                        [0, 0, 0, 100_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -1204,7 +1204,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -1221,7 +1221,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(15).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 15 as i32],
+                        [0, 0, 0, 15_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -1305,7 +1305,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -1358,7 +1358,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -1605,7 +1605,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -1736,7 +1736,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -1884,7 +1884,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );
@@ -2519,7 +2519,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(30).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 30 as i32],
+                        [0, 0, 0, 30_i32],
                         Vec3::new(0.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
@@ -2530,7 +2530,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(31).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 31 as i32],
+                        [0, 0, 0, 31_i32],
                         Vec3::new(1.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
@@ -2541,7 +2541,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(32).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 32 as i32],
+                        [0, 0, 0, 32_i32],
                         Vec3::new(5.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
@@ -2579,7 +2579,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(35).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 35 as i32],
+                        [0, 0, 0, 35_i32],
                         Vec3::new(11.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
@@ -2682,7 +2682,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(33).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 33 as i32],
+                        [0, 0, 0, 33_i32],
                         Vec3::new(7.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
@@ -2700,7 +2700,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(34).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 34 as i32],
+                        [0, 0, 0, 34_i32],
                         Vec3::new(9.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
@@ -2778,7 +2778,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(30).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 30 as i32],
+                        [0, 0, 0, 30_i32],
                         Vec3::new(0.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
@@ -3014,7 +3014,7 @@ pub(crate) mod tests {
                     let base = EntityBase::new(
                         EntityId::new(12).unwrap(),
                         mob.kind.type_key,
-                        [0, 0, 0, 12 as i32],
+                        [0, 0, 0, 12_i32],
                         Vec3::ZERO,
                         DEFAULT_MAX_AIR,
                     );

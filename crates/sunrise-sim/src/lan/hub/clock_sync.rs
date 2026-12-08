@@ -258,6 +258,7 @@ impl Hub {
     }
 
     /// Installs a changed layout's complete snapshot and remapped live bindings atomically; the last tell is kept.
+    #[allow(clippy::boxed_local)] // callers hold the staged snapshot boxed
     pub(super) fn install_clocks(
         &mut self,
         mut next: Box<ClockWireSnapshot>,

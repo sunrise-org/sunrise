@@ -151,7 +151,7 @@ pub(crate) mod game_event_tests {
     use super::*;
     use sunrise_sim::mobs::Who;
 
-    fn frame(id: u32, pos: [i32; 3], item: Option<ItemStack>) -> ItemFrame {
+    fn frame(_id: u32, pos: [i32; 3], item: Option<ItemStack>) -> ItemFrame {
         ItemFrame {
             attachment_lifetime: Default::default(),
             pos,

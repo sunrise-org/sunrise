@@ -1,3 +1,4 @@
+#[cfg(test)]
 use crate::game::ServerGame;
 
 pub(in crate::game) struct LandedPlayerArrow {
@@ -11,9 +12,6 @@ use super::piston_push::Lid;
 use super::{Dim, InteractTarget, view_vector};
 use crate::game::server_side::entity_server::ProjectileMotion;
 use crate::game::server_side::lan_entities::commit_next_entity_id;
-use crate::game::server_side::native_projectiles::{
-    Impact, PendingImpact, ProjectileHit, projectile_impact_event,
-};
 use crate::game::server_side::natural_spawning::NewMob;
 use mod_api::{EquipmentSlot, LootDrops, SoundSource};
 use std::{borrow::Cow, sync::Arc};
@@ -53,12 +51,11 @@ use sunrise_sim::health::source_damage_type;
 use sunrise_sim::store::{base::EntityBase, key::EntityKey, occupant::ServerOccupant};
 use {
     sunrise_game_data::Result, sunrise_items::items::ItemStack,
-    sunrise_level::fast_hash::FxHashMap, sunrise_level::particle_options::ParticleType,
-    sunrise_sim::entities::arrows::EntityHit, sunrise_sim::health::Attack,
-    sunrise_sim::health::HealthEvent, sunrise_sim::health::HurtSource, sunrise_sim::mobs::Damage,
-    sunrise_sim::mobs::DamageKind, sunrise_sim::mobs::Mob, sunrise_sim::mobs::MobEvent,
-    sunrise_sim::mobs::MobWorld, sunrise_sim::mobs::PlayerView, sunrise_sim::mobs::Seen,
-    sunrise_sim::mobs::Species, sunrise_sim::mobs::Who,
+    sunrise_level::particle_options::ParticleType, sunrise_sim::entities::arrows::EntityHit,
+    sunrise_sim::health::Attack, sunrise_sim::health::HealthEvent, sunrise_sim::health::HurtSource,
+    sunrise_sim::mobs::Damage, sunrise_sim::mobs::DamageKind, sunrise_sim::mobs::Mob,
+    sunrise_sim::mobs::MobEvent, sunrise_sim::mobs::MobWorld, sunrise_sim::mobs::PlayerView,
+    sunrise_sim::mobs::Seen, sunrise_sim::mobs::Species, sunrise_sim::mobs::Who,
     sunrise_sim::mobs::ai::eating_sound_is_bound,
     sunrise_sim::mobs::ai::eating_sound_with_variants,
     sunrise_sim::mobs::ai::feed_animal_with_variants, sunrise_sim::mobs::ai::takes_food,
@@ -1534,9 +1531,9 @@ impl crate::game::ServerGame<'_> {
             .collect();
         let ProjectileFlight {
             id: aid,
-            pos: mut pos,
-            vel: mut vel,
-            random: mut random,
+            mut pos,
+            mut vel,
+            mut random,
         } = self
             .projectile_flight(lp, arrow_key)
             .ok_or("a stepping arrow has a live base and its own random")?;
@@ -6780,12 +6777,12 @@ impl crate::game::ServerGame<'_> {
             m.despawn = mod_api::Despawn::default();
             kept
         };
-        let kind = crate::game::native_hooks::mob_kind(&m);
+        let _kind = crate::game::native_hooks::mob_kind(&m);
         lp.common.lv.bodies.mobs.insert(key, m);
         if kept {
             return;
         }
-        crate::game::record_departure!(lp.common.lv.dim(), id, kind, Some("discarded"));
+        crate::game::record_departure!(lp.common.lv.dim(), id, _kind, Some("discarded"));
         self.server.died.remove(&id);
         self.edit_server(lp)
             .remove(key, sunrise_sim::store::base::RemovalReason::Discarded);
@@ -9285,7 +9282,7 @@ impl crate::game::ServerGame<'_> {
             self.common
                 .reinsert_continuing_projectile(&mut lp.common, key, arrow);
         } else if !lp.common.lv.bodies.projectiles.contains(key)
-            && let Some(id) = lp
+            && let Some(_id) = lp
                 .common
                 .lv
                 .store
@@ -9296,7 +9293,7 @@ impl crate::game::ServerGame<'_> {
             self.remove_projectile_row(lp, key);
             crate::game::record_departure!(
                 lp.common.lv.dim(),
-                id,
+                _id,
                 arrow.entity_type(),
                 Some("discarded")
             );
@@ -9882,8 +9879,6 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
 

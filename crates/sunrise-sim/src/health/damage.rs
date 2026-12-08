@@ -67,6 +67,7 @@ impl LentLevel {
         })
     }
     /// Put them back into `world`, the random first: a refusal writes nothing and returns the whole carrier.
+    #[allow(clippy::result_large_err)] // the refusal returns the whole carrier; callers in other crates match it by value
     pub fn give_back(
         self,
         world: &mut crate::world::World,

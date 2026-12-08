@@ -344,6 +344,8 @@ impl crate::game::ServerGame<'_> {
         for (key, id) in gone {
             if let Some(item) = lp.common.lv.bodies.items.remove(key) {
                 retired(&item);
+                #[cfg(not(feature = "state-digest"))]
+                let _ = id;
                 crate::game::record_departure!(dim, id, "minecraft:item", Some("discarded"));
             }
         }
@@ -507,12 +509,12 @@ impl crate::game::ServerGame<'_> {
                 // Both command kill and handle removal already notified this row's
                 // leave. Retire its owning slot so tracking drops the row too.
                 Target::General(id) => {
-                    if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    if let Some(_key) = entity_key_of(&lp.common.lv.store, id)
                         .filter(|&key| lp.common.lv.bodies.general.contains(key))
                     {
                         #[cfg(feature = "state-digest")]
                         let kind = crate::game::state_transcript::is_recording()
-                            .then(|| lp.common.lv.bodies.general.get(key))
+                            .then(|| lp.common.lv.bodies.general.get(_key))
                             .flatten()
                             .map(|row| {
                                 sunrise_gameplay_common::game::entity::Entity::native_type(row)

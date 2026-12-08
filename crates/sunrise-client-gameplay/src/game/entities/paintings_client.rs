@@ -60,7 +60,7 @@ impl crate::game::ClientGame<'_> {
                 };
                 let mut entity: mod_api::EntityRenderState =
                     mod_api::__private::built::EntityRenderState {
-                        id: id,
+                        id,
                         partial,
                         age: p.ticks as f32 + partial,
                         yaw: f32::from(p.facing & 3) * 90.0,

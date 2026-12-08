@@ -72,6 +72,7 @@ impl ServerGame<'_> {
     }
 
     #[inline(always)]
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn server_acting_sprint(
         &self,
         lp: &crate::game::server_side::ServerTurn,

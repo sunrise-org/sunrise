@@ -1,7 +1,6 @@
 use crate::game::dragon_common::{Breath, FightWho};
 use sunrise_core::{geometry::Vec3, nbt::Tag};
 use sunrise_game_data::text::Text;
-use sunrise_items::items::ItemStack;
 use sunrise_level::{
     brewing::PotionContents,
     particle_options::{ParticleOptions, ParticleType},
@@ -152,15 +151,6 @@ pub(in crate::game) const LINGERING_WAIT: i32 = 10;
 
 /// `AreaEffectCloud.DEFAULT_REAPPLICATION_DELAY`.
 pub(in crate::game) const REAPPLICATION_DELAY: i32 = 20;
-
-/// The entity type of a thrown potion or bottle.
-pub(in crate::game) fn thrown_kind(stack: &ItemStack) -> &'static str {
-    match &*stack.item {
-        "minecraft:lingering_potion" => "minecraft:lingering_potion",
-        "minecraft:experience_bottle" => "minecraft:experience_bottle",
-        _ => "minecraft:splash_potion",
-    }
-}
 
 impl CloudSettings {
     pub fn lingering() -> Self {

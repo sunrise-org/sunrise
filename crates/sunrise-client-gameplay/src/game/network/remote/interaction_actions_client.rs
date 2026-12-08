@@ -154,6 +154,7 @@ impl crate::game::ClientGame<'_> {
     /// this window's copy trails the server's by the stepped interpolation and
     /// would rise into the rider's feet, which lets the rider fall through.
     /// Put the copy under the landing spot.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn place_ghast_under(
         &mut self,
         lp: &mut crate::game::ClientTurn,

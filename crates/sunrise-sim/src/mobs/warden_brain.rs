@@ -1689,7 +1689,7 @@ mod warden_owned_memory_tests {
                 "Brain",
                 Tag::compound([("memories", Tag::compound([(key, unit)]))]),
             );
-            let (mut base, mut mob) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
+            let (base, mut mob) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
             let saved = |mob: &Mob, base: &EntityBase| {
                 mob_to_nbt(mob, base, Some(&raw), None, |_| None, &Default::default())
                     .get("Brain")

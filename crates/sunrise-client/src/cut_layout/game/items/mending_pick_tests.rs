@@ -45,9 +45,7 @@ fn repair_orb(id: &str, chest: bool, table: &Enchantments, orb: i32) -> (u32, i3
                     r#"{"enabled":["file/mending"],"disabled":[]}"#,
                 )
                 .unwrap();
-                game.server
-                    .session
-                    .install_fixture_root(root.path().to_path_buf());
+                game.server.session.install_fixture_root(root.path());
                 let packs = game.reload_datapacks(lp, false, &[]).unwrap();
                 let resources = game.options.resources.clone();
                 game.server.world_tables.0 = game

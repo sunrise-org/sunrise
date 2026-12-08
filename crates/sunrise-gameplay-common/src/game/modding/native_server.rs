@@ -21,7 +21,6 @@ pub use argument_kinds::{
     UNCENTERED, argument_type, bounded_parser, custom_parser, custom_value, dimension_value,
     nbt_value, parsed_type, parser, positional_value, resource_parser,
 };
-use mod_api::__private::game::*;
 #[allow(unused_imports)]
 pub use registered_commands::NativeCommandState;
 // Their old home, for mixin code that names them here.

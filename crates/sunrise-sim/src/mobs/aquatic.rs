@@ -1348,7 +1348,6 @@ mod test_rows {
 mod school_tests {
     use super::test_rows::Rows;
     use super::*;
-    use crate::mobs::TeamsView;
     use crate::mobs::sensor_scan_tests::kind;
     use std::sync::Arc;
 

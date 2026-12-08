@@ -6,8 +6,6 @@ use sunrise_client::mobs::render::EquipmentModel;
 use sunrise_client_render::equipment_layer::EquipmentLayer;
 #[cfg(feature = "client")]
 use sunrise_client_render::equipment_layer::LayerType;
-#[cfg(feature = "client")]
-use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_sim::mobs::finalize::EquipmentRead;
 
 pub(in crate::game) use sunrise_client::mobs::render::ArmorSlot;

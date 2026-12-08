@@ -109,7 +109,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             let player = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
-                    conn: conn,
+                    conn,
                     uuid: u128::from(conn),
                     entity_id: conn as i32,
                     fake: false,

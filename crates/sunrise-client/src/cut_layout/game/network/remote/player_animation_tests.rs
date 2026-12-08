@@ -48,7 +48,8 @@ fn remote_player_use_animation_dispatches_once() {
                 );
                 let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
                 let bounds = mob.bounds_at(at);
-                let mob_key = game.admit_object_replica(lp, 43, kind.type_key, at, [0.0, 0.0], bounds);
+                let mob_key =
+                    game.admit_object_replica(lp, 43, kind.type_key, at, [0.0, 0.0], bounds);
                 lp.common.lv.bodies.mobs.insert(mob_key, mob);
                 game.tick_remote_entities(lp, false);
                 assert_eq!(

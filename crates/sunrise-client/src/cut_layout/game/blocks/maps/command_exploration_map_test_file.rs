@@ -27,7 +27,7 @@ mod command_exploration_map_tests {
             "sunrise-command-exploration-map-{}",
             std::process::id()
         )));
-        let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());
+        let _ = std::fs::remove_dir_all(game.server.session.fixture_root_path());
         let root = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
         let terrain = sunrise_sim::vanillagen::VanillaTerrain::new(
             sunrise_sim::vanillagen::TerrainResources {
@@ -298,6 +298,6 @@ mod added_preservation_tests {
         assert!(game.maps.data.is_empty());
         assert!(game.maps.last_id.is_none());
         assert_eq!(game.level_data.game_time, 0);
-        let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());});
+        let _ = std::fs::remove_dir_all(game.server.session.fixture_root_path());});
     }
 }

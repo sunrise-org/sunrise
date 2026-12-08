@@ -2,7 +2,6 @@ use std::sync::Arc;
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::store::column::OccupantKey as _;
 use sunrise_sim::store::key::EntityKey;
 use {crate::game::*, sunrise_gameplay_common::game::Vec3};
 

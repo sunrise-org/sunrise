@@ -71,6 +71,7 @@ pub fn dismounts_underwater(tags: &EntityTypeTags, mount: &Mob) -> bool {
 }
 
 /// `AbstractHorse.onPlayerJump`: the pending scale a jump bar of `power` (0 to 100) stands for.
+#[allow(dead_code)]
 pub(in crate::game) fn jump_scale(power: u8) -> f32 {
     if power >= 90 {
         1.0
@@ -236,6 +237,7 @@ impl ServerGame<'_> {
     }
 
     /// The input of the player controlling mount `vehicle`, read live for the mount's own turn inside that player's scope.
+    #[allow(dead_code)]
     pub(in crate::game) fn controller_rider(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

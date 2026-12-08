@@ -298,14 +298,14 @@ impl ServerGame<'_> {
 
     /// The cross-level teleport of a command's or a mod's entity target: its whole tree is raised as one transfer into exactly `destination`, its riding players following by their own level teleports and boarding it again on arrival. `None` leaves a player target to the caller's player path; `Some(false)` is a target no level holds or one already in `destination`; `Some(true)` is raised, or refused by a mod (`entity_travel_to_dimension`) and left where it is.
     #[allow(clippy::too_many_arguments)]
-    pub fn teleport_target_across(
+    pub(in crate::game) fn teleport_target_across(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         target: Target,
         destination: crate::game::server_side::levels::LevelId,
         at: [f64; 3],
         rotation: Option<[f32; 2]>,
-        turn_riders: bool,
+        _turn_riders: bool,
         motion: TeleportMotion,
         cause: TransferCause,
     ) -> sunrise_game_data::Result<Option<bool>> {

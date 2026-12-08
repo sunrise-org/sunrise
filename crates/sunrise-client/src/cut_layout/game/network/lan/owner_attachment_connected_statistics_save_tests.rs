@@ -287,7 +287,7 @@ mod connected_statistics_save_exclusion_tests {
             game.server
                 .session
                 .install_fixture_root(scratch.path().join("stats-excluded"));
-            std::fs::create_dir_all(&game.server.session.fixture_root_path()).unwrap();
+            std::fs::create_dir_all(game.server.session.fixture_root_path()).unwrap();
             let path = sunrise_gameplay::game::server_side::stats::player_json(
                 &game.server.session.fixture_root_path(),
                 "stats",

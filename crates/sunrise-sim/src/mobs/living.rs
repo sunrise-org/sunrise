@@ -3255,7 +3255,7 @@ mod tests {
         crate::mobs::world::with_built_test_world(&[], build, |w, types| {
             let kind = std::sync::Arc::new(types.types["minecraft:pig"].clone());
             let strength = kind.jump_strength as f32;
-            let mut m = Mob::new(kind, 0.0);
+            let m = Mob::new(kind, 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 1.0, 0.5));
             assert_eq!(m.jump_power(&base, w).to_bits(), strength.to_bits());
             let at = base.position();

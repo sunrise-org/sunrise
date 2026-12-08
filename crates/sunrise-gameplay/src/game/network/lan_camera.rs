@@ -267,7 +267,6 @@ impl crate::game::ServerGame<'_> {
                 );
                 // setCamera moves the tickets at once: to the camera, or back to the player.
                 host.hub.release_guest_tickets(gi, None, &records);
-                drop(records);
                 host.hub.send_to(
                     conn,
                     &C::SetCamera(play::SetCamera {
@@ -360,8 +359,6 @@ impl crate::game::ServerGame<'_> {
             let mut body = players.body_parts(key).expect(NO_RECORD);
             body.body.set_position(at);
             (*body.yaw, *body.pitch) = (yaw, pitch);
-            drop(body);
-            drop(players);
             if let Some(host) = self.server.lan.as_mut() {
                 let records = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 host.hub.release_guest_tickets(gi, None, &records);

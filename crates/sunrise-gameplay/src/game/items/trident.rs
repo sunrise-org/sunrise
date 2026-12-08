@@ -541,7 +541,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
-        id: u32,
+        _id: u32,
     ) {
         let mut edit = self.edit_server(lp);
         edit.remove(key, RemovalReason::Discarded);
@@ -549,7 +549,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.bodies.tridents.remove(key);
         crate::game::record_departure!(
             lp.common.lv.dim(),
-            id,
+            _id,
             "minecraft:trident",
             Some("discarded")
         );
@@ -1330,8 +1330,6 @@ use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt 
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1 as _;
 

@@ -11,7 +11,7 @@ use super::native_ticks;
 use super::*;
 use sunrise_core::{
     geometry::{Aabb, Vec3, border::BorderGeometry},
-    random::{EntityRandom, RandomSource as _},
+    random::EntityRandom,
 };
 use sunrise_items::blocks::BlockFacts;
 use sunrise_level::world::World;
@@ -182,7 +182,6 @@ impl ItemTables<'_> {
             pos,
             vel,
             fall,
-            ticks,
             ..
         } = body;
         let id = *id;

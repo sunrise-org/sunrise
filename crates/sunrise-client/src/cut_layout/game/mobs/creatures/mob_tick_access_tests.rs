@@ -6,7 +6,6 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 use sunrise_core::geometry::Vec3;
-use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::{TryIntoApi as _, chat_common::ChatCommonGameExt1 as _};
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::store::{
@@ -547,8 +546,6 @@ impl mod_api::Hooks for MoveOnArrowPost {
 }
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt6 as _;
 
 struct TraderDrinkPost(Arc<Mutex<Vec<(bool, bool)>>>);
 

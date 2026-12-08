@@ -1,11 +1,13 @@
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::store::base::EntityBase;
 
+#[allow(dead_code)]
 pub(in crate::game) struct Steps {
     enabled: bool,
     seen: Vec<u32>,
 }
 
+#[allow(dead_code)]
 pub(in crate::game) fn begin(
     lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
@@ -16,6 +18,7 @@ pub(in crate::game) fn begin(
     }
 }
 
+#[allow(dead_code)]
 pub(in crate::game) fn record(
     lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
@@ -39,6 +42,7 @@ pub(in crate::game) fn record(
     true
 }
 
+#[allow(dead_code)]
 pub(in crate::game) fn finish(
     lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,

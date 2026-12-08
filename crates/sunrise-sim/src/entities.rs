@@ -543,16 +543,6 @@ pub(crate) mod placed {
         pub fn bounds(&self) -> Aabb {
             self.body.bounds_at(self.pos)
         }
-        pub fn base(&mut self) -> OrbBase<'_> {
-            OrbBase {
-                id: self.id,
-                pos: &mut self.pos,
-                vel: &mut self.vel,
-                fall_distance: &mut self.fall_distance,
-                fire_ticks: &mut self.fire_ticks,
-                tick_count: &mut self.ticks,
-            }
-        }
         pub fn tick(
             &mut self,
             world: &World,
@@ -1625,7 +1615,7 @@ impl ExperienceOrb {
         if !discarded && !burnt_out {
             self.apply_block_effects(
                 base,
-                &**world,
+                world,
                 (collision, facts),
                 (wanted, moved),
                 lava.bubble_tops,
@@ -1637,7 +1627,7 @@ impl ExperienceOrb {
         if self.ground.on_ground {
             // `getBlockPosBelowThatAffectsMyMovement`: `getOnPos(0.999999F)`.
             let below = crate::motion::block_support_at(
-                &**world,
+                world,
                 blocks,
                 *base.pos,
                 self.ground.supporting_block,

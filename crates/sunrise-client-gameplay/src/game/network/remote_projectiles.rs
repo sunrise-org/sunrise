@@ -1038,8 +1038,8 @@ impl crate::game::ClientGame<'_> {
                             randoms.push((key, random));
                         }
                         for (key, pose) in trident_poses {
-                            if let Some(t) = tridents.get_mut(key) {
-                                if let Some((flight, gone)) = game.fly_trident(
+                            if let Some(t) = tridents.get_mut(key)
+                                && let Some((flight, gone)) = game.fly_trident(
                                     lp,
                                     key,
                                     pose,
@@ -1047,11 +1047,11 @@ impl crate::game::ClientGame<'_> {
                                     &arrow_scene,
                                     &world,
                                     arrow_events,
-                                ) {
-                                    flights.push(flight);
-                                    if gone {
-                                        discarded.push(pose.id);
-                                    }
+                                )
+                            {
+                                flights.push(flight);
+                                if gone {
+                                    discarded.push(pose.id);
                                 }
                             }
                         }

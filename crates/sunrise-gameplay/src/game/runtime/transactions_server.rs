@@ -927,6 +927,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Admits an irrevocable operation on `level` and the `shared` resources while frames may stay open.
+    #[allow(dead_code)]
     pub(in crate::game) fn admit_irrevocable_level(
         &self,
         lp: &crate::game::server_side::ServerTurn,

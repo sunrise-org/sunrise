@@ -2927,6 +2927,7 @@ pub mod tests {
     }
 
     /// Discards every dropped item and experience orb of the level.
+    #[cfg(test)]
     fn clear_items_and_orbs(
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,

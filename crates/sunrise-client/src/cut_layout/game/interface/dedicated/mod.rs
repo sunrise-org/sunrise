@@ -47,7 +47,7 @@ pub(crate) mod tests {
                         game.native_lifecycle
                             .begin_open(Some(Authority::DedicatedServer));
                         game.native_lifecycle.world_open_ready().unwrap();
-                        game.server.session.install_fixture_root(dir.path().to_path_buf());
+                        game.server.session.install_fixture_root(dir.path());
                         lp.lv.save.0 = Arc::new(SaveDir::new(
                             game.server.session.fixture_root_path().clone(),
                             LevelShape::OVERWORLD,

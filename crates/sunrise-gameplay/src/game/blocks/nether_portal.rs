@@ -910,7 +910,7 @@ impl crate::game::ServerGame<'_> {
             .bodies
             .mobs
             .get(key)
-            .is_some_and(|m| sunrise_sim::mobs::sulfur_cube::removes_before_portal_tick(m))
+            .is_some_and(sunrise_sim::mobs::sulfur_cube::removes_before_portal_tick)
         {
             return;
         }
@@ -1950,14 +1950,6 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-use sunrise_gameplay_common::game::tables::GameItems as _;
-
 use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
-
-use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;

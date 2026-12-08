@@ -233,9 +233,6 @@ pub(crate) mod tests {
     #[cfg(test)]
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt3;
     #[cfg(test)]
-    #[cfg(feature = "client")]
-    use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1;
-    #[cfg(test)]
     pub use sunrise_gameplay_common::game::test_fixtures::{
         fixture_root, record_key, run_fresh_cases,
     };
@@ -2057,7 +2054,7 @@ pub(crate) mod tests {
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                for (id, kind, item) in [
+                for (_id, kind, item) in [
                     (12, "minecraft:llama", "minecraft:red_carpet"),
                     (13, "minecraft:happy_ghast", "minecraft:red_harness"),
                 ] {
@@ -5713,9 +5710,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            game.server
-                .session
-                .install_fixture_root(saves.path().to_path_buf());
+            game.server.session.install_fixture_root(saves.path());
             lp.common
                 .lv
                 .world

@@ -1221,7 +1221,7 @@ pub struct PlayerSaveFailure {
     pub outcome: Option<WriteOutcome>,
 }
 
-type PlayerWrite = Result<SavedPlayer, PlayerSaveFailure>;
+type PlayerWrite = Result<SavedPlayer, Box<PlayerSaveFailure>>;
 
 /// Publishes the snapshot through [`publish_player_record`] on the writer thread.
 fn publish_snapshot(
@@ -1244,11 +1244,13 @@ fn write_snapshot(snapshot: Snapshot) -> PlayerWrite {
         ownership,
     } = snapshot;
     back_up_unreadable_player(&file);
-    let failure = |message: String, outcome: Option<WriteOutcome>| PlayerSaveFailure {
-        uuid,
-        name: name.clone(),
-        message: format!("{} is not saved: {message}", file.display()),
-        outcome,
+    let failure = |message: String, outcome: Option<WriteOutcome>| {
+        Box::new(PlayerSaveFailure {
+            uuid,
+            name: name.clone(),
+            message: format!("{} is not saved: {message}", file.display()),
+            outcome,
+        })
     };
     let outcome = match ownership {
         Some(ownership) => publish_snapshot(&ownership, uuid, tag).map_err(|e| failure(e, None))?,
@@ -1426,7 +1428,7 @@ impl Autosaves {
             Err(failure) => {
                 log::warn!("Sunrise: {}", failure.message);
                 self.error = Some(failure.message.clone());
-                self.failed.push(failure);
+                self.failed.push(*failure);
             }
         }
     }

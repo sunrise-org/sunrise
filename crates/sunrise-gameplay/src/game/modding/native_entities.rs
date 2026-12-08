@@ -496,6 +496,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// An entity taken out of the level without leaving it (an item through an End gateway): forgotten, not told of.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn native_leave_skip(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

@@ -1000,10 +1000,8 @@ impl Goal for LongJump {
             && !m.fluids.in_water
             && !m.fluids.in_lava
             && cx.w.block_name(x, y, z) != "minecraft:honey_block";
-        if !can {
-            if let Ok(random) = cx.level.random() {
-                sample_cooldown(m, random, 2);
-            }
+        if !can && let Ok(random) = cx.level.random() {
+            sample_cooldown(m, random, 2);
         }
         can
     }
@@ -1055,10 +1053,8 @@ impl Goal for LongJump {
             && self.tries > 0
             && !m.fluids.in_water
             && !(self.chosen.is_none() && self.candidates.is_empty());
-        if !valid {
-            if let Ok(random) = cx.level.random() {
-                sample_cooldown(m, random, 2);
-            }
+        if !valid && let Ok(random) = cx.level.random() {
+            sample_cooldown(m, random, 2);
         }
         valid
     }

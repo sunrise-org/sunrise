@@ -1,5 +1,4 @@
 #![cfg(test)]
-use sunrise_items::items::ItemStack;
 #[cfg(test)]
 pub(crate) mod stand_equip_event_tests {
     use std::sync::Arc;
@@ -1086,5 +1085,3 @@ pub(crate) mod registered_slot_source_preservation_tests {
         });
     }
 }
-
-use sunrise_gameplay_common::game::tables::GameItems as _;

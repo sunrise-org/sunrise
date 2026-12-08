@@ -1133,13 +1133,10 @@ pub(crate) mod h255_mob_piston_ground_tests {
 #[cfg(test)]
 pub(crate) mod lid_push_tests {
     use super::h255_mob_piston_ground_tests::with_game;
-    use sunrise_gameplay::game::server_side::ServerAt;
     use sunrise_gameplay_common::game::creatures::ModGameExt1;
-    use sunrise_gameplay_common::game::move_gate::MoveWho;
-    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::piston_push::Lid;
 
-    use sunrise_core::geometry::{Aabb, Direction, Vec3};
+    use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_sim::mobs::{MobEvent, Species};
     use sunrise_sim::store::key::EntityKey;
 

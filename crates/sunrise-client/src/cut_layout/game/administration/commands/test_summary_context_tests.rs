@@ -102,7 +102,7 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
         let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
             sunrise_sim::lan::ActorIdentity {
-                conn: conn,
+                conn,
                 uuid: u128::from(conn),
                 entity_id: (1_000 + conn) as i32,
                 fake: false,

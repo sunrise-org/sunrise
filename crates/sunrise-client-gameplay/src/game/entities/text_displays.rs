@@ -216,9 +216,7 @@ pub(in crate::game::client_side) fn lerp_dvec3(
     )
 }
 
-pub(in crate::game::client_side) use sunrise_core::mth::{
-    rot_lerp_f32 as rot_lerp, rot_lerp_f64, wrap_degrees_f32 as wrap_degrees, wrap_degrees_f64,
-};
+pub(in crate::game::client_side) use sunrise_core::mth::{rot_lerp_f32 as rot_lerp, rot_lerp_f64};
 
 /// `Math.clamp(value, -90.0F, 90.0F)` matching `PositionMoveRotation.calculateAbsolute` / `Entity.setXRot`.
 pub(in crate::game::client_side) fn clamp_pitch(pitch: f32) -> f32 {
@@ -991,7 +989,7 @@ impl ClientGame<'_> {
     /// `Entity.hasIndirectPassenger(minecraft.player)`.
     pub(in crate::game::client_side) fn display_has_indirect_local_player(
         &self,
-        lp: &crate::game::ClientTurn,
+        _lp: &crate::game::ClientTurn,
         id: u32,
     ) -> bool {
         let Some(first) = self.local_vehicle() else {

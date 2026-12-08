@@ -92,7 +92,8 @@ mod tests {
     fn a_trident_that_starts_falling_restarts_its_life() {
         let mut t = ThrownTrident::remote(Vec3::ZERO, 0.0, 0.0);
         (t.in_ground, t.life) = (true, 1199);
-        t.start_falling(&mut Vec3::ZERO, &mut LegacyRandom::new(1));
+        let mut vel = Vec3::ZERO;
+        t.start_falling(&mut vel, &mut LegacyRandom::new(1));
         assert_eq!((t.in_ground, t.life), (false, 0));
     }
 

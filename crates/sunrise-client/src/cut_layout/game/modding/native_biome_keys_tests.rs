@@ -21,7 +21,7 @@ fn biome_key_world_install_reload_and_unavailable_sides() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
             let root = tempfile::tempdir().unwrap();
-            game.server.session.install_fixture_root(root.path().to_owned());
+            game.server.session.install_fixture_root(root.path());
             game.options.dedicated = Some(Vec::new());
 
             let plains = BiomeKey::parse("minecraft:plains").unwrap();

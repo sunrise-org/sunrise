@@ -527,7 +527,7 @@ fn rammed(m: &Mob, base: &EntityBase, w: &MobWorld) -> Option<Who> {
 }
 /// `RamTarget.hasRammedHornBreakingBlock`: the block one step ahead, or the
 /// one above it, snaps a horn.
-fn rammed_horn_block(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+fn rammed_horn_block(_m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     let ahead = Vec3::new(base.velocity.x, 0.0, base.velocity.z).normalize();
     let at = block_of(base.position().add_vector(ahead));
     let snaps =

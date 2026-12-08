@@ -368,7 +368,7 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
     m.head_yaw = m.body_yaw;
 }
 /// `PhantomModel.setupAnim` (flap time offset by the id).
-pub fn anim(m: &Mob, base: &EntityBase, s: &super::anim::State, p: &mut super::anim::Poses) {
+pub fn anim(_m: &Mob, base: &EntityBase, s: &super::anim::State, p: &mut super::anim::Poses) {
     let flap = (base.id.get() as f32 * 3.0 + s.age) * FLAP_DEGREES_PER_TICK * DEG_TO_RAD;
     let wing = flap.mcos() * 16.0 * DEG_TO_RAD;
     p.zrot("left_wing_base", wing);

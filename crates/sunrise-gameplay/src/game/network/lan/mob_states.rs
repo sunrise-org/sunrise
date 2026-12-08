@@ -32,8 +32,8 @@ impl crate::game::ServerGame<'_> {
         &self,
         _lp: &crate::game::server_side::ServerTurn,
         m: &Mob,
-        hub: &Hub,
-        player_entity: Option<i32>,
+        _hub: &Hub,
+        _player_entity: Option<i32>,
         speeds: &mut super::super::lan_attributes::SpeedByType,
         e: &mut sunrise_sim::lan::entity::EntityState,
     ) {
@@ -44,5 +44,3 @@ impl crate::game::ServerGame<'_> {
         self.mob_attributes(m, speeds, &mut e.attributes);
     }
 }
-
-use sunrise_gameplay_common::game::tables::GameItems as _;

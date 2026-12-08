@@ -220,7 +220,7 @@ pub fn register_ghast(m: &mut Mob) {
     g.add(7, GhastShoot { charge: 0 });
     m.ai.targets.add(
         1,
-        NearestTarget::player(true).when(|m, base, w| {
+        NearestTarget::player(true).when(|_m, base, w| {
             w.selected_player()
                 .is_some_and(|p| (p.position.y - base.position().y).abs() <= 4.0)
         }),

@@ -1243,7 +1243,7 @@ mod tests {
             (Species::WanderingTrader, false),
             (Species::Villager, false),
         ] {
-            let (mut m, mut base) = horse(species);
+            let (mut m, _base) = horse(species);
             m.rider = Some(Rider::default());
             assert!(!controlled(&m), "{species:?} unsaddled");
             m.extra.set_saddled(true);

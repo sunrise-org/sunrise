@@ -2312,7 +2312,7 @@ impl Hub {
     /// PlayerList.sendPlayerPermissionLevel: the op level as an entity event
     /// (24 + level), sent before the commands that level may use.
     #[sunrise_mod_api_macros::replaceable]
-    pub fn send_permission_level(&self, i: usize, players: &impl PlayerRecords) {
+    pub fn send_permission_level(&self, i: usize, players: &dyn PlayerRecords) {
         let g = &self.guests[i];
         g.send(&C::EntityEvent(play::EntityEvent {
             id: g.entity_id,
@@ -3910,7 +3910,7 @@ fn effect_slots(meta: &[(u8, i32, Value)]) -> (Option<&Particles>, bool) {
     (particles, ambient)
 }
 
-fn permission_of(g: &Guest, players: &impl PlayerRecords) -> u8 {
+fn permission_of(g: &Guest, players: &(impl PlayerRecords + ?Sized)) -> u8 {
     players.mode_view(g.player).expect(NO_RECORD).permission
 }
 

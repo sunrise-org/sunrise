@@ -102,8 +102,9 @@ The online list includes connected players during nested player turns. Name,
 permission, address and virtual-host reads work for connected players whose bodies
 are displaced by another player's turn; stale handles are refused. Entity and living handles
 provide world-state reads, which require a resolvable body. Read position and
-rotation through `player.entity().position(host)` and `player.entity().rotation(host)`;
-resolve that entity with `host.living(player.entity())` for `living.health(host)`.
+rotation through `player.body(host)?.entity().position(host)` and `.rotation(host)`;
+resolve that entity with `host.living(body.entity())` for `living.health(host)`, where `body` is
+`player.body(host)?` (`None` while the player has no body).
 These reads use the live player, rather than a single player snapshot.
 
 In `player_stat_award`, find the recipient with

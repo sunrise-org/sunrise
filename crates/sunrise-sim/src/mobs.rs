@@ -4070,7 +4070,7 @@ impl Mob {
 
     fn finish_species_hurt(
         &mut self,
-        base: &mut EntityBase,
+        _base: &mut EntityBase,
         level: &DamageLevel<'_>,
         source: &Damage,
         passed_invulnerability: bool,
@@ -4794,7 +4794,7 @@ impl Mob {
 
     fn finish_damage_by(
         &mut self,
-        base: &mut EntityBase,
+        _base: &mut EntityBase,
         hurt: bool,
         source: &Damage,
         direct: &'static str,
@@ -5744,7 +5744,7 @@ impl Mob {
 
 /// The server bodies of the mob `onSyncedDataUpdated` overrides the generated `on_set` lists name.
 pub mod server_effects {
-    use super::{Mob, armadillo, camel, finalize, frog, sniffer, warden};
+    use super::{Mob, camel, finalize, frog, sniffer, warden};
     use crate::store::{column::SlotColumn, entity_store::ServerEdit, occupant::ServerOccupant};
 
     type Mobs = SlotColumn<Mob>;

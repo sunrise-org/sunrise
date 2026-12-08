@@ -5,10 +5,12 @@
 //! knockback, sounds, contact damage, a TNT fuse), shearing the block out,
 //! buckets, and the outer/inner models and their render scale.
 use super::{
-    Damage, DamageKind, Mob, MobEvent, MobWorld, NamedDamage,
+    Damage, Mob, MobEvent, MobWorld,
     control::MoveKind,
     goals::{Cx, Goal, JUMP, LOOK, MOVE, goal_clone},
 };
+#[cfg(test)]
+use super::{DamageKind, NamedDamage};
 use crate::health::DamageLevel;
 use crate::store::base::EntityBase;
 use std::cell::Cell;

@@ -21,7 +21,7 @@ pub(crate) mod tests {
 
     #[cfg(feature = "client")]
     use sunrise_sim::motion::PlayerMotion;
-    use sunrise_sim::{mobs::Mob, thrown_trident::ThrownTrident};
+    use sunrise_sim::thrown_trident::ThrownTrident;
 
     #[cfg(feature = "client")]
     use super::super::native_entity_refs::tests::{run_fresh_cases, with_client_game};
@@ -49,6 +49,7 @@ pub(crate) mod tests {
             .entity_key()
     }
 
+    #[allow(dead_code)]
     fn mob_of(
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,

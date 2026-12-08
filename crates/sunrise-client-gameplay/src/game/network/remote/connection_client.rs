@@ -537,7 +537,7 @@ impl crate::game::ClientGame<'_> {
                 .map(|r| std::mem::replace(&mut r.registries, Arc::clone(&registries)));
             let previous_biomes = world_biomes
                 .as_ref()
-                .map(|table| std::mem::replace(&mut self.common.world_biomes, Some(table.clone())));
+                .map(|table| self.common.world_biomes.replace(table.clone()));
             let bound = self.bind_client_datapack_set(&received);
             if let Some(previous) = previous_biomes {
                 self.common.world_biomes = previous;

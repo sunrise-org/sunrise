@@ -2624,9 +2624,9 @@ impl<'a> RouteKey<'a> {
             ("EffectKey", "effect") => RouteKind::EffectKey,
             ("BlockEntityTypeKey", "block_entity") => RouteKind::BlockEntityTypeKey,
             ("& str", _) => match (scope.str_key(), table) {
-                (Some(ScopeKey::ItemId), "item") => RouteKind::ItemId,
-                (Some(ScopeKey::BlockId), "block_entity") => RouteKind::BlockEntityBlock,
-                (Some(ScopeKey::BlockEntityTypeId), "block_entity") => RouteKind::BlockEntityTypeId,
+                (Some(ScopeKey::Item), "item") => RouteKind::ItemId,
+                (Some(ScopeKey::Block), "block_entity") => RouteKind::BlockEntityBlock,
+                (Some(ScopeKey::BlockEntityType), "block_entity") => RouteKind::BlockEntityTypeId,
                 _ => RouteKind::Str,
             },
             ("EntityRef" | "MobRef" | "UnspawnedMobRef", "entity") => RouteKind::EntityRef,
@@ -3530,7 +3530,7 @@ fn main() {
             key: "id".into(),
             key_id,
         };
-        let by_type = scope(Some(ScopeKey::BlockEntityTypeId));
+        let by_type = scope(Some(ScopeKey::BlockEntityType));
         let route = RouteKey::new(&by_type, &args).unwrap();
         let crossing = stack_crossing_routed(
             &args,

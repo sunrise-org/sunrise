@@ -161,21 +161,3 @@ impl World for LevelLocation<'_> {
         self.refs.tags.contains(registry, tag, id)
     }
 }
-
-impl crate::game::GameLevel<'_> {
-    /// This level as its location predicates and loot rolls read it.
-    pub(in crate::game) fn location_view(&self) -> LevelLocation<'_> {
-        LevelLocation {
-            world: &*self.world,
-            registry: self.registry,
-            facts: self.facts,
-            biomes: self.biomes,
-            items: self.items,
-            collision: self.collision,
-            hoppers: &*self.positions.hoppers,
-            raining: self.raining,
-            thundering: self.thundering,
-            refs: self.location,
-        }
-    }
-}

@@ -712,6 +712,12 @@ impl ServerGame<'_> {
     }
 }
 
+use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
+
+use sunrise_gameplay_common::game::native_hooks::block_entity_on_load::BlockEntityOnLoadGameExt1 as _;
+
 /// Slots that pick out their own mod's block entities (`OwnBlockEntities`).
 #[cfg(any())]
 pub mod own_block_entity_tests {
@@ -832,9 +838,3 @@ mod pr2_ticker_loan_proof {
         });
     }
 }
-
-use sunrise_gameplay_common::game::GameGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_hooks::block_entity_on_load::BlockEntityOnLoadGameExt1 as _;

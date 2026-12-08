@@ -123,6 +123,7 @@ impl NewMob {
 }
 
 /// A natural candidate taken out of its level by a veto or a transfer, kept whole for the pass.
+#[allow(dead_code)]
 pub(in crate::game) struct DetachedNaturalCandidate {
     base: EntityBase,
     cold: ColdBase,
@@ -143,10 +144,12 @@ impl DetachedNaturalCandidate {
         &self.mob
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn level(&self) -> Dim {
         self.level
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn into_parts(self) -> (EntityBase, ColdBase, Mob) {
         (self.base, self.cold, *self.mob)
     }
@@ -274,6 +277,7 @@ fn close_enough_for_spawning(p: &LevelPlayer, (cx, cz): (i32, i32)) -> bool {
 }
 /// `EntityGetter.getNearestPlayer(x, y, z, -1, false)`: the nearest
 /// non-spectator, alive or not.
+#[allow(dead_code)]
 pub(in crate::game::server_side) fn nearest_player(
     players: &[LevelPlayer],
     x: f64,
@@ -294,6 +298,7 @@ pub(in crate::game::server_side) fn nearest_player(
 /// square they stand in, searched ring by ring outwards from the position.
 /// Every mob asks each tick, and with players spread over the map that was a
 /// look at every player for every mob.
+#[allow(dead_code)]
 pub(in crate::game) struct NearestPlayers<'p> {
     players: &'p [LevelPlayer],
     cells: FxHashMap<(i64, i64), Vec<usize>>, // LOOKUP
@@ -302,6 +307,7 @@ pub(in crate::game) struct NearestPlayers<'p> {
     /// Few players, or one too far out for cells: every question scans.
     scan: bool,
 }
+#[allow(dead_code)]
 impl<'p> NearestPlayers<'p> {
     const CELL: f64 = 64.0;
     /// Further out than any world border: such positions are answered by a scan.

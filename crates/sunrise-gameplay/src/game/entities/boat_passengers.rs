@@ -41,6 +41,7 @@ impl VehicleMobs {
 }
 
 /// Whether a cart in `cart_bounds` may touch the mob at `base` (`reach` bounds its box); a superset.
+#[allow(dead_code)]
 pub(in crate::game::server_side) fn mob_may_meet_cart_in(
     cart_bounds: &[Aabb],
     reach: BoxReach,
@@ -162,6 +163,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// The mobs' [`BoxReach`] while vehicles tick, none otherwise.
+    #[allow(dead_code)]
     pub(in crate::game) fn vehicle_mob_reach(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -648,6 +650,7 @@ impl crate::game::ServerGame<'_> {
             Target::Cart(_) => bodies.carts.get(key).map(|c| c.kind.id()),
             _ => unreachable!(),
         };
+        #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
         let Some(name) = name else {
             return;
         };

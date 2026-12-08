@@ -643,9 +643,6 @@ fn registry_order(root: &Path, order: &[Arc<str>]) -> Vec<Arc<str>> {
         .map(|i| Arc::from(i.as_str()))
         .collect()
 }
-/// Item ids standing for a loot table's `minecraft:dynamic` entries.
-pub(crate) const DYNAMIC: &str = "#dynamic:";
-
 /// The block tags the mob code asks about by name, as a bit per block state:
 /// built once from [`Items::block_tags`], so a mob tick or a pathfinder step
 /// tests a bit instead of hashing the tag and the block name.

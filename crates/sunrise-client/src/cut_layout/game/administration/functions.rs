@@ -20,9 +20,7 @@ pub(crate) mod tests {
                 sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                     game.with_turn(|game, lp| {
                         let world = tempfile::tempdir().unwrap();
-                        game.server
-                            .session
-                            .install_fixture_root(world.path().to_owned());
+                        game.server.session.install_fixture_root(world.path());
                         let pack = world.path().join("datapacks/snow_walkers");
                         let tags = pack.join("data/minecraft/tags/entity_type");
                         std::fs::create_dir_all(&tags).unwrap();

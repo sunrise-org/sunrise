@@ -10,7 +10,6 @@ use sunrise_sim::mobs::{Species, Who};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
-    column::OccupantKey,
     key::EntityKey,
 };
 use {

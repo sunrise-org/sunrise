@@ -27,7 +27,11 @@ use sunrise_gameplay_common::game::{
     api_values::TryIntoApi,
     cauldron_prediction::publish_registrations,
     commands_common::CommandsCommonGameExt2 as _,
+    native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _,
+    native_hooks::block_entity_on_load::BlockEntityOnLoadGameExt1 as _,
     native_living_body::{active_effect, mob_effect},
+    payload_transport::PayloadTransportGameExt1 as _,
+    tables::{GameItems as _, WorldTablesExt as _},
 };
 use sunrise_level::{
     effects::{
@@ -2751,6 +2755,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Close the initial range eligible for its first tracker update in this publication pass.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn lan_mark_synced(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2784,6 +2789,7 @@ impl crate::game::ServerGame<'_> {
     /// (`Hub::note_joined`). Only they are
     /// described (their ids are above the counter the states were taken at),
     /// and nothing when the counter has not moved or no guest is in the level.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn lan_note_joined(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2801,6 +2807,7 @@ impl crate::game::ServerGame<'_> {
     /// Deliver start/stop callbacks before sounds and attachment snapshots.
     /// A callback can spawn another entity, whose pairing is part of the same
     /// operation, as a nested ChunkMap.addEntity would be in vanilla.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn lan_flush_tracking(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2820,6 +2827,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Pair late arrivals before a sound flush as well as at the end of the
     /// tick. The counter prevents taking or draining an entity's state twice.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn lan_pair_joined(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -4291,13 +4299,6 @@ mod admission_tests;
 pub(in crate::game) mod tests {
     #[cfg(test)]
     use super::{EventTimings, Hub, OFFHAND_SLOT, living_flags};
-    #[cfg(test)]
-    use sunrise_gameplay_common::game::{
-        SideGame as _,
-        native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
-        tables::{GameItems as _, WorldTablesExt as _},
-    };
-
     #[test]
     #[ignore = "daily"]
     fn player_handshake_dispatch_before_login() {
@@ -6979,13 +6980,3 @@ pub(in crate::game) mod merchant_packet_tests {
         });
     }
 }
-
-use sunrise_gameplay_common::game::tables::GameItems as _;
-
-use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
-
-use sunrise_gameplay_common::game::native_hooks::block_entity_on_load::BlockEntityOnLoadGameExt1 as _;
-
-use sunrise_gameplay_common::game::payload_transport::PayloadTransportGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;

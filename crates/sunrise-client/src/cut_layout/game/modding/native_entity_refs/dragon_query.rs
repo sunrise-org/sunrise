@@ -8,9 +8,6 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 
 use sunrise_gameplay_common::game::native_living_body::NativeLivingBodyGameExt6 as _;
 
-#[cfg(feature = "client")]
-use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
-
 #[cfg(test)]
 mod tests {
     use super::*;

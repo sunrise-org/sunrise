@@ -249,7 +249,7 @@ fn saved_paintings_stay_in_their_dimension_and_empty_reads_do_not_bind() {
             assert!(
                 !game
                     .entity_attachments
-                    .contains_key(&*painting_ids(lp).last().unwrap())
+                    .contains_key(painting_ids(lp).last().unwrap())
             );
             let loaded = [21, 22, 23, 24];
             game.load_painting(lp, painting(loaded, contents()), Some(loaded), (0, 0));

@@ -22,5 +22,3 @@ mod generated {
 }
 
 include!(concat!(env!("OUT_DIR"), "/mod_api_exports_root.rs"));
-
-pub use entity::id::{EntityId, Incarnation, PlayerRecord, ReplicaSerial, ZeroId};

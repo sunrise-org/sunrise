@@ -13,7 +13,6 @@ use sunrise_gameplay_common::game::{
     execution_role::ExecutionRole,
     mods::LoadRole,
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
-    player_identity::PlayerIdentityGameExt1 as _,
     resource_load::{Progress, with_skip_facts_memo},
     test_fixtures::{
         acquire_in_process_load_permit, fixture_facts_mut, offline_profiles, tempfile,

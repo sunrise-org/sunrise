@@ -84,10 +84,10 @@ mod tests {
         lp.common.lv.bodies.mobs.get(key).unwrap()
     }
 
-    fn mob_base<'a>(
-        lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
+    fn mob_base(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
         handle: MobRef,
-    ) -> &'a EntityBase {
+    ) -> &EntityBase {
         let key = entity_key(lp, handle.entity().id().get()).unwrap();
         lp.common.lv.store.base(key).unwrap()
     }

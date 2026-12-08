@@ -53,7 +53,7 @@ pub(crate) mod pickup_tests {
         game.level.player_uuid = Some(THROWER);
         game.level.health = 20.0;
         lp.common.pl.creative = false;
-        game.server.session.install_fixture_root(world.path().to_owned());
+        game.server.session.install_fixture_root(world.path());
         game.set_allow_commands(true);
         // Opening the world installs its staged advancement tree. Install the
         // custom tree afterwards so the first tick cannot replace it.

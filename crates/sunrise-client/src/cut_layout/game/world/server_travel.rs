@@ -609,9 +609,7 @@ pub(crate) mod transfer_lifetime_tests {
 
     use super::*;
 
-    use sunrise_mod_runtime::attachments::{
-        AttachmentLifetime, Attachments, HasAttachmentLifetime, Holder,
-    };
+    use sunrise_mod_runtime::attachments::{AttachmentLifetime, Attachments, Holder};
 
     #[test]
     #[ignore = "daily"]
@@ -892,9 +890,7 @@ pub(crate) mod credits_respawn_tests {
         let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
         let game = fixture.game_mut();
         let rx = game.with_turn(|game, lp| {
-            game.server
-                .session
-                .install_fixture_root(scratch.path().to_owned());
+            game.server.session.install_fixture_root(scratch.path());
             // The world spawn a player without a point of its own comes back to.
             game.level.world_spawn = Some([0, 100, 0]);
             game.lan_host(

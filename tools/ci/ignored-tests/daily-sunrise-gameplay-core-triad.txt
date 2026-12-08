@@ -1,0 +1,4 @@
+# The daily tests of sunrise-gameplay: each is #[ignore = "daily"] in its source and runs once a day in the daily run,
+# where it must pass (README.md). Rows: PACKAGE TEST TARGET daily REASON, sorted; tools/ci/move_to_daily.py writes them.
+sunrise-gameplay game::server_side::scoreboard::team_tests::teams_view_borrows_without_allocating_and_answers_a_team_change_live lib daily resources
+sunrise-gameplay game::server_side::spill::loot_context_tests::weather_check_through_the_game_roll_picks_the_vanilla_drop lib daily child-process

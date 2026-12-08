@@ -407,7 +407,6 @@ impl WeatherParams {
     /// The timers of `advanceWeatherCycle`, which run only while
     /// `advance_weather` is on.
     pub fn tick_timers(&mut self, random: &mut impl sunrise_core::random::RandomSource) {
-        use sunrise_core::random::RandomSource;
         let mut uniform =
             |min: i32, max: i32| min + random.next_int_bound(max - min + 1).unwrap_or(0);
         if self.clear_time > 0 {

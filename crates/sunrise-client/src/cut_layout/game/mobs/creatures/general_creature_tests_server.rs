@@ -271,7 +271,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 }
                 assert_eq!(game.resolve_player_credit(lp, credit), Some(Some(12)));
                 let victim = lp.common.lv.bodies.mobs.get(pig_key).unwrap().clone();
-                let victim_base = lp.common.lv.store.base(pig_key).unwrap().clone();
+                let victim_base = *lp.common.lv.store.base(pig_key).unwrap();
                 game.mob_die(lp, &victim, &victim_base);
                 let stats = &game
                     .server
@@ -294,7 +294,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     *progress = Default::default();
                 }
                 let second = victim.clone();
-                let mut second_base = victim_base.clone();
+                let mut second_base = victim_base;
                 second_base.id = EntityId::new(102).unwrap();
                 game.server.last_hurt_by_player.insert(
                     102,
@@ -333,7 +333,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                         .update(0, |guest| guest.dimension = value);
                 }
                 let third = victim.clone();
-                let mut third_base = victim_base.clone();
+                let mut third_base = victim_base;
                 third_base.id = EntityId::new(103).unwrap();
                 game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
                 let credit = game.server.last_hurt_by_player.remove(&101).unwrap();

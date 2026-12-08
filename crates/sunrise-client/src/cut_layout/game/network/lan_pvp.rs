@@ -445,7 +445,7 @@ mod tests {
                     game.set_mode(lp, GameMode::Survival);
                     let before = lp.common.pl.player.as_ref().unwrap().health.health();
                     let at = Vec3::new(3.0, 65.0, 5.0);
-                    let mut arrow = Projectile::new(
+                    let arrow = Projectile::new(
                         ProjectileKind::Arrow {
                             base_damage: 2.0,
                             critical: false,

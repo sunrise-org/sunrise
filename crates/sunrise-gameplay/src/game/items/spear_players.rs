@@ -7,7 +7,6 @@
 //! (`attackVisualEffects`, `itemAttackInteraction`, `damageStatsAndHearts`,
 //! the exhaustion, and the hit's feedback) follows as the attacker again.
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_sim::lan::PlayerBodies as _;
 use {
     sunrise_game_data::text::Text, sunrise_sim::health::HurtSource, sunrise_sim::spear_sim::Kinetic,
 };

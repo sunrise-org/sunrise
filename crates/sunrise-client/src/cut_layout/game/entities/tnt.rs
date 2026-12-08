@@ -24,7 +24,6 @@ pub(crate) mod tests {
     use sunrise_gameplay::game::server_side::tnt::tests::sound_count;
 
     use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
-    use sunrise_gameplay_common::game::GameGameExt1;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_sim::store::key::EntityKey;
 

@@ -484,6 +484,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_give_experience_points(&mut self, _points: i32) {}
 
+    #[allow(dead_code)]
     pub(in crate::game) fn client_journal_entity(&mut self, _id: u32) {
         self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
     }

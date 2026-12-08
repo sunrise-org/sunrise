@@ -66,9 +66,7 @@ fn game<'a>(
         crate::game::profile_resolver,
     )
     .unwrap();
-    game.server
-        .session
-        .install_fixture_root(world.to_path_buf());
+    game.server.session.install_fixture_root(world);
     game.build_registries();
     game.set_allow_commands(true);
     game

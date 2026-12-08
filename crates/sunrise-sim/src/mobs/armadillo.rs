@@ -6,12 +6,14 @@
 //! kept in `State`; the walking behaviours are the goals of `register`.
 //! AnimState states: roll out, roll up, peek.
 use super::{
-    Damage, DamageKind, Mob, MobEvent, MobWorld, Species, Who,
+    Damage, Mob, MobEvent, MobWorld, Who,
     goals::{
         Breed, Cx, Float, Goal, LOOK, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll, Tempt,
         goal_clone,
     },
 };
+#[cfg(test)]
+use super::{DamageKind, Species};
 use crate::store::base::EntityBase;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_game_data::tags::{DamageTypeTag, EntityTypeTag, TagGeneration};

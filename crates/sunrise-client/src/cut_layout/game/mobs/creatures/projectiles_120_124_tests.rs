@@ -2717,7 +2717,4 @@ pub(crate) fn run_witness_review_round1_regressions() {
     );});
 }
 
-use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;

@@ -55,7 +55,7 @@ use sunrise_world::loot::access::{
 use sunrise_world::loot::bind::{GenerationSources, LootGeneration, LootRegistry};
 use sunrise_world::loot::global_modifiers::GlobalLootModifiers;
 use sunrise_world::loot::kinds::RegistryKind;
-use sunrise_world::loot::{LootStackAccess, LootToolAccess, copy::StorageData};
+use sunrise_world::loot::{LootStackAccess, copy::StorageData};
 use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 use sunrise_world::rows::{BlockRow, EntityTypeRow, RegistryRows, RowRegistry};
@@ -75,6 +75,7 @@ pub(in crate::game) fn generation_sources(tags: &TagGeneration) -> ServerGenerat
 
 impl<'a> ServerGenerationSources<'a> {
     #[must_use]
+    #[allow(dead_code)]
     pub(in crate::game) fn with_registry(mut self, registry: &'a dyn LootRegistry) -> Self {
         self.registry = Some(registry);
         self
@@ -255,9 +256,12 @@ fn state_definition(
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *cache
-        .entry(key)
-        .or_insert_with(|| &*Box::leak(Box::new(build_definition(registry, id))))
+    if let Some(&hit) = cache.get(&key) {
+        return hit;
+    }
+    let built: &'static StateDefinition = Box::leak(Box::new(build_definition(registry, id)));
+    cache.insert(key, built);
+    built
 }
 
 struct StoredCompound(Compound);
@@ -780,6 +784,7 @@ impl<'a> StoreEntityReads<'a> {
 
     /// The entity's `saveWithoutId`, captured by a caller that may encode it before the roll.
     #[must_use]
+    #[allow(dead_code)]
     pub(in crate::game) fn with_nbt(mut self, nbt: Compound) -> Self {
         self.nbt = Some(OwnedNbt(nbt));
         self
@@ -1230,6 +1235,7 @@ pub(in crate::game) struct LootOperands<'a> {
 }
 
 impl<'a> LootOperands<'a> {
+    #[allow(dead_code)]
     pub(in crate::game) fn scores(&self) -> &'a ScoreState {
         self.scores
     }
@@ -1275,12 +1281,12 @@ impl<'a> LootOperands<'a> {
             day_time: *day_time,
         };
         let reads = sources.reads(level, &*clocks, *weather);
-        let pool = SequencePool::new(&mut **sequences, *seed);
+        let pool = SequencePool::new(sequences, *seed);
         let effects = LevelLootEffects {
             structures: &mut effects.structures,
             maps: &mut effects.maps,
         };
-        let caps = root_caps_with(*items, &*registries, &*generation, &*modifiers);
+        let caps = root_caps_with(items, &*registries, &*generation, &*modifiers);
         (reads, pool, effects, caps)
     }
 

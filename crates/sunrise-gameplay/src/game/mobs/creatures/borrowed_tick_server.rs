@@ -1824,7 +1824,6 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|(m, _)| super::super::tick_profile::start_mob(&m.kind));
             let run = self.tick_lent_mob(lp, key, st, &mut rows, &mut level, w, &mut pushes);
             super::super::tick_profile::end_mob(level_id, sampled);
-            drop(level);
             (rows.into_parts(), run)
         };
         sunrise_sim::mobs::living::section_writes::set_enabled(false);
@@ -2609,6 +2608,7 @@ impl crate::game::ServerGame<'_> {
                 .mobs
                 .get(key)
                 .is_some_and(|m| !m.alive());
+            #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
             if !was_removed && let Some(m) = lp.common.lv.bodies.mobs.get(key) {
                 crate::game::record_departure!(
                     lp.common.lv.dim(),

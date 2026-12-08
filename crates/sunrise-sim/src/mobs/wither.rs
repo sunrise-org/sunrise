@@ -1015,7 +1015,7 @@ mod upstream_sync_tests {
     #[ignore = "daily"]
     fn a_withers_side_head_does_not_pick_through_a_wall() {
         use crate::mobs::world::with_built_test_world;
-        use crate::mobs::{Mob, Species, sensor_scan_tests::kind};
+        use crate::mobs::{Species, sensor_scan_tests::kind};
         use std::sync::Arc;
         use sunrise_core::geometry::Vec3;
         let run = |wall: bool| -> Option<bool> {

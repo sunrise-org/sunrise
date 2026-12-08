@@ -1464,7 +1464,7 @@ mod tests {
     use super::sting;
     use crate::mobs::goals::Cx;
     use crate::mobs::world::with_test_world;
-    use crate::mobs::{Mob, MobEvent, Species, TestMob, Who, sensor_scan_tests::kind};
+    use crate::mobs::{MobEvent, Species, TestMob, Who, sensor_scan_tests::kind};
     use sunrise_core::geometry::Vec3;
 
     fn bee() -> TestMob {

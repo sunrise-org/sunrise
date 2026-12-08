@@ -64,6 +64,7 @@ pub(in crate::game::server_side) fn fallback_spawn(
 
 impl crate::game::ServerGame<'_> {
     /// `EyeOfEnder.tick` for the summoned and loaded eyes in store order.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn tick_summoned_eyes(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -90,7 +91,9 @@ impl crate::game::ServerGame<'_> {
         let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
             return;
         };
-        let (id, at) = (base.id.get(), base.position());
+        let at = base.position();
+        #[cfg(feature = "state-digest")]
+        let id = base.id.get();
         // ServerLevel.tick: only entities in entity-ticking chunks tick.
         if !self.entity_ticking_area(lp)(at.x.floor() as i32, at.z.floor() as i32) {
             return;

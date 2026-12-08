@@ -387,7 +387,6 @@ fn a_sleeping_or_baby_frame_reads_as_the_model_lays_it() {
             .get("minecraft:villager")
             .unwrap()
             .clone();
-        let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
         let mut villager = Mob::new(kind, 0.0);
         // A baby asleep in a bed facing east.
         villager.extra.age = -24000;

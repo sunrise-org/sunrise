@@ -2034,6 +2034,7 @@ pub mod tests {
     }
 
     /// A test mob's base under wire id `id`, at `at`.
+    #[cfg(test)]
     fn mob_base(
         mob: &sunrise_sim::mobs::Mob,
         id: u32,

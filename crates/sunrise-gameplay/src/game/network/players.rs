@@ -774,42 +774,6 @@ impl Players {
         self.current_player_body(key)
     }
 
-    /// The one UUID selection (TRIAD `resolve_uuid` order): the installed actor, placed rows in the installed level, other placed rows, unplaced rows, then the console.
-    pub(in crate::game) fn select_player_by_uuid(
-        &self,
-        uuid: u128,
-        in_installed_level: impl Fn(PlayerKey) -> bool,
-    ) -> Option<PlayerKey> {
-        if let Some(actor) = self.actor
-            && self.identity(actor).is_some_and(|id| id.uuid == uuid)
-        {
-            return Some(actor);
-        }
-        let rows = || {
-            self.slots
-                .iter()
-                .enumerate()
-                .filter_map(|(index, slot)| match slot {
-                    Slot::Live { generation, slot } if slot.header.identity.uuid == uuid => {
-                        let key = PlayerKey::from_parts(index as u32, *generation);
-                        Some((key, slot.link))
-                    }
-                    _ => None,
-                })
-        };
-        let placed = |(_, link): &(PlayerKey, GuestLink)| matches!(link, GuestLink::Listed);
-        rows()
-            .filter(placed)
-            .find(|(key, _)| in_installed_level(*key))
-            .or_else(|| rows().find(placed))
-            .or_else(|| rows().find(|row| !placed(row)))
-            .map(|(key, _)| key)
-            .or_else(|| {
-                let identity = &self.console_header.identity;
-                (identity.entity_id != 0 && identity.uuid == uuid).then_some(PlayerKey::CONSOLE)
-            })
-    }
-
     /// Gives `key`'s header a fresh claim for `body`; the caller retains the claim it replaces first.
     #[allow(dead_code)]
     pub(in crate::game) fn claim_attachments(
@@ -1697,6 +1661,7 @@ enum Throw {
 
 /// Why a player body could not be homed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(in crate::game) enum HomeRefusal {
     NoBody,
     NoWireId,
@@ -1704,10 +1669,12 @@ pub(in crate::game) enum HomeRefusal {
 }
 
 /// A record's home level and directory row, read before the record leaves.
+#[allow(dead_code)]
 type HomeRow = (LevelInstance, DirectoryRow);
 
 impl crate::game::ServerGame<'_> {
     /// Homes `key`'s settled body in `level`: its wire id and UUID in the server directory, then its record home.
+    #[allow(dead_code)]
     pub(in crate::game) fn register_player_home(
         &mut self,
         key: PlayerKey,
@@ -1745,6 +1712,7 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
+    #[allow(dead_code)]
     fn player_home_row(&self, key: PlayerKey) -> Option<HomeRow> {
         let home = self.server.levels.0.player_homes().home(key)?;
         let id = EntityId::from_wire(self.server.players.identity(key)?.entity_id)?;
@@ -1756,6 +1724,7 @@ impl crate::game::ServerGame<'_> {
         Some((home.level, row))
     }
 
+    #[allow(dead_code)]
     fn forget_player_home(&mut self, key: PlayerKey, row: Option<HomeRow>) {
         let levels = &mut self.server.levels.0;
         levels.player_homes_mut().remove(key);
@@ -1765,6 +1734,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Players::retire`, and the record's home and directory row go with it.
+    #[allow(dead_code)]
     pub(in crate::game) fn retire_player(&mut self, key: PlayerKey) -> Result<(), Retire> {
         let row = self.player_home_row(key);
         self.server.players.retire(key)?;
@@ -1773,6 +1743,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Players::retire_departing`, and a record it freed loses its home and directory row.
+    #[allow(dead_code)]
     pub(in crate::game) fn retire_departing_player(&mut self, key: PlayerKey) {
         let row = self.player_home_row(key);
         self.server.players.retire_departing(key);
@@ -1782,6 +1753,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Players::retire_departed`, and each record it freed loses its home and directory row.
+    #[allow(dead_code)]
     pub(in crate::game) fn retire_departed_players(&mut self) {
         let pending: Vec<_> = self
             .server
@@ -1799,6 +1771,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Players::close_session`, and every record's home and directory row go with it.
+    #[allow(dead_code)]
     pub(in crate::game) fn close_player_session(&mut self) {
         let rows: Vec<_> = self
             .server

@@ -155,25 +155,25 @@ impl PartScope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScopeKey {
-    BlockId,
-    BlockEntityTypeId,
-    ItemId,
+    Block,
+    BlockEntityType,
+    Item,
 }
 
 impl ScopeKey {
     /// What a bare `&str` key names under `kind`, if that kind has an id route.
     fn natural(kind: PartKind) -> Option<Self> {
         match kind {
-            PartKind::BlockEntity => Some(Self::BlockId),
-            PartKind::Item => Some(Self::ItemId),
+            PartKind::BlockEntity => Some(Self::Block),
+            PartKind::Item => Some(Self::Item),
             _ => None,
         }
     }
 
     fn fits(self, kind: PartKind) -> bool {
         match self {
-            Self::BlockId | Self::BlockEntityTypeId => kind == PartKind::BlockEntity,
-            Self::ItemId => kind == PartKind::Item,
+            Self::Block | Self::BlockEntityType => kind == PartKind::BlockEntity,
+            Self::Item => kind == PartKind::Item,
         }
     }
 }

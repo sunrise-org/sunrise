@@ -864,9 +864,7 @@ impl crate::game::ServerGame<'_> {
         }
 
         // Commit the guest's changes while its state is still in place.
-        let ActorScope {
-            game: sg, lp, undo, ..
-        } = &mut scope;
+        let ActorScope { game: sg, lp, .. } = &mut scope;
         let lp: &mut crate::game::server_side::ServerTurn = lp;
         let Some(host) = sg.server.lan.as_ref() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");

@@ -4,7 +4,9 @@
 #[cfg(feature = "client")]
 use super::native_entity_refs::tests::with_client_game;
 use super::native_guest_turn_tests::with_guests;
-use mod_api::{PlayerRecord, PlayerRef, PlayerWorldRefusal as Refusal, WorldEpoch};
+#[cfg(feature = "client")]
+use mod_api::PlayerRecord;
+use mod_api::{PlayerRef, PlayerWorldRefusal as Refusal, WorldEpoch};
 #[cfg(feature = "client")]
 use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_protocol::packets::play::Clientbound as C;

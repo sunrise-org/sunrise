@@ -4,7 +4,6 @@
 use crate::game::server_side::lan_entities::{
     advance_entity_id_counter, candidate_entity_id, commit_decoded_entity_id, commit_next_entity_id,
 };
-use sunrise_gameplay_common::game::GameGameExt3;
 #[path = "persist/display.rs"]
 pub mod display;
 #[path = "persist/loaded_pass.rs"]
@@ -1592,6 +1591,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn extract_vehicle_rows_for_reconstruction(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2741,6 +2741,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(ChunkKey, Tag)> {
         self.save_chunk_root(lp, key, keys)
     }
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn save_item(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2749,6 +2750,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(ChunkKey, Tag)> {
         self.save_chunk_root(lp, key, keys)
     }
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn save_orb(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2850,6 +2852,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(ChunkKey, Tag)> {
         self.save_chunk_root(lp, key, keys)
     }
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn save_rocket(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2858,6 +2861,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(ChunkKey, Tag)> {
         self.save_chunk_root(lp, key, keys)
     }
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn save_trident(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2866,6 +2870,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(ChunkKey, Tag)> {
         self.save_chunk_root(lp, key, keys)
     }
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn save_tnt(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2874,6 +2879,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(ChunkKey, Tag)> {
         self.save_chunk_root(lp, key, keys)
     }
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn save_boat(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2890,6 +2896,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(ChunkKey, Tag)> {
         self.save_chunk_root(lp, key, keys)
     }
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn save_armor_stand(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

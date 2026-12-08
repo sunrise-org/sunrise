@@ -125,8 +125,8 @@ impl<'a> Edits<'a> {
                 let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
                     &mut game.server.players,
                     sunrise_sim::lan::ActorIdentity {
-                        conn: conn,
-                        uuid: uuid,
+                        conn,
+                        uuid,
                         entity_id: conn as i32,
                         fake: false,
                         name: name.into(),

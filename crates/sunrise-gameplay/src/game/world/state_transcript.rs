@@ -672,6 +672,7 @@ fn classify_health(game: &ServerGame<'_>, kind: &str) -> Health {
     }
 }
 
+#[allow(dead_code)]
 pub(in crate::game) fn thrown_potion_type(item: &str) -> &'static str {
     match item {
         "minecraft:lingering_potion" => "minecraft:lingering_potion",
@@ -716,7 +717,7 @@ impl Walk<'_, '_> {
 
     fn random(&self, base: &StoreBase) -> Option<(u64, Option<f64>)> {
         let cold = self.lp.common.lv.store.cold(base.key())?;
-        cold.random.as_ref().map(|random| random_pair(random))
+        cold.random.as_ref().map(random_pair)
     }
 
     fn column<T>(
@@ -1225,7 +1226,7 @@ fn sha256_hex(data: &[u8]) -> String {
         padded.push(0);
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
-    for block in padded.chunks_exact(64) {
+    for block in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([

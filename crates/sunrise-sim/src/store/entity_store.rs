@@ -882,11 +882,11 @@ impl FamilyBody {
         } else if has(ClassId::AreaEffectCloud) {
             Self::Cloud(CloudBody::new())
         } else if has(ClassId::ArmorStand) {
-            Self::ArmorStand(Box::new(ArmorStandBody::new()))
+            Self::ArmorStand(Box::default())
         } else if has(ClassId::ItemFrame) {
-            Self::ItemFrame(Box::new(ItemFrameBody::new()))
+            Self::ItemFrame(Box::default())
         } else if has(ClassId::Painting) {
-            Self::Painting(Box::new(PaintingBody::new()))
+            Self::Painting(Box::default())
         } else if has(ClassId::FallingBlockEntity) {
             Self::FallingBlock(FallingBlockBody::new())
         } else if has(ClassId::PrimedTnt) {
@@ -913,17 +913,17 @@ impl FamilyBody {
         } else if has(ClassId::ExperienceOrb) {
             Self::ExperienceOrb(ExperienceOrbBody::new())
         } else if has(ClassId::FireworkRocketEntity) {
-            Self::Firework(Box::new(FireworkBody::new()))
+            Self::Firework(Box::default())
         } else if has(ClassId::EyeOfEnder) {
-            Self::EyeOfEnder(Box::new(EyeOfEnderBody::new()))
+            Self::EyeOfEnder(Box::default())
         } else if has(ClassId::Cushion) {
             Self::Cushion(CushionBody::new())
         } else if has(ClassId::Interaction) {
             Self::Interaction(InteractionBody::new())
         } else if has(ClassId::OminousItemSpawner) {
-            Self::OminousSpawner(Box::new(OminousSpawnerBody::new()))
+            Self::OminousSpawner(Box::default())
         } else if has(ClassId::Mannequin) {
-            Self::Mannequin(Box::new(MannequinBody::new()))
+            Self::Mannequin(Box::default())
         } else {
             Self::Empty(EmptyBody::new())
         }

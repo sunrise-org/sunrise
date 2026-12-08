@@ -18,7 +18,7 @@ use sunrise_level::effects::PlayerEffects;
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_sim::{
     advancements::{self as adv, EntityView, Frame, ItemView, Progress, Tree},
-    lan::{PlayerBodies as _, PlayerKey, PlayerProgress as _},
+    lan::{PlayerKey, PlayerProgress as _},
     motion::PlayerMotion,
     store::base::EntityBase,
 };
@@ -446,6 +446,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `ExecuteCommand.checkCustomPredicate`: no seed/sequence override;
     /// reached literal chance leaves use this active level's random source.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn command_conditions_hold(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -483,6 +484,7 @@ impl crate::game::ServerGame<'_> {
     /// of conditions or an item modifier): the player with the level,
     /// statistics, advancements and recipes it may ask for, and nothing
     /// copied when it asks for none.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn entity_view_asked(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -494,6 +496,7 @@ impl crate::game::ServerGame<'_> {
     /// [`Self::entity_view_asked`] with the holder's live scoreboard scores for
     /// `entity_scores`. A target without a holder name has an empty score map;
     /// reading it does not assign an identity.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn entity_view_scored(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -514,6 +517,7 @@ impl crate::game::ServerGame<'_> {
         view
     }
     /// [`Self::entity_view_of`] with the player's records `asked` names.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn entity_view_asking(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -532,6 +536,7 @@ impl crate::game::ServerGame<'_> {
     /// [`Self::player_facts`] of a server's player who is not in place
     /// (selectors leave out the one in place): its own records, kept on the
     /// hub while another acts.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn guest_facts(
         &self,
         _lp: &crate::game::server_side::ServerTurn,

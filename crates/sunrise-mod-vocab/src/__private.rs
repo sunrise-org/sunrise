@@ -182,10 +182,6 @@ pub fn hook_table_key() -> HookTableKey {
     }
 }
 
-/// Compile-time keys for vanilla's entity types, in registration order.
-pub use crate::entity::vanilla_types as entity_types;
-pub use crate::parts::item_key_listens;
-
 /// Whether an installed mod subscribes to `hook`.
 pub fn listened(hook: HookId) -> bool {
     crate::listened(hook)
@@ -839,6 +835,7 @@ pub mod game {
         }
     }
 
+    #[non_exhaustive]
     pub struct EntityRefFields {
         pub epoch: WorldEpoch,
         pub id: EntityId,
@@ -871,6 +868,7 @@ pub mod game {
         }
     }
 
+    #[non_exhaustive]
     pub struct PlayerBodyRefFields {
         pub player: PlayerRef,
         pub id: EntityId,

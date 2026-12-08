@@ -30,9 +30,6 @@ use {
 };
 
 #[cfg(feature = "client")]
-use sunrise_sim::store::column::OccupantKey as _;
-
-#[cfg(feature = "client")]
 fn entity_key(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,

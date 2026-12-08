@@ -102,6 +102,7 @@ impl Remote {
     }
     /// The interpolation a boat or other object `id` had toward the server's
     /// position, taken out: its target, rotation and steps to go.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn take_object_lerp(
         &mut self,
         id: u32,

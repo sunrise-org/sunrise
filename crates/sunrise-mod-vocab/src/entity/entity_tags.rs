@@ -38,6 +38,7 @@ where
 
 impl<'a> EntityTags<'a> {
     /// Borrow a live tag set; the game's tag authority is the only caller.
+    // hidden: only the game constructs a live tag view; not API for mod authors.
     #[doc(hidden)]
     pub fn from_set(set: &'a JavaHashSet<JavaString>) -> Self {
         Self(Backing::Set(set))

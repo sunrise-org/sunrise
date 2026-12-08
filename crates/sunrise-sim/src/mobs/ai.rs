@@ -1347,7 +1347,7 @@ pub struct MobMovement {
 }
 
 fn pause_movement(
-    m: &Mob,
+    _m: &Mob,
     base: &EntityBase,
     movement: &mut Option<MobMovement>,
     phase: MovementPhase,
@@ -4225,7 +4225,7 @@ fn on_climbable(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
 }
 /// `LivingEntity.aiStep`, with or without AI: a mob's motion below 0.003 on an
 /// axis stops.
-fn drop_tiny_motion(m: &mut Mob, base: &mut EntityBase) {
+fn drop_tiny_motion(_m: &mut Mob, base: &mut EntityBase) {
     let v = base.velocity;
     base.velocity = Vec3::new(
         if v.x.abs() < 0.003 { 0.0 } else { v.x },
@@ -8614,14 +8614,14 @@ mod forgiveness_tests {
     #[test]
     fn a_target_anger_at_the_dying_player_ends() {
         for species in [Species::Enderman, Species::ZombifiedPiglin] {
-            let (mut m, mut base) = mob(species);
+            let (mut m, base) = mob(species);
             m.ai.target = Some(Who::Player);
             m.ai.last_hurt_by = Some(Who::Player);
             forgive_dead_player(&mut m, &base);
             assert_eq!(m.ai.target, None, "{species:?}");
             assert_eq!(m.ai.last_hurt_by, None, "{species:?}");
             // Anger at something else is not the dying player's to end.
-            let (mut m, mut base) = mob(species);
+            let (mut m, base) = mob(species);
             m.ai.target = Some(Who::Mob(7));
             forgive_dead_player(&mut m, &base);
             assert_eq!(m.ai.target, Some(Who::Mob(7)), "{species:?}");
@@ -9334,7 +9334,7 @@ mod burn_and_rose_tests {
     fn golem(types: &crate::mobs::MobTypes) -> (Mob, EntityBase) {
         let kind = Arc::new(types.types["minecraft:iron_golem"].clone());
         let mut m = Mob::new(kind, 0.0);
-        let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
         register(&mut m);
         (m, base)
     }
@@ -9342,7 +9342,7 @@ mod burn_and_rose_tests {
     fn zombie(types: &crate::mobs::MobTypes) -> (Mob, EntityBase) {
         let kind = Arc::new(types.types["minecraft:zombie"].clone());
         let mut m = Mob::new(kind, 0.0);
-        let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
         register(&mut m);
         m.no_ai = true;
         m.random = sunrise_core::random::LegacyRandom::new(3);
@@ -9433,7 +9433,7 @@ mod burn_and_rose_tests {
             &[],
             build_with("minecraft:wither_rose"),
             |w, types| {
-                let (mut m, mut base) = golem(types);
+                let (mut m, base) = golem(types);
                 m.invulnerable = 15;
                 assert_eq!(w.difficulty.base, 2);
                 flower_contact_effects(&mut m, &base, w);
@@ -9441,7 +9441,7 @@ mod burn_and_rose_tests {
 
                 let mut peaceful = w.clone();
                 peaceful.difficulty = crate::mobs::spawning::LocalDifficulty::new(0, 18000, 0, 0.0);
-                let (mut m, mut base) = golem(types);
+                let (mut m, base) = golem(types);
                 flower_contact_effects(&mut m, &base, &peaceful);
                 assert!(!m.has_effect("minecraft:wither"), "peaceful");
             },
@@ -9544,7 +9544,7 @@ mod wither_block_slowdown_tests {
     fn mob(types: &crate::mobs::MobTypes, id: &str) -> (Mob, EntityBase) {
         let kind = Arc::new(types.types[id].clone());
         let mut m = Mob::new(kind, 0.0);
-        let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
         register(&mut m);
         (m, base)
     }
@@ -11865,7 +11865,6 @@ mod baby_speed_tests {
 mod walk_target_tests {
     use super::*;
     use std::sync::Arc;
-    use sunrise_core::geometry::Vec3;
 
     /// `PathfinderMob.getWalkTargetValue` and its overrides, at three positions
     /// that differ only in the block below. A cow scores grass 10 and mycelium by

@@ -486,6 +486,7 @@ impl ServerGame<'_> {
     }
 
     /// The first seat's rider and whether it is a player.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn first_seated_passenger(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -524,7 +525,7 @@ impl ServerGame<'_> {
     }
 
     /// `Entity.startRiding` between two exact actors: the seat index `rider` took.
-    pub fn start_riding_actor(
+    pub(in crate::game) fn start_riding_actor(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         rider: ActorRef,
@@ -593,6 +594,7 @@ impl ServerGame<'_> {
     }
 
     /// `Entity.ejectPassengers`: how many left, the last seat first.
+    #[allow(dead_code)]
     pub(in crate::game) fn eject_passengers_actor(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

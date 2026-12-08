@@ -1,6 +1,5 @@
 //! A cat's chest/bed pose is `TamableAnimal.DATA_FLAGS_ID` bit 1, which the client draws, not the order.
 use super::apply;
-use sunrise_core::geometry::Vec3;
 use sunrise_protocol::entity_data::{Value, serializer as s};
 use sunrise_protocol::registry::Builtin;
 use sunrise_sim::mobs::{Mob, MobTypes, tame};

@@ -2,9 +2,10 @@
 //! of whether they wrote records to the world snapshot.
 use super::*;
 use sunrise_core::fast_hash::FxHashSet;
+#[cfg(feature = "state-digest")]
+use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::{
     base::{EntityBase, RemovalReason},
-    classes_generated::kind_spec,
     column::SlotColumn,
     entity_store::EntityStore,
     family::Family,
@@ -18,6 +19,7 @@ enum Forget {
     Transient,
 }
 
+#[cfg(feature = "state-digest")]
 fn kind_id(kind: mod_api::EntityTypeKey) -> &'static str {
     kind_spec(kind).map_or("", |spec| spec.id)
 }
@@ -143,14 +145,16 @@ impl crate::game::ServerGame<'_> {
         );
         for key in dragons {
             #[cfg(feature = "state-digest")]
-            let dim = lp.common.lv.dim();
-            if let Some(base) = lp.common.lv.store.base(key) {
-                crate::game::record_departure!(
-                    dim,
-                    base.id.get(),
-                    "minecraft:ender_dragon",
-                    Some("unloaded_to_chunk")
-                );
+            {
+                let dim = lp.common.lv.dim();
+                if let Some(base) = lp.common.lv.store.base(key) {
+                    crate::game::record_departure!(
+                        dim,
+                        base.id.get(),
+                        "minecraft:ender_dragon",
+                        Some("unloaded_to_chunk")
+                    );
+                }
             }
             self.discard_resident_dragon(lp, key);
         }

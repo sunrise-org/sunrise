@@ -130,6 +130,7 @@ impl crate::game::ClientGame<'_> {
             .filter(|&vehicle| self.controls_vehicle(vehicle))
     }
     /// `handleMoveVehicle`'s `getInterpolation().cancel()` for the mount this client steers.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn cancel_driven_mount_interpolation(&mut self, id: u32) {
         if let Some(key) = self.client.replicas.key_by_wire_i32(id as i32)
             && let Some(handler) = self
@@ -142,6 +143,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// `Entity.getClientPositionAndRotation` of the mount this client steers: while an interpolation runs, where it is going.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn driven_mount_heading(
         &self,
         key: EntityKey,
@@ -247,6 +249,7 @@ impl crate::game::ClientGame<'_> {
         Some(before)
     }
     /// The mount this client steers teleported to `at` (`moveOrInterpolateTo`): it eases there over its type's update interval.
+    #[allow(dead_code)]
     pub(in crate::game::client_side) fn interpolate_driven_mount_to(
         &mut self,
         lp: &mut crate::game::ClientTurn,

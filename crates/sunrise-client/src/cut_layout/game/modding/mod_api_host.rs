@@ -1,10 +1,10 @@
 #![cfg(test)]
-use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
 #[cfg(test)]
 mod attachment_membership_tests {
     use mod_api::EntityId;
     use sunrise_core::geometry::{Aabb, Vec3};
+    use sunrise_gameplay_common::game::mod_api_host::AttachmentAccess;
     use sunrise_gameplay_common::game::{fishing_common::Hook, resident_state::LevelBodies};
     use sunrise_sim::{
         mobs::Mob,
@@ -14,9 +14,6 @@ mod attachment_membership_tests {
             entity_store::FamilyBody,
             key::EntityKey,
         },
-    };
-    use {
-        crate::game::mod_api_host::*, sunrise_gameplay_common::game::mod_api_host::AttachmentAccess,
     };
     use {
         sunrise_gameplay::game::native_entity_refs::tests::with_game,

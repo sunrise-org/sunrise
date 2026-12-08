@@ -34,6 +34,7 @@ impl crate::game::ServerGame<'_> {
         self.store_seat(lp, id, has_static_seat)
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn general_seat(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -70,6 +71,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Seats the player in place on such a vehicle; `start_riding` tells its client (`ServerPlayer.startRiding`: at once, as a teleport).
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn board_seat(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -167,6 +169,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `Entity.positionRider` for the mobs riding such a vehicle; a server sends no position for a passenger, so every client seats it here.
+    #[allow(dead_code)]
     pub(in crate::game) fn seat_static_mobs(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

@@ -213,7 +213,7 @@ impl crate::game::ClientGame<'_> {
             .client_walk_entity(uid)
             .ok_or(MoveWriteError::Unavailable)?;
         self.client_in_this_levels_colliders(lp, |game, lp| {
-            game.client_move_listed_entity(lp, key, id, uid, mover, Vec3::new(x, y, z))
+            game.client_move_listed_entity(lp, key, uid, mover, Vec3::new(x, y, z))
         })
     }
 
@@ -221,7 +221,6 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
         key: EntityKey,
-        id: i32,
         uid: u32,
         mover: MoverType,
         delta: Vec3,
@@ -347,7 +346,7 @@ impl crate::game::ClientGame<'_> {
                 .mobs
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::Item) => lp
                 .common
                 .lv
@@ -355,7 +354,7 @@ impl crate::game::ClientGame<'_> {
                 .items
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::Orb) => lp
                 .common
                 .lv
@@ -363,7 +362,7 @@ impl crate::game::ClientGame<'_> {
                 .orbs
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::Projectile) => lp
                 .common
                 .lv
@@ -371,7 +370,7 @@ impl crate::game::ClientGame<'_> {
                 .projectiles
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::Tnt) => lp
                 .common
                 .lv
@@ -379,7 +378,7 @@ impl crate::game::ClientGame<'_> {
                 .tnts
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::Falling) => lp
                 .common
                 .lv
@@ -387,7 +386,7 @@ impl crate::game::ClientGame<'_> {
                 .falling
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::Boat) => lp
                 .common
                 .lv
@@ -395,7 +394,7 @@ impl crate::game::ClientGame<'_> {
                 .boats
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::Cart) => lp
                 .common
                 .lv
@@ -403,7 +402,7 @@ impl crate::game::ClientGame<'_> {
                 .carts
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             Some(Family::ArmorStand) => lp
                 .common
                 .lv
@@ -411,7 +410,7 @@ impl crate::game::ClientGame<'_> {
                 .armor_stands
                 .get_mut(key)
                 .and_then(|e| e.ground_state_mut())
-                .map(|g| record(g)),
+                .map(record),
             _ => None,
         };
         if let Some(on_ground) = on_ground {

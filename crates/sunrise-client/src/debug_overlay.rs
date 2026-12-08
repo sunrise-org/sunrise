@@ -10,7 +10,7 @@ use crate::{
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 use sunrise_client_render::gfx::pack_timing::{Counters, DetailSupport, PartsMode, PassCounters};
-use sunrise_core::{fast_hash::FxHashSet, java_number, jmath, mth};
+use sunrise_core::{java_number, jmath, mth};
 
 /// `extractLines`'s background: ARGB 0x90505050.
 const BACKGROUND: u32 = 0x9050_5050;
@@ -783,7 +783,10 @@ mod tests {
                 "waterlogged: §cfalse",
             ])
         );
-        let tags: sunrise_core::fast_hash::FxHashMap<String, FxHashSet<String>> = [
+        let tags: sunrise_core::fast_hash::FxHashMap<
+            String,
+            sunrise_core::fast_hash::FxHashSet<String>,
+        > = [
             ("minecraft:logs", vec!["minecraft:oak_log"]),
             ("minecraft:dirt", vec!["minecraft:dirt"]),
             ("minecraft:burnable", vec!["minecraft:oak_log"]),

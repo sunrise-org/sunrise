@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

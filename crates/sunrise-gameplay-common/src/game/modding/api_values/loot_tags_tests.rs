@@ -1,12 +1,3 @@
-struct TestTags;
-impl engine::LootTags for TestTags {
-    fn members(&self, _: &str, _: &str) -> Option<Vec<String>> {
-        None
-    }
-    fn item_tag_names(&self) -> Option<&engine::ItemTagNames> {
-        None
-    }
-}
 struct TagReader;
 #[mod_api::__subscriptions]
 impl Hooks for TagReader {

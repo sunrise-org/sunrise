@@ -1572,6 +1572,7 @@ fn next_int<R: RandomSource>(random: &mut R, bound: i32) -> i32 {
 pub mod tests {
     use super::*;
     use serde_json::json;
+    #[cfg(test)]
     use sunrise_core::random::LegacyRandom;
 
     #[test]

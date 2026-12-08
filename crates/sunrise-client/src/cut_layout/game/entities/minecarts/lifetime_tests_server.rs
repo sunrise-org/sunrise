@@ -14,7 +14,6 @@ use sunrise_sim::sprint::Keys;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
-    column::OccupantKey,
     key::EntityKey,
 };
 

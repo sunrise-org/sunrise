@@ -2030,5 +2030,3 @@ include!("transactions/item_entity.rs");
 use crate::game::side_ops::events::EventsSideGameExt as _;
 
 use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
-
-use crate::game::side_ops::world::WorldSideGameExt as _;

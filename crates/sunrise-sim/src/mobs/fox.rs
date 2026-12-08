@@ -1090,7 +1090,7 @@ impl<G: Goal + Clone + 'static> Goal for Wrap<G> {
 
 /// `Fox.isPathClear`: six points along the way to the target, each with
 /// nothing but replaceable blocks in the three above it.
-fn path_clear(m: &Mob, base: &EntityBase, w: &MobWorld, to: Vec3) -> bool {
+fn path_clear(_m: &Mob, base: &EntityBase, w: &MobWorld, to: Vec3) -> bool {
     let (zdiff, xdiff) = (to.z - base.position().z, to.x - base.position().x);
     let slope = zdiff / xdiff;
     for i in 0..6 {

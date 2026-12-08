@@ -5,7 +5,7 @@ use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant};
 
 impl ClientGame<'_> {
     /// The mount the local player rides: its wire id and replica key.
-    fn riding_mount(&self, lp: &crate::game::ClientTurn) -> Option<(u32, EntityKey)> {
+    fn riding_mount(&self, _lp: &crate::game::ClientTurn) -> Option<(u32, EntityKey)> {
         let wire = self.local_vehicle()?;
         let key = self.client.replicas.key_by_wire_i32(wire as i32)?;
         Some((wire, key))

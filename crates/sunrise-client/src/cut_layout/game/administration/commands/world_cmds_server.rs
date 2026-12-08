@@ -237,7 +237,7 @@ pub(crate) mod vehicle_damage_command_tests {
             let _fixture_root = game.options.game_dir.as_ref().unwrap().join("h082-world");
             game.server.session.install_fixture_root(_fixture_root);
         }
-        std::fs::create_dir_all(&game.server.session.fixture_root_path()).unwrap();
+        std::fs::create_dir_all(game.server.session.fixture_root_path()).unwrap();
         game.lan_host(
             lp,
             sunrise_gameplay::game::lan::LanSettings {
@@ -274,7 +274,7 @@ pub(crate) mod vehicle_damage_command_tests {
             let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
-                    conn: conn,
+                    conn,
                     uuid: sunrise_protocol::crypto::offline_uuid(name),
                     entity_id: conn as i32,
                     fake: false,

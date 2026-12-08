@@ -263,9 +263,9 @@ impl ServerGame<'_> {
                 maps: &mut effects.maps,
             };
             let caps = sunrise_gameplay_common::game::global_loot_modifiers::root_caps_with(
-                *items,
+                items,
                 &*registries,
-                &*generation,
+                generation,
                 &*modifiers,
             );
             let set = [
@@ -295,7 +295,7 @@ impl ServerGame<'_> {
                 luck,
             };
             Some(roll_fill(
-                &**generation,
+                generation,
                 &pending,
                 LootOps {
                     facts: &facts,
@@ -305,7 +305,7 @@ impl ServerGame<'_> {
                     effects: &mut effects,
                 },
                 &mut loan.random,
-                &mut **sequences,
+                sequences,
                 *seed,
             ))
         });

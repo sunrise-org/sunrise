@@ -10,7 +10,6 @@ use sunrise_gameplay_common::game::{
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
 };
 use sunrise_level::chunk::Chunk;
-use sunrise_world::loot::access::LootLevelReads as _;
 
 /// Runs `test` in a game whose world pack adds `tables` (`namespace/path` and JSON), with
 /// the chunk at the origin loaded and a stone floor at y 99.

@@ -3381,9 +3381,7 @@ mod tests {
                     } else {
                         Dim::Nether
                     };
-                    game.server
-                        .session
-                        .install_fixture_root(world.path().to_path_buf());
+                    game.server.session.install_fixture_root(world.path());
                     let save = SaveDir::new(
                         dimension_dir(world.path(), second.id()),
                         second.shape(),

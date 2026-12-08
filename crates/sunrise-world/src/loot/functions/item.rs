@@ -49,28 +49,27 @@ pub(super) fn apply<I: LootItems>(
                 let input_count = input.count();
                 if let Some((result_id, result_count)) =
                     cx.ops.reads.smelting_result(input.as_view())?
+                    && result_count > 0
                 {
-                    if result_count > 0 {
-                        let row = items
-                            .registries()
-                            .row(RowRegistry::ITEM, &result_id)
-                            .ok_or_else(|| {
-                                LootError::Effect(format!(
-                                    "furnace_smelt: smelting result {result_id} is not an item"
-                                ))
-                            })?;
-                        let target = if *use_input_count {
-                            input_count.wrapping_mul(result_count)
-                        } else {
-                            result_count
-                        };
-                        let mut out = items.candidate(ItemRow(row), target);
-                        let max = items.max_stack(&out);
-                        if target > max {
-                            items.edit(&mut out).set_count(max);
-                        }
-                        stack = out;
+                    let row = items
+                        .registries()
+                        .row(RowRegistry::ITEM, &result_id)
+                        .ok_or_else(|| {
+                            LootError::Effect(format!(
+                                "furnace_smelt: smelting result {result_id} is not an item"
+                            ))
+                        })?;
+                    let target = if *use_input_count {
+                        input_count.wrapping_mul(result_count)
+                    } else {
+                        result_count
+                    };
+                    let mut out = items.candidate(ItemRow(row), target);
+                    let max = items.max_stack(&out);
+                    if target > max {
+                        items.edit(&mut out).set_count(max);
                     }
+                    stack = out;
                 }
             }
         }

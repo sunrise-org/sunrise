@@ -278,9 +278,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
         sunrise_gameplay_common::game::api_values::install_parts(&entries()).unwrap();
         fixture_game(output, |game| {
             game.with_turn(|game, lp| {
-                game.server
-                    .session
-                    .install_fixture_root(scratch.path().to_path_buf());
+                game.server.session.install_fixture_root(scratch.path());
                 game.set_root_dim(lp, dim).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 if output != Output::Quiet {
@@ -661,7 +659,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                         .unwrap()
                         .set_pos(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            [8.0, p.y as f64, p.z as f64],
+                            [8.0, p.y, p.z],
                         )
                         .unwrap();
                     // Isolate the old impulse from carry-over velocity and other contacts.
@@ -670,7 +668,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                         .unwrap()
                         .set_delta_movement(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            [0.0, v.y as f64, v.z as f64],
+                            [0.0, v.y, v.z],
                         )
                         .unwrap();
                     let p = lp.common.lv.store.base(keys[target]).unwrap().position();
@@ -678,7 +676,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                         .unwrap()
                         .set_pos(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            [4.0, p.y as f64, p.z as f64],
+                            [4.0, p.y, p.z],
                         )
                         .unwrap();
                 }
@@ -757,9 +755,7 @@ pub(crate) fn with_consumer_game(
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.server
-                    .session
-                    .install_fixture_root(scratch.path().to_path_buf());
+                game.server.session.install_fixture_root(scratch.path());
                 game.set_root_dim(lp, dim).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();

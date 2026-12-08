@@ -25,7 +25,7 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
         "sunrise-leash-context-control-world-{}",
         std::process::id()
     )));
-    let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());
+    let _ = std::fs::remove_dir_all(game.server.session.fixture_root_path());
     let pack = game.server.session.fixture_root_path().join("datapacks/leash_context");
     let dir = pack.join("data/leash_context/advancement");
     std::fs::create_dir_all(&dir).unwrap();
@@ -103,7 +103,7 @@ fn holder_detach_still_dispatches_the_actual_interaction_criterion() {
     assert_eq!(game.held(&lp.common).unwrap().count, 3);
     assert_eq!(game.level.player_uuid, Some([413, 0, 0, 2]));
     assert_eq!(game.level_data.game_time, clock);
-    let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());});
+    let _ = std::fs::remove_dir_all(game.server.session.fixture_root_path());});
 }
 
 fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {

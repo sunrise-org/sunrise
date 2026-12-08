@@ -65,14 +65,13 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut turn = self.edit_server(lp);
-        let done = match turn.synced(ServerOccupant::Entity(key)) {
+        match turn.synced(ServerOccupant::Entity(key)) {
             Some(mut synced) => match synced.view::<DisplayC>() {
                 Some(mut view) => edit(&mut view),
                 None => false,
             },
             None => false,
-        };
-        done
+        }
     }
 
     fn display_text_view_edit(
@@ -85,14 +84,13 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut turn = self.edit_server(lp);
-        let done = match turn.synced(ServerOccupant::Entity(key)) {
+        match turn.synced(ServerOccupant::Entity(key)) {
             Some(mut synced) => match synced.view::<TextDisplayC>() {
                 Some(mut view) => edit(&mut view),
                 None => false,
             },
             None => false,
-        };
-        done
+        }
     }
 
     fn display_block_view_edit(
@@ -105,14 +103,13 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut turn = self.edit_server(lp);
-        let done = match turn.synced(ServerOccupant::Entity(key)) {
+        match turn.synced(ServerOccupant::Entity(key)) {
             Some(mut synced) => match synced.view::<BlockDisplayC>() {
                 Some(mut view) => edit(&mut view),
                 None => false,
             },
             None => false,
-        };
-        done
+        }
     }
 
     fn display_item_view_edit(
@@ -125,14 +122,13 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let mut turn = self.edit_server(lp);
-        let done = match turn.synced(ServerOccupant::Entity(key)) {
+        match turn.synced(ServerOccupant::Entity(key)) {
             Some(mut synced) => match synced.view::<ItemDisplayC>() {
                 Some(mut view) => edit(&mut view),
                 None => false,
             },
             None => false,
-        };
-        done
+        }
     }
 
     pub fn display(
@@ -221,7 +217,7 @@ impl crate::game::ServerGame<'_> {
             .display_body(lp, display)?
             .display()
             .data_brightness_override_id;
-        (packed != -1).then(|| (((packed >> 4) & 0xF) as u8, ((packed >> 20) & 0xF) as u8))
+        (packed != -1).then_some((((packed >> 4) & 0xF) as u8, ((packed >> 20) & 0xF) as u8))
     }
 
     pub(in crate::game) fn display_set_brightness(
@@ -722,7 +718,7 @@ impl crate::game::ServerGame<'_> {
         let stored = turn
             .body_live(key)
             .is_some_and(|mut body| body.set_display_item_stack(normalized));
-        let done = stored
+        stored
             && match turn.synced(ServerOccupant::Entity(key)) {
                 Some(mut synced) => match synced.view::<ItemDisplayC>() {
                     Some(mut view) => {
@@ -732,8 +728,7 @@ impl crate::game::ServerGame<'_> {
                     None => false,
                 },
                 None => false,
-            };
-        done
+            }
     }
 
     pub(in crate::game) fn display_item_context(

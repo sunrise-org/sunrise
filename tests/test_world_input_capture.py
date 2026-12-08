@@ -65,14 +65,19 @@ class WorldInputCaptureTests(unittest.TestCase):
     def test_loading_completion_wiring(self):
         game = (ROOT / "crates/sunrise-gameplay/src/game/world/player_spawn.rs").read_text(encoding="utf-8")
         remote_dir = ROOT / "crates/sunrise-client-gameplay/src/game/network/remote"
+        client_spawn_source = (ROOT / "crates/sunrise-client-gameplay/src/game/world/player_spawn_client.rs").read_text(encoding="utf-8")
         tick = (remote_dir / "tick_client.rs").read_text(encoding="utf-8")
         level_tick = (remote_dir / "client_level_tick_client.rs").read_text(encoding="utf-8")
-        # Server-only spawn_player initializes self.common.player without client mouse capture;
-        # client loading completion (singleplayer integrated server and multiplayer) captures
-        # the pointer in tick_client_load below.
-        spawn = method(game, "spawn_player")
-        self.assertIn("lp.common.pl.player = Some(Box::new(player))", spawn)
-        self.assertNotIn("self.capture_loaded_world()", spawn)
+        # The server only builds the body: no pointer capture on the server side.
+        spawn = method(game, "prepare_spawn_body")
+        self.assertIn("Ok(Some(Box::new(player)))", spawn)
+        self.assertNotIn("capture_loaded_world", spawn)
+        self.assertNotIn("capture_loaded_world", method(game, "finish_spawn_settle"))
+        # The client installs the body it was given, then grabs the pointer.
+        client_spawn = method(client_spawn_source, "spawn_player_client")
+        self.assertIn("lp.common.pl.player.set_live(player)", client_spawn)
+        self.assertLess(client_spawn.index("lp.common.pl.player.set_live(player)"),
+                        client_spawn.index("self.capture_loaded_world(lp)"))
         # ClientPacketListener.tick: the level load tracker ends the loading screen,
         # the server hears PlayerLoaded, the mouse is captured, then the player moves.
         ready = method(tick, "tick_client_load")
@@ -371,7 +376,7 @@ fn main() {
         game.client.window.0.as_mut().unwrap().size = Some([1000, 600]);
         game.client.renderer.0 = Some(Renderer { config: Config { width: 1000, height: 600 } });
         game.client.gui_safe_area = Some(([1000, 600], [32, 16, 12, 20]));
-        game.capture(true);
+        game.capture(&mut lp, true);
         assert!(game.client.captured);
         assert_eq!(game.client.window.0.as_ref().unwrap().at.get(), (500.0, 300.0));
         assert_eq!(game.client.cursor, (234.0, 142.0));

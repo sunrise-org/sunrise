@@ -24,14 +24,6 @@ pub(in crate::game) struct BoatModels {
     pub water_patch: Option<Part>,
 }
 impl BoatModels {
-    /// Whether this remote boat has a layer to draw.
-    pub fn has(&self, wood: &str, chest: bool) -> bool {
-        if chest {
-            self.chest_models.contains_key(wood)
-        } else {
-            self.models.contains_key(wood)
-        }
-    }
     pub fn load(document: Option<&sunrise_client::mobs::EntityModelDocument>) -> Self {
         // LOOKUP: keyed by wood name
         let mut models = FxHashMap::default();

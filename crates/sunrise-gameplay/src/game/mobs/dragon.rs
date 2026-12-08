@@ -1484,23 +1484,6 @@ impl crate::game::ServerGame<'_> {
             })
             .count() as i32;
     }
-    /// `EndCrystal.tick` for every crystal of the level, in the order the ordered walk reaches them.
-    pub(in crate::game::server_side) fn tick_crystals(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) {
-        let keys: Vec<EntityKey> = lp
-            .common
-            .lv
-            .bodies
-            .crystals
-            .iter()
-            .map(|(k, _)| k)
-            .collect();
-        for key in keys {
-            let _ = self.tick_crystal_body(lp, key);
-        }
-    }
     /// `EndCrystal.tick`: advances spin/bob time and lights fire where a dragon fight exists.
     pub fn tick_crystal_body(
         &mut self,
@@ -1519,6 +1502,7 @@ impl crate::game::ServerGame<'_> {
         let Some(crystal) = lp.common.lv.bodies.crystals.get_mut(key) else {
             return Ok(());
         };
+        #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
         let id = crystal.id;
         crate::game::record_turn!(lp.common.lv.dim(), id, "minecraft:end_crystal", None);
         let Some(crystal) = lp.common.lv.bodies.crystals.get_mut(key) else {

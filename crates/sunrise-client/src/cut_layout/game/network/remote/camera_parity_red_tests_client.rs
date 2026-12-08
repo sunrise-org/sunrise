@@ -787,12 +787,12 @@ pub(in crate::game) fn run_camera_entity_hidden_in_first_person_for_all_kinds_an
                             }),
                         )
                         .unwrap();
-                        if let Some(k) = game.client.replicas.key_by_wire_i32(id) {
-                            if lp.common.lv.bodies.items.get(k).is_some() {
-                                let mut edit = game.client.replica_store.edit();
-                                if let Some((mut actor, _)) = edit.turn_view(k) {
-                                    actor.set_fire_ticks(40);
-                                }
+                        if let Some(k) = game.client.replicas.key_by_wire_i32(id)
+                            && lp.common.lv.bodies.items.get(k).is_some()
+                        {
+                            let mut edit = game.client.replica_store.edit();
+                            if let Some((mut actor, _)) = edit.turn_view(k) {
+                                actor.set_fire_ticks(40);
                             }
                         }
                     }

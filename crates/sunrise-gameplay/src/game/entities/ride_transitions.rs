@@ -13,6 +13,7 @@ use sunrise_sim::store::{
     },
 };
 
+#[allow(dead_code)]
 const MAX_EJECTED: usize = 1024;
 
 /// Why a ride starts; listeners see it on the mount veto.
@@ -138,6 +139,7 @@ impl ServerRidePolicy for VanillaRidePolicy {}
 
 /// `RideRules` over one server level's admitted store, actors and ride policy.
 pub(in crate::game) struct ServerRideRules<'a> {
+    #[allow(dead_code)]
     level: LevelInstance,
     store: StoreView<'a, ServerOccupant>,
     actors: &'a dyn Actors,
@@ -159,6 +161,7 @@ impl<'a> ServerRideRules<'a> {
         }
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) const fn level(&self) -> LevelInstance {
         self.level
     }
@@ -292,6 +295,7 @@ impl<'r, 'a> StoreRideEdit<'r, 'a> {
     }
 
     /// `startRiding`'s checks with the rider still on any previous vehicle.
+    #[allow(dead_code)]
     pub(in crate::game) fn preflight(
         &self,
         rider: ServerOccupant,
@@ -337,6 +341,7 @@ impl<'r, 'a> StoreRideEdit<'r, 'a> {
         self.edit.stop_riding(rider).then_some((vehicle, seat))
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn eject_passengers(&mut self, vehicle: ServerOccupant) -> usize {
         self.edit.eject_passengers(vehicle)
     }
@@ -371,6 +376,7 @@ pub(in crate::game) trait RideTransitionHost {
         level: LevelInstance,
         occupant: ServerOccupant,
     ) -> Option<(ServerOccupant, ActorRef, u16)>;
+    #[allow(dead_code)]
     fn last_passenger(&self, level: LevelInstance, vehicle: ServerOccupant) -> Option<ActorRef>;
     fn preflight_ride(
         &self,
@@ -514,6 +520,7 @@ pub(in crate::game) fn ride_stop<H: RideTransitionHost + ?Sized>(
 }
 
 /// Vanilla `ejectPassengers`: the last seat leaves first; returns how many left.
+#[allow(dead_code)]
 pub(in crate::game) fn ride_eject<H: RideTransitionHost + ?Sized>(
     host: &mut H,
     vehicle: ActorRef,

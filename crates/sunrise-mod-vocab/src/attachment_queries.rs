@@ -37,6 +37,7 @@ impl<'a> AttachmentCaptureKey<'a> {
         (self.namespace, self.name)
     }
 
+    // hidden: the game reads the owning level to index attachments; mods never need it.
     #[doc(hidden)]
     pub fn level(&self) -> Option<crate::LevelRef> {
         self.level

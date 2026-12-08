@@ -888,7 +888,7 @@ impl<'a> BodyCell<'a> {
     fn into_bound(self, player: PlayerBody) -> Option<BoundPlayerBody<'a>> {
         match &mut self.state.inner {
             BodyStateInner::Live { entity, guard } if *guard == player.guard => {
-                Some(BoundPlayerBody::mint(player, &mut **entity))
+                Some(BoundPlayerBody::mint(player, entity))
             }
             _ => None,
         }

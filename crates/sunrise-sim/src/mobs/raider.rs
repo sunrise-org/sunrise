@@ -559,7 +559,7 @@ impl Goal for MoveThroughVillage {
         self.stuck = false;
     }
     #[inline]
-    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
+    fn stop(&mut self, _m: &mut Mob, cx: &mut Cx) {
         if let Some(p) = self.poi
             && close_to_center(p, cx.base.position(), self.distance)
         {

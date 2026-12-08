@@ -94,7 +94,7 @@ pub(crate) fn set_position(
 
 #[cfg(test)]
 pub(crate) mod tnt_impact_tests {
-    use super::{base_at, entity_key, tick_all_carts};
+    use super::{base_at, tick_all_carts};
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_gameplay_common::game::GameGameExt1;
@@ -764,7 +764,7 @@ pub(crate) mod container_drop_tests {
 
 #[cfg(test)]
 pub(crate) mod rejected_passenger_tests {
-    use super::{base_at, entity_key, position_of, set_position, set_velocity};
+    use super::{base_at, position_of, set_position, set_velocity};
     use sunrise_core::nbt::Tag;
     use sunrise_gameplay_common::game::minecarts::{
         CartKind, HEIGHT, InteractTarget, Minecart, Vec3, cart_key,

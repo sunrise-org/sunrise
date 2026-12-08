@@ -61,7 +61,6 @@ fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) ->
 pub(crate) mod tests {
 
     use super::*;
-    use sunrise_gameplay_common::game::boats_common::BoatsCommonGameExt1;
     use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1;
 
     /// A mob pushes the cart its box touches while a mob far from every cart pushes none and

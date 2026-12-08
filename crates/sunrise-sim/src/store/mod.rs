@@ -17,6 +17,7 @@ pub mod owner;
 pub mod query;
 pub mod riding;
 pub mod riding_authority;
+#[allow(clippy::reversed_empty_ranges)] // the frozen index writes empty `1..=0` ranges on purpose
 pub mod section_index;
 pub mod sim_caps;
 pub mod synced;

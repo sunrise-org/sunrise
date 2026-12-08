@@ -140,13 +140,13 @@ pub fn eval_layer_chance(gen_: &LootGeneration, value: &Value) -> f32 {
         let Some(node) = bind_provider(gen_, InlineKind::FloatProvider, value) else {
             return 0.0;
         };
-        return match node.root {
-            InlineRoot::Float(id) => match node.generation.float(id) {
-                FloatBody::Constant { value } => *value,
-                _ => 0.0,
-            },
-            _ => 0.0,
+        let InlineRoot::Float(id) = node.root else {
+            return 0.0;
         };
+        let FloatBody::Constant { value } = node.generation.float(id) else {
+            return 0.0;
+        };
+        return *value;
     }
     let Some(node) = bind_provider(gen_, InlineKind::IntProvider, value) else {
         return 0.0;
@@ -155,22 +155,22 @@ pub fn eval_layer_chance(gen_: &LootGeneration, value: &Value) -> f32 {
         return 0.0;
     };
     let layers = &node.generation;
-    match layers.int(id) {
-        IntBody::Constant { value } => *value as f32,
-        IntBody::WeightedList { distribution } => {
-            let total: f64 = distribution.iter().map(|e| f64::from(e.weight)).sum();
-            if total <= 0.0 {
-                return 0.0;
-            }
-            let raising: f64 = distribution
-                .iter()
-                .filter(|e| matches!(layers.int(e.data), IntBody::Constant { value } if *value > 0))
-                .map(|e| f64::from(e.weight))
-                .sum();
-            (raising / total) as f32
-        }
-        _ => 0.0,
+    if let IntBody::Constant { value } = layers.int(id) {
+        return *value as f32;
     }
+    let IntBody::WeightedList { distribution } = layers.int(id) else {
+        return 0.0;
+    };
+    let total: f64 = distribution.iter().map(|e| f64::from(e.weight)).sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let raising: f64 = distribution
+        .iter()
+        .filter(|e| matches!(layers.int(e.data), IntBody::Constant { value } if *value > 0))
+        .map(|e| f64::from(e.weight))
+        .sum();
+    (raising / total) as f32
 }
 
 fn bind_provider(gen_: &LootGeneration, kind: InlineKind, value: &Value) -> Option<InlineNode> {

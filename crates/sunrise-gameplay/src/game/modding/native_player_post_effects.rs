@@ -33,12 +33,11 @@ impl ServerGame<'_> {
             .server_player_key(lp, player)
             .ok_or(PlayerWorldRefusal::Stale)?;
         if self.server.lan.is_some() {
-            if let Some(guest) = self.player_key_row(key) {
-                if (guest.joined() && guest.participates_online())
-                    || (guest.placed && guest.is_fake())
-                {
-                    return Ok(PostEffectsTarget::Guest(guest.conn));
-                }
+            if let Some(guest) = self.player_key_row(key)
+                && ((guest.joined() && guest.participates_online())
+                    || (guest.placed && guest.is_fake()))
+            {
+                return Ok(PostEffectsTarget::Guest(guest.conn));
             }
             return Err(PlayerWorldRefusal::Stale);
         }

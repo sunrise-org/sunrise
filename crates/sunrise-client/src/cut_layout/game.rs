@@ -953,9 +953,7 @@ pub mod server_side;
 mod sign_use_tests;
 
 #[cfg(test)]
-pub(crate) use server_side::{
-    entity_server, game_tests, native_entity_refs, native_guest_turn_tests,
-};
+pub(crate) use server_side::{game_tests, native_entity_refs, native_guest_turn_tests};
 
 #[path = "game/runtime/transactions.rs"]
 #[doc(hidden)]

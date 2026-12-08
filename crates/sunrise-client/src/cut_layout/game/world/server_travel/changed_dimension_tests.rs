@@ -676,7 +676,7 @@ fn a_failed_cross_level_trip_closes_the_retired_client_window() {
             // Opening an unloaded destination refuses an unreadable saved biome layout.
             // Set a world path: the constructor-only fixture otherwise reads the process's cwd.
             let world = tempfile::tempdir().unwrap();
-            game.server.session.install_fixture_root(world.path().to_path_buf());
+            game.server.session.install_fixture_root(world.path());
             let record = world.path().join("data/sunrise/biome_regions.dat");
             std::fs::create_dir_all(record.parent().unwrap()).unwrap();
             std::fs::write(record, b"not a biome layout").unwrap();

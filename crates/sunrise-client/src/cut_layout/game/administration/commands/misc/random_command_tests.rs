@@ -101,7 +101,7 @@ pub(crate) fn server_with_guests<'a>(
             let guest_key = sunrise_sim::lan::PlayerSlab::allocate(
                 &mut game.server.players,
                 sunrise_sim::lan::ActorIdentity {
-                    conn: conn,
+                    conn,
                     uuid: u128::from(conn),
                     entity_id: (1_000 + conn) as i32,
                     fake: false,

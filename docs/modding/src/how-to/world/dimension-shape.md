@@ -139,7 +139,8 @@ event.commands.push(Command::new("pocket").executes(|host, source, _| {
     let CommandSource::Player { player, .. } = source else {
         return Err(Text::translate("mymod.commands.player_required", vec![]).into());
     };
-    player.entity().teleport_to_level(host, "mymod:pocket", [8.5, 100.0, 8.5], None)
+    player.body(host)
+        .and_then(|body| body.entity().teleport_to_level(host, "mymod:pocket", [8.5, 100.0, 8.5], None))
         .then_some(1)
         .ok_or_else(|| Text::translate("mymod.commands.teleport_failed", vec![]).into())
 }));
@@ -243,7 +244,7 @@ use core::ops::ControlFlow::Continue;
 
 let mut recipients = Vec::new();
 let _ = level.visit_online_players(host, &mut |player| {
-    if player.entity().position(host).is_some_and(|pos| pos[1] > min_y) {
+    if player.body(host).and_then(|body| body.entity().position(host)).is_some_and(|pos| pos[1] > min_y) {
         recipients.push(player);
     }
     Continue(())

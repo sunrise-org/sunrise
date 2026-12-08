@@ -222,7 +222,7 @@ class ModBlockEntityAnyTemplateTests(unittest.TestCase):
         pistons = (LEVEL / "pistons.rs").read_text(encoding="utf-8")
         journal_start = update.index("pub struct BlockWrite {")
         block_write = update[journal_start:update.index("\nimpl<L:", journal_start)]
-        chunk_write = "\n".join(method(update, name) for name in ("begin_block_write", "finish_chunk_write"))
+        chunk_write = "\n".join(method(update, name) for name in ("begin_block_write", "stored_block_write", "finish_chunk_write"))
         tail = between(pistons, "        } else if b.table.bool(state, b.props.extended) {\n            return false;\n        }\n", "    }\n    /// `IBlockExtension.isSlimeBlock`")
         fixture = (FIXTURE.replace("HAS_MOD", method(game, "has_mod_block_entity"))
                    .replace("HAS_NATIVE", method(game, "has_native_block_entity"))

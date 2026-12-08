@@ -42,6 +42,7 @@ pub(in crate::game) enum TransferCause {
     Command,
     Mod,
     End,
+    #[allow(dead_code)]
     Respawn,
 }
 
@@ -67,6 +68,7 @@ pub(in crate::game) enum TransferRefusal {
     Vetoed,
     Canceled,
     UuidOccupied,
+    #[allow(dead_code)]
     NotCreatable,
     TransitRefused,
 }
@@ -151,6 +153,7 @@ pub(in crate::game) fn rebuild_tags_for_restore_from(
 
 /// One entity's `saveWithoutId` payload and rebuilt tag set, taken only from post-veto state.
 pub(in crate::game) struct TransferredState {
+    #[allow(dead_code)]
     saved: Compound,
     tags: JavaHashSet<JavaString>, // ORDER: Entity.tags
 }
@@ -167,6 +170,7 @@ impl TransferredState {
         }
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn saved(&self) -> &Compound {
         &self.saved
     }
@@ -175,6 +179,7 @@ impl TransferredState {
         &self.tags
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn into_parts(self) -> (Compound, JavaHashSet<JavaString>) {
         (self.saved, self.tags)
     }
@@ -253,10 +258,12 @@ pub(in crate::game) struct PlayerRecordHomes {
 }
 
 impl PlayerRecordHomes {
+    #[allow(dead_code)]
     pub(in crate::game) fn register(&mut self, home: PlayerRecordHome) {
         self.homes.insert(home.body.key, home);
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn replace_body(
         &mut self,
         key: PlayerKey,
@@ -278,6 +285,7 @@ impl PlayerRecordHomes {
     }
 
     /// Forgets a retired record's home; its body has already left every store.
+    #[allow(dead_code)]
     pub(in crate::game) fn remove(&mut self, key: PlayerKey) -> Option<PlayerRecordHome> {
         self.homes.remove(&key)
     }
@@ -498,6 +506,7 @@ impl TransferPlan {
             .map(|&(_, why)| why)
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn included(&self) -> impl Iterator<Item = (u16, &PlanNode)> {
         self.nodes
             .iter()
@@ -552,18 +561,22 @@ pub(in crate::game) struct AdmittedTransfer {
 
 impl AdmittedTransfer {
     #[allow(clippy::wrong_self_convention)]
+    #[allow(dead_code)]
     pub(in crate::game) fn from_pin(&self) -> &LevelPin {
         &self.from
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn to_pin(&self) -> &LevelPin {
         &self.to
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn nodes(&self) -> &[AdmittedNode] {
         &self.nodes
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn excluded(&self) -> &[(u16, TransferRefusal)] {
         &self.excluded
     }
@@ -584,10 +597,14 @@ pub(in crate::game) struct CommittedNode {
     pub(in crate::game) source_occupant: ServerOccupant,
     pub(in crate::game) dest_occupant: ServerOccupant,
     pub(in crate::game) dest_id: Option<EntityId>,
+    #[allow(dead_code)]
     pub(in crate::game) dest_part_ids: Vec<EntityId>,
+    #[allow(dead_code)]
     pub(in crate::game) uuid: u128,
+    #[allow(dead_code)]
     pub(in crate::game) relative_pose: Option<RelativePose>,
     pub(in crate::game) dest_pose: Pose,
+    #[allow(dead_code)]
     pub(in crate::game) state: TransferredState,
 }
 
@@ -610,7 +627,9 @@ pub(in crate::game) struct CommittedTransfer {
     from_pin: Option<LevelPin>,
     to_pin: Option<LevelPin>,
     nodes: Vec<CommittedNode>,
+    #[allow(dead_code)]
     commit_order: Vec<CommitStep>,
+    #[allow(dead_code)]
     excluded: Vec<(u16, TransferRefusal)>,
     source_notices: Vec<Notice<ServerOccupant>>,
     dest_notices: Vec<Notice<ServerOccupant>>,
@@ -629,6 +648,7 @@ pub(in crate::game) struct CommittedTransfer {
 
 impl CommittedTransfer {
     #[allow(clippy::wrong_self_convention)]
+    #[allow(dead_code)]
     pub(in crate::game) fn from_pin(&self) -> Option<&LevelPin> {
         self.from_pin.as_ref()
     }
@@ -649,26 +669,32 @@ impl CommittedTransfer {
         &self.nodes
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn commit_order(&self) -> &[CommitStep] {
         &self.commit_order
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn excluded(&self) -> &[(u16, TransferRefusal)] {
         &self.excluded
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn source_notices(&self) -> &[Notice<ServerOccupant>] {
         &self.source_notices[self.source_notice_cursor..]
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn dest_notices(&self) -> &[Notice<ServerOccupant>] {
         &self.dest_notices[self.dest_notice_cursor..]
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn departures(&self) -> &[DepartureEvent] {
         &self.departures[self.departure_cursor..]
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn transit_outbox(&self) -> &[StagedTransitPackets] {
         &self.transit_outbox[self.transit_cursor..]
     }
@@ -782,10 +808,12 @@ impl TransferPublicationLedger {
         self.pending.is_empty()
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn len(&self) -> usize {
         self.pending.len()
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn front(&self) -> Option<&CommittedTransfer> {
         self.pending.front()
     }
@@ -807,6 +835,7 @@ impl TransferPublicationLedger {
     }
 
     /// Advances every pending transfer in strict §6.5 order, keeping an entry pinned if a hook unwinds.
+    #[allow(dead_code)]
     pub(in crate::game) fn publish_all<P: TransferPublisher>(&mut self, publisher: &mut P) {
         while let Some(front) = self.pending.front_mut() {
             front.publish(publisher);
@@ -819,6 +848,7 @@ impl TransferPublicationLedger {
     }
 
     /// Close/stop recovery: advances every pending transfer holding `level` through the same §6.5 order and releases its pins once drained.
+    #[allow(dead_code)]
     pub(in crate::game) fn recover_for_level<P: TransferPublisher>(
         &mut self,
         level: LevelLifetime,
@@ -839,6 +869,7 @@ impl TransferPublicationLedger {
     }
 
     /// Returns every unattempted departure owed under the exact source `LevelLifetime`.
+    #[allow(dead_code)]
     pub(in crate::game) fn owed_departures_for(
         &self,
         source: LevelLifetime,
@@ -875,10 +906,12 @@ impl PublishQueue<'_> {
         push_intent(self.next_drain, intent);
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn len(&self) -> usize {
         self.next_drain.len()
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn is_empty(&self) -> bool {
         self.next_drain.is_empty()
     }
@@ -1714,22 +1747,27 @@ impl TransferBoundary {
         self.current_drain.is_empty() && self.next_drain.is_empty() && self.publications.is_empty()
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn len(&self) -> usize {
         self.current_drain.len() + self.next_drain.len()
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn current_len(&self) -> usize {
         self.current_drain.len()
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn next_len(&self) -> usize {
         self.next_drain.len()
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn publications(&self) -> &TransferPublicationLedger {
         &self.publications
     }
 
+    #[allow(dead_code)]
     pub(in crate::game) fn publications_mut(&mut self) -> &mut TransferPublicationLedger {
         &mut self.publications
     }
@@ -2257,6 +2295,7 @@ impl TransferPublisher for GamePublisher<'_, '_> {
         }
     }
 
+    #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
     fn deliver_departures(&mut self, departures: &[DepartureEvent]) {
         for &departure in departures {
             let record = departure.record();

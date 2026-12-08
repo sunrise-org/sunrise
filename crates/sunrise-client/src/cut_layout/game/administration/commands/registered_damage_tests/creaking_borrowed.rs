@@ -5,10 +5,7 @@ use mod_api::{
     ServerHost, ShouldApplyEffectTickThisTickEvent, VanillaGameEventEvent,
 };
 use std::sync::{Arc, Mutex};
-use sunrise_core::{
-    geometry::Vec3,
-    random::{LegacyRandom, RandomSource},
-};
+use sunrise_core::random::{LegacyRandom, RandomSource};
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::{brewing, containers::BlockEntity};

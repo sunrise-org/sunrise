@@ -1,5 +1,6 @@
 #![cfg(test)]
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use sunrise_sim::mobs::Who;
 #[cfg(test)]
 #[path = "native_projectiles/impact_probe.rs"]
@@ -138,4 +139,3 @@ mod pearl_hit_tests {
         });
     }
 }
-use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;

@@ -175,6 +175,7 @@ pub(in crate::game) fn accumulate_rotation(c: &mut Minecart, base: &EntityBase, 
 }
 /// `Minecart.positionRider`: double rotLerp, then round back to float.
 /// Only yaw follows; the player's pitch and manual look remain their own.
+#[allow(dead_code)]
 pub(in crate::game) fn rotate_passenger(c: &mut Minecart, yaw: &mut f32) {
     let mut delta = (f64::from(c.rotation_offset) - f64::from(c.player_rotation_offset)) % 360.0;
     if delta >= 180.0 {

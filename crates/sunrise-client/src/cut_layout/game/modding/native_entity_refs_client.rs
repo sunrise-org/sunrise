@@ -7,7 +7,6 @@ pub(crate) mod tests {
     use crate::game::server_side::native_entity_refs::tests::with_client_game;
     use core::ops::ControlFlow;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
-    use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1;
 
     #[test]
     #[ignore = "daily"]

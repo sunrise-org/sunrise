@@ -436,7 +436,6 @@ impl Hub {
             }
             g.place(&mut body, at);
         });
-        drop(body);
         if self.guests[i].placed && !self.guests[i].is_fake() {
             let uuid = self.guests[i].uuid;
             self.record_section_leave(left.clone(), uuid);

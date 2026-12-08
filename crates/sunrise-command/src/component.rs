@@ -605,7 +605,7 @@ fn dialog_input(t: &Tag) -> R {
             })?;
             let initial =
                 |o: &Tag| matches!(o, Tag::Compound(m) if get(m, "initial").is_some_and(truthy));
-            if matches!(options, Tag::List(items) if items.iter().filter(|o| initial(*o)).count() > 1)
+            if matches!(options, Tag::List(items) if items.iter().filter(|o| initial(o)).count() > 1)
             {
                 return partial("Multiple initial values");
             }

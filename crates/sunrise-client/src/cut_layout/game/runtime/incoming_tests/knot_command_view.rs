@@ -8,7 +8,6 @@ use std::sync::Arc;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::leash::{Holder, Pending, knot_state};
-use sunrise_sim::store::column::OccupantKey as _;
 use sunrise_sim::store::key::EntityKey;
 
 const PIG: &str = "0000609a-0000-0000-0000-000000000001";

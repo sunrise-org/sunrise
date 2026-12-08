@@ -1549,7 +1549,6 @@ mod tests {
         assert_eq!(face(Tag::Int(258)), 2);
         assert_eq!(face(Tag::Int(250)), 0);
     }
-    use super::*;
     use crate::items::ItemStack;
 
     /// Older worlds name their single player by the offline UUID; the migration rewrites

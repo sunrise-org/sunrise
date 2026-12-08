@@ -204,9 +204,7 @@ fn a_block_part_reads_a_block_entity_through_its_owning_level() {
             // A second loaded dimension has a chest of its own at the same position:
             // the level host answers from that level's block entity, not a fixed one.
             let scratch = tempfile::tempdir().unwrap();
-            game.server
-                .session
-                .install_fixture_root(scratch.path().to_path_buf());
+            game.server.session.install_fixture_root(scratch.path());
             game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
             lp.common.lv.world.chunks.insert(

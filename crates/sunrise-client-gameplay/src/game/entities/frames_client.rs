@@ -168,7 +168,7 @@ impl ClientGame<'_> {
                 let facing = mod_api::Direction::ALL[usize::from(f.facing.min(5))];
                 let mut entity: mod_api::EntityRenderState =
                     mod_api::__private::built::EntityRenderState {
-                        id: id,
+                        id,
                         partial,
                         age: f.ticks as f32 + partial,
                         yaw,
@@ -354,7 +354,7 @@ impl ClientGame<'_> {
                 * glam::DMat4::from_scale(glam::DVec3::splat(0.5));
             items.push(FramedItem {
                 stack,
-                id: id,
+                id,
                 matrix: m.as_mat4(),
                 light: item_light,
                 cull: cull_contents,

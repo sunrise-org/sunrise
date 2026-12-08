@@ -5,6 +5,7 @@ use std::{
 };
 
 /// A zero where a nonzero identity token is required.
+// exhaustive: a unit error with no fields; nothing can be added to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ZeroId;
 

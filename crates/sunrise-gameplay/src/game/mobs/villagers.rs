@@ -786,6 +786,7 @@ impl ServerGame<'_> {
         true
     }
     /// Ask after this mob's tick Pre; its living tick applies the answer.
+    #[allow(dead_code)]
     pub(in crate::game::server_side) fn sync_sleeping_mob(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
