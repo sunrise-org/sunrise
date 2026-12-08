@@ -74,18 +74,30 @@ fn end_game<'a>(
     game
 }
 
-/// The level's dragon fireballs: its projectiles of that kind.
+/// The level's dragon fireballs: its projectiles of that kind, with their keys.
 fn dragon_fireballs<'a>(
     _game: &ServerGame<'_>,
     lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
-) -> Vec<&'a sunrise_sim::projectiles::Projectile> {
+) -> Vec<(
+    sunrise_sim::store::key::EntityKey,
+    &'a sunrise_sim::projectiles::Projectile,
+)> {
     lp.common
         .lv
-        .entities
+        .bodies
         .projectiles
         .iter()
-        .filter(|p| p.kind == sunrise_sim::projectiles::ProjectileKind::DragonFireball)
+        .filter(|(_, p)| p.kind == sunrise_sim::projectiles::ProjectileKind::DragonFireball)
         .collect()
+}
+
+/// The stored position and velocity of the fireball `key`.
+fn fireball_motion(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    key: sunrise_sim::store::key::EntityKey,
+) -> (Vec3, Vec3) {
+    let base = lp.common.lv.store.base(key).expect("fireball base");
+    (base.position(), base.velocity)
 }
 
 /// `(v + normalize(v) × 0.1) × 0.95F`: AbstractHurtingProjectile.tick's new motion.
@@ -107,16 +119,14 @@ fn the_dragons_fireball_starts_at_its_start_with_a_tenth_of_its_direction() {
     let start = Vec3::new(0.5, 100.0, 0.5);
     game.with_turn(|game, lp| {
         game.spawn_dragon_fireball(lp, start, Vec3::new(3.0, 0.0, 4.0));
-        let b = dragon_fireballs(game, lp)
+        let (key, _) = dragon_fireballs(game, lp)
             .last()
             .copied()
             .expect("one fireball");
-        assert_eq!(b.core.position, start);
+        let (position, velocity) = fireball_motion(lp, key);
+        assert_eq!(position, start);
         // `Vec3.normalize().scale(0.1)` in doubles: 4 / 5 × 0.1 is 0.08000000000000002.
-        assert_eq!(
-            b.core.velocity,
-            Vec3::new(3.0 / 5.0 * 0.1, 0.0, 4.0 / 5.0 * 0.1)
-        );
+        assert_eq!(velocity, Vec3::new(3.0 / 5.0 * 0.1, 0.0, 4.0 / 5.0 * 0.1));
     });
 }
 
@@ -138,13 +148,13 @@ fn the_dragons_fireball_first_world_tick() {
     .then_some(lp.common.lv.dim())
     .filter(|_| game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::End).is_ok());
     let after: Vec<(Vec3, Vec3)> = dragon_fireballs(game, lp)
-        .iter()
-        .map(|b| (b.core.position, b.core.velocity))
+        .into_iter()
+        .map(|(key, _)| fireball_motion(lp, key))
         .collect();
     eprintln!(
         "H127 after one End tick: fireballs {}, breath clouds {}, dim end {}",
         dragon_fireballs(game, lp).len(),
-        lp.common.lv.entities.breath_clouds.len(),
+        lp.common.lv.bodies.clouds.iter().len(),
         game.dimension_type(lp).has_ender_dragon_fight
     );
     let v = Vec3::new(0.06, 0.0, 0.08);
@@ -173,12 +183,13 @@ fn the_dragons_fireball_direction_is_normalized_twice() {
     let mut game = end_game(&mut resources);
     game.with_turn(|game, lp| {
         game.spawn_dragon_fireball(lp, Vec3::new(0.5, 100.0, 0.5), Vec3::new(1.0, 0.0, -1.0));
-        let b = dragon_fireballs(game, lp)
+        let (key, _) = dragon_fireballs(game, lp)
             .last()
             .copied()
             .expect("one fireball");
+        let (_, velocity) = fireball_motion(lp, key);
         assert_eq!(
-            b.core.velocity,
+            velocity,
             Vec3::new(0.07071067811865477, 0.0, -0.07071067811865477)
         );
     });

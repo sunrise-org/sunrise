@@ -91,13 +91,12 @@ fn a_saddle_or_body_item_needs_a_mob_that_can_use_the_slot() {
                     let id = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([349, 0, 0, n]))
-                        .unwrap()
-                        .core
-                        .id;
+                        .filter_map(|(key, _)| lp.common.lv.store.base(key).map(|base| base.id.get()))
+                        .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([349, 0, 0, n]))
+                        .unwrap();
                     let name = if slot == "body" {
                         "armor.body"
                     } else {

@@ -11,6 +11,9 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::occupant::ServerOccupant;
 
 fn game(
     resources: &mut Option<std::sync::Arc<Resources>>,
@@ -71,12 +74,19 @@ fn mob(
     kind: &str,
     edit: impl FnOnce(&mut Mob),
 ) -> u32 {
-    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.bodies.mobs = Default::default();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let mut m = Mob::new(42, kind, Vec3::new(0.5, 64.0, 2.5), 0.0);
+    let mut m = Mob::new(kind, 0.0);
     m.no_ai = true;
     edit(&mut m);
-    lp.common.lv.entities.mobs.push(m);
+    let base = EntityBase::new(
+        mod_api::EntityId::new(42).unwrap(),
+        m.kind.type_key,
+        [0, 0, 0, 42],
+        Vec3::new(0.5, 64.0, 2.5),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), m);
     42
 }
 
@@ -102,13 +112,11 @@ fn click(
             }),
         )
         .unwrap();
-    let there = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .any(|m| m.core.id == id && !m.removed);
+    let there = mod_api::EntityId::new(id)
+        .and_then(|id| lp.common.lv.store.by_id(id))
+        .and_then(ServerOccupant::entity_key)
+        .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+        .is_some_and(|m| !m.removed);
     let held = lp
         .common
         .pl
@@ -170,7 +178,14 @@ fn no_pickup_without_an_empty_bucket_or_of_a_baby_or_primed_cube() {
     }
     fn primed(m: &mut Mob) {
         m.extra.set_body(Some("minecraft:tnt".into()));
-        assert!(sunrise_sim::mobs::sulfur_cube::prime(m, false));
+        let base = EntityBase::new(
+            mod_api::EntityId::new(42).unwrap(),
+            m.kind.type_key,
+            [0, 0, 0, 42],
+            Vec3::new(0.5, 64.0, 2.5),
+            DEFAULT_MAX_AIR,
+        );
+        assert!(sunrise_sim::mobs::sulfur_cube::prime(m, &base, false));
     }
     let cases: [(&str, fn(&mut Mob), &str); 3] = [
         ("water bucket", plain, "minecraft:water_bucket"),

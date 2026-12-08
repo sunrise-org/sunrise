@@ -13,6 +13,10 @@ use sunrise_gameplay::game::native_guest_turn_tests::with_resident_guests;
 use sunrise_protocol::{buf::Reader, packets::play::Clientbound as C};
 use sunrise_sim::lan::{Out, PlayerSender};
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 const STREAM_SEED: i64 = 0x5EED_50DE;
 const AT: [f64; 3] = [3.0, 64.0, 5.0];
@@ -67,11 +71,14 @@ fn fixture(
         .update(1, |g| g.sender = PlayerSender::new(tx13, Arc::default()));
     hub.set_sound_seeds(LegacyRandom::new(STREAM_SEED));
     let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(Mob::new(40, kind, Vec3::new(3.0, 64.0, 4.0), 0.0));
+    let base = EntityBase::new(
+        mod_api::EntityId::new(40).unwrap(),
+        kind.type_key,
+        [0, 0, 0, 40],
+        Vec3::new(3.0, 64.0, 4.0),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), Mob::new(kind, 0.0));
     Fixture {
         rx12,
         rx13,
@@ -178,10 +185,8 @@ fn seed_draws_and_seeded_sounds_take_the_level_sound_seed_stream_in_call_order()
                     let stale_level =
                         LevelRef::new(WorldEpoch::new(level.epoch().get() + 1), level.dimension());
                     let gone = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(
-                            WorldEpoch::new(player13.entity().epoch().get() + 1),
-                            player13.entity().id(),
-                        ),
+                        WorldEpoch::new(player13.epoch().get() + 1),
+                        player13.record(),
                         player13.uuid(),
                     );
                     assert_eq!(stale_level.next_sound_seed(host), None);

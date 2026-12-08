@@ -1,12 +1,52 @@
 use crate::game::native_hooks::build_creative_mode_tab_contents::tests::definition;
 use std::sync::Arc;
+use sunrise_core::identifier::Identifier;
 use sunrise_sim::lan::{
     Lan, NetConfig,
     chunks::ChunkEncoder,
     data::SyncData,
     hub::{Hub, HubConfig},
 };
-use sunrise_world::loot::PackOverlay;
+use sunrise_world::{
+    loot::{
+        PackOverlay,
+        bind::{GenerationSources, LootRegistry},
+        kinds::RegistryKind,
+    },
+    rows::{RegistryRows, RowRegistry},
+};
+
+struct NoSources;
+
+impl RegistryRows for NoSources {
+    fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+        None
+    }
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+impl GenerationSources for NoSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
 
 pub(crate) fn install_dedicated_holders(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -23,6 +63,8 @@ pub(crate) fn install_dedicated_holders(
             &PackOverlay::new(&files),
             game.res.item_defaults(),
             &sunrise_sim::crafting::ResolvedSources::default(),
+            game.res.items().loot_generation_arc(),
+            &NoSources,
         )
         .unwrap(),
     );

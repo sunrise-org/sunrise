@@ -1,11 +1,14 @@
 //! The effective damage-resistant component at its actual item-damage callers.
 use std::sync::Arc;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
+use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_level::world::World;
+use sunrise_sim::entities::ItemEntity;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
     sunrise_gameplay::game::native_entity_refs::tests::with_game_at,
@@ -36,10 +39,7 @@ fn stack(input: &str) -> ItemStack {
     stack
 }
 
-fn prepare(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-) {
+fn prepare(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn) {
     game.options.dedicated = Some(Vec::new());
     game.replace_world_for_test(lp, World::new(game.res.facts().air, 1));
     lp.common
@@ -57,22 +57,78 @@ fn prepare(
 
 fn drop_stack(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &mut ServerTurn,
     input: &str,
     position: [f64; 3],
 ) -> u32 {
     game.spawn_item(lp, stack(input), position, [0.0; 3], 100);
-    let item = lp.common.lv.entities.dropped.last_mut().unwrap();
-    item.no_gravity = true;
-    let id = item.core.id;
+    let id = game.server.next_entity;
+    let key = key_of(lp, id).unwrap();
+    lp.common.lv.bodies.items.get_mut(key).unwrap().no_gravity = true;
     game.server.ticked_entities_through = game.server.next_entity;
     id
 }
 
-fn lava(
+fn key_of(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn live_item(lp: &ServerTurn, id: u32) -> Option<&ItemEntity> {
+    let key = key_of(lp, id)?;
+    lp.common
+        .lv
+        .store
+        .base(key)
+        .filter(|base| !base.is_removed())?;
+    lp.common.lv.bodies.items.get(key)
+}
+
+fn item(lp: &ServerTurn, id: u32) -> &ItemEntity {
+    live_item(lp, id).unwrap()
+}
+
+fn discard_items(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn) {
+    let ids: Vec<u32> = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .filter_map(|(key, _)| lp.common.lv.store.base(key))
+        .filter(|base| !base.is_removed())
+        .map(|base| base.id.get())
+        .collect();
+    for id in ids {
+        let entity = game.entity(lp, id).unwrap();
+        assert!(game.entity_discard(lp, entity));
+    }
+}
+
+fn place(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &mut ServerTurn,
+    id: u32,
+    position: [f64; 3],
 ) {
+    game.entity(lp, id)
+        .unwrap()
+        .set_pos(&mut ServerAt { g: game, lp }, position)
+        .unwrap();
+    stop(game, lp, id);
+}
+
+fn stop(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn, id: u32) {
+    game.entity(lp, id)
+        .unwrap()
+        .set_delta_movement(&mut ServerAt { g: game, lp }, [0.0; 3])
+        .unwrap();
+}
+
+fn lava(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn) {
     let lava = game
         .pack
         .assets
@@ -149,20 +205,12 @@ fn removed_netherite_resistance_dies_on_the_second_lava_hurt() {
                 "netherite_sword[!damage_resistant]",
                 [4.5, 64.0, 4.5],
             );
-            assert_eq!(lp.common.lv.entities.dropped[0].health, 5);
-            game.tick_items(lp);
-            assert_eq!(lp.common.lv.entities.dropped[0].core.id, id);
-            assert_eq!(lp.common.lv.entities.dropped[0].health, 1);
-            assert_eq!(lp.common.lv.entities.dropped[0].age, 1);
-            game.tick_items(lp);
-            assert!(
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .all(|item| item.core.id != id)
-            );
+            assert_eq!(item(lp, id).health, 5);
+            game.tick_entities_walk(lp, true).unwrap();
+            assert_eq!(item(lp, id).health, 1);
+            assert_eq!(item(lp, id).age, 1);
+            game.tick_entities_walk(lp, true).unwrap();
+            assert!(live_item(lp, id).is_none());
         });
     });
 }
@@ -181,11 +229,10 @@ fn environmental_tag_stone_keeps_five_health_for_forty_lava_ticks() {
                 [4.5, 64.0, 4.5],
             );
             for _ in 0..40 {
-                game.tick_items(lp);
-                assert_eq!(lp.common.lv.entities.dropped[0].core.id, id);
-                assert_eq!(lp.common.lv.entities.dropped[0].health, 5);
+                game.tick_entities_walk(lp, true).unwrap();
+                assert_eq!(item(lp, id).health, 5);
             }
-            assert_eq!(lp.common.lv.entities.dropped[0].age, 40);
+            assert_eq!(item(lp, id).age, 40);
         });
     });
 }
@@ -204,31 +251,26 @@ fn tnt_destroys_an_unprotected_star_and_spares_an_explosion_resistant_diamond() 
                 [4.5, 64.0, 4.5],
             );
             game.spawn_primed_tnt(lp, BlockPos::new(4, 64, 4), false, None, None);
-            lp.common.lv.entities.tnts[0].fuse = 1;
-            lp.common.lv.entities.tnts[0].no_gravity = true;
-            lp.common.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
-            game.tick_one_tnt(lp, 0, &[]).unwrap();
-            assert!(
-                lp.common.lv.entities.tnts.is_empty(),
-                "the primed TNT actually detonated"
-            );
-            assert!(
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .all(|item| item.core.id != star)
-            );
-            let survivor = lp
+            let (tnt, tnt_id) = lp
                 .common
                 .lv
-                .entities
-                .dropped
+                .bodies
+                .tnts
                 .iter()
-                .find(|item| item.core.id == diamond)
+                .next()
+                .map(|(key, _)| (key, lp.common.lv.store.base(key).unwrap().id.get()))
                 .unwrap();
-            assert_eq!(survivor.health, 5);
+            let body = lp.common.lv.bodies.tnts.get_mut(tnt).unwrap();
+            body.fuse = 1;
+            body.no_gravity = true;
+            stop(game, lp, tnt_id);
+            game.tick_tnt_body(lp, tnt).unwrap();
+            assert!(
+                lp.common.lv.bodies.tnts.iter().len() == 0,
+                "the primed TNT actually detonated"
+            );
+            assert!(live_item(lp, star).is_none());
+            assert_eq!(item(lp, diamond).health, 5);
         });
     });
 }
@@ -281,27 +323,22 @@ fn a_mod_items_default_cactus_resistance_keeps_five_health_for_ten_ticks() {
                 .default_state("minecraft:cactus")
                 .unwrap();
             lp.common.lv.world.set(4, 64, 4, cactus).unwrap();
-            drop_stack(game, lp, "minecraft:stone", [5.08, 64.0, 4.5]);
-            game.tick_items(lp);
-            assert_eq!(
-                lp.common.lv.entities.dropped[0].health, 4,
-                "the tick really touches cactus"
-            );
-            lp.common.lv.entities.dropped.clear();
+            let stone = drop_stack(game, lp, "minecraft:stone", [5.08, 64.0, 4.5]);
+            game.tick_entities_walk(lp, true).unwrap();
+            assert_eq!(item(lp, stone).health, 4, "the tick really touches cactus");
+            discard_items(game, lp);
             let id = drop_stack(game, lp, "fixture:cactus_item", [5.08, 64.0, 4.5]);
             assert!(
-                lp.common.lv.entities.dropped[0].stack.data().is_none(),
+                item(lp, id).stack.data().is_none(),
                 "resistance comes from defaults"
             );
             for _ in 0..10 {
                 // Keep the item touching the cactus block while outside its inset collision box.
-                lp.common.lv.entities.dropped[0].core.position = Vec3::new(5.08, 64.0, 4.5);
-                lp.common.lv.entities.dropped[0].core.velocity = Vec3::ZERO;
-                game.tick_items(lp);
-                assert_eq!(lp.common.lv.entities.dropped[0].core.id, id);
-                assert_eq!(lp.common.lv.entities.dropped[0].health, 5);
+                place(game, lp, id, [5.08, 64.0, 4.5]);
+                game.tick_entities_walk(lp, true).unwrap();
+                assert_eq!(item(lp, id).health, 5);
             }
-            assert_eq!(lp.common.lv.entities.dropped[0].age, 10);
+            assert_eq!(item(lp, id).age, 10);
         });
     });
 }
@@ -329,16 +366,13 @@ fn damage_command_uses_effective_item_resistance() {
                     5,
                 ),
             ] {
-                lp.common.lv.entities.dropped.clear();
-                drop_stack(game, lp, input, [4.5, 64.0, 4.5]);
+                discard_items(game, lp);
+                let id = drop_stack(game, lp, input, [4.5, 64.0, 4.5]);
                 let command =
                     format!("damage @e[type=minecraft:item,limit=1] 4 minecraft:{damage}");
                 let success = game.as_console(lp, |game, lp| game.run_command(lp, &command));
                 assert_eq!(success, expected_health == 1, "{input}: {command}");
-                assert_eq!(
-                    lp.common.lv.entities.dropped[0].health, expected_health,
-                    "{input}: {command}"
-                );
+                assert_eq!(item(lp, id).health, expected_health, "{input}: {command}");
             }
         })
     });
@@ -376,21 +410,20 @@ fn dropped_item_hurt_uses_default_and_stack_fire_resistance() {
                 ),
                 ("stone", "hot_floor", 1),
             ] {
-                lp.common.lv.entities.dropped.clear();
-                drop_stack(game, lp, input, [4.5, 64.0, 4.5]);
+                discard_items(game, lp);
+                let id = drop_stack(game, lp, input, [4.5, 64.0, 4.5]);
                 let command =
                     format!("damage @e[type=minecraft:item,limit=1] 4 minecraft:{damage}");
                 let success = game.as_console(lp, |game, lp| game.run_command(lp, &command));
                 assert_eq!(success, expected_health == 1, "{input}: {command}");
-                assert_eq!(
-                    lp.common.lv.entities.dropped[0].health, expected_health,
-                    "{input}: {command}"
-                );
+                assert_eq!(item(lp, id).health, expected_health, "{input}: {command}");
             }
         })
     });
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
+
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_components::NativeComponentsGameExt1 as _;

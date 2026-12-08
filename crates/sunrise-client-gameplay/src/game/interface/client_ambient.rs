@@ -14,6 +14,7 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_sim::mobs::MobEvent;
 use sunrise_sim::motion::{LAVA, WATER};
 use sunrise_sim::pose::Pose;
+use sunrise_sim::store::key::EntityKey;
 
 impl ClientGame<'_> {
     pub(in crate::game::client_side) fn tick_client_ambient(
@@ -30,11 +31,18 @@ impl ClientGame<'_> {
         let following = self.client.remote.is_some();
         let mut events = Vec::new();
         let random = self.client.particles.0.level_random();
-        for m in lp.common.lv.entities.mobs.iter_mut().filter(|m| !m.removed) {
-            ambient::client_ai_step(m, &mut events);
-            ambient::client_particles(m, random, &mut events);
+        let store = &self.client.replica_store;
+        for (key, m) in lp.common.lv.bodies.mobs.iter_mut() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            if base.is_removed() {
+                continue;
+            }
+            ambient::client_ai_step(m, base, &mut events);
+            ambient::client_particles(m, base, random, &mut events);
             if following && m.species() == sunrise_sim::mobs::Species::Wither {
-                sunrise_sim::mobs::wither::head_particles(m, random, &mut events);
+                sunrise_sim::mobs::wither::head_particles(m, base, random, &mut events);
             }
         }
         for event in events {
@@ -88,7 +96,7 @@ impl ClientGame<'_> {
     fn sprint_dust(&mut self, lp: &mut crate::game::ClientTurn) {
         // Each runner's feet, movement, supporting block, box width and index
         // in `mobs` (none for the window's own player).
-        let mut runners: Vec<(Vec3, Vec3, Option<[i32; 3]>, f64, Option<usize>)> = Vec::new();
+        let mut runners: Vec<(Vec3, Vec3, Option<[i32; 3]>, f64, Option<EntityKey>)> = Vec::new();
         // Entity.canSpawnSprintParticle.
         if let Some(p) = lp.common.pl.player.as_ref()
             && p.sprinting
@@ -106,34 +114,38 @@ impl ClientGame<'_> {
         // IronGolem.canSpawnSprintParticle replaces the sprinting test: one
         // tick in five while it moves at all, in water or not, drawn from the
         // golem's own random as its client copy's Entity.baseTick does.
-        for (i, m) in lp.common.lv.entities.mobs.iter_mut().enumerate() {
+        let store = &self.client.replica_store;
+        let poses = &self.client.replicas;
+        for (key, m) in lp.common.lv.bodies.mobs.iter_mut() {
             if &*m.kind.id != "minecraft:iron_golem" {
                 continue;
             }
-            let movement = m.core.position.subtract(m.previous);
+            let (Some(base), Some(pose)) = (store.base(key), poses.live_pose(key)) else {
+                continue;
+            };
+            let position = base.position();
+            let movement = position.subtract(pose.old_pos);
             let moving =
                 movement.x * movement.x + movement.z * movement.z > f64::from(2.5000003E-7_f32);
             if moving && m.random.next_int_bound(5).unwrap_or(1) == 0 {
-                runners.push((
-                    m.core.position,
-                    movement,
-                    None,
-                    f64::from(m.width()),
-                    Some(i),
-                ));
+                runners.push((position, movement, None, f64::from(m.width()), Some(key)));
             }
         }
-        for (i, m) in lp.common.lv.entities.mobs.iter().enumerate() {
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let (Some(base), Some(pose)) = (store.base(key), poses.live_pose(key)) else {
+                continue;
+            };
+            let position = base.position();
             // Another player's fluids aren't known here: none where they stand.
             let feet = [
-                m.core.position.x.floor() as i32,
-                m.core.position.y.floor() as i32,
-                m.core.position.z.floor() as i32,
+                position.x.floor() as i32,
+                position.y.floor() as i32,
+                position.z.floor() as i32,
             ];
             if &*m.kind.id == "minecraft:iron_golem" {
                 continue;
             }
-            let movement = m.core.position.subtract(m.previous);
+            let movement = position.subtract(pose.old_pos);
             if m.extra.sprinting
                 && !m.extra.crouching
                 && m.alive()
@@ -146,7 +158,7 @@ impl ClientGame<'_> {
                     .fluid_level
                     == 0
             {
-                runners.push((m.core.position, movement, None, f64::from(0.6f32), Some(i)));
+                runners.push((position, movement, None, f64::from(0.6f32), Some(key)));
             }
         }
         for (position, movement, support, width, mob) in runners {
@@ -155,7 +167,7 @@ impl ClientGame<'_> {
                 // the particles' random alone. The window's player has none of
                 // its own here; the particles' random stands in for it.
                 let r = match mob {
-                    Some(i) => &mut lp.common.lv.entities.mobs.get_mut(i)?.random,
+                    Some(key) => &mut lp.common.lv.bodies.mobs.get_mut(key)?.random,
                     None => game.client.particles.0.random(),
                 };
                 Some((r.next_double(), r.next_double()))
@@ -184,6 +196,13 @@ impl ClientGame<'_> {
         let Some([min, max]) = self.entity_bounding_box(lp, entity) else {
             return false;
         };
+        let mob = match target {
+            Target::Mob(id) => match self.client.replicas.key_by_wire_i32(id as i32) {
+                Some(key) => Some(key),
+                None => return false,
+            },
+            _ => None,
+        };
         let support = match target {
             Target::Player => lp
                 .common
@@ -192,19 +211,10 @@ impl ClientGame<'_> {
                 .as_ref()
                 .and_then(|p| p.ground.supporting_block)
                 .map(|p| [p.x, p.y, p.z]),
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
+            Target::Mob(_) => mob
+                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                 .and_then(|m| m.ground.supporting_block)
                 .map(|p| [p.x, p.y, p.z]),
-            _ => None,
-        };
-        let mob = match target {
-            Target::Mob(id) => Some(id),
             _ => None,
         };
         self.sprint_particle(
@@ -215,13 +225,7 @@ impl ClientGame<'_> {
             max[0] - min[0],
             |game, lp| {
                 let random = match mob {
-                    Some(id) => {
-                        &mut game
-                            .common
-                            .mob_index
-                            .get_mut(&mut lp.common.lv.entities.mobs, id)?
-                            .random
-                    }
+                    Some(key) => &mut lp.common.lv.bodies.mobs.get_mut(key)?.random,
                     None => game.client.particles.0.random(),
                 };
                 Some((random.next_double(), random.next_double()))
@@ -326,13 +330,17 @@ impl ClientGame<'_> {
                 invisible,
             );
         }
-        for m in lp.common.lv.entities.mobs.iter() {
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
             // A mob with no effects swirls nothing: skipped before its size
             // is worked out, which every mob in a crowded world would pay
             // for (#14053).
             if !m.alive() || (m.extra.effect_particles.is_empty() && m.extra.effects.is_empty()) {
                 continue;
             }
+            let Some(base) = self.client.replica_store.base(key) else {
+                continue;
+            };
+            let feet = base.position();
             let size = (f64::from(m.width()), f64::from(m.height()));
             let invisible = m.is_invisible();
             if m.extra.effect_particles.is_empty() {
@@ -347,7 +355,7 @@ impl ClientGame<'_> {
                 swirl(
                     &mut self.client.particles.0,
                     &level,
-                    m.core.position,
+                    feet,
                     size,
                     &list,
                     false,
@@ -359,7 +367,7 @@ impl ClientGame<'_> {
                 swirl(
                     &mut self.client.particles.0,
                     &level,
-                    m.core.position,
+                    feet,
                     size,
                     list,
                     ambient,
@@ -404,7 +412,7 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 
 #[cfg(test)]
 mod sprint_handle_tests {
-    use mod_api::{ClientHost, EntityRef, WorldEpoch};
+    use mod_api::{ClientHost, EntityId, EntityRef, Incarnation, WorldEpoch};
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_level::chunk::Chunk;
@@ -451,7 +459,7 @@ mod sprint_handle_tests {
             let requests = game.client.particles.0.requested.as_ref().unwrap();
             assert_eq!(requests.len(), 1);
             assert_eq!(requests[0].1[1], 64.1);
-            let stale = EntityRef::new(WorldEpoch::new(0), 7);
+            let stale = EntityRef::new(WorldEpoch::new(0), EntityId::new(7).unwrap(), Incarnation::ENTITY);
             assert!(!stale.sprint_particles(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }));
             game.client.remote.as_mut().unwrap().logged_in = false;
             assert!(!entity.sprint_particles(&mut crate::game::client_side::ClientAt { g: &mut *game, lp: &mut *lp }));

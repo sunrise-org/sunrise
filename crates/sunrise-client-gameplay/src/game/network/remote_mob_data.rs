@@ -3,6 +3,7 @@
 //! `onSyncedDataUpdated`): what a client draws from it rather than from its
 //! own simulation, which a client of a server doesn't run.
 use crate::game::ClientGame;
+use mod_api::__private::entity_types as vt;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_protocol::entity_data::{ParticleData, Particles, Value};
 use sunrise_protocol::registry::Builtin;
@@ -12,6 +13,11 @@ use sunrise_sim::mobs::{
     Mob, Species, Who, armadillo, bat, bee, camel, creaking, equine, finalize, illusioner, panda,
     phantom, raider, sniffer, species::can_be_a_baby, sync, tame, zombie_villager,
 };
+use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::classes_generated::{
+    AgeableMobC, HappyGhastC, LivingEntityC, MobC, PiglinC, ZoglinC, ZombieC,
+};
+use sunrise_sim::store::occupant::ClientOccupant;
 use sunrise_world::registry::BlockStateId;
 
 /// The values `apply` takes from one SetEntityData packet, by vanilla's entry
@@ -19,14 +25,16 @@ use sunrise_world::registry::BlockStateId;
 /// `builtin` names the ids of built-in registries.
 pub(in crate::game) fn apply(
     m: &mut Mob,
+    base: &EntityBase,
     values: &[(u8, i32, Value)],
     builtin: &Builtin,
     local_entity: i32,
 ) -> Option<[f64; 3]> {
     let species = m.species();
     let mut stare_sound = None;
-    let baby = sunrise_gameplay_common::game::lan_mob_metadata::baby_index(species);
-    if &*m.kind.id == "minecraft:player" {
+    let baby = baby_index(species);
+    let is_player = m.kind.type_key == vt::PLAYER;
+    if is_player {
         player_poses(m, values);
     }
     for (index, _, value) in values {
@@ -35,13 +43,11 @@ pub(in crate::game) fn apply(
             (1, Value::Int(air)) => m.air = *air,
             (7, Value::Int(frozen)) => m.ticks_frozen = *frozen,
             // Player.DATA_PLAYER_ABSORPTION_ID.
-            (17, Value::Float(absorption)) if &*m.kind.id == "minecraft:player" => {
+            (17, Value::Float(absorption)) if is_player => {
                 m.absorption = *absorption;
             }
             // Entity.DATA_POSE: a player's or mannequin's box follows it.
-            (6, Value::Id(pose))
-                if matches!(&*m.kind.id, "minecraft:player" | "minecraft:mannequin") =>
-            {
+            (6, Value::Id(pose)) if is_player || m.kind.type_key == vt::MANNEQUIN => {
                 m.extra.avatar_pose = sunrise_sim::pose::Pose::from_id(*pose);
             }
             (0, Value::Byte(flags)) => {
@@ -142,10 +148,10 @@ pub(in crate::game) fn apply(
             // AgeableMob's two entries).
             (Species::Panda, 18, Value::Int(n)) => panda::set_unhappy(m, *n),
             (Species::Panda, 19, Value::Int(n)) => panda::set_sneeze(m, *n),
-            (Species::Panda, 20, Value::Int(n)) => panda::set_eat(m, *n),
+            (Species::Panda, 20, Value::Int(n)) => panda::set_eat(m, base, *n),
             (Species::Panda, 21, Value::Byte(gene)) => m.extra.variant = (*gene).clamp(0, 6) as u8,
             (Species::Panda, 22, Value::Byte(gene)) => m.extra.variant2 = (*gene).clamp(0, 6) as u8,
-            (Species::Panda, 23, Value::Byte(flags)) => panda::set_flags(m, *flags as u8),
+            (Species::Panda, 23, Value::Byte(flags)) => panda::set_flags(m, base, *flags as u8),
             // PolarBear.DATA_STANDING_ID: the client animates the rearing.
             (Species::PolarBear, 18, Value::Bool(standing)) => m.extra.flag = *standing,
             // Bat.DATA_ID_FLAGS: resting in bit 0.
@@ -217,7 +223,7 @@ pub(in crate::game) fn apply(
             (Species::Enderman, 17, Value::Bool(creepy)) => {
                 m.extra.flag = *creepy;
                 if m.extra.flag2 {
-                    stare_sound = sunrise_sim::mobs::enderman::stare_sound(m);
+                    stare_sound = sunrise_sim::mobs::enderman::stare_sound(m, base);
                 }
             }
             (Species::Enderman, 18, Value::Bool(stared)) => m.extra.flag2 = *stared,
@@ -400,6 +406,17 @@ pub(in crate::game) fn apply(
     stare_sound
 }
 
+/// The entry index of the synced baby flag for `species`, from the generated class accessors.
+fn baby_index(species: Species) -> Option<u8> {
+    match species {
+        Species::Piglin => Some(PiglinC::DATA_BABY_ID.index()),
+        s if finalize::ageable(s) => Some(AgeableMobC::DATA_BABY_ID.index()),
+        s if sunrise_sim::mobs::doors::is_zombie(s) => Some(ZombieC::DATA_BABY_ID.index()),
+        Species::Zoglin => Some(ZoglinC::DATA_BABY_ID.index()),
+        _ => None,
+    }
+}
+
 /// A tropical fish's packed variant: the pattern's id (the size, then the
 /// index << 8), the base colour << 16 and the pattern colour << 24. Here the
 /// pattern is 0 to 5 for the small ones and 6 to 11 for the large ones.
@@ -551,36 +568,59 @@ impl ClientGame<'_> {
             .flatten()
             .and_then(|head| self.sleeping_position(lp, head));
         let professions = r.professions.clone();
-        if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
+        let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.view().base(key).copied() else {
+            return;
+        };
+        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
+        let stare_sound = crate::game::client_side::villager_client_client::receive(
+            m,
+            &base,
+            values,
+            &r.builtin,
+            r.entity_id,
+            &professions,
+        );
+        apply_registry_data(m, values, self.level_data.game_time);
+        if let Some(pos) = sleeping_pos {
+            m.extra.sleeping_pos = pos;
+            if pos.is_some()
+                && let Some(at) = sleep_at
+            {
+                // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): setPosToBed.
+                let mut edit = self.client.replica_store.edit();
+                edit.set_position(ClientOccupant(key), at);
+                edit.commit();
+            }
+        }
+        if let Some(code) = bed
+            && m.species() == Species::Villager
         {
-            let stare_sound = crate::game::client_side::villager_client_client::receive(
-                m,
-                values,
-                &r.builtin,
-                r.entity_id,
-                &professions,
-            );
-            apply_registry_data(m, values, self.level_data.game_time);
-            if let Some(pos) = sleeping_pos {
-                m.extra.sleeping_pos = pos;
-                if pos.is_some()
-                    && let Some(at) = sleep_at
-                {
-                    // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): setPosToBed.
-                    m.core.position = at;
+            m.extra.ints[1] = code;
+        }
+        let (health, no_ai, ghast) = (m.health, m.no_ai, m.species() == Species::HappyGhast);
+        if let Some(fact) = self.client.endpoint_facts.get_mut(key) {
+            for (index, _, value) in values {
+                match value {
+                    Value::Float(_) if *index == LivingEntityC::DATA_HEALTH_ID.index() => {
+                        fact.dead_or_dying = health <= 0.0;
+                    }
+                    Value::Byte(_) if *index == MobC::DATA_MOB_FLAGS_ID.index() => {
+                        fact.no_ai = no_ai;
+                    }
+                    Value::Bool(still) if ghast && *index == HappyGhastC::STAYS_STILL.index() => {
+                        fact.on_still_timeout = *still;
+                    }
+                    _ => {}
                 }
             }
-            if let Some(code) = bed
-                && m.species() == Species::Villager
-            {
-                m.extra.ints[1] = code;
-            }
-            if let Some(at) = stare_sound {
-                self.play_audio_unshared(lp, "minecraft:entity.enderman.stare", Some(at), 2.5, 1.0);
-            }
+        }
+        if let Some(at) = stare_sound {
+            self.play_audio_unshared(lp, "minecraft:entity.enderman.stare", Some(at), 2.5, 1.0);
         }
     }
 }
@@ -675,7 +715,7 @@ fn fixture_mob_impl(kind: &str) -> Mob {
         tempt: Arc::default(),
         passenger_attachments: Vec::new(),
     });
-    Mob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0)
+    Mob::new(kind, 0.0)
 }
 
 #[cfg(all(
@@ -694,17 +734,61 @@ pub mod tests {
 pub mod tests {
     use super::*;
     use sunrise_protocol::entity_data::serializer as s;
+    use sunrise_sim::lan::entity::EntityState;
+    use sunrise_sim::lan::track::{DataEntry, PairingSnapshot};
+    use sunrise_sim::store::classes_generated::{EntityC, RaiderC, WitchC};
 
     pub fn fixture_mob(kind: &str) -> Mob {
         super::fixture_mob_impl(kind)
     }
 
+    pub fn fixture_base(m: &Mob) -> EntityBase {
+        fixture_base_at(m, sunrise_core::geometry::Vec3::ZERO)
+    }
+
+    fn fixture_base_at(m: &Mob, position: sunrise_core::geometry::Vec3) -> EntityBase {
+        EntityBase::new(
+            mod_api::EntityId::new(1).unwrap(),
+            m.kind.type_key,
+            [0; 4],
+            position,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        )
+    }
+
+    /// Sets `state`'s dirty entries (those that differ from `last`) and its pairing snapshot (those off their defaults); entries are (index, serializer, value, default).
+    fn set_meta(
+        state: &mut EntityState,
+        last: &mut Vec<Value>,
+        entries: &[(u8, i32, Value, Value)],
+    ) {
+        let mut pairing = Vec::new();
+        state.dirty_meta.clear();
+        for (at, (index, serializer, value, default)) in entries.iter().enumerate() {
+            let entry = DataEntry {
+                index: *index,
+                serializer: *serializer,
+                value: value.clone(),
+            };
+            if last.get(at).unwrap_or(default) != value {
+                state.dirty_meta.push(entry.clone());
+            }
+            if value != default {
+                pairing.push(entry);
+            }
+        }
+        *last = entries.iter().map(|entry| entry.2.clone()).collect();
+        state.pairing_meta = Some(PairingSnapshot::new(pairing));
+    }
+
     #[test]
     fn enderman_stare_metadata_requests_one_local_sound_with_cooldown() {
         let mut mob = fixture_mob("minecraft:enderman");
+        let base = fixture_base(&mob);
         let builtin = Builtin::default();
-        let apply =
-            |mob: &mut Mob, values: &[(u8, i32, Value)]| super::apply(mob, values, &builtin, 99);
+        let apply = |mob: &mut Mob, values: &[(u8, i32, Value)]| {
+            super::apply(mob, &base, values, &builtin, 99)
+        };
         assert_eq!(
             apply(&mut mob, &[(18, s::BOOLEAN, Value::Bool(true))]),
             None
@@ -764,9 +848,11 @@ pub mod tests {
                 _ => 300,
             };
             assert_eq!(mob.air, max, "initial air: {kind}");
+            let base = fixture_base(&mob);
             for (air, frozen) in [(100, -3), (-20, 140), (max, 0)] {
                 let _ = super::apply(
                     &mut mob,
+                    &base,
                     &[
                         (1, s::INT, Value::Int(air)),
                         (7, s::INT, Value::Int(frozen)),
@@ -781,10 +867,11 @@ pub mod tests {
 
     fn air_trace(kind: &str, sequence: &[(i32, i32)]) -> Vec<String> {
         use sunrise_protocol::{buf::Reader, packets::play::Clientbound};
-        use sunrise_sim::lan::entity::{Entities, EntityState, Riding, Tracker, Viewer};
+        use sunrise_sim::lan::entity::{Entities, Riding, Tracker, Viewer};
         let name = format!("minecraft:{kind}");
         let mut server = fixture_mob(&name);
         let mut client = fixture_mob(&name);
+        let client_base = fixture_base(&client);
         super::client_defaults(&mut client);
         let mut level = Entities::default();
         let mut tracker = Tracker::default();
@@ -792,25 +879,36 @@ pub mod tests {
         let mut state = EntityState {
             id: 1,
             uuid: 1,
-            kind: name,
+            kind: server.kind.type_key,
             needs_sync: true,
             ..Default::default()
         };
+        let mut last = Vec::new();
         let mut trace = Vec::new();
         for &(air, frozen) in sequence {
             server.air = air;
             server.ticks_frozen = frozen;
-            state.meta.clear();
-            state.copy_defaults.clear();
-            state.defaults.clear();
-            sunrise_gameplay_common::game::lan_mob_metadata::mob_freeze_meta(
-                &server,
-                &mut state.meta,
-                &mut state.copy_defaults,
+            set_meta(
+                &mut state,
+                &mut last,
+                &[
+                    (
+                        EntityC::DATA_TICKS_FROZEN.index(),
+                        s::INT,
+                        Value::Int(server.ticks_frozen),
+                        Value::Int(0),
+                    ),
+                    (
+                        EntityC::DATA_AIR_SUPPLY_ID.index(),
+                        s::INT,
+                        Value::Int(server.air),
+                        Value::Int(server.max_air_supply()),
+                    ),
+                ],
             );
             let mut packets = Vec::new();
             level.tick(
-                &[&state],
+                std::slice::from_ref(&state),
                 &Riding::default(),
                 &mut [Viewer {
                     entity_id: 99,
@@ -829,7 +927,7 @@ pub mod tests {
                     out: &mut packets,
                 }],
                 None,
-                |_| Some(100),
+                |_, _| Some(100),
             );
             let mut sent = Vec::new();
             for body in packets {
@@ -846,7 +944,13 @@ pub mod tests {
                             sent.push((*index, *value));
                         }
                     }
-                    let _ = super::apply(&mut client, &data.values, &Builtin::default(), 99);
+                    let _ = super::apply(
+                        &mut client,
+                        &client_base,
+                        &data.values,
+                        &Builtin::default(),
+                        99,
+                    );
                 }
             }
             sent.sort_unstable_by_key(|v| v.0);
@@ -928,9 +1032,11 @@ pub mod tests {
             "ravager",
         ] {
             let mut m = fixture_mob(&format!("minecraft:{kind}"));
+            let base = fixture_base(&m);
             for on in [true, false, true, false] {
                 let _ = super::apply(
                     &mut m,
+                    &base,
                     &[(16, s::BOOLEAN, Value::Bool(on))],
                     &Builtin::default(),
                     99,
@@ -944,8 +1050,10 @@ pub mod tests {
         }
         for kind in ["zombie", "cow"] {
             let mut m = fixture_mob(&format!("minecraft:{kind}"));
+            let base = fixture_base(&m);
             let _ = super::apply(
                 &mut m,
+                &base,
                 &[(16, s::BOOLEAN, Value::Bool(true))],
                 &Builtin::default(),
                 99,
@@ -958,7 +1066,7 @@ pub mod tests {
         use sunrise_sim::mobs::raider;
         raider_flag_trace(
             kind,
-            16,
+            RaiderC::IS_CELEBRATING.index(),
             |m, on| raider::state_mut(m).celebrating = on,
             |m| raider::state(m).is_some_and(|state| state.celebrating),
             sequence,
@@ -966,7 +1074,7 @@ pub mod tests {
     }
 
     /// A raider's boolean at `index`, set on the host by `set` for each step of `sequence`,
-    /// sent by `mob_raider_meta` through the tracker and the wire to a client copy: per step,
+    /// sent through the tracker and the wire to a client copy: per step,
     /// what went out at `index` and what the client then reads (`read`).
     fn raider_flag_trace(
         kind: &str,
@@ -976,34 +1084,46 @@ pub mod tests {
         sequence: &[bool],
     ) -> Vec<(Vec<bool>, bool)> {
         use sunrise_protocol::{buf::Reader, packets::play::Clientbound};
-        use sunrise_sim::lan::entity::{Entities, EntityState, Riding, Tracker, Viewer};
+        use sunrise_sim::lan::entity::{Entities, Riding, Tracker, Viewer};
         let name = format!("minecraft:{kind}");
         let mut server = fixture_mob(&name);
         let mut client = fixture_mob(&name);
+        let client_base = fixture_base(&client);
         let mut level = Entities::default();
         let mut tracker = Tracker::default();
         let chunks = [(0, 0)].into_iter().collect();
         let mut state = EntityState {
             id: 1,
             uuid: 1,
-            kind: name,
+            kind: server.kind.type_key,
             needs_sync: true,
             ..Default::default()
         };
+        let mut last = Vec::new();
         let mut trace = Vec::new();
         for &on in sequence {
             set(&mut server, on);
-            state.meta.clear();
-            state.copy_defaults.clear();
-            state.defaults.clear();
-            sunrise_gameplay_common::game::lan_mob_metadata::mob_raider_meta(
-                &server,
-                &mut state.meta,
-                &mut state.copy_defaults,
-            );
+            let mut entries = Vec::new();
+            if raider::is_raider(server.species()) {
+                entries.push((
+                    RaiderC::IS_CELEBRATING.index(),
+                    s::BOOLEAN,
+                    Value::Bool(raider::state(&server).is_some_and(|state| state.celebrating)),
+                    Value::Bool(false),
+                ));
+            }
+            if server.species() == Species::Witch {
+                entries.push((
+                    WitchC::DATA_USING_ITEM.index(),
+                    s::BOOLEAN,
+                    Value::Bool(server.extra.flag),
+                    Value::Bool(false),
+                ));
+            }
+            set_meta(&mut state, &mut last, &entries);
             let mut packets = Vec::new();
             level.tick(
-                &[&state],
+                std::slice::from_ref(&state),
                 &Riding::default(),
                 &mut [Viewer {
                     entity_id: 99,
@@ -1022,7 +1142,7 @@ pub mod tests {
                     out: &mut packets,
                 }],
                 None,
-                |_| Some(100),
+                |_, _| Some(100),
             );
             let mut sent = Vec::new();
             for body in packets {
@@ -1039,7 +1159,13 @@ pub mod tests {
                             sent.push(*on);
                         }
                     }
-                    let _ = super::apply(&mut client, &data.values, &Builtin::default(), 99);
+                    let _ = super::apply(
+                        &mut client,
+                        &client_base,
+                        &data.values,
+                        &Builtin::default(),
+                        99,
+                    );
                 }
             }
             trace.push((sent, read(&client)));
@@ -1064,13 +1190,21 @@ pub mod tests {
             (vec![true], true),
             (vec![false], false),
         ];
-        let trace = raider_flag_trace("witch", 17, drink, |m| m.extra.flag, &sequence);
+        let trace = raider_flag_trace(
+            "witch",
+            WitchC::DATA_USING_ITEM.index(),
+            drink,
+            |m| m.extra.flag,
+            &sequence,
+        );
         assert_eq!(trace, expected);
 
         // A pillager's 17 is its crossbow charge, still.
         let mut pillager = fixture_mob("minecraft:pillager");
+        let base = fixture_base(&pillager);
         let _ = super::apply(
             &mut pillager,
+            &base,
             &[(17, s::BOOLEAN, Value::Bool(true))],
             &Builtin::default(),
             99,
@@ -1159,15 +1293,20 @@ pub mod tests {
         Builtin::load(&root().join("registries.json")).unwrap_or_default()
     }
 
+    fn apply_with(m: &mut Mob, base: &EntityBase, values: &[(u8, i32, Value)]) {
+        let _ = super::apply(m, base, values, &builtin(), 99);
+    }
+
     fn apply(m: &mut Mob, values: &[(u8, i32, Value)]) {
-        let _ = super::apply(m, values, &builtin(), 99);
+        let base = fixture_base(m);
+        apply_with(m, &base, values);
     }
 
     #[cfg(test)]
     fn mob(kind: &str) -> Option<Mob> {
         let types = sunrise_sim::mobs::MobTypes::load(&root()).ok()?;
         let t = std::sync::Arc::new(types.types.get(kind)?.clone());
-        let mut m = Mob::new(1, t, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        let mut m = Mob::new(t, 0.0);
         client_defaults(&mut m);
         Some(m)
     }
@@ -1310,7 +1449,7 @@ pub mod tests {
         fs::remove_dir_all(root).unwrap();
         for kind in ["minecraft:happy_ghast", "minecraft:nautilus"] {
             let t = Arc::new(types.types.remove(kind).unwrap());
-            let mut m = Mob::new(1, t, sunrise_core::geometry::Vec3::ZERO, 0.0);
+            let mut m = Mob::new(t, 0.0);
             client_defaults(&mut m);
             assert!(!m.is_baby(), "{kind}");
             apply(&mut m, &[(16, s::BOOLEAN, Value::Bool(true))]);
@@ -1319,7 +1458,7 @@ pub mod tests {
             assert!(!m.is_baby(), "{kind}");
         }
         let t = Arc::new(types.types.remove("minecraft:parrot").unwrap());
-        let mut parrot = Mob::new(1, t, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        let mut parrot = Mob::new(t, 0.0);
         client_defaults(&mut parrot);
         apply(&mut parrot, &[(16, s::BOOLEAN, Value::Bool(true))]);
         assert!(!parrot.is_baby());
@@ -1370,20 +1509,16 @@ pub mod tests {
         fs::remove_dir_all(root).unwrap();
         let position = Vec3::new(1.0, 2.25, 3.0);
         let velocity = Vec3::new(0.2, 0.3, 0.4);
-        let mut m = Mob::new(
-            1,
-            Arc::new(types.types.remove("minecraft:bat").unwrap()),
-            position,
-            0.0,
-        );
+        let mut m = Mob::new(Arc::new(types.types.remove("minecraft:bat").unwrap()), 0.0);
+        let mut base = fixture_base_at(&m, position);
         assert!(bat::resting(&m));
         client_defaults(&mut m);
         assert!(!bat::resting(&m));
-        m.core.velocity = velocity;
+        base.velocity = velocity;
         m.age = 1;
         bat::setup_animation_states(&mut m);
         m.age = 4;
-        apply(&mut m, &[(16, s::BYTE, Value::Byte(2))]);
+        apply_with(&mut m, &base, &[(16, s::BYTE, Value::Byte(2))]);
         bat::setup_animation_states(&mut m);
         assert_eq!(m.anim.states[0].started, Some(1.0));
 
@@ -1393,23 +1528,29 @@ pub mod tests {
         let animations = HashMap::from([("BatAnimation.BAT_FLYING".into(), curve)]);
         let wing = |partial| {
             let mut poses = anim::Poses::new(models.model(&m.kind.id).unwrap());
-            anim::setup(&m, &anim::state(&m, partial), &mut poses, &animations);
+            anim::setup(
+                &m,
+                &base,
+                &anim::state(&m, partial),
+                &mut poses,
+                &animations,
+            );
             poses.get("right_wing")[4]
         };
         assert!(wing(0.5) > wing(0.0));
 
         m.age = 5;
-        apply(&mut m, &[(16, s::BYTE, Value::Byte(3))]);
+        apply_with(&mut m, &base, &[(16, s::BYTE, Value::Byte(3))]);
         bat::setup_animation_states(&mut m);
         assert!(bat::resting(&m));
         assert_eq!(m.anim.states[0].started, None);
         assert_eq!(m.anim.states[1].started, Some(5.0));
         m.age = 7;
-        apply(&mut m, &[(16, s::BYTE, Value::Byte(0))]);
+        apply_with(&mut m, &base, &[(16, s::BYTE, Value::Byte(0))]);
         bat::setup_animation_states(&mut m);
         assert_eq!(m.anim.states[0].started, Some(7.0));
         assert_eq!(m.anim.states[1].started, None);
-        assert_eq!((m.core.position, m.core.velocity), (position, velocity));
+        assert_eq!((base.position(), base.velocity), (position, velocity));
     }
 
     #[test]
@@ -1438,22 +1579,23 @@ pub mod tests {
         let Some(mut m) = mob("minecraft:wolf") else {
             return;
         };
-        apply(&mut m, &[(20, s::BOOLEAN, Value::Bool(true))]);
-        client_tick(&mut m, 0, &mut Vec::new());
+        let base = fixture_base(&m);
+        apply_with(&mut m, &base, &[(20, s::BOOLEAN, Value::Bool(true))]);
+        client_tick(&mut m, &base, 0, &mut Vec::new());
         assert!((m.anim.v[tame::INTEREST] - 0.4).abs() < 1e-6);
         assert_eq!(m.anim.vo[tame::INTEREST], 0.0);
-        client_tick(&mut m, 0, &mut Vec::new());
+        client_tick(&mut m, &base, 0, &mut Vec::new());
         assert!((m.anim.v[tame::INTEREST] - 0.64).abs() < 1e-6);
         assert!((m.anim.lerp(tame::INTEREST, 0.5) - 0.52).abs() < 1e-6);
         for _ in 0..30 {
-            client_tick(&mut m, 0, &mut Vec::new());
+            client_tick(&mut m, &base, 0, &mut Vec::new());
         }
         assert!(m.anim.v[tame::INTEREST] > 0.999);
-        apply(&mut m, &[(20, s::BOOLEAN, Value::Bool(false))]);
-        client_tick(&mut m, 0, &mut Vec::new());
+        apply_with(&mut m, &base, &[(20, s::BOOLEAN, Value::Bool(false))]);
+        client_tick(&mut m, &base, 0, &mut Vec::new());
         assert!(m.anim.v[tame::INTEREST] < 0.61);
         for _ in 0..30 {
-            client_tick(&mut m, 0, &mut Vec::new());
+            client_tick(&mut m, &base, 0, &mut Vec::new());
         }
         assert!(m.anim.v[tame::INTEREST] < 0.001);
     }
@@ -1461,8 +1603,10 @@ pub mod tests {
     #[test]
     fn synced_flames_do_not_set_the_mob_fire_countdown() {
         let mut m = fixture_mob("minecraft:slime");
+        let base = fixture_base(&m);
         super::apply(
             &mut m,
+            &base,
             &[
                 (0, s::BYTE, Value::Byte(1)),
                 (9, s::FLOAT, Value::Float(12.5)),
@@ -1739,12 +1883,7 @@ pub mod tests {
             let parts: Vec<&str> = op.split_whitespace().collect();
             match parts.as_slice() {
                 ["init"] => {
-                    let mut mob = Mob::new(
-                        1,
-                        std::sync::Arc::clone(&kind),
-                        sunrise_core::geometry::Vec3::ZERO,
-                        0.0,
-                    );
+                    let mut mob = Mob::new(std::sync::Arc::clone(&kind), 0.0);
                     client_defaults(&mut mob);
                     m = Some(mob);
                 }
@@ -1832,7 +1971,8 @@ pub mod tests {
             ("minecraft:strider", 0.55_f64),
         ] {
             let t = Arc::new(types.types.remove(kind).unwrap());
-            let mut m = Mob::new(1, t, sunrise_core::geometry::Vec3::ZERO, 0.0);
+            let mut m = Mob::new(t, 0.0);
+            let mut base = fixture_base(&m);
             m.attrs.speed = 0.25;
             m.extra.set_saddled(true);
             m.extra.counter = 5;
@@ -1847,7 +1987,7 @@ pub mod tests {
                 steer: true,
                 ..Default::default()
             });
-            equine::ridden_step(&mut m, &context);
+            equine::ridden_step(&mut m, &mut base, &context);
             // tickBoost post-increments, then boostFactor reads boostTime 1.
             let boost = 1.0 + FACTOR * (1.0_f32 / TOTAL as f32 * std::f32::consts::PI).msin();
             let expected = (0.25_f64 * steer) as f32 * boost;
@@ -1861,9 +2001,6 @@ pub mod tests {
     }
 }
 
-#[cfg(all(test, feature = "client"))]
-#[path = "remote_mob_data/frog_tongue_meta_tests.rs"]
-mod frog_tongue_meta_tests;
 #[cfg(feature = "client")]
 #[cfg(test)]
 #[path = "remote_mob_data/pet_pose_meta_tests.rs"]

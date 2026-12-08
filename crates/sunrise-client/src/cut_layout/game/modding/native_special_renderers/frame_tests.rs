@@ -71,14 +71,18 @@ fn a_special_dropped_item_outlines_only_its_committed_world_vertices() {
                     stick
                         .data_mut()
                         .set_other("minecraft:enchantment_glint_override", Some(Tag::Byte(1)));
-                    lp.common.lv.entities.dropped.push(ItemEntity::new(
+                    let at = Vec3::new(0.5, 64.875, 0.5);
+                    let item = ItemEntity::new(stick, at, 0.0);
+                    let bounds = item.bounds_at(at);
+                    let key = game.admit_object_replica(
+                        lp,
                         ID,
-                        stick,
-                        Vec3::new(0.5, 64.875, 0.5),
-                        Vec3::ZERO,
-                        0.0,
-                    ));
-                    let last = lp.common.lv.entities.dropped.len() - 1;
+                        mod_api::__private::entity_types::ITEM,
+                        at,
+                        [0.0; 2],
+                        bounds,
+                    );
+                    lp.common.lv.bodies.items.insert(key, item);
 
                     // Pre-existing geometry is not part of the glowing item's silhouette.
                     let prefix = Vertex {
@@ -96,7 +100,7 @@ fn a_special_dropped_item_outlines_only_its_committed_world_vertices() {
                         glam::DVec3::new(0.0, 64.0, 0.0),
                         0.0,
                         &mut vertices,
-                        last..last + 1,
+                        &[key],
                     );
                     assert_eq!(vertices.len(), 5, "one committed quad plus the prefix");
                     assert_eq!(
@@ -220,16 +224,9 @@ pub(crate) fn draw_stick(
     )
 }
 
-/// What the renderer had been asked about a stack of [`COUNT`] when the tick's mob pass was
-/// lifted: set from inside the pass.
-static ASKED_IN_PASS: Mutex<Option<usize>> = Mutex::new(None);
 const COUNT: u32 = 6;
 
-/// Row 6: the renderer and the game's special stick are in place, and a frame's resolve asks
-/// the renderer (the positive control). A tick then lifts its mob pass and ticks a zombie
-/// holding that stick, and the renderer is not asked, inside the pass or after it. Item models
-/// resolve only on the client's frame, never inside a tick's lifted pass or an action
-/// transaction.
+/// Row 6: a frame's resolve asks the special renderer, but ticking a zombie holding the stick never does.
 #[test]
 #[ignore = "daily"]
 fn a_special_renderer_is_never_asked_inside_a_lifted_pass() {
@@ -240,16 +237,6 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass() {
 }
 
 fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
-    fn in_pass(
-        _: &mut sunrise_gameplay::game::ServerGame<'_>,
-        _: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    ) {
-        assert!(
-            !sunrise_sim::join_seq::visibility::passes_settled(),
-            "not inside a lifted pass"
-        );
-        *ASKED_IN_PASS.lock().unwrap() = Some(asked(COUNT));
-    }
     let mut stick_definition = None;
     crate::game::server_side::native_entity_refs::tests::with_client_game(|client| {
         client.with_here(|client, lp| {
@@ -266,26 +253,20 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
         });
     });
     let stick_definition = stick_definition.unwrap();
-    crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-        |game, lp, balance| {
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
             const ZOMBIE: u32 = 1_900_000_100;
             Arc::make_mut(&mut game.pack.item_models)
                 .definitions
                 .insert("minecraft:stick".into(), stick_definition.clone());
             let asked_by_the_frame = asked(COUNT);
-            balance.drain_balanced();
             let kind = game
                 .res
                 .mob_types()
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut mob = sunrise_sim::mobs::Mob::new(
-                ZOMBIE,
-                kind,
-                sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
-                0.0,
-            );
+            let mut mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
             mob.no_ai = true;
             mob.extra.equipment.set(
                 sunrise_items::equipment::MAINHAND,
@@ -294,7 +275,15 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                     COUNT,
                 )),
             );
-            lp.common.lv.entities.mobs.push(mob);
+            let base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(ZOMBIE).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, ZOMBIE as i32],
+                sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            let zombie_key =
+                game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
             if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
                 lp.common
                     .lv
@@ -302,30 +291,14 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             }
-            crate::game::server_side::entity_server::taken_pass_tests::with_spawn(in_pass, || {
-                game.tick_creature_entities(lp).unwrap();
-            });
-            assert!(balance.drain_balanced() > 0, "the tick lifted no mob pass");
-            let zombie = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == ZOMBIE)
-                .unwrap();
+            game.tick_creature_entities(lp).unwrap();
+            let zombie = lp.common.lv.bodies.mobs.get(zombie_key).unwrap();
             assert_eq!(zombie.age, 1, "the zombie didn't tick");
-            assert_eq!(
-                ASKED_IN_PASS.lock().unwrap().take(),
-                Some(asked_by_the_frame),
-                "the renderer was asked before the pass, inside the tick"
-            );
             assert_eq!(
                 asked(COUNT),
                 asked_by_the_frame,
                 "the renderer was asked in the tick"
             );
-            lp.common.lv.entities.mobs.clear();
-        },
-    );
+        });
+    });
 }

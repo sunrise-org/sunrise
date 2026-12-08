@@ -416,7 +416,8 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return;
         }
-        let Some(velocity) = powder_snow_velocity(known_movement, &mut lp.common.lv.world.random)
+        let Some(velocity) =
+            powder_snow_velocity(known_movement, lp.common.lv.world.random.get_mut())
         else {
             return;
         };

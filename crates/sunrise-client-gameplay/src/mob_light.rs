@@ -1,11 +1,18 @@
 //! The light a mob is drawn with.
 use sunrise_client::mobs::{Mob, Species};
 use sunrise_client::world::World;
+use sunrise_sim::store::base::EntityBase;
 
 /// `EntityRenderer.getPackedLightCoords`: the light `mob` is drawn with at `alpha`, sky in byte 0, block in byte 1.
-pub fn packed_light(world: &World, mob: &Mob, alpha: f64, synced_on_fire: bool) -> u32 {
+pub fn packed_light(
+    world: &World,
+    mob: &Mob,
+    base: &EntityBase,
+    alpha: f64,
+    synced_on_fire: bool,
+) -> u32 {
     // The probe is the mob's eye at the position this frame draws, not this tick's.
-    let probe = mob.light_probe(alpha);
+    let probe = mob.light_probe(base, alpha);
     let light = world.light(probe[0], probe[1], probe[2]);
     let mut packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
     // EntityRenderer.getBlockLightLevel: burning mobs and the Allay, Blaze, Magma Cube, Vex, Wither get block light 15.
@@ -29,9 +36,11 @@ pub fn packed_light(world: &World, mob: &Mob, alpha: f64, synced_on_fire: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::EntityId;
     use std::sync::Arc;
     use sunrise_client::mobs::sensor_scan_tests::kind;
     use sunrise_core::geometry::Vec3;
+    use sunrise_sim::store::base::DEFAULT_MAX_AIR;
     use sunrise_world::registry::BlockStateId;
 
     #[test]
@@ -41,12 +50,19 @@ mod tests {
         strider.id = "minecraft:strider".into();
         strider.species = Species::Strider;
         strider.flags.fire_immune = true;
-        let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+        let mut mob = Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(1).unwrap(),
+            mob.kind.type_key,
+            [0; 4],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
         let world = World::new(BlockStateId(0), 0);
 
         for (fire_ticks, synced_on_fire) in [(20, false), (0, true)] {
             mob.fire_ticks = fire_ticks;
-            let light = packed_light(&world, &mob, 1.0, synced_on_fire);
+            let light = packed_light(&world, &mob, &base, 1.0, synced_on_fire);
             assert_eq!((light >> 12) & 15, 0);
         }
     }

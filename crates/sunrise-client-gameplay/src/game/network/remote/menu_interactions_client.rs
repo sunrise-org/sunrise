@@ -434,13 +434,11 @@ impl crate::game::ClientGame<'_> {
                 .refuse_remote_input(lp, "the mount menu's chest does not fit its slot range");
         }
         let entity = p.entity as u32;
-        let Some(species) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == entity)
+        let Some(species) = self
+            .client
+            .replicas
+            .key_by_wire_i32(entity as i32)
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
             .map(sunrise_sim::mobs::Mob::species)
             .filter(|&s| sunrise_gameplay_common::mount_rules::has_mount_menu(s))
         else {

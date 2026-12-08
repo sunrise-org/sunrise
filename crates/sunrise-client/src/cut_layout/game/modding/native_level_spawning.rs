@@ -7,9 +7,9 @@ mod tests {
     use super::super::native_entity_refs::tests::with_client_game;
     use super::super::native_entity_refs::tests::with_game;
     use mod_api::{
-        EntityConstructingEvent, EntityJoinLevelEvent, EntityRef, EntitySpawn, FinalizeSpawnEvent,
-        Flow, Holder, Host, HostSide, LevelRef, ServerHost, SpawnBody, SpawnFlags, SpawnLimits,
-        WorldEpoch,
+        EntityConstructingEvent, EntityId, EntityJoinLevelEvent, EntityRef, EntitySpawn,
+        FinalizeSpawnEvent, Flow, Holder, Host, HostSide, Incarnation, LevelRef, ServerHost,
+        SpawnBody, SpawnFlags, SpawnLimits, WorldEpoch,
     };
     use std::sync::{Arc, Mutex};
     use sunrise_core::geometry::Vec3;
@@ -17,6 +17,7 @@ mod tests {
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::mobs::spawn_selection::{Category, Counted, SpawnPlayer, SpawnState};
+    use sunrise_sim::store::key::EntityKey;
     use {
         crate::game::server_side::commands::peaceful_tests::with_types,
         sunrise_gameplay_common::game::server_side::commands::peaceful_tests::TRADER,
@@ -269,7 +270,7 @@ mod tests {
                                 )
                             })
                         };
-                        let before = <(u64, Option<f64>)>::from(&*lp.common.lv.world.random);
+                        let before = <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get());
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let host: &dyn Host =
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -338,7 +339,7 @@ mod tests {
                             hooks.lock().unwrap().iter().map(|h| h.draw).collect();
                         assert_eq!(again, draws, "an unchanged state replays the same rolls");
                         assert_eq!(
-                            <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                            <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
                             before,
                             "the level random is not moved"
                         );
@@ -453,7 +454,7 @@ mod tests {
                                 .block_entities
                                 .insert(key, BlockEntity::Spawner(Box::new(spawner)));
                             // A known nonzero stream, not the seed-zero placeholder.
-                            lp.common.lv.world.random =
+                            *lp.common.lv.world.random.get_mut() =
                                 LevelRandom::for_level(LegacyRandom::new(0x5eed_6042));
                             game.tick_spawner(lp, key).unwrap();
                             let delay = match lp.common.lv.world.block_entities.get(&key) {
@@ -461,9 +462,9 @@ mod tests {
                                 _ => panic!("the spawner is gone"),
                             };
                             after = Some((
-                                <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                                <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
                                 delay,
-                                lp.common.lv.entities.mobs.len(),
+                                lp.common.lv.bodies.mobs.iter().len(),
                             ));
                         });
                     });
@@ -529,14 +530,8 @@ mod tests {
                         Some("minecraft:cow")
                     );
                     assert_eq!(game.entity_position(lp, cow), Some([8.5, 64.0, 8.25]));
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == cow.id())
-                        .unwrap();
+                    let key = entity_key(lp, cow.id().get()).unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
                     assert!(!mob.persistent);
                     assert_eq!(
                         *heard.lock().unwrap(),
@@ -547,7 +542,7 @@ mod tests {
                         ]
                     );
 
-                    let mobs = lp.common.lv.entities.mobs.len();
+                    let mobs = lp.common.lv.bodies.mobs.iter().len();
                     let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
                     let at = [8.5, 64.0, 8.5];
                     let refused: [(LevelRef, &str, [f64; 3]); 10] = [
@@ -596,11 +591,19 @@ mod tests {
                         None
                     );
                     assert_eq!(game.server.next_entity, next_id);
-                    assert_eq!(lp.common.lv.entities.mobs.len(), mobs);
+                    assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
                     assert_eq!(heard.lock().unwrap().len(), 3, "no refusal told a mod");
                 });
             });
         });
+    }
+
+    /// The live entity `id` names in this level.
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
     }
 
     /// A mob's spawn as `/summon` makes it, at rest and with no owner.
@@ -635,15 +638,12 @@ mod tests {
                 let cow = game
                     .level_spawn_entity(lp, level, "minecraft:cow", [8.5, 64.0, 8.5], &spawn)
                     .unwrap();
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == cow.id())
-                    .unwrap();
-                assert_eq!(mob.core.velocity, Vec3::new(0.25, 0.5, -0.125));
+                let key = entity_key(lp, cow.id().get()).unwrap();
+                assert_eq!(
+                    lp.common.lv.store.base(key).unwrap().velocity,
+                    Vec3::new(0.25, 0.5, -0.125)
+                );
+                let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
                 assert_eq!((mob.yaw, mob.head_pitch), (45.0, -10.0));
                 // The kind resolves as `/summon`'s.
                 let bare = game
@@ -670,14 +670,15 @@ mod tests {
                         None
                     );
                 }
-                assert!(lp.common.lv.entities.dragon.is_none());
+                assert_eq!(lp.common.lv.bodies.dragons.iter().len(), 0);
                 let mut facing = living();
                 facing.rotation = Some([30.0, 0.0]);
                 let dragon = game
                     .level_spawn_entity(lp, level, "ender_dragon", [8.5, 80.0, 8.5], &facing)
                     .unwrap();
-                let d = lp.common.lv.entities.dragon.as_ref().unwrap();
-                assert_eq!((d.id, d.yaw), (dragon.id(), 30.0));
+                let key = entity_key(lp, dragon.id().get()).unwrap();
+                let d = lp.common.lv.bodies.dragons.get(key).unwrap();
+                assert_eq!(d.yaw, 30.0);
             });
         });
     }
@@ -708,27 +709,26 @@ mod tests {
                     .level_spawn_entity(lp, level, "minecraft:snowball", [8.5, 65.5, 8.5], &spawn)
                     .unwrap();
                 assert_eq!(game.entity_owner(lp, shot), Some(cow));
-                let p = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == shot.id())
-                    .unwrap();
-                assert_eq!(p.core.velocity, Vec3::new(1.0, 0.0, 1.0));
-                assert_eq!(p.core.position, Vec3::new(8.5, 65.5, 8.5));
+                let key = entity_key(lp, shot.id().get()).unwrap();
+                let base = lp.common.lv.store.base(key).unwrap();
+                assert_eq!(base.velocity, Vec3::new(1.0, 0.0, 1.0));
+                assert_eq!(base.position(), Vec3::new(8.5, 65.5, 8.5));
+                let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
                 // Projectile.shoot: atan2(x, z) and atan2(y, horizontal), in degrees.
                 assert!((p.yaw - 45.0).abs() < 1.0e-4 && p.pitch.abs() < 1.0e-6);
                 assert_eq!(p.item.as_ref().map(|item| item.count), Some(1));
-                assert_eq!(p.owner, Some(sunrise_sim::mobs::Who::Mob(cow.id())));
+                assert_eq!(p.owner, Some(sunrise_sim::mobs::Who::Mob(cow.id().get())));
                 assert!(!p.left_owner);
                 // A type that isn't thrown, and an owner in no level, refuse.
                 assert_eq!(
                     game.level_spawn_entity(lp, level, "minecraft:arrow", [8.5, 65.5, 8.5], &spawn),
                     None
                 );
-                spawn.owner = Some(EntityRef::new(WorldEpoch::new(0), cow.id()));
+                spawn.owner = Some(EntityRef::new(
+                    WorldEpoch::new(0),
+                    cow.id(),
+                    Incarnation::ENTITY,
+                ));
                 assert_eq!(
                     game.level_spawn_entity(
                         lp,
@@ -751,9 +751,9 @@ mod tests {
                     )
                     .unwrap()
                     .unwrap();
-                assert_eq!(game.entity(lp, stand.id()), Some(stand));
+                assert_eq!(game.entity(lp, stand.id().get()), Some(stand));
                 spawn.owner = Some(stand);
-                let projectiles = lp.common.lv.entities.projectiles.len();
+                let projectiles = lp.common.lv.bodies.projectiles.iter().len();
                 assert_eq!(
                     game.level_spawn_entity(
                         lp,
@@ -764,7 +764,7 @@ mod tests {
                     ),
                     None
                 );
-                assert_eq!(lp.common.lv.entities.projectiles.len(), projectiles);
+                assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), projectiles);
             });
         });
     }

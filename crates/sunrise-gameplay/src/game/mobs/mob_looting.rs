@@ -14,6 +14,7 @@ use sunrise_sim::{
         Mob,
         equip::{self, Facts, Slot},
     },
+    store::key::EntityKey,
 };
 
 impl LootingLevel for crate::game::server_side::ServerAt<'_, '_> {
@@ -37,13 +38,16 @@ impl LootingLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn mob_equip_event(&mut self, id: u32, at: [f64; 3], equip: bool) {
         crate::game::ServerGame::mob_equip_event(self.g, &mut *self.lp, id, at, equip);
     }
-    fn stack_facts(&self, index: usize, stack: &ItemStack, slot: Slot) -> Facts {
-        crate::game::ServerGame::stack_facts(
-            self.g,
-            &self.lp.common.lv.entities.mobs[index],
-            stack,
-            slot,
-        )
+    fn stack_facts(&self, key: EntityKey, stack: &ItemStack, slot: Slot) -> Facts {
+        let m = self
+            .lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .expect("a looting mob resolves");
+        crate::game::ServerGame::stack_facts(self.g, m, stack, slot)
     }
 }
 
@@ -53,18 +57,10 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let mut near = std::mem::take(&mut self.server.item_areas);
-        let mut scan_buf = std::mem::take(&mut self.server.item_scan_buf);
-        sunrise_gameplay::mob_looting::tick_mob_looting(
-            &mut crate::game::server_side::ServerAt {
-                g: &mut *self,
-                lp: &mut *lp,
-            },
-            &mut near,
-            &mut scan_buf,
-        );
-        self.server.item_areas = near;
-        self.server.item_scan_buf = scan_buf;
+        sunrise_gameplay::mob_looting::tick_mob_looting(&mut crate::game::server_side::ServerAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
     }
 
     /// `Mob.equipItemIfPossible`, as the tests ask it.
@@ -72,18 +68,17 @@ impl crate::game::ServerGame<'_> {
     pub fn equip_item_if_possible(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         stack: &ItemStack,
     ) -> Option<u32> {
         sunrise_gameplay::mob_looting::equip_item_if_possible(
             &mut crate::game::server_side::ServerAt { g: self, lp },
-            index,
+            key,
             stack,
         )
     }
 
-    /// The numbers `Mob.compareArmor` and `compareWeapons` read off `stack`
-    /// in `slot` for the mob `m`.
+    /// The numbers `Mob.compareArmor` and `compareWeapons` read off `stack` in `slot` for `m`.
     pub(in crate::game::server_side) fn stack_facts(
         &self,
         m: &Mob,
@@ -126,19 +121,21 @@ impl crate::game::ServerGame<'_> {
         )
     }
 
-    /// `LivingEntity.onItemPickup`: the advancement of whoever threw the item,
-    /// whichever mob took it.
+    /// `LivingEntity.onItemPickup`: the advancement of whoever threw the item.
     pub(in crate::game::server_side) fn mob_item_pickup_trigger(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
-        e: &ItemEntity,
+        mob_key: EntityKey,
+        item: &ItemEntity,
     ) {
-        let Some(owner) = e.thrower else {
+        let Some(owner) = item.thrower else {
             return;
         };
-        let stack = e.stack.clone();
-        let target = self.mob_entity(lp, &lp.common.lv.entities.mobs[index]);
+        let stack = item.stack.clone();
+        let Some((m, base)) = crate::game::server_side::trading::mob_body(lp, mob_key) else {
+            return;
+        };
+        let target = self.mob_entity(lp, m, base);
         self.for_each_player(lp, |g, lp| {
             if g.acting_uuid(lp) == owner {
                 g.trigger_item_entity(
@@ -160,9 +157,8 @@ mod tests {
         Arc,
         atomic::{AtomicBool, AtomicU32, Ordering},
     };
-    use sunrise_core::geometry::Vec3;
     use sunrise_items::items::ItemStack;
-    use sunrise_sim::mobs::{Mob, equip::Slot, finalize};
+    use sunrise_sim::mobs::{equip::Slot, finalize};
 
     struct MoveDropOnEquip {
         drop_id: Arc<AtomicU32>,
@@ -192,7 +188,7 @@ mod tests {
 
     #[test]
     #[ignore = "daily"]
-    fn equip_hook_moving_unindexed_drop_into_reach_is_picked_in_same_pass() {
+    fn equip_hook_moving_a_far_drop_near_leaves_it_for_the_next_pass() {
         let near_pos = [4.0, 66.0, 4.0];
         let far_pos = [12.0, 66.0, 4.0];
         let drop_id = Arc::new(AtomicU32::new(0));
@@ -209,25 +205,14 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             crate::game::native_entity_refs::tests::with_resident_game(|game| {
                 game.with_turn(|game, lp| {
-                    game.server.next_entity = game.server.next_entity.max(10);
-                    let zombie_id = {
-                        game.server.next_entity += 1;
-                        game.server.next_entity
-                    };
-                    let kind = game
-                        .res
-                        .mob_types()
-                        .get("minecraft:zombie")
-                        .unwrap()
-                        .clone();
-                    let mut zombie = Mob::new(
-                        zombie_id,
-                        kind,
-                        Vec3::new(near_pos[0], near_pos[1], near_pos[2]),
-                        0.0,
-                    );
-                    zombie.extra.pick_up_loot = true;
-                    lp.common.lv.entities.mobs.push(zombie);
+                    let zombie_id = game
+                        .spawn_mob_raw(lp, "minecraft:zombie", near_pos, false)
+                        .expect("the zombie spawns");
+                    let zombie = game.mob_key_by_id(lp, zombie_id).expect("the zombie");
+                    game.mob_object_mut(lp, zombie_id)
+                        .expect("the zombie body")
+                        .extra
+                        .pick_up_loot = true;
                     game.common.creatures.ticked.insert(zombie_id);
                     game.spawn_item_own(
                         lp,
@@ -241,40 +226,48 @@ mod tests {
                         far_pos,
                         0,
                     );
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 2);
-                    drop_id.store(lp.common.lv.entities.dropped[1].core.id, Ordering::SeqCst);
-                    game.reset_entity_residency(lp);
-
-                    // Verify the initial scan takes the indexed path and skips row 1.
-                    let reach = lp.common.lv.entities.mobs[0]
-                        .bounds()
-                        .inflate(Vec3::new(1.0, 0.0, 1.0));
-                    let mut probe = sunrise_gameplay_common::item_areas::ItemAreas::default();
-                    let len = lp.common.lv.entities.dropped.len();
-                    let stamp = lp.common.lv.entities.dropped.stamp();
-                    let mut initial_scan =
-                        probe.scan_with(&lp.common.lv.entities.dropped, reach, Vec::new());
-                    assert_eq!(initial_scan.next_from(0, len, stamp), 0);
-                    assert_eq!(initial_scan.next_from(1, len, stamp), len);
-                    assert_eq!(initial_scan.into_buf(), vec![0]);
+                    let far_key = lp
+                        .common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .map(|(key, _)| key)
+                        .find(|&key| {
+                            lp.common
+                                .lv
+                                .store
+                                .base(key)
+                                .is_some_and(|base| base.position().x == far_pos[0])
+                        })
+                        .expect("the far drop");
+                    drop_id.store(
+                        lp.common.lv.store.base(far_key).expect("far base").id.get(),
+                        Ordering::SeqCst,
+                    );
+                    assert_eq!(lp.common.lv.bodies.items.len(), 2);
 
                     game.tick_mob_looting(lp);
 
+                    let worn = |lp: &crate::game::server_side::ServerTurn, slot: Slot| {
+                        finalize::item(lp.common.lv.bodies.mobs.get(zombie).unwrap(), slot.index())
+                            .map(|item| item.to_string())
+                    };
                     assert!(moved.load(Ordering::SeqCst), "equip hook must have fired");
                     assert_eq!(
-                        finalize::item(&lp.common.lv.entities.mobs[0], Slot::Head.index())
-                            .as_deref(),
+                        worn(lp, Slot::Head).as_deref(),
                         Some("minecraft:iron_helmet")
                     );
+                    assert_eq!(worn(lp, Slot::Chest), None);
+                    assert_eq!(lp.common.lv.bodies.items.len(), 1);
+
+                    game.tick_mob_looting(lp);
+
                     assert_eq!(
-                        finalize::item(&lp.common.lv.entities.mobs[0], Slot::Chest.index())
-                            .as_deref(),
+                        worn(lp, Slot::Chest).as_deref(),
                         Some("minecraft:iron_chestplate")
                     );
-                    assert!(
-                        lp.common.lv.entities.dropped.is_empty(),
-                        "both drops must be consumed in the same looting pass"
-                    );
+                    assert!(lp.common.lv.bodies.items.is_empty());
                 });
             });
         });

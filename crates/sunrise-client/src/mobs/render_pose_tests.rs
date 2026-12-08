@@ -1,3 +1,13 @@
+fn origin_base(m: &Mob, id: u32) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        m.kind.type_key,
+        [0; 4],
+        sunrise_core::geometry::Vec3::ZERO,
+        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+    )
+}
+
 fn pose_test_cube(x: f32) -> serde_json::Value {
     serde_json::json!({ "pose": [x, 0.0, 0.0], "polygons": [[[x, 0.0, 0.0, 0.0, 0.0], [x + 1.0, 0.0, 0.0, 1.0, 0.0], [x + 1.0, 1.0, 0.0, 1.0, 1.0], [x, 1.0, 0.0, 0.0, 1.0]]] })
 }
@@ -20,12 +30,7 @@ fn quadruped_fixture() -> (Mob, ClientMobVisuals) {
         layers: Default::default(),
         texture: String::new(),
     };
-    let mut cow = Mob::new(
-        2,
-        std::sync::Arc::new(kind),
-        sunrise_core::geometry::Vec3::ZERO,
-        0.0,
-    );
+    let mut cow = Mob::new(std::sync::Arc::new(kind), 0.0);
     cow.age = 37;
     (cow, visuals)
 }
@@ -35,6 +40,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
     use std::f32::consts::FRAC_PI_2;
 
     let (mut cow, cow_visuals) = quadruped_fixture();
+    let base = origin_base(&cow, 2);
     cow.head_pitch = 90.0;
     cow.previous_head_pitch = 90.0;
     let mut models = ClientMobModels::default();
@@ -107,6 +113,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
             )];
             render_layers(
                 &cow,
+                &base,
                 0.5,
                 glam::DVec3::ZERO,
                 &atlas,
@@ -119,6 +126,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
         } else {
             render_with_frame(
                 &cow,
+                &base,
                 0.5,
                 glam::DVec3::ZERO,
                 &atlas,
@@ -152,6 +160,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
         let mut out = Vec::new();
         render_skinned(
             &cow,
+            &base,
             0.5,
             glam::DVec3::ZERO,
             &atlas,
@@ -188,6 +197,7 @@ fn pre_lends_the_bind_pose_and_edits_more_than_eight_parts_for_one_draw() {
     use std::f32::consts::FRAC_PI_2;
 
     let (mut cow, mut cow_visuals) = quadruped_fixture();
+    let base = origin_base(&cow, 2);
     let mut head = pose_test_cube(0.0);
     head["children"] = serde_json::json!({"jaw": pose_test_cube(0.0)});
     let mut children = serde_json::Map::new();
@@ -220,6 +230,7 @@ fn pre_lends_the_bind_pose_and_edits_more_than_eight_parts_for_one_draw() {
         let mut out = Vec::new();
         render_with_frame(
             &cow,
+            &base,
             0.5,
             glam::DVec3::ZERO,
             &atlas,
@@ -294,6 +305,7 @@ fn hide_in_draw<'m>(
 #[test]
 fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
     let (cow, cow_visuals) = quadruped_fixture();
+    let cow_base = origin_base(&cow, 2);
     let cube = pose_test_cube;
     let mut hat = cube(0.0);
     hat["children"] = serde_json::json!({"hat_rim": cube(0.0)});
@@ -306,13 +318,10 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
     kind.species = Species::Villager;
     kind.anim = super::super::Anim::Villager;
     let villager_kind = std::sync::Arc::new(kind);
-    let villager = Mob::new(
-        3,
-        villager_kind.clone(),
-        sunrise_core::geometry::Vec3::ZERO,
-        0.0,
-    );
-    let mut layered = Mob::new(4, villager_kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+    let villager = Mob::new(villager_kind.clone(), 0.0);
+    let villager_base = origin_base(&villager, 3);
+    let mut layered = Mob::new(villager_kind, 0.0);
+    let layered_base = origin_base(&layered, 4);
     let mut models = ClientMobModels::default();
     models.insert(cow.kind.id.clone(), cow_visuals);
     models.insert(
@@ -344,6 +353,7 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
     };
     let atlas = |_: &str| Some([0.0, 0.0, 1.0, 1.0]);
     let draw = |mob: &Mob,
+                base: &EntityBase,
                 mob_models: &ClientMobModels,
                 names: &[&str],
                 gpu: bool,
@@ -360,6 +370,7 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
         };
         render_visible(
             mob,
+            base,
             0.5,
             None,
             [glam::Mat4::IDENTITY],
@@ -378,32 +389,38 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
         )
     };
     let armour = [(WornModel::Vanilla(&villager_model), [0.0, 0.0, 1.0, 1.0], 0xf0f0, 0, false)];
-    let cpu = |mob: &Mob, mob_models: &ClientMobModels, names: &[&str]| {
-        draw(mob, mob_models, names, false, &[]).0
+    let cpu = |mob: &Mob, base: &EntityBase, mob_models: &ClientMobModels, names: &[&str]| {
+        draw(mob, base, mob_models, names, false, &[]).0
     };
-    let gpu = |mob: &Mob, mob_models: &ClientMobModels, names: &[&str]| {
-        let (cpu, gpu) = draw(mob, mob_models, names, true, &[]);
+    let gpu = |mob: &Mob, base: &EntityBase, mob_models: &ClientMobModels, names: &[&str]| {
+        let (cpu, gpu) = draw(mob, base, mob_models, names, true, &[]);
         assert_eq!(cpu, 0, "the whole body takes the GPU path");
         gpu
     };
     for route in [
-        &cpu as &dyn Fn(&Mob, &ClientMobModels, &[&str]) -> u32,
+        &cpu as &dyn Fn(&Mob, &EntityBase, &ClientMobModels, &[&str]) -> u32,
         &gpu,
     ] {
-        let whole = route(&cow, &models, &[]);
+        let whole = route(&cow, &cow_base, &models, &[]);
         assert!(whole > 0);
-        assert_eq!(route(&cow, &models, &["right_hind_leg"]), whole - 4);
-        let whole = route(&villager, &models, &[]);
-        assert_eq!(route(&villager, &models, &["hat_rim", "nose"]), whole - 8);
         assert_eq!(
-            route(&villager, &models, &["hat"]),
+            route(&cow, &cow_base, &models, &["right_hind_leg"]),
+            whole - 4
+        );
+        let whole = route(&villager, &villager_base, &models, &[]);
+        assert_eq!(
+            route(&villager, &villager_base, &models, &["hat_rim", "nose"]),
+            whole - 8
+        );
+        assert_eq!(
+            route(&villager, &villager_base, &models, &["hat"]),
             whole - 8,
             "the hat rim goes with it"
         );
     }
     for gpu_path in [false, true] {
         let draw_armoured = |names: &[&str], extra: &[WornLayer<'_>]| {
-            let (cpu, gpu) = draw(&villager, &models, names, gpu_path, extra);
+            let (cpu, gpu) = draw(&villager, &villager_base, &models, names, gpu_path, extra);
             cpu + gpu
         };
         let bare = draw_armoured(&[], &[]);
@@ -422,12 +439,12 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
     layered.extra.profession = super::super::villager::ProfessionState::Vanilla(5);
     assert_eq!(layers(&layered, 0.0).len(), 3, "type, profession and level");
     assert_eq!(
-        cpu(&layered, &layered_models, &["nose"]),
-        cpu(&layered, &layered_models, &[]) - 16
+        cpu(&layered, &layered_base, &layered_models, &["nose"]),
+        cpu(&layered, &layered_base, &layered_models, &[]) - 16
     );
     assert_eq!(
-        gpu(&layered, &layered_models, &["nose"]),
-        gpu(&layered, &layered_models, &[]) - 16
+        gpu(&layered, &layered_base, &layered_models, &["nose"]),
+        gpu(&layered, &layered_base, &layered_models, &[]) - 16
     );
     // A full profession hat makes the type overlay use the no-hat poses.
     // Its head (including nose) is absent even before the mod hides the nose;
@@ -453,12 +470,12 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
         layered.extra.variant
     ));
     assert_eq!(
-        cpu(&layered, &layered_models, &["nose"]),
-        cpu(&layered, &layered_models, &[]) - 12
+        cpu(&layered, &layered_base, &layered_models, &["nose"]),
+        cpu(&layered, &layered_base, &layered_models, &[]) - 12
     );
     assert_eq!(
-        gpu(&layered, &layered_models, &["nose"]),
-        gpu(&layered, &layered_models, &[]) - 12
+        gpu(&layered, &layered_base, &layered_models, &["nose"]),
+        gpu(&layered, &layered_base, &layered_models, &[]) - 12
     );
     super::villager_client::install(&table, &Default::default());
 }
@@ -495,6 +512,7 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
         }
     }
     let (mob, models, data) = humanoid_zombie();
+    let base = origin_base(&mob, 1);
     let mut reference = (**models.model(&mob.kind.id).unwrap()).clone();
     reference.children.retain(|node| node.name == "body");
     let reference = std::sync::Arc::new(reference);
@@ -526,6 +544,7 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
     let mut actual = Vec::new();
     render_with(
         &mob,
+        &base,
         0.5,
         glam::DVec3::ZERO,
         &atlas,
@@ -538,6 +557,7 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
     let plain = source.mob_tables();
     render_with(
         &mob,
+        &base,
         0.5,
         glam::DVec3::ZERO,
         &atlas,

@@ -62,14 +62,13 @@ pub fn predict(
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use sunrise_core::geometry::Vec3;
 
     fn allay() -> Mob {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let kind_mut = Arc::make_mut(&mut kind);
         kind_mut.species = Species::Allay;
         kind_mut.id = "minecraft:allay".into();
-        Mob::new(37, kind, Vec3::ZERO, 0.0)
+        Mob::new(kind, 0.0)
     }
 
     #[test]

@@ -1,10 +1,12 @@
-use super::{Arg, Context, Dim, R, Target, err};
+use super::{Arg, Context, Dim, R, Target, body_by_id, entity_id_of, err};
 pub(in crate::game::server_side) use crate::game::commands::execute::Source;
 use crate::game::commands::execute::StoreEntry;
 use crate::game::commands::execute::StoreTarget;
 use crate::game::commands::execute::fork_limit_reached;
+use crate::game::server_side::native_mob_refs::mob_row;
 use sunrise_command::CommandError;
 use sunrise_game_data::{nbt_path::NbtPath, text::Text};
+use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
 
 impl crate::game::ServerGame<'_> {
     /// `ExecuteCommand.isChunkLoaded`: an entity-ticking loading status and
@@ -190,14 +192,8 @@ impl crate::game::ServerGame<'_> {
             Some("owner") => match entity {
                 // OwnableEntity.getOwner → EntityReference.getLivingEntity:
                 // a marker or a display with that UUID is not an owner.
-                Target::Mob(id) => lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .and_then(|m| m.extra.owner)
+                Target::Mob(id) => mob_row(lp, id)
+                    .and_then(|(m, _)| m.extra.owner)
                     // A guest owner too, not only the player in place.
                     .and_then(|u| {
                         self.target_by_uuid(lp, sunrise_sim::lan::playerdata::ints_uuid(u))
@@ -220,22 +216,13 @@ impl crate::game::ServerGame<'_> {
             // saved UUID that is still waiting for tickLeash to restore it.
             Some("leasher") => {
                 let leash = match entity {
-                    Target::Mob(id) => lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .and_then(|m| m.extra.leash.map(|holder| (holder, m.extra.leash_player))),
-                    Target::Boat(id) => lp
-                        .common
-                        .lv
-                        .entities
-                        .boats
-                        .iter()
-                        .find(|b| b.core.id == id)
-                        .and_then(|b| b.leash.map(|holder| (holder, b.leash_player))),
+                    Target::Mob(id) => mob_row(lp, id).and_then(|(m, _)| {
+                        m.extra.leash.map(|holder| (holder, m.extra.leash_player))
+                    }),
+                    Target::Boat(id) => {
+                        body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.boats, id)
+                            .and_then(|b| b.leash.map(|holder| (holder, b.leash_player)))
+                    }
                     _ => None,
                 };
                 leash
@@ -255,47 +242,35 @@ impl crate::game::ServerGame<'_> {
             // TraceableEntity.getOwner: who shot a projectile, who threw an
             // item, who summoned a vex.
             Some("origin") => match entity {
-                Target::Projectile(id) => lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id)
-                    .and_then(|p| {
-                        // Projectile.getOwner resolves EntityReference<Entity>,
-                        // including loaded owners that cannot be a Who.
-                        let Some(owner) = p.owner else {
-                            return p.owner_uuid.and_then(|uuid| {
-                                self.target_by_uuid(
-                                    lp,
-                                    sunrise_sim::lan::playerdata::ints_uuid(uuid),
-                                )
-                            });
-                        };
-                        match (owner, p.guest) {
-                            // A guest's shot: `Who::Player` is them.
-                            (sunrise_sim::mobs::Who::Player, Some(conn))
-                                if self.server.players.actor_conn() == Some(conn) =>
-                            {
-                                Some(Target::Player)
+                Target::Projectile(id) => {
+                    body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
+                        .and_then(|p| {
+                            // Projectile.getOwner resolves EntityReference<Entity>, including non-Who owners.
+                            let Some(owner) = p.owner else {
+                                return p
+                                    .owner_ref
+                                    .as_ref()
+                                    .map(|owner| owner.uuid())
+                                    .and_then(|uuid| self.target_by_uuid(lp, uuid));
+                            };
+                            match (owner, p.guest) {
+                                // A guest's shot: `Who::Player` is them.
+                                (sunrise_sim::mobs::Who::Player, Some(conn))
+                                    if self.server.players.actor_conn() == Some(conn) =>
+                                {
+                                    Some(Target::Player)
+                                }
+                                (sunrise_sim::mobs::Who::Player, Some(conn)) => {
+                                    Some(Target::Guest(conn))
+                                }
+                                (sunrise_sim::mobs::Who::Player, None) => Some(Target::Player),
+                                (sunrise_sim::mobs::Who::Mob(id), _) => Some(Target::Mob(id)),
                             }
-                            (sunrise_sim::mobs::Who::Player, Some(conn)) => {
-                                Some(Target::Guest(conn))
-                            }
-                            (sunrise_sim::mobs::Who::Player, None) => Some(Target::Player),
-                            (sunrise_sim::mobs::Who::Mob(id), _) => Some(Target::Mob(id)),
-                        }
-                    })
-                    .into_iter()
-                    .collect(),
-                Target::Item(id) => lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|d| d.core.id == id)
+                        })
+                        .into_iter()
+                        .collect()
+                }
+                Target::Item(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.items, id)
                     .and_then(|d| d.thrower)
                     .and_then(|words| {
                         let uuid = words
@@ -305,14 +280,9 @@ impl crate::game::ServerGame<'_> {
                     })
                     .into_iter()
                     .collect(),
-                Target::Mob(id) => lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && m.kind.id == "minecraft:vex")
-                    .map(|m| m.extra.counter2 as u32)
+                Target::Mob(id) => mob_row(lp, id)
+                    .filter(|(m, _)| m.kind.id == "minecraft:vex")
+                    .map(|(m, _)| m.extra.counter2 as u32)
                     .filter(|owner| *owner != 0)
                     .map(Target::Mob)
                     .into_iter()
@@ -328,36 +298,38 @@ impl crate::game::ServerGame<'_> {
                     passengers.extend(
                         lp.common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
                             .iter()
-                            .filter(|m| m.extra.mount == Some(id) && m.alive() && !m.removed)
-                            .map(|m| Target::Mob(m.core.id)),
+                            .filter(|(_, m)| m.extra.mount == Some(id) && m.alive() && !m.removed)
+                            .filter_map(|(key, _)| entity_id_of(&lp.common.lv.store, key))
+                            .map(Target::Mob),
                     );
                 }
-                if let Some(id) = self.resident_target_id(lp, entity) {
+                let store = &lp.common.lv.store;
+                if let Some(vehicle) =
+                    crate::game::server_side::ServerState::side_resident_target_id(lp, self, entity)
+                        .and_then(|id| super::entity_key_of(store, id))
+                {
+                    use sunrise_sim::store::occupant::ServerOccupant;
                     passengers.extend(
-                        lp.common
-                            .lv
-                            .entities
-                            .bolts
+                        store
+                            .riding()
+                            .passengers_of(ServerOccupant::Entity(vehicle))
                             .iter()
-                            .filter(|b| b.mount == Some(id))
-                            .map(|b| Target::Bolt(b.id)),
+                            .filter_map(|rider| match *rider {
+                                ServerOccupant::Entity(key) => Some(key),
+                                _ => None,
+                            })
+                            .filter(|&key| lp.common.lv.bodies.bolts.contains(key))
+                            .filter_map(|key| entity_id_of(store, key))
+                            .map(Target::Bolt),
                     );
                 }
                 passengers
             }
             Some("controller") => match entity {
-                Target::Mob(id)
-                    if lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|m| m.core.id == id && m.rider.is_some()) =>
-                {
+                Target::Mob(id) if mob_row(lp, id).is_some_and(|(m, _)| m.rider.is_some()) => {
                     vec![Target::Player]
                 }
                 _ => Vec::new(),
@@ -365,25 +337,19 @@ impl crate::game::ServerGame<'_> {
             Some("target") | Some("attacker") => {
                 let attacker = c.literals.last().is_some_and(|l| l == "attacker");
                 match entity {
-                    Target::Mob(id) => lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .and_then(|m| {
+                    Target::Mob(id) => mob_row(lp, id)
+                        .and_then(|(m, base)| {
                             use sunrise_sim::mobs::{Species, Who, ai::brain_target};
                             if !attacker && m.species() == Species::Warden {
                                 return self
-                                    .warden_attack_target(lp, m, None)
+                                    .warden_attack_target(lp, m, base, None)
                                     .map(|(_, target)| target);
                             }
                             let who = if attacker {
                                 m.ai.last_hurt_by
                             } else {
                                 // `Mob.getTarget`, as brain-backed mobs override it.
-                                brain_target(m).unwrap_or(m.ai.target)
+                                brain_target(m, base).unwrap_or(m.ai.target)
                             }?;
                             match who {
                                 Who::Player => {

@@ -3,6 +3,7 @@
 //! distance a mob in a nether portal doesn't cross, and a mob cooling down
 //! from one keeps its cooldown until it ticks again.
 
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
@@ -10,6 +11,13 @@ use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::nether_portal::ENTITY_DELAY;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 #[test]
 #[ignore = "daily"]
@@ -55,16 +63,24 @@ fn mobs_past_the_simulation_distance_neither_enter_portals_nor_cool_down() {
                 lp.common.lv.world.set(x, 64, 8, portal).unwrap();
                 lp.common.lv.world.set(x, 65, 8, portal).unwrap();
                 let at = |z: f64| Vec3::new(f64::from(x) + 0.5, 64.0, z);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(in_portal, zombie.clone(), at(8.5), 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(cooling, zombie.clone(), at(12.5), 0.0));
+                let mob = Mob::new(zombie.clone(), 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(in_portal).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, in_portal as i32],
+                    at(8.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let mob = Mob::new(zombie.clone(), 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(cooling).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, cooling as i32],
+                    at(12.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 game.set_portal_cooldown(lp, cooling);
             }
             game.update_chunk_tickets(lp);
@@ -79,7 +95,8 @@ fn mobs_past_the_simulation_distance_neither_enter_portals_nor_cool_down() {
                 game.find_entity_portals(lp);
             }
             let state = |id| lp.lv.portal_states.entities.get(&id);
-            let here = |id| lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id);
+            let here =
+                |id| entity_key(lp, id).is_some_and(|key| lp.common.lv.bodies.mobs.contains(key));
             // A mob crosses a nether portal at once: the ticking zombie has gone.
             assert!(!here(1), "the ticking zombie went through its portal");
             assert!(here(2), "the far zombie is still here");

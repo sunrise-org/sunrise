@@ -24,7 +24,6 @@ use sunrise_sim::{menu::Input, motion::PlayerMotion};
 struct SmeltedCall {
     is_client: bool,
     uuid: u128,
-    entity_id: u32,
     item: Option<String>,
     count: u32,
     projected: Option<(Option<String>, u32)>,
@@ -74,7 +73,6 @@ impl mod_api::Hooks for FurnaceProbe {
             .push(SmeltedCall {
                 is_client,
                 uuid: event.player.uuid(),
-                entity_id: event.player.entity().id(),
                 item,
                 count: event.stack.count(),
                 projected,
@@ -224,7 +222,6 @@ fn client_prediction_fires_item_smelted_with_client_host_and_no_xp() {
                     let call = &seen.item_smelted[0];
                     assert!(call.is_client);
                     assert_eq!(call.uuid, 42);
-                    assert_eq!(call.entity_id, 7);
                     assert_eq!(call.item.as_deref(), Some("minecraft:iron_ingot"));
                     assert_eq!(call.count, 2);
                     assert_eq!(
@@ -234,7 +231,7 @@ fn client_prediction_fires_item_smelted_with_client_host_and_no_xp() {
                     assert_eq!(call.amount_removed, 2);
                     seen.item_smelted.clear();
                 }
-                assert!(lp.common.lv.entities.orbs.is_empty());
+                assert!(lp.common.lv.bodies.orbs.iter().next().is_none());
 
                 // Predicted shift-click fires once with nonzero amount_removed and spawns no orbs.
                 set_result(game, lp, 2);
@@ -247,13 +244,13 @@ fn client_prediction_fires_item_smelted_with_client_host_and_no_xp() {
                     assert_eq!(seen.item_smelted[0].count, 2);
                     seen.item_smelted.clear();
                 }
-                assert!(lp.common.lv.entities.orbs.is_empty());
+                assert!(lp.common.lv.bodies.orbs.iter().next().is_none());
 
                 // Predicted hotbar swap has removeCount == 0: no item_smelted and no orbs.
                 set_result(game, lp, 3);
                 assert!(game.remote_menu_ops(lp, &[(Some(302), 1, Input::Swap)]));
                 assert!(recorded.lock().unwrap().item_smelted.is_empty());
-                assert!(lp.common.lv.entities.orbs.is_empty());
+                assert!(lp.common.lv.bodies.orbs.iter().next().is_none());
             });
         });
     });

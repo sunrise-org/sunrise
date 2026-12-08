@@ -42,7 +42,7 @@ pub(crate) mod enchantment_conflict_tests {
                 let resource = ItemResource::of(&test_snapshot(&stack));
                 let pool = Identifier::parse("minecraft:in_enchanting_table").unwrap();
                 let missing = Identifier::parse("fixture:missing").unwrap();
-                let mut expected_random = lp.common.lv.world.random.clone();
+                let mut expected_random = lp.common.lv.world.random.get().clone();
 
                 assert!(
                     resource
@@ -67,7 +67,7 @@ pub(crate) mod enchantment_conflict_tests {
                         .is_none()
                 );
                 assert_eq!(
-                    lp.common.lv.world.random.clone().next_long(),
+                    lp.common.lv.world.random.get().clone().next_long(),
                     expected_random.clone().next_long()
                 );
 
@@ -104,7 +104,7 @@ pub(crate) mod enchantment_conflict_tests {
                         .is_empty()
                 );
                 assert_eq!(
-                    lp.common.lv.world.random.next_long(),
+                    lp.common.lv.world.random.get_mut().next_long(),
                     expected_random.next_long()
                 );
             });
@@ -125,7 +125,7 @@ pub(crate) mod enchantment_conflict_tests {
                 let mut unbreaking = ItemStack::new("minecraft:diamond_pickaxe", 1);
                 unbreaking.enchant("minecraft:unbreaking", 3);
                 let unbreaking = ItemResource::of(&test_snapshot(&unbreaking));
-                let expected_random = lp.common.lv.world.random.clone();
+                let expected_random = lp.common.lv.world.random.get().clone();
 
                 assert_eq!(
                     mending.durability_to_repair_from_xp(
@@ -150,7 +150,7 @@ pub(crate) mod enchantment_conflict_tests {
                     7
                 );
                 assert_eq!(
-                    lp.common.lv.world.random.clone().next_long(),
+                    lp.common.lv.world.random.get().clone().next_long(),
                     expected_random.clone().next_long()
                 );
             });
@@ -741,15 +741,29 @@ pub(crate) mod hot_key_tests {
 
 #[cfg(test)]
 pub(crate) mod combat_query_tests {
+    use mod_api::{EntityId, Incarnation};
     use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_core::random::RandomSource;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_gameplay_common::game::api_values::test_snapshot;
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
     use {
         crate::game::native_components::*,
         sunrise_gameplay_common::game::native_components::{ItemStack, stack_attack_bonus_preview},
     };
+
+    /// The live entity `id` names in this level.
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
 
     fn actor(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -827,11 +841,15 @@ pub(crate) mod combat_query_tests {
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(sunrise_sim::mobs::Mob::new(id, kind, Vec3::ZERO, 0.0));
+        let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
         game.entity(lp, id).unwrap()
     }
 
@@ -840,13 +858,8 @@ pub(crate) mod combat_query_tests {
         lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) -> &'a mut sunrise_sim::mobs::Mob {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap()
+        let key = entity_key(lp, id).unwrap();
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap()
     }
 
     /// Pack enchantments whose `minecraft:knockback` effects have requirements on the damage
@@ -976,7 +989,11 @@ pub(crate) mod combat_query_tests {
                         let player = actor(game, lp).entity();
                         let victim = knockback_zombie(game, lp, 5000);
                         let other = knockback_zombie(game, lp, 5001);
-                        let stale = mod_api::EntityRef::new(mod_api::WorldEpoch::new(999), 5002);
+                        let stale = mod_api::EntityRef::new(
+                            mod_api::WorldEpoch::new(999),
+                            EntityId::new(5002).unwrap(),
+                            Incarnation::ENTITY,
+                        );
                         let with = |enchantment: &str| {
                             let mut stack = ItemStack::new("minecraft:stick", 1);
                             stack.enchant(enchantment, 1);
@@ -1083,7 +1100,7 @@ pub(crate) mod combat_query_tests {
                             let mut expected = LegacyRandom::new(seed);
                             let removed = (0..3).filter(|_| expected.next_float() < 0.5).count();
                             let mut victim_before = knockback_mob(game, lp, 5000).random.clone();
-                            let mut level_before = lp.common.lv.world.random.clone();
+                            let mut level_before = lp.common.lv.world.random.get().clone();
                             let first = random.modify_knockback(
                                 &sunrise_gameplay::game::server_side::ServerAtRef {
                                     g: game,
@@ -1112,7 +1129,7 @@ pub(crate) mod combat_query_tests {
                                 "a repeat reads the same"
                             );
                             assert_eq!(
-                                lp.common.lv.world.random.next_float(),
+                                lp.common.lv.world.random.get_mut().next_float(),
                                 level_before.next_float()
                             );
                             let mut victim_after = knockback_mob(game, lp, 5000).random.clone();
@@ -1207,7 +1224,7 @@ pub(crate) mod combat_query_tests {
                 let mut weapon = sword.clone();
                 weapon.enchant("minecraft:sharpness", 3);
                 let enchanted = resource(&weapon);
-                let mut random = lp.common.lv.world.random.clone();
+                let mut random = lp.common.lv.world.random.get().clone();
                 assert_eq!(
                     enchanted.attack_damage_bonus(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -1217,7 +1234,10 @@ pub(crate) mod combat_query_tests {
                     ),
                     Some(2.0)
                 );
-                assert_eq!(lp.common.lv.world.random.next_float(), random.next_float());
+                assert_eq!(
+                    lp.common.lv.world.random.get_mut().next_float(),
+                    random.next_float()
+                );
                 assert_eq!(
                     game.held(&lp.common).unwrap().enchantments().len(),
                     0,
@@ -1233,7 +1253,8 @@ pub(crate) mod combat_query_tests {
                             7.0
                         )
                         .unwrap(),
-                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id())) - 7.0
+                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id().get()))
+                        - 7.0
                 );
                 patch(
                     &mut weapon,
@@ -1355,12 +1376,15 @@ pub(crate) mod combat_query_tests {
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    21,
-                    kind,
+                let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(21).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 21],
                     Vec3::ZERO,
-                    0.0,
-                ));
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let zombie = mod_api::LivingRef::new(game.entity(lp, 21).unwrap());
                 assert_eq!(
                     plain
@@ -1404,7 +1428,8 @@ pub(crate) mod combat_query_tests {
                 );
                 let stale = mod_api::LivingRef::new(mod_api::EntityRef::new(
                     mod_api::WorldEpoch::new(999),
-                    20,
+                    EntityId::new(20).unwrap(),
+                    Incarnation::ENTITY,
                 ));
                 assert!(
                     plain
@@ -1584,7 +1609,7 @@ pub(crate) mod combat_query_tests {
                 );
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(sword.clone());
                 assert_eq!(
-                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id())),
+                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id().get())),
                     9.0
                 );
                 assert_eq!(
@@ -1618,7 +1643,7 @@ pub(crate) mod combat_query_tests {
                 );
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(sword);
                 assert_eq!(
-                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id())),
+                    game.enchanted_damage(lp, "minecraft:player", 7.0, Some(target.id().get())),
                     7.0
                 );
                 assert_eq!(

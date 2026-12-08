@@ -71,7 +71,8 @@ fn a_shield_halves_the_push_of_a_ram() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        let goat = lp.common.lv.entities.mobs[0].core.id;
+        let (goat_key, _) = lp.common.lv.bodies.mobs.iter().next().unwrap();
+        let goat = lp.common.lv.store.base(goat_key).unwrap().id.get();
         let from = [0.5, 64.0, 1.5];
         let ram = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {

@@ -29,12 +29,6 @@ fn a_server_that_starts_tracking_later_shows_the_same_knot() {
         step(game, lp);
         step(game, lp);
         assert!(game.server.lan.is_some());
-        game.lan_assign_ids(lp);
-        assert_eq!(
-            lp.lv.knot_state.knot_ids.get(&[8, 201, 0]),
-            Some(&id),
-            "the tracker's id"
-        );
         assert_eq!(game.uuid_for(lp, id), uuid, "the tracker's UUID");
         assert_eq!(knots(game, lp), [id]);
         assert_eq!(knot_uuid(game, lp), uuid);

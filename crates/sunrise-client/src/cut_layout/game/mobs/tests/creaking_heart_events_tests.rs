@@ -4,12 +4,14 @@
 //! `BLOCK_PLACE` from the heart's own state (`creakingHurt`), and shearing a
 //! copper golem posts `SHEAR` at the golem from the player
 //! (`CopperGolem.mobInteract`).
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::{Species, Who};
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 
 fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
@@ -67,6 +69,15 @@ fn posted(
         .with(|e| e.borrow_mut().take().unwrap_or_default())
 }
 
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
+}
+
 /// A heart between pale oak logs, its ticker run until it spawns its creaking.
 fn heart_with_a_creaking(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -83,23 +94,22 @@ fn heart_with_a_creaking(
     }
     for _ in 0..300 {
         game.tick_creaking_heart(lp, (0, 202, 0)).unwrap();
-        if let Some(m) = lp
+        if let Some((key, _)) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.species() == Species::Creaking)
+            .find(|(_, m)| m.species() == Species::Creaking)
         {
-            return (
-                m.core.id,
-                [m.core.position.x, m.core.position.y, m.core.position.z],
-            );
+            let base = lp.common.lv.store.base(key).unwrap();
+            let at = base.position();
+            return (base.id.get(), [at.x, at.y, at.z]);
         }
     }
     panic!(
         "the heart spawned no creaking: {:?}",
-        lp.common.lv.entities.mobs.len()
+        lp.common.lv.bodies.mobs.iter().len()
     );
 }
 
@@ -134,23 +144,9 @@ fn a_heart_spawn_posts_entity_place_and_the_poof() {
             // The packet carries only the entity id and event; clients resolve
             // the poof's position from that entity, not a packet coordinate.
             .map(|&(mob, event)| {
-                let entity = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == mob as u32)
-                    .unwrap();
-                (
-                    mob,
-                    event,
-                    [
-                        entity.core.position.x,
-                        entity.core.position.y,
-                        entity.core.position.z,
-                    ],
-                )
+                let key = entity_key(lp, mob as u32).unwrap();
+                let at = lp.common.lv.store.base(key).unwrap().position();
+                (mob, event, [at.x, at.y, at.z])
             })
             .collect();
         assert_eq!(
@@ -218,32 +214,29 @@ fn shearing_a_copper_golem_posts_shear_at_the_golem() {
             "summon minecraft:copper_golem 4.5 200 4.5 \
          {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L}"
         ));
-        let index = lp
+        let (key, _) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .position(|m| m.species() == Species::CopperGolem)
+            .find(|(_, m)| m.species() == Species::CopperGolem)
             .expect("the golem");
+        let id = lp.common.lv.store.base(key).unwrap().id.get();
         // OfferFlowerGoal.stop: the poppy on the antenna.
-        game.receive_gift(
-            lp,
-            lp.common.lv.entities.mobs[index].core.id,
-            "minecraft:poppy",
-        );
+        game.receive_gift(lp, id, "minecraft:poppy");
         assert!(
-            game.golem_shearable(&lp.common, index),
+            game.golem_shearable(&lp.common, key),
             "the antenna holds the poppy"
         );
         let at = {
-            let p = lp.common.lv.entities.mobs[index].core.position;
+            let p = lp.common.lv.store.base(key).unwrap().position();
             [p.x, p.y, p.z]
         };
         lp.common.pl.inventory[lp.common.pl.selected] =
             Some(sunrise_client::items::ItemStack::new("minecraft:shears", 1));
         let events = posted(game, lp, |g, lp| {
-            assert!(g.interact_copper_golem(lp, index, "minecraft:shears"));
+            assert!(g.interact_copper_golem(lp, key, "minecraft:shears"));
         });
         let shears: Vec<_> = events
             .iter()
@@ -255,7 +248,14 @@ fn shearing_a_copper_golem_posts_shear_at_the_golem() {
             "the golem's SHEAR from the player: {events:?}"
         );
         assert!(
-            lp.common.lv.entities.mobs[index].saddle_item().is_none(),
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get(key)
+                .unwrap()
+                .saddle_item()
+                .is_none(),
             "the antenna is empty"
         );
     });

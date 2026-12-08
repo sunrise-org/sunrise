@@ -12,6 +12,11 @@ pub(crate) mod tests {
     use sunrise_protocol::packets::play::Clientbound;
     use sunrise_sim::lan::{NetConfig, hub::HubConfig};
     use sunrise_sim::mobs::{Mob, MobEvent};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
     use {
         sunrise_gameplay_common::game::server_side::native_sound_refs::tests::guest,
         sunrise_gameplay_common::game::server_side::native_sound_refs::tests::packets,
@@ -51,7 +56,7 @@ pub(crate) mod tests {
             self.0
                 .lock()
                 .unwrap()
-                .push(("entity", e.sound.to_string(), Some(e.entity.id())));
+                .push(("entity", e.sound.to_string(), Some(e.entity.id().get())));
             *e.sound = mod_api::Identifier::parse("minecraft:entity.cow.ambient").unwrap();
             mod_api::Flow::Continue
         }
@@ -87,6 +92,18 @@ pub(crate) mod tests {
             force_game_mode: false,
         };
         game.lan_host(lp, settings, net, config).unwrap();
+    }
+
+    /// The live entity `id` names in this level.
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
     }
 
     #[test]
@@ -254,12 +271,15 @@ pub(crate) mod tests {
                                kind: &str,
                                x| {
                         let kind = game.res.mob_types().get(kind).unwrap().clone();
-                        lp.common.lv.entities.mobs.push(Mob::new(
-                            id,
-                            kind,
+                        let mob = Mob::new(kind, 0.0);
+                        let base = EntityBase::new(
+                            mod_api::EntityId::new(id).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, id as i32],
                             Vec3::new(x, 64.0, 2.0),
-                            0.0,
-                        ));
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     };
                     mob(game, lp, 50, "minecraft:goat", 2.0);
                     mob(game, lp, 51, "minecraft:snow_golem", 4.0);
@@ -268,10 +288,8 @@ pub(crate) mod tests {
                     let goat = lp
                         .common
                         .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 50)
+                        .store
+                        .base(entity_key(lp, 50).unwrap())
                         .unwrap();
                     let ram = MobEvent::bound_sound(
                         goat,
@@ -438,12 +456,15 @@ pub(crate) mod tests {
 
                     // A mod's sound bound to a cow, asked at the cow.
                     let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        40,
-                        kind,
+                    let mob = Mob::new(kind, 0.0);
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(40).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, 40],
                         Vec3::new(2.0, 64.0, 2.0),
-                        0.0,
-                    ));
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     let cow = game.entity(lp, 40).unwrap();
                     assert!(game.entity_play_bound_sound(
                         lp,

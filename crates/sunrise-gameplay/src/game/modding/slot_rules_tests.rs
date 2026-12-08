@@ -754,7 +754,10 @@ struct GuestFeetOnly;
 #[mod_api::sunrise_part]
 impl mod_api::ItemPart for GuestFeetOnly {
     fn can_equip(&self, host: &dyn mod_api::Host, event: &mut mod_api::CanEquipEvent<'_>) {
-        assert_eq!(host.player(12).unwrap().entity(), event.entity.entity());
+        assert_eq!(
+            host.player(12).unwrap().body(host).unwrap().entity(),
+            event.entity.entity()
+        );
         event.can_equip = event.slot == "feet";
     }
 }

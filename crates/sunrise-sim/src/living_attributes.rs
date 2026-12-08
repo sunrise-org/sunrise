@@ -537,6 +537,11 @@ impl LivingAttributes {
         self.map.get().map(|map| &**map)
     }
 
+    /// The map to change, if it is built.
+    pub fn built_mut(&mut self) -> Option<&mut Live> {
+        self.map.get_mut().map(|map| &mut **map)
+    }
+
     fn build(&self, catalog: &Arc<Catalog>, entity: &str, seed: Vec<Tag>) -> Result<Live> {
         let mut live = new_live(catalog, entity)?;
         // The seed is the entity's own record, which no load clamp touches.

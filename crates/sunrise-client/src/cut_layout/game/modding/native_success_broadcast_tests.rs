@@ -376,7 +376,15 @@ fn feedback_tells_the_other_operators_and_the_log_under_their_rules() {
                     );
 
                     // A silent source (`withSuppressedOutput`) sends neither part.
-                    let alex = game.player(lp, u128::from(SOURCE)).unwrap().entity();
+                    let alex = game
+                        .player(lp, u128::from(SOURCE))
+                        .unwrap()
+                        .body(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp,
+                        })
+                        .unwrap()
+                        .entity();
                     let logged = admin_log(|| {
                         assert!(alex.run_command(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

@@ -1,20 +1,15 @@
-//! The horse inventory for a server's players (`ServerPlayer.openHorseInventory`):
-//! shift + use on a tamed horse, donkey, mule, camel, llama or nautilus, or the
-//! inventory key while riding one (`ServerboundPlayerCommandPacket`
-//! OPEN_INVENTORY), opens `HorseInventoryMenu` over the mount with
-//! `ClientboundMountScreenOpenPacket`. Clicks run on the menu engine
-//! (`Kind::Mount`) with the mount's saddle, body item and chest copied in and
-//! written back, and the slots go to the client after each change, as
-//! `broadcastChanges` does.
+//! The horse inventory for a server's players (`ServerPlayer.openHorseInventory`): `HorseInventoryMenu` over a mount, with its saddle, body item and chest copied in and written back.
 use super::lan::LanHost;
 use super::lan_crafting::{mode_record_view, record_view};
 use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::players::{Players, ServerPlayers};
+use crate::game::server_side::trading::mob_ref;
 use sunrise_gameplay_common::game::lan_menu_data::{GuestMenuEffects, MountClickWindow};
 use sunrise_gameplay_common::game::transactions::After;
 use sunrise_gameplay_common::mount_rules::{mount_columns, shows_body};
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::play;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{
     menu::{Kind, Menu, QuickCraftDrag},
     mobs::nautilus,
@@ -44,25 +39,42 @@ fn live_guest(window: MountClickWindow, host: &LanHost, players: &Players) -> Op
 }
 
 impl crate::game::ServerGame<'_> {
-    /// `ServerPlayer.openHorseInventory` for mount `mob`: the open menu
-    /// closes, the client gets the mount screen and the menu's slots.
+    /// The key of the live mob `mob` of this turn's level, resolved exactly from its wire id.
+    fn mount_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        mob: u32,
+    ) -> Option<EntityKey> {
+        let key = self.level_occupant(lp, mob)?.entity_key()?;
+        let view = lp.common.lv.store.view();
+        (view.is_live(key) && view.base(key).is_some_and(|base| !base.is_removed())).then_some(key)
+    }
+
+    /// `LivingEntity.isAlive` of the mob `mob`: live in this level and not dead or dying.
+    fn mount_alive(&self, lp: &crate::game::server_side::ServerTurn, mob: u32) -> bool {
+        self.mount_entity(lp, mob).is_some_and(|key| {
+            lp.common
+                .lv
+                .store
+                .view()
+                .body(key)
+                .is_some_and(|body| !body.is_dead_or_dying())
+        })
+    }
+
+    /// `ServerPlayer.openHorseInventory` for mount `mob`: the open menu closes, the client gets the mount screen and the menu's slots.
     pub fn lan_open_mount(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         mob: u32,
     ) {
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == mob)
-        else {
+        if self.mount_entity(lp, mob).is_none() {
+            return;
+        }
+        let Some(columns) = self.mob_object(lp, mob).map(mount_columns) else {
             return;
         };
-        let columns = mount_columns(&lp.common.lv.entities.mobs[index]);
         if self.guest_may_open(lp, conn, "minecraft:horse_inventory", None) != Some(true) {
             return;
         }
@@ -94,30 +106,29 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    /// `HorseInventoryMenu` over mount `index`, with the player's inventory
-    /// loaded by the caller.
+    /// `HorseInventoryMenu` over mount `mob`, with the player's inventory loaded by the caller; none once the mount is gone.
     pub fn mount_engine_menu(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        index: usize,
+        mob: u32,
         columns: usize,
-    ) -> Menu {
+    ) -> Option<Menu> {
+        let (saddle, body, items) = self.mount_contents(lp, mob)?;
+        let kind = self.mob_object(lp, mob)?.kind.id.to_string();
         let __at = sunrise_gameplay_common::game::SideGame::at_ref(self, lp);
         let env = self.menu_env(lp, &__at);
         let mut menu = Menu::new(Kind::Mount(columns));
         menu.set_registry_id(Some("sunrise:mount_inventory"));
-        menu.mount = Some(lp.common.lv.entities.mobs[index].kind.id.to_string());
-        let (saddle, body, items) = self.mount_contents(lp, index);
+        menu.mount = Some(kind);
         menu.load_slot(0, saddle);
         menu.load_slot(1, body.flatten());
         for (k, item) in items.into_iter().take(columns * 3).enumerate() {
             menu.set_slot(&env, 2 + k, item);
         }
-        menu
+        Some(menu)
     }
 
-    /// The whole menu when its slots changed or a click requires a full correction.
-    /// Cursor-only changes use the hub's carried-item broadcast.
+    /// The whole menu when its slots changed or a click requires a full correction; cursor-only changes use the hub's carried-item broadcast.
     pub(in crate::game) fn lan_send_mount(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -136,20 +147,15 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let (mob, columns) = (gm.mob, gm.columns);
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == mob)
-        else {
+        if self.mount_entity(lp, mob).is_none() {
             return;
-        };
+        }
         let Some(gi) = host.hub.guests.connection_index(conn) else {
             return;
         };
-        let (saddle, body, items) = self.mount_contents(lp, index);
+        let Some((saddle, body, items)) = self.mount_contents(lp, mob) else {
+            return;
+        };
         let mut slots = vec![saddle, body.flatten()];
         slots.extend(items.into_iter().take(columns * 3));
         let inventory = record_view(&self.server.players, lp, host.hub.guests[gi].player)
@@ -217,17 +223,11 @@ impl crate::game::ServerGame<'_> {
             window: open.window,
             mob: open.mob,
         };
+        let columns = open.columns;
         if !mode_record_view(&self.server.players, lp, host.hub.guests[gi].player).spectator()
-            && let Some(index) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == window.mob)
+            && self.mount_entity(lp, window.mob).is_some()
+            && let Some(mut menu) = self.mount_engine_menu(lp, window.mob, columns)
         {
-            let columns = open.columns;
-            let mut menu = self.mount_engine_menu(lp, index, columns);
             menu.set_quick_craft_state(open.drag.clone());
             let click = super::lan_pickup::click_of(p);
             let _ = self.guest_menu_action(
@@ -251,18 +251,10 @@ impl crate::game::ServerGame<'_> {
                     let Some(gi) = live.filter(|_| lp.common.lv.dim() == window.dim) else {
                         return refuse();
                     };
-                    let Some(index) = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .position(|m| m.core.id == window.mob && m.alive())
-                    else {
+                    if !game.mount_alive(lp, window.mob) {
                         return refuse();
-                    };
-                    // The decided route already journals this guest. A plain click may also
-                    // be part of an enclosing transaction (e.g. the start of a drag).
+                    }
+                    // The decided route already journals this guest; a plain click may be part of an enclosing transaction (the start of a drag).
                     if stacked.is_none() && game.has_open_transaction() {
                         game.journal_guest_click(lp, conn);
                     }
@@ -288,7 +280,7 @@ impl crate::game::ServerGame<'_> {
                         let before = std::mem::replace(&mut open.drag, drag);
                         game.journal_mount_drag(window, before);
                     }
-                    game.lan_mount_store(lp, index, columns, menu);
+                    game.lan_mount_store(lp, window.mob, columns, menu);
                     game.after_commit(
                         lp,
                         After::GuestMenu(conn, Box::new(GuestMenuEffects::take(menu))),
@@ -302,20 +294,22 @@ impl crate::game::ServerGame<'_> {
         true
     }
 
-    /// The engine menu's mount slots back on mount `index`.
+    /// The engine menu's mount slots back on mount `mob`.
     pub fn lan_mount_store(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        mob: u32,
         columns: usize,
         menu: &Menu,
     ) {
-        let body =
-            shows_body(lp.common.lv.entities.mobs[index].species()).then(|| menu.slot(1).cloned());
+        let Some(species) = self.mob_object(lp, mob).map(|m| m.species()) else {
+            return;
+        };
+        let body = shows_body(species).then(|| menu.slot(1).cloned());
         let items = (0..columns * 3)
             .map(|k| menu.slot(2 + k).cloned())
             .collect();
-        self.mount_store(lp, index, menu.slot(0).cloned(), body, items);
+        self.mount_store(lp, mob, menu.slot(0).cloned(), body, items);
     }
 
     pub(in crate::game) fn restore_mount_drag(
@@ -359,9 +353,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `AbstractContainerMenu.removed` of the guest's mount menu (`window`;
-    /// None closes it whichever it is): the carried stack goes back to the
-    /// inventory. False when no such window is open.
+    /// `AbstractContainerMenu.removed` of the guest's mount menu (`window`; None closes it whichever it is): the carried stack goes back to the inventory; false when no such window is open.
     pub(in crate::game) fn lan_mount_removed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -386,12 +378,7 @@ impl crate::game::ServerGame<'_> {
         true
     }
 
-    /// Each tick: a mount menu whose mount died or is out of reach closes
-    /// (`AbstractMountInventoryMenu.stillValid`: alive, within the entity
-    /// interaction range plus 4 of the eyes), and the others follow the
-    /// mount's and the inventory's slots. Only the level the player is in
-    /// checks its menu (`ServerPlayer.tick`): another level ticking has
-    /// none of its mobs (#5331).
+    /// Each tick a mount menu whose mount died or is out of reach closes (`AbstractMountInventoryMenu.stillValid`), and the others follow the mount's and the inventory's slots; only the level the player is in checks its menu (#5331).
     pub(in crate::game) fn tick_lan_mount_menu_one(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -426,38 +413,39 @@ impl crate::game::ServerGame<'_> {
             );
         }
     }
-    /// The slots of mount `index` as its menu shows them: the saddle, the
-    /// body item (None when the slot isn't active), the chest.
+
+    /// The slots of mount `mob` as its menu shows them: the saddle, the body item (None when the slot isn't active), the chest.
     pub(in crate::game) fn mount_contents(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        index: usize,
-    ) -> (
+        mob: u32,
+    ) -> Option<(
         Option<ItemStack>,
         Option<Option<ItemStack>>,
         Vec<Option<ItemStack>>,
-    ) {
-        let m = &lp.common.lv.entities.mobs[index];
+    )> {
+        let m = self.mob_object(lp, mob)?;
         let species = m.species();
         let body = shows_body(species).then(|| m.equipment_stacks()[6].clone());
         let size = mount_columns(m) * 3;
         let mut items: Vec<_> = m.extra.items.iter().take(size).cloned().collect();
         items.resize(size, None);
-        (m.saddle_item(), body, items)
+        Some((m.saddle_item(), body, items))
     }
 
-    /// The menu's slots back on mount `index` (`body` None: not its slot),
-    /// with the equip sound of what was put on (`Equippable.equipSound`).
+    /// The menu's slots back on mount `mob` (`body` None: not its slot), with the equip sound of what was put on (`Equippable.equipSound`).
     pub(in crate::game) fn mount_store(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        mob: u32,
         saddle: Option<ItemStack>,
         body: Option<Option<ItemStack>>,
         items: Vec<Option<ItemStack>>,
     ) {
-        let m = &lp.common.lv.entities.mobs[index];
-        let at = m.center();
+        let Some((m, base)) = mob_ref(lp, mob) else {
+            return;
+        };
+        let at = m.center(base).components();
         let saddle_put_on = saddle.is_some() && !m.extra.saddled();
         let put_on = if saddle_put_on {
             saddle.as_ref()
@@ -475,8 +463,7 @@ impl crate::game::ServerGame<'_> {
                     .unwrap_or_else(|| "minecraft:item.armor.equip_generic".into())
             })
         };
-        let id = m.core.id;
-        let pos = m.core.position;
+        let pos = base.position();
         let saddle_off = m.extra.saddled() && saddle.is_none();
         let body_off = body
             .as_ref()
@@ -484,15 +471,17 @@ impl crate::game::ServerGame<'_> {
         let body_on = body
             .as_ref()
             .is_some_and(|b| b.is_some() && m.extra.body_id().is_none());
-        self.journal_equipment(lp, id);
-        let m = &mut lp.common.lv.entities.mobs[index];
+        self.journal_equipment(lp, mob);
+        let Some(m) = self.mob_object_mut(lp, mob) else {
+            return;
+        };
         m.set_saddle(saddle);
         if let Some(body) = body {
             m.extra.set_body_stack(body);
         }
         if !items.is_empty() {
-            self.journal_entity(lp, id);
-            let _ = self.edit_entity_slots(lp, id, |slots, _| {
+            self.server_journal_entity(lp, mob);
+            let _ = self.edit_entity_slots(lp, mob, |slots, _| {
                 for (slot, stack) in slots.iter_mut().zip(items) {
                     *slot = stack;
                 }
@@ -510,7 +499,7 @@ impl crate::game::ServerGame<'_> {
                 lp,
                 After::MountEquipment {
                     level: sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
-                    id,
+                    id: mob,
                     at: [pos.x, pos.y, pos.z],
                     sound: sound.map(|sound| (sound, at)),
                     equips,

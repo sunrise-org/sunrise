@@ -4,11 +4,12 @@ use crate::game::client_side::{
     native_client_session::tests::{finish_login, logged_client},
     native_entity_refs::tests::{run_fresh_cases, with_game_role_client},
 };
-use mod_api::{EntitySizeEvent, Hooks, Host, Pose};
+use mod_api::{EntityId, EntitySizeEvent, Hooks, Host, Pose};
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay_common::game::{
     execution_role::ExecutionRole, native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
 };
+use sunrise_sim::store::key::EntityKey;
 
 /// Runs each test in a fresh child process because resource loading mutates process-wide tables.
 fn in_fresh_process(test: &str) -> bool {
@@ -33,7 +34,7 @@ struct Log(Arc<Mutex<Seen>>);
 impl Hooks for Log {
     fn entity_size(&self, _: &dyn Host, event: &mut EntitySizeEvent<'_>) {
         let mut seen = self.0.lock().unwrap();
-        let id = event.entity.id();
+        let id = event.entity.id().get();
         seen.sizes
             .push((id, event.pose, event.old_size, *event.size));
         seen.order.push(format!("size {id}"));
@@ -172,6 +173,14 @@ fn scale(
     );
 }
 
+/// The replica key of the client copy `id`, which the test has added.
+fn copy_key(game: &crate::game::ClientGame<'_>, id: i32) -> EntityKey {
+    game.client
+        .replicas
+        .key_by_wire(EntityId::new(id as u32).unwrap())
+        .unwrap()
+}
+
 /// The listener's answer for `size`: width and height doubled.
 fn doubled([width, height, eye]: [f32; 3]) -> [f32; 3] {
     [width * 2.0, height * 2.0, eye]
@@ -244,14 +253,7 @@ fn a_client_copy_is_sized_by_its_synched_pose_not_its_bed() {
             // The same pose again: no new size, no new call.
             entity_data(game, lp, id, vec![pose(2)]);
             assert_eq!(calls(seen), expected, "asleep, same pose again");
-            let m = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id as u32)
-                .unwrap();
+            let m = lp.common.lv.bodies.mobs.get(copy_key(game, id)).unwrap();
             assert_eq!((m.width(), m.height()), (0.4, 0.4));
             // Waking: the pose stands it up, before or after the bed is cleared.
             if bed_first {
@@ -298,19 +300,12 @@ fn a_client_copy_takes_a_new_scale_at_its_tick() {
         game.tick_remote_entities(lp, true);
         assert_eq!(seen.lock().unwrap().sizes.len(), 2, "the answer holds");
         let [width, height, _] = doubled(scaled);
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == 31)
-            .unwrap();
-        let p = m.core.position;
+        let key = copy_key(game, 31);
+        let p = game.client.replica_store.base(key).unwrap().position();
         let half = f64::from(width) / 2.0;
         let min = [p.x - half, p.y, p.z - half];
         let max = [p.x + half, p.y + f64::from(height), p.z + half];
-        let b = m.bounds();
+        let b = game.client.replica_store.bounds(key).unwrap();
         let (lo, hi) = (b.min_position(), b.max_position());
         assert_eq!(([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]), (min, max));
         assert_eq!(white_outline(game, lp), (min, max));
@@ -345,14 +340,7 @@ fn a_floor_shulkers_client_copy_asks_as_its_lid_moves() {
             assert_eq!(seen.sizes.len(), before + 1, "one call per lid move");
             let (_, pose, _, vanilla) = *seen.sizes.last().unwrap();
             assert_eq!(pose, Pose::Standing);
-            let m = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 51)
-                .unwrap();
+            let m = lp.common.lv.bodies.mobs.get(copy_key(game, 51)).unwrap();
             assert_eq!(m.vanilla_dims(), vanilla);
             assert_eq!(m.height(), vanilla[1] * 2.0, "the lid's answer is applied");
             heights.push(vanilla[1]);
@@ -395,7 +383,17 @@ fn client_copies_of_other_kinds_ask_and_take_the_answer() {
         let entity = game.entity(lp, 32).unwrap();
         assert_eq!(game.entity_bounding_box(lp, entity), Some([min, max]));
         // Only the cart and the armor stand show an outline: keep the cart's.
-        lp.common.lv.entities.armor_stands.clear();
+        let stands: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .armor_stands
+            .iter()
+            .map(|(k, _)| k)
+            .collect();
+        for key in stands {
+            lp.common.lv.bodies.armor_stands.remove(key);
+        }
         assert_eq!(white_outline(game, lp), (min, max));
         // Aimed above vanilla cart height (70.7) into the doubled box so crosshair hits it.
         game.client.title.0 = None;

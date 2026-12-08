@@ -172,7 +172,6 @@ impl MobWorld<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::Mob;
     use std::sync::Arc;
     use sunrise_core::geometry::{Aabb, Vec3};
 
@@ -205,7 +204,9 @@ mod tests {
         let mut seen = None;
         let ran = crate::mobs::world::with_built_test_world(&[], build, |w, types| {
             let kind = Arc::new(types.types["minecraft:zombie"].clone());
-            let mob = |x: f64, y: f64| Mob::new(1, kind.clone(), Vec3::new(x, y, 2.5), 0.0);
+            let mob = |x: f64, y: f64| {
+                crate::mobs::TestMob::new(1, kind.clone(), Vec3::new(x, y, 2.5), 0.0)
+            };
             let at = |x: f64, y: f64| {
                 let m = mob(x, y);
                 w.fluids(m.bounds(), y + m.eye_height())
@@ -290,7 +291,7 @@ mod tests {
             |w, types| {
                 let kind = Arc::new(types.types["minecraft:zombie"].clone());
                 let at = |x: f64| {
-                    let m = Mob::new(1, kind.clone(), Vec3::new(x, 1.0, 2.5), 0.0);
+                    let m = crate::mobs::TestMob::new(1, kind.clone(), Vec3::new(x, 1.0, 2.5), 0.0);
                     w.fluids(m.bounds(), 1.0 + m.eye_height())
                 };
                 seen = Some([at(16.0), at(32.0), at(31.9)]);

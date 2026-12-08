@@ -1,7 +1,13 @@
 use crate::game::native_server::command_failure_tests::with_failure_sources;
+use mod_api::EntityId;
 use sunrise_game_data::text;
 use sunrise_gameplay_common::game::in_own_process;
 use sunrise_gameplay_common::world_biomes;
+use sunrise_sim::store::key::EntityKey;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 #[test]
 #[ignore = "daily"]
@@ -33,11 +39,15 @@ fn tracked_executor_failure_survives_saved_depth_boundary() {
                                 panic!("expected a command block");
                             };
                             block.set_command(command);
+                            let cart_key = entity_key(lp, 99).unwrap();
                             lp.common
                                 .lv
-                                .entities
+                                .bodies
                                 .carts
-                                .update(0, |cart| cart.command.set_command(command));
+                                .get_mut(cart_key)
+                                .unwrap()
+                                .command
+                                .set_command(command);
                             game.level_data.game_time += 1;
                             game.command_block_tick(lp, BlockPos::new(pos.0, pos.1, pos.2));
                             assert!(game.perform_cart_command(lp, 99));
@@ -47,8 +57,8 @@ fn tracked_executor_failure_survives_saved_depth_boundary() {
                             else {
                                 panic!("expected a command block");
                             };
-                            for command_block in [&**block, &lp.common.lv.entities.carts[0].command]
-                            {
+                            let cart = &lp.common.lv.bodies.carts.get(cart_key).unwrap().command;
+                            for command_block in [&**block, cart] {
                                 assert_eq!(&command_block.last_output_string()[11..], expected);
                             }
                             lp.common.lv.world.modified.insert((0, 0));
@@ -69,9 +79,9 @@ fn tracked_executor_failure_survives_saved_depth_boundary() {
                             let entities = reopened.load_entities(0, 0).unwrap();
                             let cart = entities
                                 .iter()
-                                .find_map(|tag| Minecart::from_nbt(tag, 99, CartKind::CommandBlock))
+                                .find_map(|tag| Minecart::from_nbt(tag, CartKind::CommandBlock))
                                 .unwrap();
-                            for command_block in [&**block, &cart.command] {
+                            for command_block in [&**block, &cart.0.command] {
                                 assert_eq!(command_block.command, command);
                                 assert_eq!(command_block.last_execution, game.level_data.game_time);
                                 assert_eq!(command_block.success_count, 0);

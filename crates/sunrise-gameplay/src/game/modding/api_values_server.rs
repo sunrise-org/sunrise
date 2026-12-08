@@ -70,7 +70,8 @@ impl crate::game::ServerGame<'_> {
                 &sunrise_gameplay_common::game::SideGame::at_ref(&*self, lp),
             ));
             self.journal_level_random(lp);
-            sunrise_sim::stations::grindstone_xp_roll(amount, &mut lp.common.lv.world.random) as i32
+            sunrise_sim::stations::grindstone_xp_roll(amount, lp.common.lv.world.random.get_mut())
+                as i32
         };
         let Ok([top, bottom]) = [take.top.as_ref(), take.bottom.as_ref()].try_into_api() else {
             return sunrise_sim::menu::GrindstoneTakeEdits::initial(initial_xp);

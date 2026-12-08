@@ -17,11 +17,12 @@ use super::{
     native_mob_draw::mob_pose,
 };
 use crate::game::ClientGame;
+use crate::game::client_side::replicas::OwnedPose;
 use glam::DVec3;
 use mod_api::{
     __private::game::{CallbackOwner, RegistrationContextNew, discard_registration},
-    ArmorLayerPass, ArmorLayerSlot, EntityLayers, EntityRenderLayer, FrameModel, Hand, HookId,
-    LayerTarget, PlayerModel, RegistrationContext, StockLayer, StockLayerDraw,
+    ArmorLayerPass, ArmorLayerSlot, EntityId, EntityLayers, EntityRenderLayer, FrameModel, Hand,
+    HookId, LayerTarget, PlayerModel, RegistrationContext, StockLayer, StockLayerDraw,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -34,6 +35,7 @@ use std::{
 use sunrise_client::{mesher::Vertex, mobs::render};
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::mobs::{Mob, MobType, Species};
+use sunrise_sim::store::base::EntityBase;
 
 /// The player's entity type: its renderers are the player models', so its layers go to those.
 const PLAYER: &str = "minecraft:player";
@@ -109,7 +111,7 @@ fn stock_layers_for_mob(
     kind: &Arc<MobType>,
     data: &dyn render::RenderDataSource,
 ) -> Vec<StockLayer> {
-    let mob = Mob::new(0, kind.clone(), sunrise_core::geometry::Vec3::ZERO, 0.0);
+    let mob = Mob::new(kind.clone(), 0.0);
     let mut out = Vec::new();
     if kind.species == Species::SnowGolem {
         out.push(StockLayer::SnowGolemHead);
@@ -563,6 +565,8 @@ impl LayerTable {
 struct StockDraw<'a, 'g> {
     game: &'a ClientGame<'g>,
     mob: &'a Mob,
+    base: &'a EntityBase,
+    pose: &'a OwnedPose,
     entity_id: u32,
     ctx: &'a StockLayerContext<'a>,
     out: &'a mut Vec<Vertex>,
@@ -607,6 +611,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                         };
                         render::render_extra_layers(
                             self.mob,
+                            self.base,
                             partial,
                             self.ctx.camera,
                             self.ctx.light,
@@ -629,6 +634,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                             |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
                         render::render_equipment_layers(
                             self.mob,
+                            self.base,
                             render::LayerFrame {
                                 alpha: partial,
                                 camera: self.ctx.camera,
@@ -654,6 +660,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 self.game.snow_golem_head_geometry(
                     self.lp,
                     self.mob,
+                    self.base,
                     self.ctx.camera,
                     self.ctx.alpha,
                     self.ctx.light,
@@ -664,7 +671,9 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 if !self.ctx.is_player {
                     self.game.captain_banner_geometry(
                         self.lp,
+                        self.entity_id,
                         self.mob,
+                        self.base,
                         self.ctx.camera,
                         self.ctx.alpha,
                         self.ctx.light,
@@ -673,7 +682,10 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 }
                 self.game.head_item_geometry(
                     self.lp,
+                    self.entity_id,
+                    self.pose,
                     self.mob,
+                    self.base,
                     self.ctx.camera,
                     self.ctx.alpha,
                     self.ctx.light,
@@ -688,7 +700,10 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 };
                 self.game.held_item_geometry(
                     self.lp,
+                    self.entity_id,
+                    self.pose,
                     self.mob,
+                    self.base,
                     MobView {
                         camera: self.ctx.camera,
                         alpha: self.ctx.alpha,
@@ -705,6 +720,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                     self.game.player_cape_geometry(
                         self.lp,
                         self.mob,
+                        self.base,
                         self.chest(self.lp),
                         self.ctx.camera,
                         partial,
@@ -720,6 +736,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                     self.game.player_ears_geometry(
                         self.lp,
                         self.mob,
+                        self.base,
                         name,
                         self.ctx.camera,
                         partial,
@@ -732,6 +749,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 let start = self.out.len();
                 self.game.player_elytra_geometry(
                     self.mob,
+                    self.base,
                     self.chest(self.lp),
                     self.ctx.camera,
                     partial,
@@ -745,6 +763,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
             StockLayer::ParrotOnShoulder => {
                 self.game.shoulder_parrots_geometry(
                     self.mob,
+                    self.base,
                     self.ctx.camera,
                     partial,
                     self.ctx.light,
@@ -755,6 +774,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                 if self.ctx.in_world {
                     self.game.spin_attack_geometry(
                         self.mob,
+                        self.base,
                         self.ctx.camera,
                         partial,
                         self.ctx.light,
@@ -767,6 +787,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                     self.game.stuck_in_body_geometry(
                         self.lp,
                         self.mob,
+                        self.base,
                         self.entity_id as i32,
                         MobView {
                             camera: self.ctx.camera,
@@ -783,6 +804,7 @@ impl StockLayerDraw for StockDraw<'_, '_> {
                     self.game.stuck_in_body_geometry(
                         self.lp,
                         self.mob,
+                        self.base,
                         self.entity_id as i32,
                         MobView {
                             camera: self.ctx.camera,
@@ -998,6 +1020,7 @@ impl ClientGame<'_> {
 pub(in crate::game) struct RegisteredLayerDraw<'a> {
     pub mob: &'a Mob,
     pub id: u32,
+    pub pose: &'a OwnedPose,
     pub layers: &'a Layers,
     pub model: Option<&'a dyn FrameModel>,
     pub stock_ctx: &'a StockLayerContext<'a>,
@@ -1036,6 +1059,7 @@ impl ClientGame<'_> {
         let RegisteredLayerDraw {
             mob,
             id,
+            pose: replica_pose,
             layers,
             model,
             stock_ctx,
@@ -1045,6 +1069,11 @@ impl ClientGame<'_> {
             light,
             extracted,
         } = draw;
+        let base = self
+            .client
+            .replicas
+            .key_by_wire(EntityId::new(id)?)
+            .and_then(|key| self.client.replica_store.base(key))?;
         let view_camera = explicit_view.map_or(render_origin, |v| DVec3::from(v.camera.position));
         let owned;
         let entity = match extracted {
@@ -1054,6 +1083,7 @@ impl ClientGame<'_> {
                     lp,
                     mob,
                     id,
+                    replica_pose,
                     partial,
                     view_camera,
                     stock_ctx.in_world,
@@ -1062,7 +1092,9 @@ impl ClientGame<'_> {
             }
         };
         let living = entity.living.as_ref()?;
-        let feet = mob.previous.lerp(mob.core.position, f64::from(partial));
+        let feet = replica_pose
+            .old_pos
+            .lerp(replica_pose.pos, f64::from(partial));
         let feet = DVec3::new(feet.x, feet.y, feet.z);
         let pose = mob_pose(feet - render_origin, living.body_rot);
         let block = [feet.x, feet.y, feet.z].map(|c| c.floor() as i32);
@@ -1088,6 +1120,8 @@ impl ClientGame<'_> {
                     let mut stock = StockDraw {
                         game: self,
                         mob,
+                        base,
+                        pose: replica_pose,
                         entity_id: id,
                         ctx: stock_ctx,
                         out: &mut stock_out,

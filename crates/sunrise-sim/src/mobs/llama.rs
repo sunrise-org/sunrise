@@ -12,6 +12,7 @@ use super::{
     witch::RangedAttack,
 };
 use crate::projectiles::{Projectile, ProjectileKind};
+use crate::store::base::EntityBase;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 pub const VARIANTS: [&str; 4] = ["creamy", "white", "brown", "gray"];
@@ -169,33 +170,44 @@ fn spit(m: &mut Mob, who: Who, _power: f32, cx: &mut Cx) {
     };
     let body = m.body_yaw.to_radians();
     let reach = (f64::from(m.width()) + 1.0) * 0.5;
+    let pos = cx.base.position();
     let start = Vec3::new(
-        m.core.position.x - reach * f64::from(body.sin()),
-        m.eye_y() - f64::from(0.1_f32),
-        m.core.position.z + reach * f64::from(body.cos()),
+        pos.x - reach * f64::from(body.sin()),
+        m.eye_y(cx.base) - f64::from(0.1_f32),
+        pos.z + reach * f64::from(body.cos()),
     );
     let top = t.bounds.max_position();
     let low = t.bounds.min_position();
-    let xd = t.position.x - m.core.position.x;
+    let xd = t.position.x - pos.x;
     let yd = low.y + (top.y - low.y) * 0.333_333_333_333_333_3 - start.y;
-    let zd = t.position.z - m.core.position.z;
+    let zd = t.position.z - pos.z;
     let yo = (xd * xd + zd * zd).sqrt() * f64::from(0.2_f32);
-    let mut p = Projectile::new(ProjectileKind::LlamaSpit, start, Some(Who::Mob(m.core.id)));
-    p.shoot_own([xd, yd + yo, zd], 1.5, 10.0);
-    cx.events.push(MobEvent::Projectile(p));
+    let mut p = Projectile::new(
+        ProjectileKind::LlamaSpit,
+        start,
+        Some(Who::Mob(cx.base.id.get())),
+    );
+    let mut velocity = Vec3::ZERO;
+    let mut random = crate::random_source::fresh_entity_random();
+    p.shoot(&mut velocity, &mut random, [xd, yd + yo, zd], 1.5, 10.0);
+    cx.events.push(MobEvent::Projectile {
+        projectile: p,
+        velocity,
+        random,
+    });
     let pitch = 1.0 + (m.random.next_float() - m.random.next_float()) * 0.2;
     cx.events.push(MobEvent::Sound(
         "entity.llama.spit",
-        [m.core.position.x, m.core.position.y, m.core.position.z],
+        [pos.x, pos.y, pos.z],
         1.0,
         pitch,
     ));
     m.extra.flag2 = true;
 }
 /// `AbstractHorse.aiStep` for llamas, which never graze: the slow healing.
-pub fn ai_step(m: &mut Mob, w: &MobWorld) {
+pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     if m.alive() && m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
-        m.heal(w.loop_context, &|| w.side.hit_reads(), 1.0);
+        m.heal(base, w.loop_context, &|| w.side.hit_reads(), 1.0);
     }
     if is_trader(m) {
         super::caravan::trader_llama_tick(m, w);
@@ -258,6 +270,7 @@ pub fn decor(m: &Mob) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mobs::TestMob;
     use sunrise_core::random::LegacyRandom;
 
     #[test]
@@ -277,7 +290,7 @@ mod tests {
     fn breeding_experience_uses_only_the_parent_random_when_drops_are_enabled() {
         super::super::world::with_test_world(&[], |_, types| {
             for kind in ["minecraft:llama", "minecraft:horse", "minecraft:cow"] {
-                let mut parent = Mob::new(
+                let mut parent = TestMob::new(
                     1,
                     std::sync::Arc::new(types.types[kind].clone()),
                     Vec3::ZERO,
@@ -303,7 +316,7 @@ mod tests {
         });
         let Some(kind) = kind else { return };
         let llama = |id, x| {
-            let mut m = Mob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
+            let mut m = TestMob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
             m.ground.on_ground = true;
             // AbstractHorse.canParent: tame and in love.
             m.extra.tame = true;
@@ -331,12 +344,13 @@ mod tests {
                 let mut test_level = crate::health::TestLevel::new(0);
                 let level = &mut test_level.level();
                 let mut cx = Cx {
+                    base: &mut m.base,
                     w: &w,
                     level,
                     events: &mut events,
                 };
                 for _ in 0..80 {
-                    goals.tick(&mut m, &mut cx);
+                    goals.tick(&mut m.mob, &mut cx);
                     if cx
                         .events
                         .iter()

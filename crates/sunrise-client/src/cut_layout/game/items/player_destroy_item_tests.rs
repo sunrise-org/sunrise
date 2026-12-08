@@ -1,10 +1,14 @@
 //! Full stack and hand proofs at real consumption and durability write paths.
 #![cfg(feature = "client")]
-use mod_api::{Hooks, HostSide, PlayerDestroyItemEvent};
+use mod_api::{EntityId, Hooks, HostSide, PlayerDestroyItemEvent};
 use std::sync::{Arc, Mutex};
 #[cfg(test)]
 use sunrise_gameplay::game::shield;
 use sunrise_protocol::connection::Pipe;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use {
     crate::game::*,
     sunrise_gameplay_common::game::{
@@ -226,10 +230,10 @@ fn mining_reports_after_the_drop_hook(
     assert!(
         lp.common
             .lv
-            .entities
-            .dropped
+            .bodies
+            .items
             .iter()
-            .any(|item| &*item.stack.item == "minecraft:cobblestone")
+            .any(|(_, item)| &*item.stack.item == "minecraft:cobblestone")
     );
     assert_eq!(
         observer.0.lock().unwrap().mining_order,
@@ -245,11 +249,15 @@ fn continuations_preserve_listener_hand_writes(
 ) {
     // A broken steering stick must not install its fishing rod over the new stack.
     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(sunrise_sim::mobs::Mob::new(21, pig, Vec3::ZERO, 0.0));
+    let mob = sunrise_sim::mobs::Mob::new(pig, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(21).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, 21],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
     lp.common.pl.riding = Some(21);
     let mut stick = named_stack("minecraft:carrot_on_a_stick", 1);
     stick.damage = 24;
@@ -435,13 +443,16 @@ fn run_isolated() {
 
                 // Native entity interaction: the last wheat is eaten by an adult cow.
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common.lv.entities.mobs.clear();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    42,
-                    kind,
+                lp.common.lv.bodies.mobs = Default::default();
+                let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(42).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 42],
                     Vec3::new(0.5, 64.0, 2.5),
-                    0.0,
-                ));
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 lp.common.pl.offhand = Some(named_stack("minecraft:wheat", 1));
                 assert!(
                     game.with_hand(lp, Hand::Off, |g, lp| g.interact_entity(

@@ -543,16 +543,25 @@ fn dispenser_writes_follow_the_parked_level_handle() {
                 .unwrap();
             assert_eq!((left.item(), left.count()), (key, 1));
             assert_eq!(lp.common.lv.dim(), Dim::Nether);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
 
             (lp.common.lv.dim() != Dim::Overworld
                 && !game.common.options.execution_role.is_client())
             .then_some(lp.common.lv.dim())
             .filter(|_| game.set_root_dim(lp, Dim::Overworld).is_ok())
             .expect("entered Overworld");
-            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
             assert_eq!(
-                &*lp.common.lv.entities.dropped[0].stack.item,
+                &*lp.common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .next()
+                    .unwrap()
+                    .1
+                    .stack
+                    .item,
                 "minecraft:bucket"
             );
             let dispenser = lp
@@ -586,7 +595,7 @@ fn a_bucket_like_container_fills_from_a_source_and_empties_into_the_air() {
             let emptied = dispense(game, lp, filled.unwrap());
             assert_eq!(item(&emptied), Some(("minecraft:bucket".into(), 1)));
             assert_eq!(front(game, lp), state(game, "minecraft:water"));
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
         });
     });
 }
@@ -619,9 +628,18 @@ fn a_stack_of_three_in_a_full_dispenser_drops_the_new_container_out_of_the_front
             let lines = dispense_fixture::stop_recording();
             assert_eq!(item(&left), Some(("minecraft:bucket".into(), 2)));
             assert_eq!(front(game, lp), state(game, "minecraft:air"));
-            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
             assert_eq!(
-                &*lp.common.lv.entities.dropped[0].stack.item,
+                &*lp.common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .next()
+                    .unwrap()
+                    .1
+                    .stack
+                    .item,
                 "minecraft:water_bucket"
             );
             // The fluid's event, then the spill's click and smoke, then the dispense's own.
@@ -650,9 +668,18 @@ fn a_failed_transfer_dispenses_one_unchanged_container_and_changes_nothing() {
             let left = dispense(game, lp, ItemStack::new("minecraft:bucket", 2));
             let lines = dispense_fixture::stop_recording();
             assert_eq!(item(&left), Some(("minecraft:bucket".into(), 1)));
-            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
             assert_eq!(
-                &*lp.common.lv.entities.dropped[0].stack.item,
+                &*lp.common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .next()
+                    .unwrap()
+                    .1
+                    .stack
+                    .item,
                 "minecraft:bucket"
             );
             assert_eq!(front(game, lp), state(game, "minecraft:stone"));
@@ -694,7 +721,7 @@ fn oversized_dispenser_stacks_keep_their_count_until_the_slot_write() {
                 .slots();
             assert_eq!(slots[1], Some(ItemStack::new("minecraft:water_bucket", 1)));
             assert!(
-                lp.common.lv.entities.dropped.is_empty(),
+                lp.common.lv.bodies.items.iter().len() == 0,
                 "no second behaviour may run"
             );
 
@@ -770,7 +797,7 @@ fn removed_max_stack_size_limits_dispenser_placement_and_scratch_insertion() {
                     .other("!minecraft:max_stack_size")
                     .is_some()
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
 
             let stack = test_snapshot(placed);
             let resource = ItemResource::of(&stack);
@@ -802,9 +829,9 @@ fn oversized_failed_transfer_runs_the_helpers_default_dispense() {
             let lines = dispense_fixture::stop_recording();
             assert_eq!(left, Some(ItemStack::new("minecraft:glass_bottle", 79)));
             assert_eq!(front(game, lp), state(game, "minecraft:stone"));
-            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
             assert_eq!(
-                lp.common.lv.entities.dropped[0].stack,
+                lp.common.lv.bodies.items.iter().next().unwrap().1.stack,
                 ItemStack::new("minecraft:glass_bottle", 1)
             );
             // The helper uses default execute (click); the vanilla glass bottle behaviour
@@ -871,7 +898,7 @@ fn dispenser_remainder_merges_without_contents_changed() {
                 Ok::<_, ()>(())
             })
             .unwrap();
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
             assert!(
                 notices.lock().unwrap().is_empty(),
                 "growing a stack is not setItem"
@@ -962,7 +989,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
                                 .slots()[0],
                             Some(stick)
                         );
-                        assert!(lp.common.lv.entities.dropped.is_empty());
+                        assert!(lp.common.lv.bodies.items.iter().len() == 0);
                         Ok::<_, ()>(())
                     })
                     .unwrap();
@@ -974,7 +1001,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
                 let outcome = game.storage_transaction(lp, |game, lp, _| {
                     dispense(game, lp);
                     assert!(notices.lock().unwrap().is_empty());
-                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
                     Err::<(), _>(())
                 });
                 assert_eq!(outcome, Err(()));
@@ -988,7 +1015,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
                         .slots()[0],
                     None
                 );
-                assert!(lp.common.lv.entities.dropped.is_empty());
+                assert!(lp.common.lv.bodies.items.iter().len() == 0);
             })
             .unwrap();
             assert!(dispense_fixture::stop_recording().is_empty());
@@ -1015,7 +1042,7 @@ fn nested_dispense_settles_in_the_command_source_level() {
             assert_eq!(lines, ["L 1000 5,64,5 0", "L 2000 5,64,5 5"]);
             assert_eq!(*notices.lock().unwrap(), [DimensionKey::NETHER]);
             assert_eq!(lp.common.lv.dim(), Dim::Overworld);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
             assert_eq!(
                 lp.common
                     .lv
@@ -1040,10 +1067,10 @@ fn nested_dispense_settles_in_the_command_source_level() {
                 let drops: Vec<_> = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .map(|item| item.stack.clone())
+                    .map(|(_, item)| item.stack.clone())
                     .collect();
                 assert_eq!(
                     drops,
@@ -1169,7 +1196,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                                         lp.common.lv.world.block_log.as_ref().unwrap().is_empty()
                                     );
                                     assert!(!water_tick(game, lp));
-                                    assert!(lp.common.lv.entities.dropped.is_empty());
+                                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
                                     assert!(notices.fluids.lock().unwrap().is_empty());
                                     commit.then_some(()).ok_or(())
                                 });
@@ -1193,7 +1220,7 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                         assert_eq!(front(game, lp), state(game, "minecraft:netherrack"));
                         assert!(lp.common.lv.world.block_log.as_ref().unwrap().is_empty());
                         assert!(!water_tick(game, lp));
-                        assert!(lp.common.lv.entities.dropped.is_empty());
+                        assert!(lp.common.lv.bodies.items.iter().len() == 0);
                         game.with_source(lp, overworld.clone(), |game, lp| {
                             assert_eq!(front(game, lp), if commit { after } else { before });
                             let log = lp.common.lv.world.block_log.as_ref().unwrap();
@@ -1207,10 +1234,10 @@ fn nested_dispense_container_publishes_fluid_changes_only_in_the_source_level() 
                             let drops: Vec<_> = lp
                                 .common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .map(|item| &*item.stack.item)
+                                .map(|(_, item)| &*item.stack.item)
                                 .collect();
                             assert_eq!(drops, if commit { drop.as_slice() } else { &[] });
                         })
@@ -1326,10 +1353,10 @@ fn dispenser_replacement_during_transfer_does_not_receive_the_remainder() {
             assert!(
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .any(|item| item.stack.item.as_ref() == "minecraft:potion")
+                    .any(|(_, item)| item.stack.item.as_ref() == "minecraft:potion")
             );
         });
     });
@@ -1457,7 +1484,7 @@ fn fluid_pickup_publishes_before_remainder_insertion_or_overflow_draws() {
                 slots[1..].fill(full.then(|| ItemStack::new("minecraft:stone", 64)));
                 set_front(game, lp, "minecraft:water");
                 // Call the behaviour directly so the dispenser's slot-selection draw is not involved.
-                let next_random = lp.common.lv.world.random.clone().next_int();
+                let next_random = lp.common.lv.world.random.get().clone().next_int();
                 let left = dispense(game, lp, ItemStack::new("minecraft:bucket", 2));
                 assert_eq!(left, Some(ItemStack::new("minecraft:bucket", 1)));
                 assert_eq!(
@@ -1468,9 +1495,9 @@ fn fluid_pickup_publishes_before_remainder_insertion_or_overflow_draws() {
                     }]
                 );
                 if full {
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                    assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
                     assert_eq!(
-                        lp.common.lv.entities.dropped[0].stack,
+                        lp.common.lv.bodies.items.iter().next().unwrap().1.stack,
                         ItemStack::new("minecraft:water_bucket", 1)
                     );
                 } else {
@@ -1483,7 +1510,7 @@ fn fluid_pickup_publishes_before_remainder_insertion_or_overflow_draws() {
                         .unwrap()
                         .slots();
                     assert_eq!(slots[1], Some(ItemStack::new("minecraft:water_bucket", 1)));
-                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
                 }
             }
         })
@@ -1577,7 +1604,7 @@ fn a_container_that_could_give_picks_up_first_and_its_event_comes_before_the_cli
                 .map(|s| s.sound.clone())
                 .collect();
             assert_eq!(sounds, ["minecraft:item.bucket.empty"]);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
             assert_eq!(game.live_scratch_count(), 0);
         });
     });
@@ -1610,7 +1637,7 @@ fn a_stack_of_custom_containers_gives_their_handler_one_at_a_time() {
                 .map(|stack| (stack.item.to_string(), stack.count))
                 .collect();
             assert_eq!(held, [("minecraft:potion".to_owned(), 1)]);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
         });
     });
 }
@@ -1646,7 +1673,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                 .map(|stack| (stack.item.to_string(), stack.count))
                 .collect();
             assert_eq!(held, [("minecraft:potion".to_owned(), 1)]);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
 
             // 2. `(None, Some(changed))`: slot 0 emptied after slot 1 took the changed item returns
             //    the changed item directly into the dispenser's active slot without adding a second copy.
@@ -1720,7 +1747,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                     .iter()
                     .all(Option::is_none)
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
             assert!(
                 lines.is_empty(),
                 "aborted tx must publish no events: {lines:?}"
@@ -1749,7 +1776,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                     ));
                     assert_eq!(front(game, lp), state(game, "minecraft:air"));
                     assert!(
-                        lp.common.lv.entities.dropped.is_empty(),
+                        lp.common.lv.bodies.items.iter().len() == 0,
                         "drop must wait for root commit"
                     );
                     commit.then_some(()).ok_or(())
@@ -1758,9 +1785,18 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                 assert_eq!(outcome, commit.then_some(()).ok_or(()));
                 if commit {
                     assert_eq!(front(game, lp), state(game, "minecraft:air"));
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                    assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
                     assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
+                        &*lp.common
+                            .lv
+                            .bodies
+                            .items
+                            .iter()
+                            .next()
+                            .unwrap()
+                            .1
+                            .stack
+                            .item,
                         "minecraft:water_bucket"
                     );
                     assert_eq!(
@@ -1775,7 +1811,7 @@ fn dispense_container_preserves_first_slot_caps_one_by_one_insert_and_rolls_back
                     );
                 } else {
                     assert_eq!(front(game, lp), state(game, "minecraft:water"));
-                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
                     assert!(lines.is_empty(), "abort must be quiet: {lines:?}");
                 }
                 let count: u32 = lp

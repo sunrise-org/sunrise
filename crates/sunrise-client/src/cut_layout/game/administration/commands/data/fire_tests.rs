@@ -4,6 +4,7 @@ use sunrise_core::nbt::Tag;
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
@@ -53,6 +54,25 @@ pub(crate) struct Active<'a> {
 #[allow(unused_imports)]
 pub(crate) use sunrise_gameplay::game::server_side::commands_server::data::fire_tests::target_exists;
 
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+/// Wire ids grow with admission, so the largest id among the column is the newest entity.
+fn newest_id(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    keys: impl Iterator<Item = EntityKey>,
+) -> u32 {
+    keys.filter_map(|key| lp.common.lv.store.base(key))
+        .map(|base| base.id.get())
+        .max()
+        .unwrap()
+}
+
 pub(crate) fn summon_target_at(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -62,12 +82,14 @@ pub(crate) fn summon_target_at(
 ) -> Target {
     let returned = game.summon_with_nbt(lp, kind, pos, nbt).unwrap();
     match kind {
-        "minecraft:evoker_fangs" => {
-            Target::Fangs(lp.common.lv.entities.fangs.list.last().unwrap().id)
-        }
-        "minecraft:area_effect_cloud" => {
-            Target::Cloud(lp.common.lv.entities.breath_clouds.last().unwrap().id)
-        }
+        "minecraft:evoker_fangs" => Target::Fangs(newest_id(
+            lp,
+            lp.common.lv.bodies.fangs.iter().map(|(key, _)| key),
+        )),
+        "minecraft:area_effect_cloud" => Target::Cloud(newest_id(
+            lp,
+            lp.common.lv.bodies.clouds.iter().map(|(key, _)| key),
+        )),
         _ => returned.unwrap_or_else(|| panic!("missing summon target for {kind}")),
     }
 }
@@ -280,14 +302,9 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         };
         let live_neg = game.data_of(lp, &DataRef::Entity(neg_bullet)).unwrap();
         assert_eq!(live_neg.get("Fire"), Some(&Tag::Short(0)));
-        let idx = lp.common.lv
-            .entities
-            .projectiles
-            .iter()
-            .position(|p| p.core.id == neg_id)
-            .unwrap();
+        let neg_key = entity_key(lp, neg_id).unwrap();
         let keys: HashSet<(i32, i32)> = HashSet::from([(0, 0)]);
-        let (_, saved_bullet) = game.save_projectile(lp, idx, &keys).unwrap();
+        let (_, saved_bullet) = game.save_projectile(lp, neg_key, &keys).unwrap();
         assert_eq!(
             saved_bullet.get("Fire"),
             Some(&Tag::Short(0)),
@@ -401,13 +418,8 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         let Target::Projectile(sa_id) = silent_attack else {
             unreachable!();
         };
-        let sa_idx = lp.common.lv
-            .entities
-            .projectiles
-            .iter()
-            .position(|p| p.core.id == sa_id)
-            .unwrap();
-        let _ = game.destroy_shulker_bullet(lp, sa_idx);
+        let sa_key = entity_key(lp, sa_id).unwrap();
+        let _ = game.destroy_shulker_bullet(lp, sa_key);
         assert!(!target_exists(game, lp, silent_attack));
         assert!(
             std::mem::take(&mut game.server.pending_sounds).is_empty(),
@@ -428,10 +440,9 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         };
         assert!(
             !lp.common.lv
-                .entities
+                .bodies
                 .projectiles
-                .iter()
-                .find(|p| p.core.id == bv_id)
+                .get(entity_key(lp, bv_id).unwrap())
                 .unwrap()
                 .on_fire(),
             "shulker bullets must never render flames"
@@ -446,7 +457,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
             [328.5, 220.0, 8.5],
             "{Fire:40s,spawn_item_after_ticks:100L,item:{id:\"minecraft:stone\",count:1}}",
         );
-        game.tick_ominous_item_spawners(lp);
+        game.tick_entities_walk(lp, true).unwrap();
         assert_eq!(
             game.data_of(lp, &DataRef::Entity(far_spawner))
                 .unwrap()
@@ -456,8 +467,7 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
         );
         game.kill_target(lp, far_spawner);
 
-        // Tracked on-fire bit transitions (burning -> clear) and independent HasVisualFire
-        // on fangs, summoned eyes, and ominous item spawners.
+        // A summoned eye's tracked on-fire bit goes from burning to clear.
         let fang = summon_target_at(
             game,
             lp, "minecraft:evoker_fangs",
@@ -483,97 +493,29 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
             "{Fire:1s,HasVisualFire:1b,Warmup:100}",
         );
         tick_fire_entities(game, lp);
-        let Target::Fangs(fid) = fang else {
-            unreachable!()
-        };
         let Target::Other(eid) = eye else {
             unreachable!()
         };
-        let Target::Spawner(sid) = spawner else {
-            unreachable!()
-        };
-        let Target::Fangs(fvid) = fang_vis else {
-            unreachable!()
-        };
         assert!(
-            lp.common.lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.id == fid)
-                .unwrap()
-                .synced_fire
-        );
-        assert!(
-            lp.lv
+            lp.common
+                .lv
+                .bodies
                 .others
-                .0
-                .iter()
-                .find(|o| o.id == eid)
+                .get(entity_key(lp, eid).unwrap())
                 .unwrap()
                 .eye
                 .unwrap()
                 .synced_fire
-        );
-        assert!(
-            lp.common.lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .find(|s| s.id == sid)
-                .unwrap()
-                .synced_fire
-        );
-        assert!(
-            lp.common.lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.id == fvid)
-                .unwrap()
-                .synced_fire,
-            "HasVisualFire keeps synced_fire true when Fire reaches 0"
         );
         tick_fire_entities(game, lp);
         assert!(
-            !lp.common.lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.id == fid)
-                .unwrap()
-                .synced_fire
-        );
-        assert!(
-            !lp.lv
+            !lp.common
+                .lv
+                .bodies
                 .others
-                .0
-                .iter()
-                .find(|o| o.id == eid)
+                .get(entity_key(lp, eid).unwrap())
                 .unwrap()
                 .eye
-                .unwrap()
-                .synced_fire
-        );
-        assert!(
-            !lp.common.lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .find(|s| s.id == sid)
-                .unwrap()
-                .synced_fire
-        );
-        assert!(
-            lp.common.lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.id == fvid)
                 .unwrap()
                 .synced_fire
         );

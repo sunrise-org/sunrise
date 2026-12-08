@@ -971,12 +971,13 @@ mod tests {
                 event: &mut mod_api::PlayerCommandsSentEvent<'_>,
             ) -> Option<mod_api::CommandTreeSelection> {
                 assert_eq!(event.player.uuid(), self.player);
+                let body = event.player.body(host).expect("joining player's lent body");
                 let living = host
-                    .living(event.player.entity())
+                    .living(body.entity())
                     .expect("joining player's lent body");
                 assert_eq!(living.max_health(host), Some(30.0));
                 assert_eq!(living.health(host), Some(25.0));
-                assert_eq!(event.player.entity().position(host), Some(PREPARED));
+                assert_eq!(body.entity().position(host), Some(PREPARED));
                 self.stages.lock().unwrap().push(Stage::Commands);
                 None
             }

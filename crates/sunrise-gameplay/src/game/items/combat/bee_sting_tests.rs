@@ -4,6 +4,10 @@
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_sim::mobs::{Mob, Who, ai::do_hurt_target, goals::Cx};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 pub fn spawn(
     game: &mut crate::game::ServerGame<'_>,
@@ -13,11 +17,15 @@ pub fn spawn(
     position: Vec3,
 ) -> u32 {
     let kind = game.common.res.mob_types().get(kind).unwrap().clone();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(Mob::new(id, kind, position, 0.0));
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        position,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
     id
 }
 
@@ -28,25 +36,24 @@ pub fn sting(
     bee_id: u32,
     who: Who,
 ) {
-    let mut mobs = lp.common.lv.entities.mobs.lift();
-    let i = mobs.iter().position(|m| m.core.id == bee_id).unwrap();
+    let key = game.mob_key_by_id(lp, bee_id).unwrap();
+    let mut bee = lp.common.lv.bodies.mobs.remove(key).unwrap();
+    let mut base = lp.common.lv.store.base(key).copied().unwrap();
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut events = Vec::new();
     {
         let at = game.at_ref(lp);
         let w = at.mob_world_base(&[]);
         let mut cx = Cx {
+            base: &mut base,
             w: &w,
             level: &mut test_level.level(),
             events: &mut events,
         };
-        do_hurt_target(&mut mobs[i], who, &mut cx);
+        do_hurt_target(&mut bee, who, &mut cx);
     }
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
+    lp.common.lv.bodies.mobs.insert(key, bee);
+    game.commit_base(lp, key, &base);
     game.handle_mob_events(lp, events).unwrap();
 }
 

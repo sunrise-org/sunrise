@@ -132,8 +132,9 @@ impl crate::game::ServerGame<'_> {
             };
             let user = player
                 .and_then(|player| {
+                    let body = game.player_body(lp, player)?;
                     Some(LiquidUser {
-                        entity_id: Some(player.entity().id()),
+                        entity_id: Some(body.id().get()),
                         creative: game.player_is_creative(lp, player)?,
                     })
                 })
@@ -352,7 +353,9 @@ impl crate::game::ServerGame<'_> {
             self.level_play_sound(lp, level, sound, at, SoundSource::Blocks, 1.0, 1.0, None);
         }
         let context = GameEventContext {
-            source_entity: player.map(PlayerRef::entity),
+            source_entity: player
+                .and_then(|p| self.player_body(lp, p))
+                .map(mod_api::PlayerBodyRef::entity),
             affected_state: None,
         };
         self.level_game_event(lp, level, event, at, context);

@@ -768,14 +768,8 @@ pub(in crate::game) fn run_camera_entity_hidden_in_first_person_for_all_kinds_an
                 add_entity_with_data(game, lp, id, kind, [5.5, 64.0, 5.5], 0.0, 0.0, 0);
                 match kind {
                     "minecraft:creeper" => {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == id as u32)
-                            .unwrap()
-                            .fire_ticks = 40;
+                        let key = game.client.replicas.key_by_wire_i32(id).unwrap();
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().fire_ticks = 40;
                     }
                     "minecraft:item" => {
                         game.handle_packet(
@@ -793,19 +787,13 @@ pub(in crate::game) fn run_camera_entity_hidden_in_first_person_for_all_kinds_an
                             }),
                         )
                         .unwrap();
-                        if let Some(i) = lp
-                            .common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .position(|d| d.core.id == id as u32)
-                        {
-                            lp.common
-                                .lv
-                                .entities
-                                .dropped
-                                .update(i, |d| d.fire_ticks = 40);
+                        if let Some(k) = game.client.replicas.key_by_wire_i32(id) {
+                            if lp.common.lv.bodies.items.get(k).is_some() {
+                                let mut edit = game.client.replica_store.edit();
+                                if let Some((mut actor, _)) = edit.turn_view(k) {
+                                    actor.set_fire_ticks(40);
+                                }
+                            }
                         }
                     }
                     "minecraft:armor_stand" => {
@@ -1250,14 +1238,8 @@ pub(in crate::game) fn run_camera_player_fov_modifier_and_death_isolation_26_3()
                     }),
                 )
                 .unwrap();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 26)
-                    .unwrap()
-                    .death_time = 10;
+                let key = game.client.replicas.key_by_wire_i32(26).unwrap();
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().death_time = 10;
                 game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: 26 }))
                     .unwrap();
                 game.client.view = Default::default();
@@ -1801,14 +1783,8 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
                 0.0,
                 0.0,
             );
-            lp.common
-                .lv
-                .entities
-                .orbs
-                .iter_mut()
-                .find(|o| o.core.id == 401)
-                .unwrap()
-                .no_gravity = true;
+            let key = game.client.replicas.key_by_wire_i32(401).unwrap();
+            lp.common.lv.bodies.orbs.get_mut(key).unwrap().no_gravity = true;
             game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: 401 }))
                 .unwrap();
             game.client.view = Default::default();
@@ -1967,16 +1943,14 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             for _ in 0..40 {
                 game.tick_fov(lp);
             }
-            if let Some(m) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == 407)
-            {
-                m.previous = sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0);
-                m.core.position = sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.0);
+            if let Some(k) = game.client.replicas.key_by_wire_i32(407) {
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(k) {
+                    m.previous = sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0);
+                }
+                let _ = game.client.replica_store.edit().set_position(
+                    sunrise_sim::store::occupant::ClientOccupant(k),
+                    sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.0),
+                );
             }
             game.handle_packet(
                 lp,
@@ -2060,16 +2034,15 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             );
             game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: 410 }))
                 .unwrap();
-            if let Some(a) = lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter_mut()
-                .find(|a| a.core.id == 410)
-            {
-                a.previous_pitch = 0.0;
-                a.pitch = 30.0;
+            if let Some(k) = game.client.replicas.key_by_wire_i32(410) {
+                if let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(k) {
+                    a.previous_pitch = 0.0;
+                }
+                let yaw = game.client.replica_store.base(k).unwrap().yaw;
+                let mut edit = game.client.replica_store.edit();
+                if let Some((mut actor, _)) = edit.turn_view(k) {
+                    actor.set_rotation(yaw, 30.0);
+                }
             }
             let (_, _, stand_half_pitch) = game.camera_view(lp, 0.5).unwrap();
             assert_eq!(
@@ -2184,13 +2157,11 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
                 }),
             )
             .unwrap();
-            if let Some(m) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == 451)
+            if let Some(m) = game
+                .client
+                .replicas
+                .key_by_wire_i32(451)
+                .and_then(|k| lp.common.lv.bodies.mobs.get_mut(k))
             {
                 m.invulnerable = 20;
             }
@@ -2209,10 +2180,9 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == 451)
+                    .get(game.client.replicas.key_by_wire_i32(451).unwrap())
                     .unwrap()
                     .invulnerable,
                 rf["watched_player_hurt"]["cooldown_after_base_tick"]
@@ -2228,13 +2198,11 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
                 .unwrap()
                 .registry_id();
             add_entity(game, lp, 452, "minecraft:pig", [0.0, 64.0, 0.0], 0.0, 0.0);
-            if let Some(m) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == 452)
+            if let Some(m) = game
+                .client
+                .replicas
+                .key_by_wire_i32(452)
+                .and_then(|k| lp.common.lv.bodies.mobs.get_mut(k))
             {
                 m.attrs.max_health = 20.0;
                 m.health = 20.0;
@@ -2257,10 +2225,9 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == 452)
+                    .get(game.client.replicas.key_by_wire_i32(452).unwrap())
                     .unwrap()
                     .health
                     .to_bits(),
@@ -2268,13 +2235,11 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             );
 
             add_entity(game, lp, 453, "minecraft:pig", [0.0, 64.0, 0.0], 0.0, 0.0);
-            if let Some(m) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == 453)
+            if let Some(m) = game
+                .client
+                .replicas
+                .key_by_wire_i32(453)
+                .and_then(|k| lp.common.lv.bodies.mobs.get_mut(k))
             {
                 m.attrs.max_health = 20.0;
                 m.health = 20.0;
@@ -2308,10 +2273,9 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == 453)
+                    .get(game.client.replicas.key_by_wire_i32(453).unwrap())
                     .unwrap()
                     .health
                     .to_bits(),
@@ -2353,16 +2317,16 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
                 }),
             )
             .unwrap();
-            let v = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 454)
-                .unwrap();
+            let key = game.client.replicas.key_by_wire_i32(454).unwrap();
+            let pos = game
+                .client
+                .replica_store
+                .view()
+                .base(key)
+                .unwrap()
+                .position();
             assert_eq!(
-                [v.core.position.x, v.core.position.y, v.core.position.z].map(f64::to_bits),
+                [pos.x, pos.y, pos.z].map(f64::to_bits),
                 vec3_bits_expected(&rf["sleeping_mob_set_pos_to_bed"]["mob_pos_after_sleep_bits"])
             );
         });

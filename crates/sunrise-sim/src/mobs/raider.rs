@@ -6,6 +6,7 @@ use super::{
     Mob, MobEvent, MobWorld, Species, Who,
     goals::{Cx, Goal, LOOK, MOVE, goal_clone},
 };
+use crate::store::base::EntityBase;
 use sunrise_core::nbt::Tag;
 use sunrise_core::{
     geometry::{Aabb, Vec3},
@@ -168,11 +169,11 @@ pub fn set_patrol_target(m: &mut Mob, target: [i32; 3]) {
     s.patrolling = true;
 }
 /// `PatrollingMonster.findPatrolTarget`: somewhere within 500 blocks.
-pub fn find_patrol_target(m: &mut Mob) {
+pub fn find_patrol_target(m: &mut Mob, base: &EntityBase) {
     let at = [
-        m.core.position.x.floor() as i32,
-        m.core.position.y.floor() as i32,
-        m.core.position.z.floor() as i32,
+        base.position().x.floor() as i32,
+        base.position().y.floor() as i32,
+        base.position().z.floor() as i32,
     ];
     find_patrol_target_from(m, at);
 }
@@ -280,18 +281,18 @@ fn reach_box(at: Vec3, rx: f64, ry: f64, rz: f64) -> Aabb {
     )
 }
 /// Patrol companions within 16 blocks that are not in a raid.
-fn companions(m: &Mob, w: &MobWorld) -> Vec<u32> {
+fn companions(m: &Mob, base: &EntityBase, w: &MobWorld) -> Vec<u32> {
     let (rx, ry) = (16.0 + f64::from(m.width()), 16.0 + f64::from(m.height()));
-    let area = reach_box(m.core.position, rx, ry, rx);
+    let area = reach_box(base.position(), rx, ry, rx);
     w.others_near(area)
         .filter(|s| {
-            s.id != m.core.id
+            s.id != base.id.get()
                 && s.alive
                 && is_raider(s.species)
                 && !s.active_raid
-                && (s.position.x - m.core.position.x).abs() <= 16.0 + f64::from(m.width())
-                && (s.position.y - m.core.position.y).abs() <= 16.0 + f64::from(m.height())
-                && (s.position.z - m.core.position.z).abs() <= 16.0 + f64::from(m.width())
+                && (s.position.x - base.position().x).abs() <= 16.0 + f64::from(m.width())
+                && (s.position.y - base.position().y).abs() <= 16.0 + f64::from(m.height())
+                && (s.position.z - base.position().z).abs() <= 16.0 + f64::from(m.width())
         })
         .map(|s| s.id)
         .collect()
@@ -317,21 +318,21 @@ impl Goal for LongDistancePatrol {
             return;
         }
         let leader = state(m).is_some_and(|s| s.patrol_leader);
-        let friends = companions(m, cx.w);
+        let friends = companions(m, cx.base, cx.w);
         let Some(target) = state(m).and_then(|s| s.patrol_target) else {
             return;
         };
         if state(m).is_some_and(|s| s.patrolling) && friends.is_empty() {
             state_mut(m).patrolling = false;
-        } else if leader && close_to_center(target, m.core.position, 10.0) {
-            find_patrol_target(m);
+        } else if leader && close_to_center(target, cx.base.position(), 10.0) {
+            find_patrol_target(m, cx.base);
         } else {
             let to = Vec3::new(
                 f64::from(target[0]) + 0.5,
                 f64::from(target[1]),
                 f64::from(target[2]) + 0.5,
             );
-            let own = m.core.position;
+            let own = cx.base.position();
             let distance = own.subtract(to);
             let to = y_rot(distance, 90.0).scale(0.4).add_vector(to);
             let hop = to.subtract(own).normalize().scale(10.0).add_vector(own);
@@ -342,7 +343,7 @@ impl Goal for LongDistancePatrol {
                 self.speed
             };
             let to = [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])];
-            if !m.nav_move_to(cx.w, to, speed) {
+            if !m.nav_move_to(cx.base, cx.w, to, speed) {
                 self.move_randomly(m, cx);
                 state_mut(m).patrol_cooldown_until = cx.w.game_time + 200;
             } else if leader {
@@ -359,11 +360,12 @@ impl Goal for LongDistancePatrol {
 impl LongDistancePatrol {
     fn move_randomly(&self, m: &mut Mob, cx: &mut Cx) -> bool {
         let (x, z) = (
-            m.core.position.x.floor() as i32 - 8 + m.random.next_int_bound(16).unwrap_or(0),
-            m.core.position.z.floor() as i32 - 8 + m.random.next_int_bound(16).unwrap_or(0),
+            cx.base.position().x.floor() as i32 - 8 + m.random.next_int_bound(16).unwrap_or(0),
+            cx.base.position().z.floor() as i32 - 8 + m.random.next_int_bound(16).unwrap_or(0),
         );
         let at = heightmap_pos(cx.w, x, z);
         m.nav_move_to(
+            cx.base,
             cx.w,
             [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
             self.speed,
@@ -410,7 +412,7 @@ impl Goal for ObtainBanner {
             return false;
         };
         // A banner with no path to it is skipped for 600 ticks.
-        let path = m.create_path_to_entity(cx.w, at, 1);
+        let path = m.create_path_to_entity(cx.base, cx.w, at, 1);
         if path.as_ref().is_some_and(|p| p.reached) {
             self.path_to_banner = path;
             return true;
@@ -430,7 +432,7 @@ impl Goal for ObtainBanner {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.nav_move_to_path(cx.w, self.path_to_banner.take(), 1.15);
+        m.nav_move_to_path(cx.base, cx.w, self.path_to_banner.take(), 1.15);
     }
 }
 
@@ -477,9 +479,9 @@ impl Goal for PathfindToRaid {
                 f64::from(c[2]) + 0.5,
             ];
             if let Some(at) =
-                m.default_random_pos_towards(cx.w, 15, 4, to, std::f64::consts::FRAC_PI_2)
+                m.default_random_pos_towards(cx.base, cx.w, 15, 4, to, std::f64::consts::FRAC_PI_2)
             {
-                m.nav_move_to(cx.w, at, 1.0);
+                m.nav_move_to(cx.base, cx.w, at, 1.0);
             }
         }
     }
@@ -513,7 +515,7 @@ impl Goal for MoveThroughVillage {
         MOVE
     }
     #[inline]
-    fn can_use(&mut self, m: &mut Mob, _cx: &mut Cx) -> bool {
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         if self.visited.len() > 2 {
             self.visited.remove(0);
         }
@@ -527,7 +529,7 @@ impl Goal for MoveThroughVillage {
         let near: Vec<[i32; 3]> = homes
             .iter()
             .copied()
-            .filter(|p| !self.visited.contains(p) && close_to_center(*p, m.core.position, 48.0))
+            .filter(|p| !self.visited.contains(p) && close_to_center(*p, cx.base.position(), 48.0))
             .collect();
         if near.is_empty() {
             return false;
@@ -536,11 +538,11 @@ impl Goal for MoveThroughVillage {
         true
     }
     #[inline]
-    fn can_continue(&mut self, m: &mut Mob, _cx: &mut Cx) -> bool {
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         let Some(p) = self.poi else { return false };
         !m.ai.nav.is_done()
             && m.ai.target.is_none()
-            && !close_to_center(p, m.core.position, f64::from(m.width()) + self.distance)
+            && !close_to_center(p, cx.base.position(), f64::from(m.width()) + self.distance)
             && !self.stuck
     }
     #[inline]
@@ -548,6 +550,7 @@ impl Goal for MoveThroughVillage {
         m.ai.no_action_time = 0;
         if let Some(p) = self.poi {
             m.nav_move_to(
+                cx.base,
                 cx.w,
                 [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])],
                 self.speed,
@@ -556,9 +559,9 @@ impl Goal for MoveThroughVillage {
         self.stuck = false;
     }
     #[inline]
-    fn stop(&mut self, m: &mut Mob, _cx: &mut Cx) {
+    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(p) = self.poi
-            && close_to_center(p, m.core.position, self.distance)
+            && close_to_center(p, cx.base.position(), self.distance)
         {
             self.visited.push(p);
         }
@@ -575,11 +578,13 @@ impl Goal for MoveThroughVillage {
             f64::from(p[2]) + 0.5,
         ];
         let next = m
-            .default_random_pos_towards(cx.w, 16, 7, to, std::f64::consts::PI / 10.0)
-            .or_else(|| m.default_random_pos_towards(cx.w, 8, 7, to, std::f64::consts::FRAC_PI_2));
+            .default_random_pos_towards(cx.base, cx.w, 16, 7, to, std::f64::consts::PI / 10.0)
+            .or_else(|| {
+                m.default_random_pos_towards(cx.base, cx.w, 8, 7, to, std::f64::consts::FRAC_PI_2)
+            });
         match next {
             Some(at) => {
-                m.nav_move_to(cx.w, at, self.speed);
+                m.nav_move_to(cx.base, cx.w, at, self.speed);
             }
             None => self.stuck = true,
         }
@@ -623,7 +628,7 @@ impl Goal for Celebration {
                 Species::Ravager => "entity.ravager.celebrate",
                 _ => "entity.witch.celebrate",
             };
-            m.voice(sound, cx.events);
+            m.voice(cx.base, sound, cx.events);
         }
         // Raider.RaiderCelebration.tick: a raider riding a ravager (or any
         // vehicle) does not jump. The roll is skipped too, as in vanilla.
@@ -652,18 +657,18 @@ impl HoldGroundAttack {
     }
 }
 /// Raiders within 8 blocks, nearest first (`shoutTargeting`).
-fn shout_range(m: &Mob, w: &MobWorld) -> Vec<u32> {
+fn shout_range(m: &Mob, base: &EntityBase, w: &MobWorld) -> Vec<u32> {
     let (rx, ry) = (8.0 + f64::from(m.width()), 8.0 + f64::from(m.height()));
-    let area = reach_box(m.core.position, rx, ry, rx);
+    let area = reach_box(base.position(), rx, ry, rx);
     w.others_near(area)
         .filter(|s| {
-            s.id != m.core.id
+            s.id != base.id.get()
                 && s.alive
                 && is_raider(s.species)
-                && (s.position.x - m.core.position.x).abs() <= 8.0 + f64::from(m.width())
-                && (s.position.y - m.core.position.y).abs() <= 8.0 + f64::from(m.height())
-                && (s.position.z - m.core.position.z).abs() <= 8.0 + f64::from(m.width())
-                && s.position.distance_squared(m.core.position) <= 64.0
+                && (s.position.x - base.position().x).abs() <= 8.0 + f64::from(m.width())
+                && (s.position.y - base.position().y).abs() <= 8.0 + f64::from(m.height())
+                && (s.position.z - base.position().z).abs() <= 8.0 + f64::from(m.width())
+                && s.position.distance_squared(base.position()) <= 64.0
         })
         .map(|s| s.id)
         .collect()
@@ -687,7 +692,7 @@ impl Goal for HoldGroundAttack {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         m.ai.nav.stop();
         if let Some(target) = m.ai.target {
-            for id in shout_range(m, cx.w) {
+            for id in shout_range(m, cx.base, cx.w) {
                 cx.events.push(MobEvent::RaiderTarget {
                     mob: id,
                     target,
@@ -699,7 +704,7 @@ impl Goal for HoldGroundAttack {
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(target) = m.ai.target {
-            for id in shout_range(m, cx.w) {
+            for id in shout_range(m, cx.base, cx.w) {
                 cx.events.push(MobEvent::RaiderTarget {
                     mob: id,
                     target,
@@ -716,12 +721,12 @@ impl Goal for HoldGroundAttack {
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         let Some(t) = m.target_info(cx.w) else { return };
-        if m.distance_sqr(t.position) > self.hostile_radius_sqr {
+        if m.distance_sqr(cx.base, t.position) > self.hostile_radius_sqr {
             m.look_at([t.position.x, t.eye_y, t.position.z]);
             if m.random.next_int_bound(50).unwrap_or(1) == 0 {
                 let sound = m.kind.sounds[0];
                 if !sound.is_empty() {
-                    m.voice(sound, cx.events);
+                    m.voice(cx.base, sound, cx.events);
                 }
             }
         } else {
@@ -784,6 +789,7 @@ pub fn read_nbt(m: &mut Mob, tag: &Tag) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mobs::TestMob;
 
     #[test]
     #[ignore = "daily"]
@@ -797,7 +803,7 @@ mod tests {
         pillager.species = Species::Pillager;
         let (pillager, cow) = (Arc::new(pillager), kind());
         // Raiders and cows on a 3-block lattice, some within 8 and 16 blocks, some beyond.
-        let mobs: Vec<Mob> = (0..300u32)
+        let mobs: Vec<TestMob> = (0..300u32)
             .map(|i| {
                 let at = Vec3::new(f64::from(i % 20) * 3.0, 64.0, f64::from(i / 20) * 3.0);
                 let mob_kind = if i % 3 == 0 {
@@ -805,7 +811,7 @@ mod tests {
                 } else {
                     pillager.clone()
                 };
-                Mob::new(i + 1, mob_kind, at, 0.0)
+                TestMob::new(i + 1, mob_kind, at, 0.0)
             })
             .collect();
         let seen: Vec<Seen> = mobs
@@ -823,9 +829,12 @@ mod tests {
                 };
                 let mut found = 0;
                 for m in mobs.iter().filter(|m| is_raider(m.species())) {
-                    let scan = companions(m, w);
-                    assert_eq!(companions(m, &indexed), scan);
-                    assert_eq!(shout_range(m, &indexed), shout_range(m, w));
+                    let scan = companions(&m.mob, &m.base, w);
+                    assert_eq!(companions(&m.mob, &m.base, &indexed), scan);
+                    assert_eq!(
+                        shout_range(&m.mob, &m.base, &indexed),
+                        shout_range(&m.mob, &m.base, w)
+                    );
                     found += scan.len();
                 }
                 assert!(found > 0);
@@ -847,7 +856,7 @@ mod tests {
         let mut k = (*kind()).clone();
         k.id = "minecraft:pillager".into();
         k.species = Species::Pillager;
-        let mut m = Mob::new(1, Arc::new(k), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, Arc::new(k), Vec3::ZERO, 0.0);
         m.extra.raider = Some(Box::default());
         state_mut(&mut m).patrol_leader = true;
         super::super::finalize::set_drop_chance(&mut m, 1, 0.65);
@@ -861,7 +870,7 @@ mod tests {
         );
         assert!(is_captain(&m));
         let saved =
-            crate::entity_nbt::mob_to_nbt(&m, [0; 4], None, None, |_| None, &Default::default());
+            crate::entity_nbt::mob_to_nbt(&m, &m.base, None, None, |_| None, &Default::default());
         let chances = saved.get("drop_chances").unwrap();
         assert_eq!(
             chances.get("head"),
@@ -905,7 +914,7 @@ mod tests {
                     let mut k = (*crate::mobs::sensor_scan_tests::kind()).clone();
                     k.id = "minecraft:pillager".into();
                     k.species = Species::Pillager;
-                    let mut m = Mob::new(1, Arc::new(k), Vec3::ZERO, 0.0);
+                    let mut m = TestMob::new(1, Arc::new(k), Vec3::ZERO, 0.0);
                     m.random.set_seed(seed);
                     m.extra.raider = Some(Box::default());
                     if riding {
@@ -915,11 +924,12 @@ mod tests {
                     let mut test_level = crate::health::TestLevel::new(1);
                     let mut events = Vec::new();
                     let mut cx = Cx {
+                        base: &mut m.base,
                         w,
                         level: &mut test_level.level(),
                         events: &mut events,
                     };
-                    goal.tick(&mut m, &mut cx);
+                    goal.tick(&mut m.mob, &mut cx);
                     m.ai.jumping
                 };
                 let seed = (1..500)
@@ -966,7 +976,7 @@ mod tests {
                 }
             },
             |w, types| {
-                let mut m = Mob::new(
+                let mut m = TestMob::new(
                     1,
                     Arc::new(types.types["minecraft:pillager"].clone()),
                     Vec3::new(0.5, 1.0, 0.5),
@@ -987,17 +997,18 @@ mod tests {
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut cx = Cx {
+                    base: &mut m.base,
                     w,
                     level: &mut lr.level(),
                     events: &mut events,
                 };
-                let mut goals = std::mem::take(&mut m.ai.goals);
-                goals.tick(&mut m, &mut cx);
+                let mut goals = std::mem::take(&mut m.mob.ai.goals);
+                goals.tick(&mut m.mob, &mut cx);
                 outcomes.push(goals.is_running("ObtainBanner"));
-                state_mut(&mut m).raid_over = true;
-                goals.tick(&mut m, &mut cx);
+                state_mut(&mut m.mob).raid_over = true;
+                goals.tick(&mut m.mob, &mut cx);
                 outcomes.push(goals.is_running("ObtainBanner"));
-                m.ai.goals = goals;
+                m.mob.ai.goals = goals;
             },
         ) {
             return;

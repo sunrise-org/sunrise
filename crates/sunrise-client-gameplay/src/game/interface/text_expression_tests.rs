@@ -6,8 +6,15 @@
 //! its own game resources).
 use super::lightmap_expression_tests::{corner_of as corner, frame};
 use super::native_entity_refs::tests::{run_fresh_cases, with_client_game};
+use crate::game::client_side::replicas::ReplicaReceiveTarget;
 use crate::game::native_hooks::particle_count_tests::frame_scene;
+use mod_api::__private::entity_types as vt;
 use sunrise_assets::resource_source::{Resource, ResourceSource};
+use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_protocol::entity_data::{Value, serializer};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::synced::receive::{ReceiveCallbacks, WireSyncedEntry, apply_entity_data};
 
 const NAME: &str =
     "game::client_side::text_expression_tests::a_packs_text_draws_its_expression_uniforms";
@@ -53,6 +60,52 @@ fn pack() -> ResourceSource {
     )
 }
 
+/// Spawns the text display `wire` as a replica at the test's spot, as the tracker admits one.
+fn spawn_display(game: &mut crate::game::ClientGame<'_>, wire: u32) {
+    let id = mod_api::EntityId::new(wire).unwrap();
+    let at = Vec3::new(0.5, 65.5, 3.5);
+    let base = EntityBase::new(id, vt::TEXT_DISPLAY, [0; 4], at, DEFAULT_MAX_AIR);
+    let key = game
+        .client
+        .replica_store
+        .edit()
+        .spawn(base, ColdBase::new(), Aabb::new(at, at), true)
+        .expect("a free display replica");
+    let _ = game
+        .client
+        .replicas
+        .attach(&mut game.client.replica_serials, id, key);
+}
+
+/// Writes `values` into display `wire`'s replica, as `SynchedEntityData.assignValues` does.
+fn write_display(game: &mut crate::game::ClientGame<'_>, wire: i32, values: &[(u8, i32, Value)]) {
+    struct Assigned;
+    impl ReceiveCallbacks<ReplicaReceiveTarget<'_>> for Assigned {
+        fn on_assign(&mut self, _: &mut ReplicaReceiveTarget<'_>, _: u8) {}
+        fn on_batch_end(&mut self, _: &mut ReplicaReceiveTarget<'_>) {}
+    }
+    let key = game.client.replicas.key_by_wire_i32(wire).unwrap();
+    let entries = values
+        .iter()
+        .map(|(index, serializer, value)| WireSyncedEntry {
+            index: *index,
+            serializer: *serializer,
+            value: value.clone(),
+        });
+    let mut target =
+        ReplicaReceiveTarget::new(&mut game.client.replica_store, key, vt::TEXT_DISPLAY);
+    assert!(
+        apply_entity_data(&mut target, entries, &mut Assigned).is_ok(),
+        "display data is accepted"
+    );
+    // The render latch the display's on-assign effect raises (`display_latch_render_state`).
+    game.client
+        .replicas
+        .ensure_presentation_mut(key)
+        .latches
+        .update_render_state = true;
+}
+
 #[test]
 #[ignore = "daily"]
 fn a_packs_text_draws_its_expression_uniforms() {
@@ -92,18 +145,23 @@ fn a_packs_text_draws_its_expression_uniforms() {
                 .as_mut()
                 .unwrap()
                 .upload((0, sy, 0), &sunrise_client::mesher::SectionMesh::default());
-            let mut display = super::text_displays::RemoteTextDisplay::new(
+            let display = super::text_displays::RemoteTextDisplay::new(
                 super::text_displays::Shows::Text,
                 [0.5, 65.5, 3.5],
                 0.0,
             );
-            display.metadata(&[(
-                23,
-                0,
-                sunrise_protocol::entity_data::Value::Text(sunrise_core::nbt::Tag::String(
-                    "W".into(),
-                )),
-            )]);
+            spawn_display(game, 1);
+            write_display(
+                game,
+                1,
+                &[(
+                    23,
+                    serializer::COMPONENT,
+                    sunrise_protocol::entity_data::Value::Text(sunrise_core::nbt::Tag::String(
+                        "W".into(),
+                    )),
+                )],
+            );
             game.client.text_displays.0.insert(1, display);
             game.tick_text_displays(lp, game.clock.runs_normally());
             // The world text over the frame with the GUI hidden (F1), then the GUI's (F3's text)

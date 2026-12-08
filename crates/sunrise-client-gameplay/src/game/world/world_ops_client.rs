@@ -4,10 +4,6 @@ use sunrise_gameplay_common::game::end_common::EndGameExt as _;
 use sunrise_gameplay_common::game::native_surface::{ActorAttachments, SideMeta};
 use sunrise_gameplay_common::game::piston_carry_common::PositionChange;
 use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
-use sunrise_sim::join_seq::{
-    Joined as _,
-    residency::{Kind, Owner, Source},
-};
 
 impl crate::game::ClientGame<'_> {
     #[inline(always)]
@@ -94,14 +90,16 @@ impl crate::game::ClientGame<'_> {
                         leather_boots: worn_boots::leather_boots(&lp.common.pl.armor),
                     }
                 });
+            let view = self.client.replica_store.view();
+            let position = |key| view.base(key).map(|base| base.position());
             let cart_boxes: Vec<([f64; 3], [f64; 3])> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .carts
                 .iter()
-                .map(|c| {
-                    let p = c.core.position;
+                .filter_map(|(key, _)| position(key))
+                .map(|p| {
                     (
                         [p.x - 0.49, p.y, p.z - 0.49],
                         [p.x + 0.49, p.y + 0.7, p.z + 0.49],
@@ -111,18 +109,18 @@ impl crate::game::ClientGame<'_> {
             let arrow_boxes: Vec<([f64; 3], [f64; 3])> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .projectiles
                 .iter()
-                .filter(|p| p.arrow.is_some())
-                .map(|p| p.core.position)
+                .filter(|(_, p)| p.arrow.is_some())
+                .filter_map(|(key, _)| position(key))
                 .chain(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .tridents
                         .iter()
-                        .map(|t| t.core.position),
+                        .filter_map(|(key, _)| position(key)),
                 )
                 .map(|at| {
                     let b = sunrise_sim::entities::arrows::arrow_bounds(at);
@@ -137,23 +135,24 @@ impl crate::game::ClientGame<'_> {
                 .filter(|_| !spectator)
                 .map(|p| [p.position.x, p.position.y, p.position.z])
                 .collect();
-            let trigger_hooks: Vec<(Aabb, bool)> = lp
-                .common
-                .pl
-                .hook
-                .iter()
-                .map(|h| (h.bounds(), h.applies_block_effects()))
+            let trigger_hooks: Vec<(Aabb, bool)> = self
+                .client_own_profile_uuid()
+                .and_then(|owner| self.common.own_hook(&lp.common, owner))
+                .and_then(|(key, h)| {
+                    let at = position(key)?;
+                    let bounds = sunrise_gameplay_common::game::fishing_common::bounds(at);
+                    Some((bounds, h.applies_block_effects()))
+                })
+                .into_iter()
                 .collect();
             let trigger_extras: Vec<Aabb> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .bolts
                 .iter()
-                .map(|b| {
-                    let at = Vec3::new(b.at[0], b.at[1], b.at[2]);
-                    Aabb::new(at, at)
-                })
+                .filter_map(|(key, _)| position(key))
+                .map(|at| Aabb::new(at, at))
                 .collect();
             let mut open_containers: Vec<(i32, i32, i32)> = Vec::new();
             for key in lp.common.pl.container.into_iter().filter(|_| !spectator) {
@@ -226,8 +225,6 @@ impl crate::game::ClientGame<'_> {
                 false,
             ),
         };
-        let other_entities = entity::entity_lists_of!(lp.common, without_carts);
-        let loot_clocks = self.common.loot_clock_ticks(&lp.common);
         let tag_items = self
             .client
             .remote
@@ -252,11 +249,9 @@ impl crate::game::ClientGame<'_> {
             border: lp.common.lv.border.geometry(),
             redstone_experiments,
             cart_boxes: &cart_boxes,
-            item_frames: &lp.common.lv.entities.item_frames,
-            carts: &mut lp.common.lv.entities.carts,
+            store: &lp.common.lv.store,
+            bodies: &mut lp.common.lv.bodies,
             arrow_boxes: &arrow_boxes,
-            other_entities,
-            crystals: &lp.common.lv.entities.crystals,
             trigger_hooks: &trigger_hooks,
             trigger_extras: &trigger_extras,
             world: &mut lp.common.lv.world,
@@ -293,7 +288,13 @@ impl crate::game::ClientGame<'_> {
             recipes,
             loot: None,
             loot_storage: self.common.score.storage.snapshot(),
-            loot_clocks,
+            clocks: &self.common.ui.clocks,
+            tag_generation: self
+                .client
+                .remote
+                .as_ref()
+                .and_then(|r| r.tag_generation())
+                .map(|t| &**t),
             registry: self.common.pack.assets.registry,
             block_registries: &self.common.pack.block_registries,
             rules,
@@ -483,246 +484,6 @@ impl crate::game::ClientGame<'_> {
         self.native_client_level()
     }
 
-    /// Reset and rebind client-visible entity residency without touching server parked levels
-    /// or LAN guest tables.
-    pub(in crate::game) fn client_reset_entity_residency(
-        &mut self,
-        lp: &mut crate::game::ClientTurn,
-    ) {
-        let dimension = lp.common.lv.dim().key();
-        let table = self.common.resident_entities.table.get_mut();
-        table.reset();
-        let journal = table.producer();
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Mob,
-            lp.common.lv.entities.mobs,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Mob
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Item,
-            lp.common.lv.entities.dropped,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Item
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Orb,
-            lp.common.lv.entities.orbs,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Orb
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Stand,
-            lp.common.lv.entities.armor_stands,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Stand
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Frame,
-            lp.common.lv.entities.item_frames,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Frame
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Painting,
-            lp.common.lv.entities.paintings,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Painting
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Boat,
-            lp.common.lv.entities.boats,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Boat
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Cart,
-            lp.common.lv.entities.carts,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Cart
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Fangs,
-            lp.common.lv.entities.fangs.list,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Fangs
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Crystal,
-            lp.common.lv.entities.crystals,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Crystal
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Tnt,
-            lp.common.lv.entities.tnts,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Tnt
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Cushion,
-            lp.common.lv.entities.cushions,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Cushion
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Knot,
-            lp.common.lv.entities.knots,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Knot
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Falling,
-            lp.common.lv.entities.falling,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Falling
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Rocket,
-            lp.common.lv.entities.rockets,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Rocket
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Trident,
-            lp.common.lv.entities.tridents,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Trident
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Spawner,
-            lp.common.lv.entities.ominous_spawners,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Spawner
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Cloud,
-            lp.common.lv.entities.breath_clouds,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Cloud
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            Bolt,
-            lp.common.lv.entities.bolts,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Bolt
-            }
-        );
-        sunrise_gameplay_common::game::resident_state::bind_resident_list!(
-            General,
-            lp.common.lv.entities.general.rows,
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::General
-            }
-        );
-        lp.common.lv.entities.projectiles.bind_residency(
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Projectile,
-            },
-            |entity| (entity.core.id, entity.join_seq()),
-        );
-        lp.common.lv.entities.dragon.bind_residency_specialized(
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Dragon,
-            },
-            |entity| (entity.id, entity.join_seq()),
-            Source::Ordinary,
-            Some((Kind::DragonPart, 8, |dragon, offset| {
-                dragon.parts.get(usize::from(offset)).map(|part| part.3)
-            })),
-            None,
-        );
-        self.common.resident_entities.local_player.rebind(&journal);
-        let body_id = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|player| player.entity_id as u32);
-        if self
-            .common
-            .resident_entities
-            .local_player
-            .identity()
-            .is_some_and(|identity| Some(identity.id.get()) != body_id)
-        {
-            self.common.resident_entities.local_player.extract();
-        }
-        lp.common.pl.hook.bind_residency_specialized(
-            &journal,
-            Owner {
-                dimension,
-                kind: Kind::Hook,
-            },
-            |hook| (hook.id(), hook.join_seq()),
-            Source::Hook { caster: None },
-            None,
-            Some(|hook| Some(hook.uuid)),
-        );
-    }
-
     /// Forget client-side records for a removed remote entity (omitting server hurt tracking).
     pub(in crate::game) fn client_forget_entity(
         &mut self,
@@ -751,7 +512,14 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         frame: &OrbFrame,
-        orbs: impl Iterator<Item = (&'a sunrise_sim::entities::ExperienceOrb, [f64; 3], f32)>,
+        orbs: impl Iterator<
+            Item = (
+                &'a sunrise_sim::entities::ExperienceOrb,
+                OrbPlace,
+                [f64; 3],
+                f32,
+            ),
+        >,
         orb_view: Option<&sunrise_client::gfx::JoinedFrusta>,
         out: &mut Vec<Vertex>,
     ) {
@@ -761,7 +529,8 @@ impl crate::game::ClientGame<'_> {
             right,
             up,
         } = *frame;
-        for (o, at, partial) in orbs {
+        for (o, place, at, partial) in orbs {
+            let OrbPlace { id, pos, rotation } = place;
             let p = glam::DVec3::new(at[0], at[1] + 0.1, at[2]) - camera;
             let c = p.as_vec3();
             if orb_view
@@ -782,11 +551,11 @@ impl crate::game::ClientGame<'_> {
                     .unwrap_or(sunrise_sim::entities::ExperienceOrb::DIMENSIONS);
                 let mut entity: mod_api::EntityRenderState =
                     mod_api::__private::built::EntityRenderState {
-                        id: o.core.id,
+                        id,
                         partial,
                         age: o.age as f32 + partial,
-                        yaw: o.rotation[0],
-                        pitch: o.rotation[1],
+                        yaw: rotation[0],
+                        pitch: rotation[1],
                         position: at,
                         size: [width, height],
                         eye_height,
@@ -805,20 +574,20 @@ impl crate::game::ClientGame<'_> {
                     lp,
                     "minecraft:experience_orb",
                     None,
-                    (o.core.id != 0).then_some(o.core.id),
+                    (id != 0).then_some(id),
                     &mut entity,
                 );
                 if let Some(resolved) = resolved {
                     let light = lp.common.lv.world.light(
-                        o.core.position.x.floor() as i32,
-                        o.light_probe_y().floor() as i32,
-                        o.core.position.z.floor() as i32,
+                        pos.x.floor() as i32,
+                        o.light_probe_y(pos).floor() as i32,
+                        pos.z.floor() as i32,
                     );
                     let packed = o.render_light(i32::from(light));
                     let block = [
-                        o.core.position.x.floor() as i32,
-                        o.light_probe_y().floor() as i32,
-                        o.core.position.z.floor() as i32,
+                        pos.x.floor() as i32,
+                        o.light_probe_y(pos).floor() as i32,
+                        pos.z.floor() as i32,
                     ];
                     if self.mod_entity_renderer_geometry_prepared(
                         lp,
@@ -848,9 +617,9 @@ impl crate::game::ClientGame<'_> {
             let blue = (((t + 4.188_79).sin() + 1.0) * 0.1 * 255.0) as u32;
             let color = 0x8000_0000 | blue << 16 | 255 << 8 | red;
             let light = lp.common.lv.world.light(
-                o.core.position.x.floor() as i32,
-                o.light_probe_y().floor() as i32,
-                o.core.position.z.floor() as i32,
+                pos.x.floor() as i32,
+                o.light_probe_y(pos).floor() as i32,
+                pos.z.floor() as i32,
             );
             let packed = o.render_light(i32::from(light));
             let s = sunrise_sim::entities::ORB_QUAD_SCALE;
@@ -910,3 +679,11 @@ impl crate::game::ClientGame<'_> {
 }
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+/// Where an orb draws from: its wire id, current position and rotation, which its body no longer holds.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::game) struct OrbPlace {
+    pub(in crate::game) id: u32,
+    pub(in crate::game) pos: Vec3,
+    pub(in crate::game) rotation: [f32; 2],
+}

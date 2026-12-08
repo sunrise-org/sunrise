@@ -20,25 +20,23 @@ impl ClientGame<'_> {
             .common
             .pl
             .riding
-            .and_then(|id| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)
-            })
-            .map(|m| {
-                let species = m.species();
+            .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
+            .and_then(|key| {
+                let base = self
+                    .client
+                    .replica_store
+                    .base(key)
+                    .filter(|b| !b.is_removed())?;
+                let m = lp.common.lv.bodies.mobs.get(key)?;
                 let sound = RiddenSound {
-                    id: m.core.id,
+                    id: base.id.get(),
                     // Vec3.length.
-                    speed: m.core.velocity.length(),
-                    silent: m.silent,
+                    speed: base.velocity.length(),
+                    silent: base.synced().silent(),
                     // Entity.isUnderWater: wasEyeInWater && isInWater.
                     underwater: m.was_eye_in_water && m.fluids.in_water,
                 };
-                (species, sound)
+                Some((m.species(), sound))
             });
         let started = ridden
             .filter(|r| {
@@ -77,8 +75,11 @@ impl ClientGame<'_> {
         let mut mobs = Vec::new();
         let mut bee_indices = Vec::new();
 
-        for m in &lp.common.lv.entities.mobs {
-            if m.removed {
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = self.client.replica_store.base(key) else {
+                continue;
+            };
+            if base.is_removed() {
                 continue;
             }
             let species = m.species();
@@ -89,16 +90,17 @@ impl ClientGame<'_> {
                 continue;
             }
             let is_bee = species == Species::Bee;
+            let position = base.position();
             let sound = MobSound {
-                id: m.core.id,
-                position: [m.core.position.x, m.core.position.y, m.core.position.z],
+                id: base.id.get(),
+                position: [position.x, position.y, position.z],
                 // Vec3.horizontalDistance.
-                speed: sunrise_core::geometry::length(m.core.velocity.x, m.core.velocity.z),
+                speed: sunrise_core::geometry::length(base.velocity.x, base.velocity.z),
                 baby: m.is_baby(),
                 // NeutralMob.isAngry: the anger end time is ahead.
                 angry: is_bee
                     && bee::get(m).is_some_and(|b| b.anger_end > 0 && b.anger_end - game_time > 0),
-                silent: m.silent,
+                silent: base.synced().silent(),
                 attack_scale: guardian::attack_scale(m),
                 guardian_has_target: matches!(species, Species::Guardian | Species::ElderGuardian)
                     && m.ai.target.is_some(),
@@ -133,20 +135,26 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
-        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| {
-            m.core.id == id
-                && !m.removed
-                && matches!(m.species(), Species::Guardian | Species::ElderGuardian)
-        }) else {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
             return;
         };
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.base(key) else {
+            return;
+        };
+        if base.is_removed() || !matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
+            return;
+        }
+        let position = base.position();
         let sound = MobSound {
             id,
-            position: [m.core.position.x, m.core.position.y, m.core.position.z],
+            position: [position.x, position.y, position.z],
             speed: 0.0,
             baby: false,
             angry: false,
-            silent: m.silent,
+            silent: base.synced().silent(),
             attack_scale: guardian::attack_scale(m),
             guardian_has_target: m.ai.target.is_some(),
             sniffer_digging: false,
@@ -162,17 +170,16 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
-        let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && m.species() == Species::Sniffer)
-        else {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
             return;
         };
-        if m.silent {
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.base(key) else {
+            return;
+        };
+        if m.species() != Species::Sniffer || base.synced().silent() {
             return;
         }
         let instance = SoundInstance::sniffer(id, random_source::create());

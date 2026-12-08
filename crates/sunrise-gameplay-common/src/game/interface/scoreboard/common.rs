@@ -1,6 +1,10 @@
 use crate::game::commands_common::Target;
 use sunrise_game_data::scoreboard::{self as sb, Scoreboard};
-use sunrise_sim::{lan::playerdata::ints_uuid, save::uuid_text};
+use sunrise_sim::{
+    lan::playerdata::ints_uuid,
+    save::uuid_text,
+    store::{base::EntityBase, occupant::ServerOccupant},
+};
 
 /// What `ServerPlayer` last recorded for the criteria that follow the player.
 #[derive(Default)]
@@ -108,6 +112,7 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &'__loan self,
         lp: &crate::game::Turn<Self::TurnSide>,
         m: &sunrise_sim::mobs::Mob,
+        base: &EntityBase,
     ) -> Option<&'__loan sb::Team>
     where
         '__sg: '__loan,
@@ -115,7 +120,7 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if self.score.board.teams.is_empty() {
             return None;
         }
-        self.team_with_owner(lp, m.core.id, || tame_owner(m))
+        self.team_with_owner(lp, base.id.get(), || tame_owner(m))
     }
 
     /// A mob's own team, else its tamed owner's (`owner` is asked only then).
@@ -148,14 +153,11 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let Target::Mob(pet) = self.target_by_uuid(lp, ints_uuid(uuid))? else {
                 return None;
             };
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == pet && m.extra.tame)?
-                .extra
-                .owner
+            let key = mod_api::EntityId::new(pet)
+                .and_then(|id| lp.common.lv.store.by_id(id))
+                .and_then(ServerOccupant::entity_key)?;
+            let pet = lp.common.lv.bodies.mobs.get(key).filter(|m| m.extra.tame)?;
+            pet.extra.owner
         };
         let root = root_owner(owner, pet_owner);
         Some(match self.target_by_uuid(lp, ints_uuid(root))? {

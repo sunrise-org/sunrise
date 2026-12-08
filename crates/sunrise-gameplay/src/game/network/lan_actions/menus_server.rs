@@ -1,4 +1,5 @@
 use super::*;
+use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;
 use sunrise_sim::lan::GuestRead;
 use sunrise_sim::lan::guest::{Guest, LiveGuestView};
@@ -51,22 +52,26 @@ impl crate::game::ServerGame<'_> {
         id: i32,
         g: &Guest,
     ) -> bool {
-        let bounds = lp
-            .common
-            .lv
-            .entities
+        let level = &lp.common.lv;
+        let bounds = level
+            .bodies
             .carts
             .iter()
-            .find(|c| c.core.id as i32 == id)
-            .map(|c| c.bounds())
+            .find_map(|(key, c)| {
+                let base = level
+                    .store
+                    .base(key)
+                    .filter(|base| base.id.get() as i32 == id)?;
+                Some(c.bounds(base))
+            })
             .or_else(|| {
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id as i32 == id)
-                    .map(|b| b.bounds())
+                level.bodies.boats.iter().find_map(|(key, b)| {
+                    let base = level
+                        .store
+                        .base(key)
+                        .filter(|base| base.id.get() as i32 == id)?;
+                    Some(b.bounds(base))
+                })
             });
         bounds.is_some_and(|b| guest_within_entity_range(&self.live_guest_view(lp, g), &b, 4.0))
     }

@@ -41,6 +41,31 @@ fn rotation_tag(bits: [u32; 2]) -> Tag {
     Tag::List(vec![Tag::Float(bits[0]), Tag::Float(bits[1])])
 }
 
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+/// Wire ids grow with admission, so the largest id among the cloud column is the newest.
+fn newest_cloud_id(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+    lp.common
+        .lv
+        .bodies
+        .clouds
+        .iter()
+        .map(|(key, _)| key)
+        .filter_map(|key| lp.common.lv.store.base(key))
+        .map(|base| base.id.get())
+        .max()
+        .unwrap()
+}
+
 /// Vanilla 26.3 witness: `area_effect_cloud` and `falling_block` keep their loaded `Rotation` (#2680).
 /// Recorded into `.local` by `tools/test_cloud_falling_loaded_rotation_parity.py`.
 #[test]
@@ -98,7 +123,7 @@ pub(crate) fn run_a_cloud_and_a_falling_block_save_the_rotation_they_were_loaded
                         cloud_index += 1;
                         game.summon_with_nbt(lp, &case.kind, [x, 64.0, 4.5], &case.summon_nbt)
                             .unwrap();
-                        let id = lp.common.lv.entities.breath_clouds.last().unwrap().id;
+                        let id = newest_cloud_id(lp);
                         let live = game
                             .data_of(lp, &DataRef::Entity(Target::Cloud(id)))
                             .unwrap();
@@ -107,7 +132,13 @@ pub(crate) fn run_a_cloud_and_a_falling_block_save_the_rotation_they_were_loaded
                             Some(&expected_live),
                             "{label}: cloud /data get"
                         );
-                        let cloud = lp.common.lv.entities.breath_clouds.last().unwrap();
+                        let cloud = lp
+                            .common
+                            .lv
+                            .bodies
+                            .clouds
+                            .get(entity_key(lp, id).unwrap())
+                            .unwrap();
                         let saved = area_effect_cloud_to_nbt(
                             cloud,
                             [1, 2, 3, 4],
@@ -137,7 +168,14 @@ pub(crate) fn run_a_cloud_and_a_falling_block_save_the_rotation_they_were_loaded
                 }
             }
             // A cloud with no loaded raw compound matches the default 26.3 witness.
-            let cloud = lp.common.lv.entities.breath_clouds.last().unwrap();
+            let cloud_id = newest_cloud_id(lp);
+            let cloud = lp
+                .common
+                .lv
+                .bodies
+                .clouds
+                .get(entity_key(lp, cloud_id).unwrap())
+                .unwrap();
             let saved = area_effect_cloud_to_nbt(cloud, [1, 2, 3, 4], None);
             let default_bits = default_cloud_bits.expect("cloud_default witness case");
             assert_eq!(

@@ -178,7 +178,7 @@ pub(crate) mod tests {
             ) -> Option<ItemStack> {
                 assert!(event.player.food(host).is_some());
                 self.0.lock().unwrap().push((
-                    event.player.entity().id(),
+                    event.player.body(host).unwrap().entity().id().get(),
                     event.player.uuid(),
                     event.include_data,
                 ));
@@ -529,11 +529,12 @@ pub(crate) mod tests {
                     Some(sunrise_level::containers::BlockEntity::Jukebox(j)) if j.record().is_none()
                 ));
                 assert!(
-                    lp.common.lv
-                        .entities
-                        .dropped
+                    lp.common
+                        .lv
+                        .bodies
+                        .items
                         .iter()
-                        .any(|item| &*item.stack.item == "minecraft:music_disc_13")
+                        .any(|(_, item)| &*item.stack.item == "minecraft:music_disc_13")
                 );
                 assert_eq!(user.item_uses.load(SeqCst), 4);
 
@@ -926,11 +927,12 @@ pub(crate) mod tests {
                 .set_mode(sunrise_core::game_mode::GameMode::Creative);
                 game.break_block(lp, [2, 64, 0]).unwrap();
                 assert!(
-                    lp.common.lv
-                        .entities
-                        .dropped
+                    lp.common
+                        .lv
+                        .bodies
+                        .items
                         .iter()
-                        .any(|item| &*item.stack.item == "minecraft:beehive")
+                        .any(|(_, item)| &*item.stack.item == "minecraft:beehive")
                 );
                 assert_eq!(*seen.lock().unwrap(), expected);
             });

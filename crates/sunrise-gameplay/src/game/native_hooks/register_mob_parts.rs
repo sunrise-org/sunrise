@@ -1,8 +1,9 @@
 use super::*;
+use crate::game::server_side::acting_state::mob_key_of;
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_sim::{
-    join_seq::JoinSeq,
     mobs::{Mob, mod_behaviors::StagedBehaviors, part_goals::StagedGoals},
+    store::key::EntityKey,
 };
 
 /// Server-side native hook points that dispatch staged `EntityPart` goal and
@@ -42,73 +43,60 @@ impl crate::game::ServerGame<'_> {
 }
 
 enum MobTarget<'a> {
-    Resident { id: u32, join: JoinSeq },
-    Unjoined(&'a mut Mob),
+    Resident(EntityKey),
+    Unjoined { id: u32, mob: &'a mut Mob },
 }
 
 impl MobTarget<'_> {
+    fn entity_id(&self, lp: &crate::game::server_side::ServerTurn) -> Option<u32> {
+        match self {
+            Self::Resident(key) => lp.common.lv.store.base(*key).map(|base| base.id.get()),
+            Self::Unjoined { id, .. } => Some(*id),
+        }
+    }
+
     fn get_mut<'b>(
         &'b mut self,
         lp: &'b mut crate::game::server_side::ServerTurn,
         _game: &'b mut crate::game::ServerGame<'_>,
     ) -> Option<&'b mut Mob> {
         match self {
-            Self::Resident { id, join } => {
-                let idx = lp.common.lv.entities.mobs.locate(*join).filter(|&k| {
-                    lp.common.lv.entities.mobs[k].core.id == *id
-                        && !lp.common.lv.entities.mobs[k].removed
-                })?;
-                Some(&mut lp.common.lv.entities.mobs[idx])
+            Self::Resident(key) => {
+                lp.common
+                    .lv
+                    .store
+                    .base(*key)
+                    .filter(|base| !base.is_removed())?;
+                lp.common.lv.bodies.mobs.get_mut(*key)
             }
-            Self::Unjoined(mob) => (!mob.removed).then_some(&mut **mob),
+            Self::Unjoined { mob, .. } => Some(&mut **mob),
         }
     }
 }
 
 impl crate::game::ServerGame<'_> {
-    /// Drain staged `register_goals` and `register_behaviors` queued when mobs with
-    /// pending parts entered `self.entities.mobs`. O(1) when no new mobs were staged.
-    pub(in crate::game) fn flush_pending_mob_parts(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) {
-        if !lp.common.lv.entities.mobs.has_pending_mod_parts() {
-            return;
-        }
-        let pending = lp.common.lv.entities.mobs.take_pending_mod_parts();
-        if !self.is_logical_server()
-            || (!mod_api::__private::has_scoped_hook(mod_api::HookId::RegisterGoals)
-                && !mod_api::__private::has_scoped_hook(mod_api::HookId::RegisterBehaviors))
-        {
-            return;
-        }
-        for (id, join) in pending {
-            self.flush_resident_mob_parts(lp, id, join);
-        }
-    }
-
     /// Flush staged `register_goals` and `register_behaviors` for the resident mob
-    /// `(id, join)` in `self.entities.mobs`. Listener writes and the selector/brain apply run
+    /// entity `id`. Listener writes and the selector/brain apply run
     /// in one transaction; apply refuses (never recomputes) if the mob or its target
     /// selectors/brain changed while listeners ran.
     pub fn flush_resident_mob_parts(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        join: JoinSeq,
     ) {
-        lp.common.lv.entities.mobs.pop_pending_mod_part(id, join);
-        self.flush_mob_parts(lp, MobTarget::Resident { id, join });
+        if let Some(key) = mob_key_of(lp, id) {
+            self.flush_mob_parts(lp, MobTarget::Resident(key));
+        }
     }
 
-    /// Flush staged `register_goals` and `register_behaviors` for an unjoined `Mob`
-    /// owned by the caller (e.g. `create_mob_reason`, `finalize_with`, off-level loads).
+    /// Flushes staged `register_goals` and `register_behaviors` for an unjoined `Mob` with entity `id`.
     pub fn flush_unjoined_mob_parts(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
         mob: &mut Mob,
     ) {
-        self.flush_mob_parts(lp, MobTarget::Unjoined(mob));
+        self.flush_mob_parts(lp, MobTarget::Unjoined { id, mob });
     }
 
     fn flush_mob_parts(
@@ -128,11 +116,13 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         target: &mut MobTarget<'_>,
     ) {
-        let Some((id, expected_gen, mob_id, goal_sel_gen, target_sel_gen)) =
+        let Some(id) = target.entity_id(lp) else {
+            return;
+        };
+        let Some((expected_gen, mob_id, goal_sel_gen, target_sel_gen)) =
             target.get_mut(lp, self).and_then(|mob| {
                 let expected_gen = mob.staged_parts.pending_goals.take()?;
                 Some((
-                    mob.core.id,
                     expected_gen,
                     mob.kind.id.clone(),
                     mob.ai.goals.generation(),
@@ -219,7 +209,7 @@ impl crate::game::ServerGame<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::game::native_entity_refs::tests::{
         fixture_resident_column, run_fresh_cases, with_game,
@@ -234,6 +224,27 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
     use sunrise_core::geometry::Vec3;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
+
+    pub(crate) fn admit(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        at: Vec3,
+        mob: Mob,
+    ) -> EntityKey {
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob)
+    }
 
     struct MarkerGoal(&'static str);
     impl Goal for MarkerGoal {
@@ -338,8 +349,8 @@ mod tests {
                         .get("minecraft:zombie")
                         .unwrap()
                         .clone();
-                    let mut mob = Mob::new(201, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
-                    game.flush_unjoined_mob_parts(lp, &mut mob);
+                    let mut mob = Mob::new(kind, 0.0);
+                    game.flush_unjoined_mob_parts(lp, 201, &mut mob);
 
                     let names: Vec<_> = mob.ai.goals.entries().map(|(_, n, _)| n).collect();
                     assert!(
@@ -418,15 +429,18 @@ mod tests {
                         .get("minecraft:zombie")
                         .unwrap()
                         .clone();
-                    let mob = Mob::new(202, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
-                    lp.common.lv.entities.mobs.push(mob);
-                    let join = lp.common.lv.entities.mobs.last().unwrap().core.join;
-                    game.flush_resident_mob_parts(lp, 202, join);
+                    let mob = Mob::new(kind, 0.0);
+                    admit(game, lp, 202, Vec3::new(3.5, 65.0, 3.5), mob);
+                    game.flush_resident_mob_parts(lp, 202);
 
-                    let mob = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == 202);
+                    let lv = &lp.common.lv;
                     assert!(
-                        mob.is_none_or(|m| m.removed
-                            && !m.ai.goals.entries().any(|(_, n, _)| n == "ShouldNotApply")),
+                        mob_key_of(lp, 202).is_none_or(|key| {
+                            lv.store.base(key).is_none_or(|base| base.is_removed())
+                                && !lv.bodies.mobs.get(key).is_some_and(|m| {
+                                    m.ai.goals.entries().any(|(_, n, _)| n == "ShouldNotApply")
+                                })
+                        }),
                         "discarded mob stays removed and does not receive refused staged goals"
                     );
                 });
@@ -567,13 +581,13 @@ mod tests {
                         .get("minecraft:villager")
                         .unwrap()
                         .clone();
-                    let mut villager = Mob::new(203, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
+                    let mut villager = Mob::new(kind, 0.0);
                     villager.ground.on_ground = true;
                     // Baby villager about to grow up on the second tick, triggering
                     // `age_boundary_reached` -> `villager_brain::refresh` -> second
                     // `register_behaviors` dispatch through production `tick_mobs`.
                     villager.extra.age = -2;
-                    lp.common.lv.entities.mobs.push(villager);
+                    let villager_key = admit(game, lp, 203, Vec3::new(3.5, 65.0, 3.5), villager);
                     game.level_data.game_time = 100;
                     game.set_day_time(&lp.common.lv, 3000);
 
@@ -590,14 +604,7 @@ mod tests {
                         lp.common.lv.world.air,
                         "panicking host write rolled back"
                     );
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 203)
-                        .unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get(villager_key).unwrap();
                     let keys = sunrise_sim::mobs::villager_brain::entry_keys(mob).unwrap();
                     assert_eq!(
                         keys.iter().filter(|k| k.2).count(),
@@ -624,14 +631,7 @@ mod tests {
                         lp.common.lv.world.air,
                         "panicking host write still rolled back"
                     );
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 203)
-                        .unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get(villager_key).unwrap();
                     let keys = sunrise_sim::mobs::villager_brain::entry_keys(mob).unwrap();
                     assert_eq!(
                         keys.iter().filter(|k| k.2).count(),

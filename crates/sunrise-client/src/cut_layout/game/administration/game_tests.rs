@@ -90,7 +90,6 @@ pub(crate) mod tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            game.reset_entity_residency(lp);
             game.install_root_registry_snapshots();
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));

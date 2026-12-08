@@ -6,6 +6,8 @@ mod data;
 mod state_ranges;
 mod triggers;
 #[cfg(test)]
+pub(crate) use data::NoSources;
+#[cfg(test)]
 use data::parse;
 use data::{PredicateSource, parse_with};
 pub use triggers::is_builtin_trigger;
@@ -17,6 +19,7 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use sunrise_world::lazy_json::LazyJson;
+use sunrise_world::loot::bind::{GenerationSources, LootGeneration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frame {
@@ -50,36 +53,42 @@ enum BoundConditionKind {
         kind: String,
         data: Value,
     },
-    /// A vanilla loot condition no other arm answers, tested by the shared loot evaluator with
-    /// the advancement's level and `this_entity`. `type` holds the full id.
-    Loot(Value),
-    /// A condition kind a mod registered, decoded once at load.
-    Registered(Arc<RegisteredCondition>),
+    /// Vanilla or mod-registered loot condition bound inline against the data generation and tested via K-P1.
+    Loot(Arc<LootLeaf>),
 }
 
-/// A mod's condition kind bound at advancement load.
-struct RegisteredCondition {
-    kind: String,
-    entry: sunrise_world::loot::types::BoundEntry<dyn sunrise_world::loot::types::BoundCondition>,
+/// One loot condition bound inline at advancement load: its generation and its root predicate.
+pub struct LootLeaf {
+    node: sunrise_world::loot::bind::InlineNode,
+    id: sunrise_world::loot::tree::ConditionId,
 }
 
-impl std::fmt::Debug for RegisteredCondition {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("RegisteredCondition")
-            .field(&self.kind)
-            .finish()
+impl LootLeaf {
+    /// `None` unless the node was bound with `InlineKind::Condition`.
+    pub fn new(node: sunrise_world::loot::bind::InlineNode) -> Option<Self> {
+        match node.root {
+            sunrise_world::loot::bind::InlineRoot::Condition(id) => Some(Self { node, id }),
+            _ => None,
+        }
+    }
+
+    fn test<I: sunrise_world::loot::access::LootItems>(
+        &self,
+        cx: &mut sunrise_world::loot::access::LootCx<'_, '_, I>,
+    ) -> Result<bool, sunrise_world::loot::access::LootError> {
+        sunrise_world::loot::conditions::test_condition(
+            &self.node.generation,
+            self.id,
+            cx,
+            &mut sunrise_world::loot::visit::VisitStack::default(),
+        )
     }
 }
 
-/// What a bound `player` predicate draws on besides the entities and the world: the level's
-/// random and the tag reads mod conditions see, the way a loot roll lends them.
-pub struct LootRuntime<'a, R> {
-    pub random: &'a mut R,
-    pub tags: &'a dyn sunrise_world::loot::LootTags,
-    /// The loot data the shared evaluator reads (predicates, tags, enchantments), if loaded.
-    pub data: Option<&'a sunrise_world::loot::LootData>,
-    /// `ClockManager` total ticks by clock id, for `time_check`.
-    pub clocks: &'a std::collections::BTreeMap<String, i64>,
+impl std::fmt::Debug for LootLeaf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LootLeaf").field(&self.id).finish()
+    }
 }
 
 struct BoundConditionNode {
@@ -137,12 +146,12 @@ impl BoundCondition {
 
     /// `AllOfCondition`, `AnyOfCondition` and `InvertedLootItemCondition`:
     /// evaluate in list order and stop as soon as the current group has an answer.
-    pub fn test<R: sunrise_core::random::RandomSource + Clone>(
+    pub fn test<I: sunrise_world::loot::access::LootItems>(
         &self,
         ctx: &Entities,
         w: &dyn World,
-        runtime: &mut LootRuntime<'_, R>,
-    ) -> bool {
+        cx: &mut sunrise_world::loot::access::LootCx<'_, '_, I>,
+    ) -> Result<bool, sunrise_world::loot::access::LootError> {
         enum Resume<'a> {
             Invert,
             Group {
@@ -155,33 +164,7 @@ impl BoundCondition {
         loop {
             let mut result = match &node.kind {
                 BoundConditionKind::Leaf { kind, data } => condition_leaf_typed(kind, data, ctx, w),
-                BoundConditionKind::Loot(condition) => {
-                    let place = sunrise_world::loot::LootPlace {
-                        origin: Some(ctx.origin),
-                        level: Some(sunrise_world::loot::LootLevel {
-                            dimension: w.dimension().to_owned(),
-                            raining: w.weather().0,
-                            thundering: w.weather().1,
-                            clocks: runtime.clocks.clone(),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    };
-                    let entity = ctx.this.map(loot_entity);
-                    runtime.data.is_some_and(|data| {
-                        data.condition_holds(condition, entity.as_ref(), place, runtime.random)
-                    })
-                }
-                BoundConditionKind::Registered(registered) => {
-                    let entity = ctx.this.map(loot_entity);
-                    let facts = sunrise_world::loot::LootContext {
-                        entity: entity.as_ref(),
-                        ..Default::default()
-                    };
-                    registered
-                        .entry
-                        .test(&facts, &mut *runtime.random, runtime.tags)
-                }
+                BoundConditionKind::Loot(leaf) => leaf.test(cx)?,
                 BoundConditionKind::Inverted => {
                     stack.push(Resume::Invert);
                     node = &node.terms[0].0;
@@ -200,7 +183,7 @@ impl BoundCondition {
             };
             loop {
                 match stack.last_mut() {
-                    None => return result,
+                    None => return Ok(result),
                     Some(Resume::Invert) => result = !result,
                     Some(Resume::Group { all, rest }) => {
                         if *all == result
@@ -215,44 +198,6 @@ impl BoundCondition {
             }
         }
     }
-}
-
-/// `this_entity` of an advancement's context as a loot entity: the facts a mod's condition
-/// reads through its parameters view.
-fn loot_entity(view: &EntityView) -> sunrise_world::loot::LootEntity {
-    use sunrise_world::loot::{LootEntity, LootStack};
-    const SLOTS: [&str; 7] = [
-        "mainhand", "offhand", "head", "chest", "legs", "feet", "body",
-    ];
-    let mut entity = LootEntity::new(&view.kind);
-    entity.on_fire = view.on_fire;
-    entity.baby = view.baby;
-    entity.vehicle = view.vehicle.as_deref().map(|v| Box::new(loot_entity(v)));
-    for (slot, item) in SLOTS.iter().zip(&view.equipment) {
-        if let Some(item) = item {
-            entity.equipment.push((
-                (*slot).into(),
-                LootStack {
-                    item: item.id.clone(),
-                    count: item.count as i32,
-                    damage: item.damage as i32,
-                    enchantments: item
-                        .enchantments
-                        .iter()
-                        .map(|(id, level)| (id.clone(), *level as i32))
-                        .collect(),
-                    potion: item.potion.clone(),
-                    map: false,
-                    exploration: None,
-                    ominous_amplifier: None,
-                    stew_effects: Vec::new(),
-                    names: Vec::new(),
-                    components: Vec::new(),
-                },
-            ));
-        }
-    }
-    entity
 }
 
 fn has_json_key(v: &Value, keys: &[&str]) -> bool {
@@ -425,37 +370,67 @@ impl Tree {
     /// packets (`ServerAdvancements`) and its game's criteria read the same
     /// files, and each kept its own copy (7 MB). A world whose data packs bring
     /// advancements gets its own tree ([`Tree::load_with`]).
-    pub fn shared(data: &Path, overlay: &sunrise_world::loot::PackOverlay) -> Arc<Tree> {
+    pub fn shared(
+        data: &Path,
+        overlay: &sunrise_world::loot::PackOverlay,
+        generation: Arc<LootGeneration>,
+        sources: &dyn GenerationSources,
+    ) -> Arc<Tree> {
         if overlay.kind("advancement").next().is_some()
             || overlay.kind("predicate").next().is_some()
         {
-            return Arc::new(Tree::load_with(data, overlay));
+            return Arc::new(Tree::load_with(data, overlay, generation, sources));
         }
-        type TreeKey = (PathBuf, sunrise_world::conditions::LoadConditions);
+        type TreeKey = (
+            PathBuf,
+            sunrise_world::conditions::LoadConditions,
+            Arc<LootGeneration>,
+        );
         static TREES: Mutex<Vec<(TreeKey, Weak<Tree>)>> = Mutex::new(Vec::new());
         // Held while loading: a second reader waits for the first one's tree.
-        let key = (data.to_path_buf(), overlay.conditions.clone());
         let mut trees = TREES.lock().unwrap_or_else(|e| e.into_inner());
         trees.retain(|(_, tree)| tree.strong_count() > 0);
         if let Some(tree) = trees
             .iter()
-            .find(|(held, _)| held == &key)
+            .find(|((path, conditions, bound), _)| {
+                path == data && conditions == overlay.conditions && Arc::ptr_eq(bound, &generation)
+            })
             .and_then(|(_, tree)| tree.upgrade())
         {
             return tree;
         }
-        let tree = Arc::new(Tree::load_with(data, overlay));
+        let key = (
+            data.to_path_buf(),
+            overlay.conditions.clone(),
+            Arc::clone(&generation),
+        );
+        let tree = Arc::new(Tree::load_with(data, overlay, generation, sources));
         trees.push((key, Arc::downgrade(&tree)));
         tree
     }
-    /// Loads `<data>/<namespace>/advancement/**/*.json`.
-    pub fn load(data: &Path) -> Tree {
-        Self::load_with(data, &sunrise_world::loot::PackOverlay::NONE)
+    /// Loads `<data>/<namespace>/advancement/**/*.json`, binding predicates against `generation`.
+    pub fn load(
+        data: &Path,
+        generation: Arc<LootGeneration>,
+        sources: &dyn GenerationSources,
+    ) -> Tree {
+        Self::load_with(
+            data,
+            &sunrise_world::loot::PackOverlay::NONE,
+            generation,
+            sources,
+        )
     }
     /// The tree with a world's data packs' advancement files over the game's
     /// own: the top pack's file for each id replaces it.
-    pub fn load_with(data: &Path, overlay: &sunrise_world::loot::PackOverlay) -> Tree {
-        Self::load_inner(data, overlay, PredicateSource::from_disk(data, overlay))
+    pub fn load_with(
+        data: &Path,
+        overlay: &sunrise_world::loot::PackOverlay,
+        generation: Arc<LootGeneration>,
+        sources: &dyn GenerationSources,
+    ) -> Tree {
+        let source = PredicateSource::from_disk(data, overlay, generation, sources);
+        Self::load_inner(data, overlay, source)
     }
     /// Load advancements and bind custom criteria's `player` predicates against
     /// the active datapack predicate registry (`LootData::predicates`).
@@ -463,8 +438,11 @@ impl Tree {
         data: &Path,
         overlay: &sunrise_world::loot::PackOverlay,
         predicates: &HashMap<String, Value>,
+        generation: Arc<LootGeneration>,
+        sources: &dyn GenerationSources,
     ) -> Tree {
-        Self::load_inner(data, overlay, PredicateSource::from_predicates(predicates))
+        let source = PredicateSource::from_predicates(predicates, generation, sources);
+        Self::load_inner(data, overlay, source)
     }
     fn load_inner(
         data: &Path,
@@ -2373,6 +2351,7 @@ impl Tree {
 mod tests {
     use super::*;
     use serde_json::json;
+    use sunrise_world::loot::default_generation;
     #[test]
     fn conditional_advancements_select_before_filtering_and_cache_by_inventory() {
         let data = std::env::temp_dir().join(format!(
@@ -2391,16 +2370,24 @@ mod tests {
         )
         .unwrap();
         let enabled = sunrise_world::conditions::LoadConditions::new(["provider"]);
-        let off = Tree::shared(&data, &sunrise_world::loot::PackOverlay::NONE);
+        let off = Tree::shared(
+            &data,
+            &sunrise_world::loot::PackOverlay::NONE,
+            default_generation(),
+            &data::NoSources,
+        );
         let on_overlay = sunrise_world::loot::PackOverlay {
             conditions: &enabled,
             ..sunrise_world::loot::PackOverlay::default()
         };
-        let on = Tree::shared(&data, &on_overlay);
+        let on = Tree::shared(&data, &on_overlay, default_generation(), &data::NoSources);
         assert!(off.get("demo:entry").is_none());
         assert!(on.get("demo:entry").is_some());
         assert!(!Arc::ptr_eq(&off, &on));
-        assert!(Arc::ptr_eq(&on, &Tree::shared(&data, &on_overlay)));
+        assert!(Arc::ptr_eq(
+            &on,
+            &Tree::shared(&data, &on_overlay, default_generation(), &data::NoSources)
+        ));
         let files = [(
             "advancement/demo:entry".into(),
             vec![
@@ -2416,6 +2403,8 @@ mod tests {
                 files: &files,
                 ..on_overlay
             },
+            default_generation(),
+            &data::NoSources,
         );
         assert!(overridden.get("demo:entry").is_none());
         std::fs::remove_dir_all(data).unwrap();
@@ -2456,7 +2445,7 @@ mod tests {
         );
         let data = root.join("data");
         let t = std::time::Instant::now();
-        let tree = Tree::load(&data);
+        let tree = Tree::load(&data, default_generation(), &data::NoSources);
         let load = t.elapsed();
         let tags = data.join("minecraft/tags/item");
         let tag_items: HashMap<String, Vec<String>> = std::fs::read_dir(&tags)
@@ -3341,103 +3330,49 @@ mod tests {
             "bare ids not read as minecraft: {failed:?}"
         );
     }
-    /// A mod condition kind `test:holds` that passes only for the entity type its data names.
-    struct EntityIs;
-    impl sunrise_world::loot::types::BoundCondition for EntityIs {
-        fn test(
-            &self,
-            ctx: &sunrise_world::loot::LootContext<'_>,
-            _: &mut dyn sunrise_world::loot::types::RollRandom,
-            _: &dyn sunrise_world::loot::LootTags,
-        ) -> Result<bool, String> {
-            Ok(ctx.entity.is_some_and(|e| e.kind == "minecraft:player"))
-        }
-    }
-    struct Codec;
-    impl sunrise_world::loot::types::Registry for Codec {
-        fn contains(&self, kind: &str, function: bool) -> bool {
-            !function && kind == "test:holds"
-        }
-        fn conditional(&self, _: &str) -> bool {
-            false
-        }
-        fn decode_function(
-            &self,
-            kind: &str,
-            _: &Value,
-        ) -> Result<sunrise_world::loot::types::DecodedFunction, String> {
-            Err(format!("unknown {kind}"))
-        }
-        fn decode_condition(
-            &self,
-            _: &str,
-            _: &Value,
-        ) -> Result<sunrise_world::loot::types::DecodedCondition, String> {
-            Ok(sunrise_world::loot::types::DecodedCondition {
-                rule: Arc::new(EntityIs),
-                referenced_params: vec!["minecraft:this_entity".into()],
-            })
-        }
-    }
-    fn ctx_for(view: &EntityView) -> Entities<'_> {
-        Entities {
-            this: Some(view),
-            origin: [0.0; 3],
-            tool: None,
-            event_block: None,
-            target: None,
-            interacting: None,
-        }
-    }
-    #[test]
-    fn a_registered_condition_in_a_player_predicate_runs_with_the_players_context() {
-        let advancement = serde_json::json!({"criteria": {"seen": {
-            "trigger": "test:connected",
-            "conditions": {"player": {"type": "test:holds"}}
-        }}});
-        let mut source = PredicateSource::empty()
-            .with_types(sunrise_world::loot::types::Types::new(Arc::new(Codec)));
-        let bound = parse_with("test:registered", &advancement, &mut source).unwrap();
-        let player = bound.criteria[0].player.as_ref().unwrap();
-        let view = |kind: &str| EntityView {
-            kind: kind.into(),
-            ..Default::default()
-        };
-        let (me, cow) = (view("minecraft:player"), view("minecraft:cow"));
-        assert!(holds(player, &ctx_for(&me), &Flat));
-        assert!(!holds(player, &ctx_for(&cow), &Flat));
-    }
-    struct NoTags;
-    impl sunrise_world::loot::LootTags for NoTags {
-        fn members(&self, _: &str, _: &str) -> Option<Vec<String>> {
-            None
-        }
-        fn item_tag_names(&self) -> Option<&sunrise_world::loot::ItemTagNames> {
-            None
-        }
-    }
-    /// A bound `player` predicate tested with a fixed seed, no tags and the Overworld clock at
-    /// tick 30000.
+    /// A bound `player` predicate tested with a fixed seed and the Overworld clock at tick 30000.
     fn holds(player: &BoundCondition, ctx: &Entities, w: &dyn World) -> bool {
-        let root = tempfile::tempdir().unwrap();
-        let data = sunrise_world::loot::LootData::load(
-            root.path(),
-            &sunrise_world::loot::PackOverlay::NONE,
-            &sunrise_world::item_defaults::ItemDefaults::decode(b"{}").unwrap(),
-        )
-        .unwrap();
-        let clocks = std::collections::BTreeMap::from([("minecraft:overworld".to_owned(), 30000)]);
+        use sunrise_world::loot::access::{LootCx, LootFacts, LootOps, ParamSet};
+        use sunrise_world::proof::k_p1::{ProofEffects, ProofItems, ProofReads};
+        let layout = sunrise_world::loot::access::ClockLayout::builtin();
+        let overworld = layout.resolve("minecraft:overworld").unwrap();
+        let totals: Arc<[i64]> = layout
+            .ids()
+            .map(|id| if id == overworld { 30000 } else { 0 })
+            .collect();
+        let reads =
+            ProofReads::new(sunrise_world::loot::access::ClockValues::new(layout, totals).unwrap());
+        let items = ProofItems {
+            modifiers: Vec::new(),
+        };
+        let facts = LootFacts {
+            set: ParamSet::default(),
+            origin: None,
+            this: None,
+            interacting: None,
+            attacker: None,
+            direct_attacker: None,
+            last_damage_player: None,
+            damage: None,
+            tool: None,
+            explosion_radius: None,
+            block: None,
+            enchantment_level: None,
+            luck: 0.0,
+        };
+        let mut effects = ProofEffects::default();
         let mut random = sunrise_core::random::LegacyRandom::new(7);
-        player.test(
-            ctx,
-            w,
-            &mut LootRuntime {
-                random: &mut random,
-                tags: &NoTags,
-                data: Some(&data),
-                clocks: &clocks,
+        let mut cx = LootCx {
+            ops: LootOps {
+                facts: &facts,
+                reads: &reads,
+                items: &items,
+                dynamic: None,
+                effects: &mut effects,
             },
-        )
+            stream: &mut random,
+        };
+        player.test(ctx, w, &mut cx).unwrap()
     }
     struct Weather<F>(F);
     impl<F: Fn() -> (bool, bool)> World for Weather<F> {
@@ -3660,7 +3595,8 @@ mod tests {
                 "condition": "minecraft:all_of"
             }),
         )]);
-        let mut source = PredicateSource::from_predicates(&predicates);
+        let mut source =
+            PredicateSource::from_predicates(&predicates, default_generation(), &data::NoSources);
         let bound_ref = parse_with(
             "test:valid_ref",
             &definition(serde_json::json!({
@@ -3699,7 +3635,7 @@ mod tests {
                 .to_string(),
         )
         .unwrap();
-        let tree = Tree::load(dir.path());
+        let tree = Tree::load(dir.path(), default_generation(), &data::NoSources);
         assert!(tree.get("test:bad").is_none());
         let good = tree.get("test:good").unwrap().criteria[0]
             .player
@@ -3764,7 +3700,12 @@ mod tests {
             );
         }
 
-        let tree = Tree::load_with(root.path(), &PackOverlay::new(&files));
+        let tree = Tree::load_with(
+            root.path(),
+            &PackOverlay::new(&files),
+            default_generation(),
+            &data::NoSources,
+        );
         assert!(tree.get("test:cyclic").is_none());
         let player = tree.get("test:one").unwrap().criteria[0]
             .player

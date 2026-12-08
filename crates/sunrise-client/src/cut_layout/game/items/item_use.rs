@@ -397,7 +397,6 @@ pub(crate) mod interact_vibration_tests {
                     game.motion,
                     sunrise_core::geometry::Vec3::new(10.5, 64.0, -3.25),
                 ));
-            game.reset_entity_residency(lp);
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             super::super::native_entity_refs::tests::bind_local_player(game, lp, 41, 123);
@@ -465,7 +464,7 @@ pub(crate) mod interact_vibration_tests {
                 host: &dyn mod_api::Host,
                 event: &mut CanEatEvent<'_>,
             ) -> Option<bool> {
-                assert_eq!(event.player.entity().id(), 41);
+                assert_eq!(event.player.body(host).unwrap().id().get(), 41);
                 assert_eq!(
                     event.player.food(host).unwrap().level,
                     if self.0.load(Ordering::Relaxed) < 4 {
@@ -649,7 +648,7 @@ pub(crate) mod interact_vibration_tests {
                 host: &dyn mod_api::Host,
                 event: &mut CanEatEvent<'_>,
             ) -> Option<bool> {
-                assert_eq!(event.player.entity().id(), 55);
+                assert_eq!(event.player.body(host).unwrap().id().get(), 55);
                 assert_eq!(event.player.uuid(), REMOTE);
                 let food = event.player.food(host).expect("the client's own food data");
                 assert_eq!((food.level, food.saturation), (20, 2.5));
@@ -790,7 +789,7 @@ pub(crate) mod interact_vibration_tests {
                     !game.use_fishing_rod(lp, &stick),
                     "a content stick is no rod"
                 );
-                assert!(lp.common.pl.hook.is_none());
+                assert!(lp.common.lv.bodies.hooks.iter().next().is_none());
                 let rod = ItemStack::new("ruby:rod", 1);
                 *game.held_mut(&mut lp.common) = Some(rod.clone());
                 assert!(game.main_hand_rod(lp));
@@ -802,11 +801,21 @@ pub(crate) mod interact_vibration_tests {
                     lp.common.pl.stats.get("used", "minecraft:fishing_rod"),
                     vanilla_before
                 );
-                assert!(lp.common.pl.hook.is_some());
+                assert!(lp.common.lv.bodies.hooks.iter().next().is_some());
                 assert_eq!(game.cast_rod(lp), Some(&rod), "drawn cast");
-                game.tick_fishing(lp);
+                let keys: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .hooks
+                    .iter()
+                    .map(|(key, _)| key)
+                    .collect();
+                for key in keys {
+                    game.tick_hook_body(lp, key).unwrap();
+                }
                 assert!(
-                    lp.common.pl.hook.is_some(),
+                    lp.common.lv.bodies.hooks.iter().next().is_some(),
                     "the content rod keeps its hook when ticked"
                 );
                 assert!(game.use_fishing_rod(lp, &rod), "and reels in");
@@ -815,7 +824,7 @@ pub(crate) mod interact_vibration_tests {
                     lp.common.pl.stats.get("used", "minecraft:fishing_rod"),
                     vanilla_before
                 );
-                assert!(lp.common.pl.hook.is_none());
+                assert!(lp.common.lv.bodies.hooks.iter().next().is_none());
                 assert_eq!(game.cast_rod(lp), None);
                 std::fs::remove_dir_all(&dir).unwrap();
             });
@@ -868,12 +877,15 @@ pub(crate) mod interact_vibration_tests {
                 EVENTS.with(|events| assert!(events.borrow().is_empty()));
                 *game.held_mut(&mut lp.common) = Some(rod.clone());
                 assert!(game.use_fishing_rod(lp, &rod));
+                let hook_key = lp.common.lv.bodies.hooks.iter().next().unwrap().0;
+                let hook_at = lp.common.lv.store.base(hook_key).unwrap().position();
                 lp.common
-                    .pl
-                    .hook
-                    .as_mut()
+                    .lv
+                    .bodies
+                    .hooks
+                    .get_mut(hook_key)
                     .unwrap()
-                    .move_to([10.5, 64.0, -3.25], true);
+                    .move_to(hook_at, [10.5, 64.0, -3.25], true);
                 let max = game
                     .items()
                     .get("minecraft:fishing_rod")

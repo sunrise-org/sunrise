@@ -17,6 +17,7 @@ use std::{
 };
 use sunrise_core::use_animation::UseAnimation;
 use sunrise_optifine::cem::expr::{Expr, compile};
+use sunrise_sim::store::base::EntityBase;
 
 /// The model variables of a part, in slot order.
 const PART_VARS: [&str; 11] = [
@@ -436,18 +437,33 @@ pub struct SyncedFlags {
 
 impl Animation {
     /// Runs the animation for `m` over `poses`, which the vanilla animation has set.
-    pub fn run(&self, m: &Mob, s: &State, poses: &mut Poses, synced: SyncedFlags) {
-        self.run_in(&frame(), m, s, poses, synced);
+    pub fn run(
+        &self,
+        m: &Mob,
+        base: &EntityBase,
+        s: &State,
+        poses: &mut Poses,
+        synced: SyncedFlags,
+    ) {
+        self.run_in(&frame(), m, base, s, poses, synced);
     }
 
     /// `run` in `frame`.
-    fn run_in(&self, frame: &Frame, m: &Mob, s: &State, poses: &mut Poses, synced: SyncedFlags) {
+    fn run_in(
+        &self,
+        frame: &Frame,
+        m: &Mob,
+        base: &EntityBase,
+        s: &State,
+        poses: &mut Poses,
+        synced: SyncedFlags,
+    ) {
         // The matching random-model rule's number: a grazing cow reads 2.
         let rule_index = super::cem::rule_index(&self.rules, m);
         self.run_with(
-            m.core.id,
+            base.id.get(),
             frame.frame_counter,
-            |slots| params(m, s, frame, rule_index, slots, synced),
+            |slots| params(m, base, s, frame, rule_index, slots, synced),
             poses,
         );
     }
@@ -579,6 +595,7 @@ impl Saved {
 
 fn params(
     m: &Mob,
+    base: &EntityBase,
     s: &State,
     frame: &Frame,
     rule_index: f32,
@@ -587,13 +604,13 @@ fn params(
 ) {
     let max_health = super::finalize::max_health(m);
     let (dx, dy, dz) = (
-        m.core.position.x - frame.player[0],
-        m.core.position.y - frame.player[1],
-        m.core.position.z - frame.player[2],
+        base.position().x - frame.player[0],
+        base.position().y - frame.player[1],
+        base.position().z - frame.player[2],
     );
     // The movement's direction against the head's: EMF's move_forward and move_strafing.
     let (forward, strafing) = {
-        let (vx, vz) = (m.core.velocity.x as f32, m.core.velocity.z as f32);
+        let (vx, vz) = (base.velocity.x as f32, base.velocity.z as f32);
         let len = (vx * vx + vz * vz).sqrt();
         if len < 1.0e-4 {
             (0.0, 0.0)
@@ -636,9 +653,9 @@ fn params(
             // them so: an expression comparing exact values stays exact.
             HurtTime => m.hurt_time.max(0) as f32,
             DeathTime => m.death_time.max(0) as f32,
-            PosX => m.core.position.x as f32,
-            PosY => m.core.position.y as f32,
-            PosZ => m.core.position.z as f32,
+            PosX => base.position().x as f32,
+            PosY => base.position().y as f32,
+            PosZ => base.position().z as f32,
             // EMF's getEntityRX/RY: radians, lerped within the tick (`Mth.rotLerp`) from the
             // pitch and the body yaw. A pack's turn-in-place counter-rotation reads it.
             RotX => (m.previous_head_pitch
@@ -647,7 +664,7 @@ fn params(
             RotY => (m.previous_body_yaw
                 + super::living::wrap(m.body_yaw - m.previous_body_yaw) * s.partial)
                 .to_radians(),
-            Id => m.core.id as f32,
+            Id => base.id.get() as f32,
             // OptiFine's `time` loops at 27720 ticks to keep float precision.
             Time => (frame.time % 27720.0) as f32,
             DayTime => (frame.day_time % 24000.0) as f32,
@@ -694,7 +711,7 @@ fn params(
             // `Entity.isVehicle`: SetPassengers names its first rider.
             Ridden => flag(m.extra.rider.is_some() || m.rider.is_some()),
             Climbing => flag(m.climbing),
-            Jumping => flag(!m.ground.on_ground && m.core.velocity.y > 0.0),
+            Jumping => flag(!m.ground.on_ground && base.velocity.y > 0.0),
             Paused => flag(frame.paused),
             InGui => flag(IN_GUI.get()),
             FirstPerson => flag(frame.first_person),
@@ -854,6 +871,7 @@ mod tests {
         animation.run_in(
             &Frame::default(),
             &m,
+            &base_of(&m),
             &still(),
             &mut poses,
             SyncedFlags::default(),
@@ -865,6 +883,7 @@ mod tests {
         animation.run_in(
             &Frame::default(),
             &m,
+            &base_of(&m),
             &still(),
             &mut poses,
             SyncedFlags::default(),
@@ -947,16 +966,12 @@ mod tests {
 
     #[test]
     fn the_parameters_come_from_the_mob_and_its_state() {
-        let mut m = Mob::new(
-            1,
-            crate::mobs::sensor_scan_tests::kind(),
-            sunrise_core::geometry::Vec3::new(3.0, 4.0, 0.0),
-            0.0,
-        );
+        let mut m = Mob::new(crate::mobs::sensor_scan_tests::kind(), 0.0);
+        let mut base = base_at(&m, sunrise_core::geometry::Vec3::new(3.0, 4.0, 0.0));
         m.hurt_time = 5;
         m.fire_ticks = 3;
         m.ground.on_ground = false;
-        m.core.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.1, 0.0);
+        base.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.1, 0.0);
         let s = State {
             pos: 1.5,
             speed: 0.0,
@@ -989,7 +1004,7 @@ mod tests {
             ..Frame::default()
         };
         let mut poses = Poses::new(&model);
-        animation.run_in(&frame, &m, &s, &mut poses, SyncedFlags::default());
+        animation.run_in(&frame, &m, &base, &s, &mut poses, SyncedFlags::default());
         // `hurt_time` reads the whole 5 ticks, not the partial-tick 4.75: vanilla's
         // `hurtTime` is an int and EMF reads it so.
         assert_eq!(poses.get("root")[..6], [5.0, 1.5, 30.0, 7.0, 5.0, 2.0]);
@@ -1009,6 +1024,7 @@ mod tests {
             animation.run_in(
                 &frame,
                 &m,
+                &base_of(&m),
                 &still(),
                 &mut poses,
                 SyncedFlags {
@@ -1035,6 +1051,7 @@ mod tests {
             animation.run_in(
                 &Frame::default(),
                 &m,
+                &base_of(&m),
                 &still(),
                 &mut poses,
                 SyncedFlags {
@@ -1058,6 +1075,7 @@ mod tests {
             animation.run_in(
                 &Frame::default(),
                 &m,
+                &base_of(&m),
                 &still(),
                 &mut poses,
                 SyncedFlags {
@@ -1071,12 +1089,22 @@ mod tests {
 
     /// A mob at the origin of the test species.
     fn mob() -> Mob {
-        Mob::new(
-            1,
-            crate::mobs::sensor_scan_tests::kind(),
-            sunrise_core::geometry::Vec3::ZERO,
-            0.0,
+        Mob::new(crate::mobs::sensor_scan_tests::kind(), 0.0)
+    }
+
+    /// The body of `m` at `position`, with the id these tests use.
+    fn base_at(m: &Mob, position: sunrise_core::geometry::Vec3) -> EntityBase {
+        EntityBase::new(
+            mod_api::EntityId::new(1).unwrap(),
+            m.kind.type_key,
+            [0; 4],
+            position,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
         )
+    }
+
+    fn base_of(m: &Mob) -> EntityBase {
+        base_at(m, sunrise_core::geometry::Vec3::ZERO)
     }
 
     /// A state with every value at rest.
@@ -1131,6 +1159,7 @@ mod tests {
         animation.run_in(
             &Frame::default(),
             &m,
+            &base_of(&m),
             &still(),
             &mut poses,
             SyncedFlags::default(),
@@ -1156,6 +1185,7 @@ mod tests {
         animation.run_in(
             &Frame::default(),
             &m,
+            &base_of(&m),
             &s,
             &mut poses,
             SyncedFlags::default(),
@@ -1177,6 +1207,7 @@ mod tests {
             animation.run_in(
                 &Frame::default(),
                 &m,
+                &base_of(&m),
                 &still(),
                 &mut poses,
                 SyncedFlags::default(),
@@ -1202,6 +1233,7 @@ mod tests {
             animation.run_in(
                 &Frame::default(),
                 &m,
+                &base_of(&m),
                 &still(),
                 &mut poses,
                 SyncedFlags::default(),
@@ -1236,7 +1268,14 @@ mod tests {
                 ..Frame::default()
             };
             let mut poses = Poses::new(&model);
-            animation.run_in(&frame, &m, &s, &mut poses, SyncedFlags::default());
+            animation.run_in(
+                &frame,
+                &m,
+                &base_of(&m),
+                &s,
+                &mut poses,
+                SyncedFlags::default(),
+            );
             poses.get("root")[0]
         };
         // A preview in a frame the world drew, then one in a frame it didn't: each starts from
@@ -1383,7 +1422,7 @@ mod tests {
         let animation = animate(&model, &[("root.tx", "is_in_gui"), ("root.ty", "time")]);
         let run = || {
             let mut poses = Poses::new(&model);
-            animation.run(&m, &s, &mut poses, SyncedFlags::default());
+            animation.run(&m, &base_of(&m), &s, &mut poses, SyncedFlags::default());
             let p = *poses.get("root");
             [p[0], p[1]]
         };

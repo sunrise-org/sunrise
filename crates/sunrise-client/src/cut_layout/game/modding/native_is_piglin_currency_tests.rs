@@ -8,13 +8,16 @@
 //! for `ADMIRE_DURATION` (119) ticks: `MemorySlot.tick` counts it down in the next 119 brain
 //! ticks, and clears it in the 120th, whose `StopHoldingItemIfNoLongerAdmiring` barters.
 #![cfg(feature = "client")]
-use mod_api::{Hooks, Host, IsPiglinCurrencyEvent, ItemPart, Registrar, RegistrationContext};
+use mod_api::{
+    EntityId, Hooks, Host, IsPiglinCurrencyEvent, ItemPart, Registrar, RegistrationContext,
+};
 use std::sync::Arc;
 use sunrise_core::nbt::{Compound, JavaString, Tag};
 use sunrise_core::position::ChunkPos;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::first_person_sim::Hand;
 use sunrise_sim::mobs::{Mob, Species, piglin};
+use sunrise_sim::store::key::EntityKey;
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
@@ -126,30 +129,39 @@ fn add_piglin(
     main: Option<&str>,
     baby: bool,
 ) -> u32 {
-    let before: Vec<u32> = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .map(|m| m.core.id)
-        .collect();
+    let before: Vec<EntityKey> = lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).collect();
     let baby = if baby { ",IsBaby:1b" } else { "" };
     let command = format!(
         "summon minecraft:piglin {x} 100 {z} {{PersistenceRequired:1b,IsImmuneToZombification:1b{baby}}}"
     );
     assert!(game.run_command(lp, &command), "{command}");
-    let m = lp
+    let key = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
-        .iter_mut()
-        .find(|m| m.species() == Species::Piglin && !before.contains(&m.core.id))
+        .iter()
+        .map(|(k, _)| k)
+        .find(|k| {
+            !before.contains(k)
+                && lp.common.lv.bodies.mobs.get(*k).unwrap().species() == Species::Piglin
+        })
         .unwrap();
     // `finalizeSpawn` may arm it: the test chooses what it holds.
-    m.extra.set_main_hand(main.map(Into::into));
-    m.core.id
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get_mut(key)
+        .unwrap()
+        .extra
+        .set_main_hand(main.map(Into::into));
+    lp.common.lv.store.base(key).unwrap().id.get()
+}
+
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 fn mob<'a>(
@@ -159,24 +171,9 @@ fn mob<'a>(
 ) -> &'a Mob {
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-}
-
-fn index(
-    _game: &sunrise_gameplay::game::ServerGame<'_>,
-    lp: &sunrise_gameplay::game::server_side::ServerTurn,
-    id: u32,
-) -> usize {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .position(|m| m.core.id == id)
+        .get(entity_key(lp, id).unwrap())
         .unwrap()
 }
 
@@ -205,9 +202,11 @@ fn hit(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) {
-    let i = index(game, lp, id);
-    piglin::stop_admiring(&mut lp.common.lv.entities.mobs[i]);
-    piglin::stop_admiring(&mut lp.common.lv.entities.mobs[i]);
+    let key = entity_key(lp, id).unwrap();
+    let base = lp.common.lv.store.base(key).unwrap();
+    let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+    piglin::stop_admiring(m, base);
+    piglin::stop_admiring(m, base);
     step(game, lp, 1);
 }
 
@@ -218,7 +217,13 @@ fn drop_beside(
     id: u32,
     stack: ItemStack,
 ) {
-    let at = mob(game, lp, id).core.position;
+    let at = lp
+        .common
+        .lv
+        .store
+        .base(entity_key(lp, id).unwrap())
+        .unwrap()
+        .position();
     game.spawn_item(lp, stack, [at.x + 0.5, at.y, at.z], [0.0; 3], 0);
     step(game, lp, 1);
 }
@@ -245,7 +250,7 @@ fn thrown(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> usize {
-    lp.common.lv.entities.dropped.len()
+    lp.common.lv.bodies.items.len()
 }
 
 #[test]
@@ -303,7 +308,7 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
                     thrown(game, lp) > 0,
                     "the barter is thrown at the 120th tick"
                 );
-                lp.common.lv.entities.dropped.clear();
+                lp.common.lv.bodies.items = Default::default();
 
                 // A hit: an adult admiring a coin loses it, nothing thrown or stored. Were the coin
                 // asked about without its data, it would be kept instead.
@@ -362,16 +367,33 @@ fn a_part_makes_a_coin_currency_and_refuses_the_gold_ingot_isolated() {
                     .get("minecraft:piglin")
                     .unwrap()
                     .clone();
-                let adult = Mob::new(101, kind.clone(), sunrise_core::geometry::Vec3::ZERO, 0.0);
-                let mut baby = Mob::new(102, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+                let at = sunrise_core::geometry::Vec3::ZERO;
+                let adult = Mob::new(kind.clone(), 0.0);
+                let mut baby = Mob::new(kind.clone(), 0.0);
                 baby.extra.age = -24000;
-                lp.common.lv.entities.mobs.push(adult);
-                lp.common.lv.entities.mobs.push(baby);
+                let adult_key = client.admit_object_replica(
+                    lp,
+                    101,
+                    kind.type_key,
+                    at,
+                    [0.0; 2],
+                    adult.bounds_at(at),
+                );
+                lp.common.lv.bodies.mobs.insert(adult_key, adult);
+                let baby_key = client.admit_object_replica(
+                    lp,
+                    102,
+                    kind.type_key,
+                    at,
+                    [0.0; 2],
+                    baby.bounds_at(at),
+                );
+                lp.common.lv.bodies.mobs.insert(baby_key, baby);
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(coins(1));
-                assert!(client.remote_mob_would_take(lp, 0, Hand::Main));
-                assert!(!client.remote_mob_would_take(lp, 1, Hand::Main));
+                assert!(client.remote_mob_would_take(lp, adult_key, Hand::Main));
+                assert!(!client.remote_mob_would_take(lp, baby_key, Hand::Main));
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new(EMERALD, 1));
-                assert!(!client.remote_mob_would_take(lp, 0, Hand::Main));
+                assert!(!client.remote_mob_would_take(lp, adult_key, Hand::Main));
             });
         });
     });
@@ -426,8 +448,7 @@ fn without_parts_only_the_gold_ingot_is_currency_isolated() {
         assert_eq!(admired.custom_data(), Some(&coin_data()));
         hit(game, lp, p);
         assert_eq!(off_hand(game, lp, p), None);
-        let i = index(game, lp, p);
-        let main = sunrise_sim::mobs::finalize::item_stack(&lp.common.lv.entities.mobs[i], 0).unwrap();
+        let main = sunrise_sim::mobs::finalize::item_stack(mob(game, lp, p), 0).unwrap();
         assert_eq!(&*main.item, GOLDEN_SWORD);
         assert_eq!(main.custom_data(), Some(&coin_data()));
         assert_eq!(thrown(game, lp), 0);
@@ -450,14 +471,19 @@ fn without_parts_only_the_gold_ingot_is_currency_isolated() {
                 .get("minecraft:piglin")
                 .unwrap()
                 .clone();
-            lp.common.lv.entities.mobs.push(Mob::new(
+            let at = sunrise_core::geometry::Vec3::ZERO;
+            let mob = Mob::new(kind.clone(), 0.0);
+            let key = client.admit_object_replica(
+                lp,
                 101,
-                kind,
-                sunrise_core::geometry::Vec3::ZERO,
-                0.0,
-            ));
+                kind.type_key,
+                at,
+                [0.0; 2],
+                mob.bounds_at(at),
+            );
+            lp.common.lv.bodies.mobs.insert(key, mob);
             lp.common.pl.inventory[lp.common.pl.selected] = Some(coins(1));
-            assert!(!client.remote_mob_would_take(lp, 0, Hand::Main));
+            assert!(!client.remote_mob_would_take(lp, key, Hand::Main));
         });
     });
 }

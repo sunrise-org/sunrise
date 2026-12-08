@@ -2,7 +2,12 @@
 use super::commands::Target;
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
-use sunrise_sim::{entities::ItemEntity, health::HurtSource, mobs::Who};
+use sunrise_sim::{
+    entities::ItemEntity,
+    health::HurtSource,
+    mobs::Who,
+    store::{key::EntityKey, occupant::ServerOccupant},
+};
 use sunrise_world::damage_source::DamageTypeId;
 
 impl crate::game::ServerGame<'_> {
@@ -17,83 +22,60 @@ impl crate::game::ServerGame<'_> {
         causing: Option<Target>,
         position: Option<[f64; 3]>,
     ) -> bool {
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .position(|item| item.core.id == id)
-        else {
+        let Some(key) = item_entity_key(lp, id) else {
             return false;
         };
-        let (hurt, deferred) = self.with_lifted_dropped(lp, |game, lp, items| {
-            let hurt = game.hurt_lent_item_entity(
-                lp,
-                &mut items[index],
-                amount,
-                damage_type,
-                direct,
-                causing,
-                position,
-            );
-            let mut deferred = None;
-            if items[index].health <= 0 {
-                let at = items[index].core.position;
-                let pending = game
-                    .server
-                    .item_destroyed_damage
-                    .take_if(|(destroyed_id, _)| *destroyed_id == id)
-                    .map(|(_, ty)| ty);
-                if let Some(ty) = pending {
-                    deferred = Some((ty, at));
-                } else {
-                    items.remove(index);
+        let Some(at) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+            return false;
+        };
+        let Some(mut item) = lp.common.lv.bodies.items.remove(key) else {
+            return false;
+        };
+        let hurt = self.hurt_lent_item_entity(
+            lp,
+            &mut item,
+            (id, at),
+            amount,
+            damage_type,
+            direct,
+            causing,
+            position,
+        );
+        let destroyed = item.health <= 0;
+        lp.common.lv.bodies.items.insert(key, item);
+        if destroyed {
+            let pending = self
+                .server
+                .item_destroyed_damage
+                .take_if(|(destroyed_id, _)| *destroyed_id == id)
+                .map(|(_, ty)| ty);
+            match pending {
+                None => {
+                    self.discard_item_body(lp, key, "killed");
+                }
+                Some(ty) => {
+                    let contents = if lp.common.lv.bodies.items.contains(key) {
+                        self.destroy_item_entity_drops(lp, key, &ty)
+                    } else {
+                        Vec::new()
+                    };
+                    self.discard_item_body(lp, key, "killed");
+                    self.spawn_destroyed_contents(
+                        lp,
+                        contents.into_iter().map(|stack| (stack, at)).collect(),
+                    );
                 }
             }
-            (hurt, deferred)
-        });
-        if let Some((ty, at)) = deferred {
-            let contents = if let Some(k) = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .position(|item| item.core.id == id)
-            {
-                self.destroy_item_entity_drops(lp, k, &ty)
-            } else {
-                Vec::new()
-            };
-            if let Some(k) = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .position(|item| item.core.id == id)
-            {
-                lp.common.lv.entities.dropped.remove(k);
-                crate::game::record_departure!(
-                    lp.common.lv.dim(),
-                    id,
-                    "minecraft:item",
-                    Some("killed")
-                );
-            }
-            self.spawn_destroyed_contents(
-                lp,
-                contents.into_iter().map(|stack| (stack, at)).collect(),
-            );
         }
         hurt
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn hurt_lent_item_entity(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemEntity,
+        (id, at): (u32, Vec3),
         amount: f32,
         damage_type: &str,
         direct: Option<Target>,
@@ -103,7 +85,6 @@ impl crate::game::ServerGame<'_> {
         if item.health <= 0 || !amount.is_finite() || amount < 0.0 {
             return false;
         }
-        let id = item.core.id;
         let entity_id = |target| match target {
             Some(Target::Player) => self.own_entity_id(lp),
             Some(Target::Guest(conn)) => self.command_guest(conn).map_or(0, |g| g.entity_id),
@@ -125,11 +106,10 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         mark_item_hurt(item, amount);
-        let at = item.core.position;
         self.post_item_damage(lp, at, causing);
         if item.health <= 0 {
             if mod_api::__private::item_listens(mod_api::HookId::ItemDestroyed, &item.stack.item) {
-                self.server.item_destroyed_damage = Some((item.core.id, damage_type.to_owned()));
+                self.server.item_destroyed_damage = Some((id, damage_type.to_owned()));
             } else {
                 let contents = item.hurt(self.common.res.items(), 0).unwrap_or_default();
                 self.spawn_destroyed_contents(
@@ -199,6 +179,13 @@ impl crate::game::ServerGame<'_> {
         };
         let context = self.who_context(lp, who, None);
         self.post_game_event(lp, "minecraft:entity_damage", [at.x, at.y, at.z], context);
+    }
+}
+
+fn item_entity_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    match lp.common.lv.store.by_id(mod_api::EntityId::new(id)?)? {
+        ServerOccupant::Entity(key) => Some(key),
+        ServerOccupant::Player(_) => None,
     }
 }
 

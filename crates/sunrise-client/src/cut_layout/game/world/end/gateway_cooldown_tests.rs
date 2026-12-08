@@ -1,8 +1,14 @@
 //! Production gateway counters and direct phases over a silent, empty Game.
+use mod_api::EntityId;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_sim::{
     end_gateway::Traveller,
     projectiles::{Projectile, ProjectileKind},
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+    },
 };
 use {
     sunrise_gameplay_common::game::boats_common::Boat,
@@ -21,8 +27,8 @@ pub(crate) fn run_gateway_counters_match_actual_vanilla_methods() {
         &std::fs::read_to_string(std::env::var_os("SUNRISE_PORTAL_REFERENCE").unwrap()).unwrap(),
     )
     .unwrap();
-    let boat = Boat::new(1, "oak".into(), Vec3::ZERO, 0.0);
-    let cart = Minecart::new(2, CartKind::Rideable, Vec3::ZERO);
+    let boat = Boat::new("oak".into(), Vec3::ZERO, 0.0);
+    let cart = Minecart::new(CartKind::Rideable, Vec3::ZERO);
     let arrow = Projectile::new(
         ProjectileKind::Arrow {
             base_damage: 2.0,
@@ -35,11 +41,45 @@ pub(crate) fn run_gateway_counters_match_actual_vanilla_methods() {
     let mut delays = [0; 4];
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.lv.entities.boats.push(boat);
-            lp.common.lv.entities.carts.push(cart);
-            let mut arrow = arrow;
-            arrow.core.id = 3;
-            lp.common.lv.entities.projectiles.push(arrow);
+            let boat_base = EntityBase::new(
+                EntityId::new(1).unwrap(),
+                mod_api::__private::resolved_entity_type_key("minecraft:oak_boat").unwrap(),
+                [0, 0, 0, 1],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_boat(lp, boat_base, ColdBase::new(), boat);
+            let cart_base = EntityBase::new(
+                EntityId::new(2).unwrap(),
+                mod_api::__private::resolved_entity_type_key("minecraft:minecart").unwrap(),
+                [0, 0, 0, 2],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_cart(lp, cart_base, ColdBase::new(), cart);
+            let kind = mod_api::__private::resolved_entity_type_key(arrow.entity_type()).unwrap();
+            let base = EntityBase::new(
+                EntityId::new(3).unwrap(),
+                kind,
+                [0, 0, 0, 3],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            let bounds = arrow.bounds_at(Vec3::ZERO);
+            sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+                game,
+                lp,
+                base,
+                ColdBase::new(),
+                bounds,
+                FamilyBody::for_kind(kind),
+                &[],
+                true,
+                move |bodies, key| {
+                    bodies.projectiles.insert(key, arrow);
+                },
+            )
+            .unwrap();
             delays = [
                 game.dimension_changing_delay(lp, 1),
                 game.dimension_changing_delay(lp, 2),
@@ -167,12 +207,10 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
             game.load_listed(lp, kind, Some(uuid), None, tag).unwrap();
             ids.push(game.server.next_entity);
         }
-        assert_eq!(lp.common.lv.entities.boats.len(), 1);
-        assert_eq!(lp.common.lv.entities.projectiles.len(), 1);
-        assert!(matches!(
-            lp.common.lv.entities.projectiles[0].kind,
-            ProjectileKind::EnderPearl
-        ));
+        assert_eq!(lp.common.lv.bodies.boats.iter().len(), 1);
+        assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), 1);
+        let (_, pearl) = lp.common.lv.bodies.projectiles.iter().next().unwrap();
+        assert!(matches!(pearl.kind, ProjectileKind::EnderPearl));
         lp.lv
             .chunk_ticking
             .tickets
@@ -202,7 +240,7 @@ fn game_gateway_phases() -> [[i32; 2]; 4] {
             assert_eq!(rows[tick * 2 + 1], [4 - tick as i32, 4 - tick as i32]);
         }
         assert!(game.end.arrivals.is_empty());
-        assert_eq!(lp.common.lv.entities.projectiles.len(), 1);
+        assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), 1);
         rows
     })
 }

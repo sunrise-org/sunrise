@@ -2,7 +2,7 @@
 //! as the attacker, what the attacker holds, what a mod may cancel, and thorns' wearer.
 use super::native_entity_refs::tests::with_game;
 use mod_api::{
-    self, HitHost, Hooks, HurtSource, LevelRandomHost, LivingIncomingDamageEvent,
+    self, EntityId, HitHost, Hooks, HurtSource, LevelRandomHost, LivingIncomingDamageEvent,
     LivingKnockbackEvent,
 };
 use std::sync::{Arc, Mutex};
@@ -12,6 +12,11 @@ use sunrise_gameplay::game::server_side::entity_server::damage_level_of;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::health::{Attack, NO_ATTACK};
 use sunrise_sim::mobs::{Mob, MobEvent, Who};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 
 /// What a knockback heard: the attacker and the stacks it holds (by item id).
 type Held = (i32, Option<String>, Option<String>);
@@ -261,17 +266,7 @@ fn thorns_name_the_wearer_not_the_incoming_attacker() {
             let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
             chest.data_mut().enchantments = vec![("minecraft:thorns".into(), 255)];
             lp.common.pl.armor[1] = Some(chest);
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
+            zombie_at(game, lp, 42, Vec3::ZERO);
             // The mob's own hit on the player is in progress: its attack names it.
             let incoming = game.attack_of(lp, 42);
             game.with_attack(lp, incoming, |game, lp| {
@@ -295,19 +290,32 @@ fn player_with_sword(
     lp.common.pl.inventory[lp.common.pl.selected] = Some(ItemStack::new("minecraft:iron_sword", 1));
 }
 
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
 fn zombie_at(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     at: Vec3,
-) {
+) -> EntityKey {
     let kind = game
         .res
         .mob_types()
         .get("minecraft:zombie")
         .unwrap()
         .clone();
-    lp.common.lv.entities.mobs.push(Mob::new(id, kind, at, 0.0));
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
 }
 
 /// A player's melee hit goes `attack_mob` → `hurt_by_player` → `Mob::damage` → the hook:
@@ -318,8 +326,8 @@ fn a_player_melee_hit_names_the_player_and_the_held_sword() {
     let heard = heard(|game, _| {
         game.with_turn(|game, lp| {
             player_with_sword(game, lp);
-            zombie_at(game, lp, 42, Vec3::new(0.0, 0.0, 1.0));
-            game.attack_mob(lp, 0);
+            let zombie = zombie_at(game, lp, 42, Vec3::new(0.0, 0.0, 1.0));
+            game.attack_mob(lp, zombie);
             assert_eq!(game.current_attack(lp), NO_ATTACK);
         });
     });
@@ -548,12 +556,12 @@ fn a_mobs_fireball_on_the_player_names_the_shooter_and_its_bow() {
         game.with_turn(|game, lp| {
             player_with_sword(game, lp);
             game.set_game_mode(lp, sunrise_command::args::GameMode::Survival);
-            zombie_at(game, lp, 42, Vec3::new(0.0, 0.0, 6.0));
+            let shooter = zombie_at(game, lp, 42, Vec3::new(0.0, 0.0, 6.0));
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .last_mut()
+                .get_mut(shooter)
                 .unwrap()
                 .extra
                 .set_main_hand_stack(Some(ItemStack::new("minecraft:bow", 1)));
@@ -562,8 +570,19 @@ fn a_mobs_fireball_on_the_player_names_the_shooter_and_its_bow() {
                 Vec3::new(0.0, 1.0, 0.5),
                 Some(Who::Mob(42)),
             );
+            let (arrow_key, _) = game
+                .add_projectile(
+                    lp,
+                    arrow.clone(),
+                    Vec3::ZERO,
+                    sunrise_core::random::EntityRandom::own(
+                        sunrise_core::random::LegacyRandom::new(0),
+                    ),
+                )
+                .unwrap();
             game.projectile_hit(
                 lp,
+                arrow_key,
                 &arrow,
                 Hit::Entity {
                     who: Who::Player,
@@ -676,9 +695,16 @@ fn a_sweep_launches_a_loaded_sulfur_cube_with_off_center_aim_without_the_living_
                 .get("minecraft:sulfur_cube")
                 .unwrap()
                 .clone();
-            let mut mob = Mob::new(42, kind, Vec3::new(0.0, 0.0, 2.0), 0.0);
+            let mut mob = Mob::new(kind, 0.0);
             mob.extra.set_body(Some("minecraft:tnt".into()));
-            lp.common.lv.entities.mobs.push(mob);
+            let base = EntityBase::new(
+                EntityId::new(42).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 42],
+                Vec3::new(0.0, 0.0, 2.0),
+                DEFAULT_MAX_AIR,
+            );
+            let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
             let area = sunrise_core::geometry::Aabb::new(
                 Vec3::new(-1.0, -1.0, 1.0),
                 Vec3::new(1.0, 2.0, 3.0),
@@ -689,20 +715,14 @@ fn a_sweep_launches_a_loaded_sulfur_cube_with_off_center_aim_without_the_living_
                 sunrise_gameplay::game::server_side::mace::Spared::Nothing,
                 1.0,
             );
-            let mob = &lp.common.lv.entities.mobs[0];
+            let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+            let velocity = lp.common.lv.store.base(key).unwrap().velocity;
             let expected = [
                 -0.347_157_826_914_143_65,
                 0.144_000_005_722_045_88,
                 0.534_698_680_463_567_3,
             ];
-            assert_eq!(
-                [
-                    mob.core.velocity.x,
-                    mob.core.velocity.y,
-                    mob.core.velocity.z
-                ],
-                expected
-            );
+            assert_eq!([velocity.x, velocity.y, velocity.z], expected);
             assert!(mob.attacker_aim.is_none());
             let sounds: Vec<_> = mob
                 .outbox
@@ -763,12 +783,32 @@ fn callable_knockback_respects_the_hook_and_resistance_without_dealing_damage() 
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            zombie_at(game, lp, 42, Vec3::ZERO);
+            let zombie = zombie_at(game, lp, 42, Vec3::ZERO);
             let living = game.living(lp, game.entity(lp, 42).unwrap()).unwrap();
-            lp.common.lv.entities.mobs[0].attrs.knockback_resistance = 0.5;
-            lp.common.lv.entities.mobs[0].core.velocity = Vec3::new(2.0, 0.25, 2.0);
-            lp.common.lv.entities.mobs[0].ground.on_ground = true;
-            let health = lp.common.lv.entities.mobs[0].health;
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(zombie)
+                .unwrap()
+                .attrs
+                .knockback_resistance = 0.5;
+            game.entity(lp, 42)
+                .unwrap()
+                .set_delta_movement(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    [2.0, 0.25, 2.0],
+                )
+                .unwrap();
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(zombie)
+                .unwrap()
+                .ground
+                .on_ground = true;
+            let health = lp.common.lv.bodies.mobs.get(zombie).unwrap().health;
             log.lock().unwrap().set_strength = Some(1.0);
 
             // The listener flips X and sets strength to 1. Resistance halves it to 0.5.
@@ -778,7 +818,7 @@ fn callable_knockback_respects_the_hook_and_resistance_without_dealing_damage() 
                 [1.0, 0.0]
             ));
             let after = Vec3::new(1.5, 0.4, 1.0);
-            assert_eq!(lp.common.lv.entities.mobs[0].core.velocity, after);
+            assert_eq!(lp.common.lv.store.base(zombie).unwrap().velocity, after);
 
             log.lock().unwrap().cancel = true;
             assert!(!living.knockback(
@@ -786,23 +826,30 @@ fn callable_knockback_respects_the_hook_and_resistance_without_dealing_damage() 
                 0.25,
                 [0.0, 1.0]
             ));
-            assert_eq!(lp.common.lv.entities.mobs[0].core.velocity, after);
+            assert_eq!(lp.common.lv.store.base(zombie).unwrap().velocity, after);
 
             log.lock().unwrap().cancel = false;
-            lp.common.lv.entities.mobs[0].attrs.knockback_resistance = 1.0;
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(zombie)
+                .unwrap()
+                .attrs
+                .knockback_resistance = 1.0;
             assert!(!living.knockback(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 0.25,
                 [0.0, 1.0]
             ));
-            assert_eq!(lp.common.lv.entities.mobs[0].core.velocity, after);
+            assert_eq!(lp.common.lv.store.base(zombie).unwrap().velocity, after);
             assert!(!living.knockback(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 f64::NAN,
                 [1.0, 0.0]
             ));
-            assert_eq!(lp.common.lv.entities.mobs[0].core.velocity, after);
-            assert_eq!(lp.common.lv.entities.mobs[0].health, health);
+            assert_eq!(lp.common.lv.store.base(zombie).unwrap().velocity, after);
+            assert_eq!(lp.common.lv.bodies.mobs.get(zombie).unwrap().health, health);
         });
     });
     assert_eq!(heard.knocks, vec![(0, None, None); 3]);
@@ -836,9 +883,10 @@ fn callable_knockback_reads_resistance_written_this_tick() {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-            zombie_at(game, lp, 42, Vec3::ZERO);
-            lp.common.lv.entities.mobs[0].ground.on_ground = true;
-            lp.common.lv.entities.mobs[0].set_equipment_stack(
+            let zombie = zombie_at(game, lp, 42, Vec3::ZERO);
+            let body = lp.common.lv.bodies.mobs.get_mut(zombie).unwrap();
+            body.ground.on_ground = true;
+            body.set_equipment_stack(
                 CHEST,
                 Some(ItemStack::new("minecraft:netherite_chestplate", 1)),
             );
@@ -858,7 +906,10 @@ fn callable_knockback_reads_resistance_written_this_tick() {
                 0.5,
                 [1.0, 0.0]
             ));
-            assert_eq!(lp.common.lv.entities.mobs[0].core.velocity, Vec3::ZERO);
+            assert_eq!(
+                lp.common.lv.store.base(zombie).unwrap().velocity,
+                Vec3::ZERO
+            );
         });
     });
 }
@@ -888,10 +939,17 @@ pub(crate) fn credit_pig(
         }));
     assert!(game.entity_ticking_area(lp)(0, 0));
     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    let mut pig = Mob::new(100, kind, Vec3::ZERO, 0.0);
+    let mut pig = Mob::new(kind, 0.0);
     pig.no_ai = true;
     pig.no_gravity = true;
-    lp.common.lv.entities.mobs.push(pig);
+    let base = EntityBase::new(
+        EntityId::new(100).unwrap(),
+        pig.kind.type_key,
+        [0, 0, 0, 100],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), pig);
 }
 
 #[cfg(any())]
@@ -1040,12 +1098,22 @@ fn queued_player_hurts_select_the_current_source_not_an_older_hit_of_the_same_ty
             super::native_entity_refs::tests::bind_local_player(game, lp, 7, 777);
             game.set_game_mode(lp, sunrise_command::args::GameMode::Creative);
             game.set_game_mode(lp, sunrise_command::args::GameMode::Survival);
-            zombie_at(game, lp, 42, Vec3::new(1.0, 0.0, 0.0));
-            zombie_at(game, lp, 43, Vec3::new(-1.0, 0.0, 0.0));
-            lp.common.lv.entities.mobs[0]
+            let first = zombie_at(game, lp, 42, Vec3::new(1.0, 0.0, 0.0));
+            let second = zombie_at(game, lp, 43, Vec3::new(-1.0, 0.0, 0.0));
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(first)
+                .unwrap()
                 .extra
                 .set_main_hand_stack(Some(ItemStack::new("minecraft:bone", 1)));
-            lp.common.lv.entities.mobs[1]
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(second)
+                .unwrap()
                 .extra
                 .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_axe", 1)));
             assert!(game.mob_hits_player_from(
@@ -1087,13 +1155,14 @@ fn borrowed_rider_environmental_damage_never_dispatches_a_living_push() {
     let heard = heard(|game, _| {
         game.with_turn(|game, lp| {
             credit_pig(game, lp);
-            lp.common.lv.entities.mobs[0].fire_ticks = 40;
-            let health = lp.common.lv.entities.mobs[0].health;
+            let pig = entity_key(lp, 100).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(pig).unwrap().fire_ticks = 40;
+            let health = lp.common.lv.bodies.mobs.get(pig).unwrap().health;
             for _ in 0..20 {
                 game.tick_creature_entities(lp).unwrap();
             }
             assert!(
-                lp.common.lv.entities.mobs[0].health < health,
+                lp.common.lv.bodies.mobs.get(pig).unwrap().health < health,
                 "the borrowed damage path was not exercised"
             );
         });
@@ -1113,13 +1182,20 @@ pub(crate) fn sword_evoker(
         .get("minecraft:evoker")
         .unwrap()
         .clone();
-    let mut evoker = Mob::new(50, kind, Vec3::new(5.0, 0.0, 0.0), 0.0);
+    let mut evoker = Mob::new(kind, 0.0);
     evoker.no_ai = true;
     evoker.no_gravity = true;
     evoker
         .extra
         .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_sword", 1)));
-    lp.common.lv.entities.mobs.push(evoker);
+    let base = EntityBase::new(
+        EntityId::new(50).unwrap(),
+        evoker.kind.type_key,
+        [0, 0, 0, 50],
+        Vec3::new(5.0, 0.0, 0.0),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), evoker);
 }
 
 /// The listener heard the evoker and its sword as the credit, and its halving reached the

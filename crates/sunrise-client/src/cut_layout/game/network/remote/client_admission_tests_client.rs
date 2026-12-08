@@ -2,6 +2,7 @@ use crate::game::client_side::native_hotbar_slot::hotbar_slot_tests::logged_in;
 use crate::game::remote::tests::client_admission_tests::add_entity;
 use crate::game::remote::tests::client_admission_tests::deliver;
 use crate::game::remote::tests::client_admission_tests::with_isolated_client;
+use mod_api::EntityId;
 use sunrise_client::sound_engine::{SoundEntity, SoundInstance};
 use sunrise_core::random::LegacyRandom;
 use {sunrise_protocol::packets::play, sunrise_protocol::packets::play::Clientbound as C};
@@ -41,13 +42,14 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                 let cart = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .carts
                     .iter()
-                    .find(|cart| cart.core.id == id as u32)
+                    .find(|(k, _)| {
+                        game.client.replicas.wire_of_key(*k).map(EntityId::get) == Some(id as u32)
+                    })
                     .unwrap()
-                    .core
-                    .join;
+                    .0;
                 let sound = SoundEntity::new(id as u32, cart_at, false);
                 game.client.audio.0.engine.add(
                     SoundInstance::entity_bound(
@@ -70,13 +72,15 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .carts
                         .iter()
-                        .find(|cart| cart.core.id == id as u32)
+                        .find(
+                            |(k, _)| game.client.replicas.wire_of_key(*k).map(EntityId::get)
+                                == Some(id as u32)
+                        )
                         .unwrap()
-                        .core
-                        .join,
+                        .0,
                     cart
                 );
 
@@ -105,14 +109,9 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                 assert_eq!(remote.level_player(id), Some((uuid, Some("Unlisted"))));
                 assert_eq!(game.live_remote_camera_id(), None);
                 assert_eq!(game.remote_camera_id(), Some(id as u32));
-                assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .carts
-                        .iter()
-                        .all(|cart| cart.core.id != id as u32)
-                );
+                assert!(lp.common.lv.bodies.carts.iter().all(|(k, _)| {
+                    game.client.replicas.wire_of_key(k).map(EntityId::get) != Some(id as u32)
+                }));
 
                 deliver(
                     game,

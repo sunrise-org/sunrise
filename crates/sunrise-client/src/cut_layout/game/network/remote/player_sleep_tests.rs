@@ -13,7 +13,7 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
         entity_data::{Value, serializer},
         packets::play::{self, Clientbound as C},
     };
-    use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
+    use sunrise_sim::{mobs::Mob, motion::PlayerMotion, store::occupant::ClientOccupant};
 
     let deliver = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                    lp: &mut sunrise_client_gameplay::game::ClientTurn,
@@ -63,11 +63,11 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
                 .pl
                 .player
                 .set_live(PlayerMotion::new(game.motion, authoritative));
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(66, kind, authoritative, 0.0));
+            let mob = Mob::new(kind.clone(), 0.0);
+            let bounds = mob.bounds_at(authoritative);
+            let mob_key =
+                game.admit_object_replica(lp, 66, kind.type_key, authoritative, [0.0, 0.0], bounds);
+            lp.common.lv.bodies.mobs.insert(mob_key, mob);
             game.client
                 .streaming
                 .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
@@ -129,13 +129,14 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
                     assert!(!lp.common.lv.world.chunks.contains_key(&(2, 0)));
                 }
                 deliver(game, lp, teleport(authoritative));
-                let other = game
-                    .common
-                    .mob_index
-                    .get_mut(&mut lp.common.lv.entities.mobs, 66)
-                    .unwrap();
-                other.core.position = authoritative;
-                other.previous = authoritative;
+                let key = game.client.replicas.key_by_wire_i32(66).unwrap();
+                game.client.replicas.live_pose_mut(key).unwrap().old_pos = authoritative;
+                let _ = game
+                    .client
+                    .replica_store
+                    .edit()
+                    .set_position(ClientOccupant(key), authoritative);
+                let other = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 other.head_pitch = 30.0;
                 other.previous_head_pitch = 30.0;
                 lp.common.pl.sleep_timer = 17;
@@ -148,13 +149,17 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
                     "own metadata: {case:?}"
                 );
                 assert_eq!(game.previous_position, at, "own old position: {case:?}");
-                let other = game
-                    .common
-                    .mob_index
-                    .get(&lp.common.lv.entities.mobs, 66)
-                    .unwrap();
-                assert_eq!(other.core.position, at, "other metadata: {case:?}");
-                assert_eq!(other.previous, at, "other old position: {case:?}");
+                assert_eq!(
+                    game.client.replica_store.base(key).unwrap().position(),
+                    at,
+                    "other metadata: {case:?}"
+                );
+                assert_eq!(
+                    game.client.replicas.live_pose(key).unwrap().old_pos,
+                    at,
+                    "other old position: {case:?}"
+                );
+                let other = lp.common.lv.bodies.mobs.get(key).unwrap();
                 assert_eq!((other.head_pitch, other.previous_head_pitch), (0.0, 0.0));
                 assert_eq!(lp.common.pl.sleeping, Some(head));
                 assert_eq!(lp.common.pl.sleep_timer, 0);
@@ -175,12 +180,7 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
                     assert_eq!(player.velocity, Vec3::ZERO);
                     assert_eq!(player.pitch, 0.0);
                     assert_eq!(
-                        game.common
-                            .mob_index
-                            .get(&lp.common.lv.entities.mobs, 66)
-                            .unwrap()
-                            .core
-                            .position,
+                        game.client.replica_store.base(key).unwrap().position(),
                         at,
                         "other tick: {case:?}"
                     );
@@ -194,12 +194,8 @@ fn client_sleep_metadata_and_tick_preserve_shape_and_authoritative_positions() {
                     at,
                     "clearing metadata does not relocate"
                 );
-                let other = game
-                    .common
-                    .mob_index
-                    .get(&lp.common.lv.entities.mobs, 66)
-                    .unwrap();
-                assert_eq!(other.core.position, at);
+                assert_eq!(game.client.replica_store.base(key).unwrap().position(), at);
+                let other = lp.common.lv.bodies.mobs.get(key).unwrap();
                 assert_eq!(other.extra.ints[1], 0);
                 assert_eq!(other.extra.synced_pose, 0);
                 deliver(game, lp, C::Animate(play::Animate { id: 42, action: 0 }));

@@ -1,4 +1,5 @@
 use crate::items::EntityTypeTags;
+use crate::store::base::EntityBase;
 use sunrise_world::{
     collision_context::{CollisionContext, CollisionEntity, EntityContextKind},
     entity_obstruction::EntityIdentity,
@@ -8,6 +9,7 @@ impl super::Mob {
     /// The live mob context for `Level.findSupportingBlock`.
     pub fn support_collision(
         &self,
+        base: &EntityBase,
         tags: Option<&EntityTypeTags>,
     ) -> (
         CollisionContext<'_>,
@@ -16,9 +18,9 @@ impl super::Mob {
         let subject = self.collision_subject(tags);
         let context = CollisionContext::for_entity(
             CollisionEntity {
-                identity: EntityIdentity(u64::from(self.core.id)),
+                identity: EntityIdentity(u64::from(base.id.get())),
                 kind: EntityContextKind::Living,
-                y: self.core.position.y,
+                y: base.position().y,
                 descending: false,
                 main_hand: subject.main_hand,
             },

@@ -90,10 +90,10 @@ fn dropped(
 ) -> usize {
     lp.common
         .lv
-        .entities
-        .dropped
+        .bodies
+        .items
         .iter()
-        .filter(|d| &*d.stack.item == item)
+        .filter(|(_, d)| &*d.stack.item == item)
         .count()
 }
 
@@ -106,21 +106,30 @@ fn an_arrow_knocks_the_item_out_then_breaks_the_frame() {
     game.with_turn(|game, lp| {assert!(game.run_command(
         lp, "summon minecraft:item_frame 3.5 64.5 6.5 {Facing:4b,Item:{id:\"minecraft:diamond\",count:1}}"
     ));
-    assert_eq!(lp.common.lv.entities.item_frames.len(), 1);
+    assert_eq!(lp.common.lv.bodies.item_frames.iter().len(), 1);
     shoot(game, lp, 6.5);
     assert_eq!(
-        lp.common.lv.entities.item_frames.len(),
+        lp.common.lv.bodies.item_frames.iter().len(),
         1,
         "the first hit leaves the frame"
     );
     assert!(
-        lp.common.lv.entities.item_frames[0].item.is_none(),
+        lp.common
+            .lv
+            .bodies
+            .item_frames
+            .iter()
+            .next()
+            .unwrap()
+            .1
+            .item
+            .is_none(),
         "the item came out"
     );
     assert_eq!(dropped(game, lp, "minecraft:diamond"), 1);
     // The empty frame breaks and drops itself.
     shoot(game, lp, 6.5);
-    assert!(lp.common.lv.entities.item_frames.is_empty());
+    assert!(lp.common.lv.bodies.item_frames.iter().len() == 0);
     assert_eq!(dropped(game, lp, "minecraft:item_frame"), 1);});
 }
 
@@ -133,20 +142,30 @@ fn a_fixed_frame_refuses_the_arrow() {
         lp, "summon minecraft:item_frame 3.5 64.5 9.5 {Facing:4b,Fixed:1b,Item:{id:\"minecraft:diamond\",count:1}}"
     ));
     shoot(game, lp, 9.5);
-    assert_eq!(lp.common.lv.entities.item_frames.len(), 1);
+    assert_eq!(lp.common.lv.bodies.item_frames.iter().len(), 1);
     assert!(
-        lp.common.lv.entities.item_frames[0].item.is_some(),
+        lp.common
+            .lv
+            .bodies
+            .item_frames
+            .iter()
+            .next()
+            .unwrap()
+            .1
+            .item
+            .is_some(),
         "a fixed frame keeps its item"
     );
     assert_eq!(dropped(game, lp, "minecraft:diamond"), 0);
     // The frame took the arrow's hit and refused it, so the arrow turned back
     // (`AbstractArrow.onHitEntity`'s deflection) instead of reaching the wall.
     assert!(
-        lp.common.lv
-            .entities
+        lp.common
+            .lv
+            .bodies
             .projectiles
             .iter()
-            .all(|p| p.core.position.x < 3.9),
+            .all(|(key, _)| lp.common.lv.store.base(key).unwrap().position().x < 3.9),
         "the arrow went through the frame"
     );});
 }

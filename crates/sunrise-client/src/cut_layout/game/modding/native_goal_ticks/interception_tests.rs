@@ -1,12 +1,15 @@
 //! Installed native listeners intercept the AI setter through the real server host.
-use mod_api::EntityRef;
-use mod_api::LivingRef;
+use mod_api::{EntityId, EntityRef, Incarnation, LivingRef};
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_sim::mobs;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::Who;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 #[derive(Clone, Copy, Default)]
 enum Decision {
@@ -37,9 +40,11 @@ impl mod_api::Hooks for Intercept {
             assert!(target.health(host).is_some());
         }
         self.calls.lock().unwrap().push((
-            event.mob.entity().id(),
+            event.mob.entity().id().get(),
             event.is_brain,
-            event.original_target.map(|target| target.entity().id()),
+            event
+                .original_target
+                .map(|target| target.entity().id().get()),
         ));
         match *self.decision.lock().unwrap() {
             Decision::Cancel => return mod_api::Flow::Cancel,
@@ -72,10 +77,23 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
                     .get("minecraft:iron_golem")
                     .unwrap()
                     .clone();
-                let target = Mob::new(9010, kind, Vec3::new(2.0, 64.0, 0.0), 0.0);
-                let seen = [target.seen(None, game.items())];
+                let target_id: u32 = 9010;
+                let target = Mob::new(kind, 0.0);
+                let target_base = EntityBase::new(
+                    EntityId::new(target_id).unwrap(),
+                    target.kind.type_key,
+                    [0, 0, 0, target_id as i32],
+                    Vec3::new(2.0, 64.0, 0.0),
+                    DEFAULT_MAX_AIR,
+                );
+                let seen = [target.seen(&target_base, None, game.items())];
                 let epoch = game.native_lifecycle.epoch().unwrap();
-                let replacement = LivingRef::new(EntityRef::new(epoch, target.core.id));
+                let replacement = LivingRef::new(EntityRef::new(
+                    epoch,
+                    EntityId::new(target_id).unwrap(),
+                    Incarnation::ENTITY,
+                ));
+                game.admit_new_mob(lp, target_base, ColdBase::new(), target);
                 let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
@@ -91,23 +109,37 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
                     (9002, "minecraft:breeze", true),
                 ] {
                     let kind = game.res.mob_types().get(species).unwrap().clone();
-                    let mut actor = Mob::new(id, kind, Vec3::ZERO, 0.0);
+                    let mut actor = Mob::new(kind, 0.0);
+                    let mut actor_base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        actor.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
                     actor.age = 321;
-                    actor.set_target(Some(Who::Mob(target.core.id)));
+                    actor.set_target(&actor_base, Some(Who::Mob(target_id)));
                     let flag_before = actor.extra.flag;
                     let counter_before = actor.extra.counter;
                     *decision.lock().unwrap() = Decision::Cancel;
-                    assert_eq!(actor.set_ai_target(&world, None), mobs::TargetChange::Keep);
-                    assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
+                    assert_eq!(
+                        actor.set_ai_target(&mut actor_base, &world, None),
+                        mobs::TargetChange::Keep
+                    );
+                    assert_eq!(actor.ai.target, Some(Who::Mob(target_id)));
                     assert_eq!(
                         (actor.extra.flag, actor.extra.counter),
                         (flag_before, counter_before)
                     );
 
-                    *decision.lock().unwrap() =
-                        Decision::Replace(Some(LivingRef::new(EntityRef::new(epoch, 99999))));
-                    assert_eq!(actor.set_ai_target(&world, None), mobs::TargetChange::Keep);
-                    assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
+                    *decision.lock().unwrap() = Decision::Replace(Some(LivingRef::new(
+                        EntityRef::new(epoch, EntityId::new(99999).unwrap(), Incarnation::ENTITY),
+                    )));
+                    assert_eq!(
+                        actor.set_ai_target(&mut actor_base, &world, None),
+                        mobs::TargetChange::Keep
+                    );
+                    assert_eq!(actor.ai.target, Some(Who::Mob(target_id)));
                     assert_eq!(
                         (actor.extra.flag, actor.extra.counter),
                         (flag_before, counter_before)
@@ -115,7 +147,7 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
 
                     *decision.lock().unwrap() = Decision::Replace(None);
                     assert_eq!(
-                        actor.set_ai_target(&world, Some(Who::Mob(target.core.id))),
+                        actor.set_ai_target(&mut actor_base, &world, Some(Who::Mob(target_id))),
                         mobs::TargetChange::Set(None)
                     );
                     assert_eq!(actor.ai.target, None);
@@ -126,10 +158,10 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
 
                     *decision.lock().unwrap() = Decision::Replace(Some(replacement));
                     assert_eq!(
-                        actor.set_ai_target(&world, None),
-                        mobs::TargetChange::Set(Some(Who::Mob(target.core.id)))
+                        actor.set_ai_target(&mut actor_base, &world, None),
+                        mobs::TargetChange::Set(Some(Who::Mob(target_id)))
                     );
-                    assert_eq!(actor.ai.target, Some(Who::Mob(target.core.id)));
+                    assert_eq!(actor.ai.target, Some(Who::Mob(target_id)));
                     if !brain {
                         assert!(actor.extra.flag);
                         assert_eq!(actor.extra.counter, 321);

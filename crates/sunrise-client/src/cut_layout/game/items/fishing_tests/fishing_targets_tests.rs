@@ -3,10 +3,16 @@
 use serde::Deserialize;
 use std::path::PathBuf;
 use sunrise_core::geometry::Vec3;
-use sunrise_core::random::LegacyRandom;
+use sunrise_core::random::{EntityRandom, LegacyRandom};
+use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::column::SlotColumn;
+use sunrise_sim::store::entity_store::FamilyBody;
 use {
     sunrise_gameplay_common::game::fishing_common::Hook,
     sunrise_gameplay_common::game::fishing_common::State,
+    sunrise_gameplay_common::game::fishing_common::bounds,
 };
 
 #[derive(Deserialize)]
@@ -140,29 +146,28 @@ pub(crate) fn clear_entities(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    lp.common.pl.hook.discard();
-    lp.common.lv.entities.mobs.clear();
-    lp.common.lv.entities.dropped.clear();
-    lp.common.lv.entities.boats.clear();
-    lp.common.lv.entities.carts.clear();
-    lp.common.lv.entities.armor_stands.clear();
-    lp.common.lv.entities.tnts.clear();
-    lp.common.lv.entities.falling.clear();
-    lp.common.lv.entities.orbs.clear();
-    lp.common.lv.entities.projectiles.clear();
-    lp.common.lv.entities.rockets.clear();
-    lp.common.lv.entities.tridents.clear();
-    lp.common.lv.entities.item_frames.clear();
-    lp.common.lv.entities.paintings.clear();
-    lp.common.lv.entities.cushions.clear();
-    lp.common.lv.entities.crystals.clear();
-    game.discard_resident_dragon(lp);
-    lp.lv.others.0.clear();
-    lp.lv.knot_state.knot_ids.clear();
-    lp.lv.knot_state.broken_knots.clear();
-    lp.common.lv.entities.knots.clear();
-    game.reset_entity_residency(lp);
-    game.bind_local_player_residency(lp);
+    let dragons: Vec<_> = lp
+        .common
+        .lv
+        .bodies
+        .dragons
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in dragons {
+        game.discard_resident_dragon(lp, key);
+    }
+    sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(
+        game, lp,
+    );
+}
+
+fn last_id<T>(lp: &sunrise_gameplay::game::server_side::ServerTurn, column: &SlotColumn<T>) -> u32 {
+    column
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .max()
+        .unwrap()
 }
 
 #[derive(Clone, Copy)]
@@ -206,42 +211,42 @@ pub(crate) fn summon_target(
             assert!(game.run_command(
                 lp, r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(last_id(lp, &lp.common.lv.bodies.item_frames))
         }
         "item_frame_empty" => {
             assert!(game.run_command(
                 lp,
                 "summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b}"
             ));
-            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(last_id(lp, &lp.common.lv.bodies.item_frames))
         }
         "item_frame_fixed" => {
             assert!(game.run_command(
                 lp, r#"summon minecraft:item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Fixed:1b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(last_id(lp, &lp.common.lv.bodies.item_frames))
         }
         "glow_item_frame" => {
             assert!(game.run_command(
                 lp, r#"summon minecraft:glow_item_frame 3.5 64.5 4.5 {block_pos:[I;3,64,4],Facing:4b,Item:{id:"minecraft:diamond",count:1}}"#
             ));
-            TrackedTarget::Frame(lp.common.lv.entities.item_frames.last().unwrap().id)
+            TrackedTarget::Frame(last_id(lp, &lp.common.lv.bodies.item_frames))
         }
         "painting" => {
             assert!(game.run_command(
                 lp, r#"summon minecraft:painting 3.5 64.5 4.5 {block_pos:[I;3,64,4],facing:1b,variant:"minecraft:kebab"}"#
             ));
-            TrackedTarget::Painting(lp.common.lv.entities.paintings.last().unwrap().id)
+            TrackedTarget::Painting(last_id(lp, &lp.common.lv.bodies.paintings))
         }
         "falling_block" => {
             assert!(game.run_command(
                 lp, r#"summon minecraft:falling_block 3.5 65.0 4.5 {BlockState:"minecraft:sand",Time:1,Motion:[0.0d,0.0d,0.0d]}"#
             ));
-            TrackedTarget::Falling(lp.common.lv.entities.falling.last().unwrap().core.id)
+            TrackedTarget::Falling(last_id(lp, &lp.common.lv.bodies.falling))
         }
         "end_crystal" => {
             assert!(game.run_command(lp, "summon minecraft:end_crystal 4.5 64.0 4.5 {}"));
-            TrackedTarget::Crystal(lp.common.lv.entities.crystals.last().unwrap().id)
+            TrackedTarget::Crystal(last_id(lp, &lp.common.lv.bodies.crystals))
         }
         "ender_dragon" => {
             assert!(game.run_command(
@@ -253,26 +258,26 @@ pub(crate) fn summon_target(
         }
         "armor_stand" => {
             assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {}"));
-            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(last_id(lp, &lp.common.lv.bodies.armor_stands))
         }
         "armor_stand_marker" => {
             assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {Marker:1b}"));
-            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(last_id(lp, &lp.common.lv.bodies.armor_stands))
         }
         "armor_stand_small" => {
             assert!(game.run_command(lp, "summon minecraft:armor_stand 3.5 64.0 4.5 {Small:1b}"));
-            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(last_id(lp, &lp.common.lv.bodies.armor_stands))
         }
         "armor_stand_nogravity" => {
             assert!(game.run_command(
                 lp,
                 "summon minecraft:armor_stand 3.5 64.0 4.5 {NoGravity:1b}"
             ));
-            TrackedTarget::Stand(lp.common.lv.entities.armor_stands.last().unwrap().core.id)
+            TrackedTarget::Stand(last_id(lp, &lp.common.lv.bodies.armor_stands))
         }
         "leash_knot" => {
             assert!(game.run_command(lp, "summon minecraft:leash_knot 3.5 64.375 4.5 {}"));
-            TrackedTarget::ExplicitKnot(lp.lv.others.0.last().unwrap().id)
+            TrackedTarget::ExplicitKnot(last_id(lp, &lp.common.lv.bodies.knots))
         }
         "leash_knot_tied" => {
             assert!(game.run_command(
@@ -280,12 +285,15 @@ pub(crate) fn summon_target(
                 "summon minecraft:pig 3.5 64.0 6.5 {NoAI:1b,Silent:1b,leash:[I;3,64,4]}"
             ));
             game.tick_server(lp, false).unwrap();
-            let id = *lp
+            let (knot_key, _) = lp
+                .common
                 .lv
-                .knot_state
-                .knot_ids
-                .get(&[3, 64, 4])
+                .bodies
+                .knots
+                .iter()
+                .find(|(_, knot)| knot.fence == [3, 64, 4])
                 .expect("natural leash knot created on fence");
+            let id = lp.common.lv.store.base(knot_key).unwrap().id.get();
             TrackedTarget::NaturalKnot(id)
         }
         "cushion" => {
@@ -293,16 +301,33 @@ pub(crate) fn summon_target(
                 lp,
                 r#"summon minecraft:cushion 3.5 64.0 4.5 {block_pos:[I;3,64,4],color:"white"}"#
             ));
-            TrackedTarget::Cushion(lp.common.lv.entities.cushions.last().unwrap().id)
+            TrackedTarget::Cushion(last_id(lp, &lp.common.lv.bodies.cushions))
         }
         "dropped_item" => {
             assert!(game.run_command(
                 lp, r#"summon minecraft:item 3.5 64.0 4.5 {Item:{id:"minecraft:diamond",count:1},Motion:[0.0d,0.0d,0.0d],PickupDelay:32767}"#
             ));
-            TrackedTarget::Item(lp.common.lv.entities.dropped.last().unwrap().core.id)
+            TrackedTarget::Item(last_id(lp, &lp.common.lv.bodies.items))
         }
         other => panic!("unexpected fishing witness target {other}"),
     }
+}
+
+fn kinematics_in<T>(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    column: &SlotColumn<T>,
+    id: u32,
+) -> Option<(Vec3, Vec3)> {
+    let key = lp
+        .common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()?;
+    let base = lp.common.lv.store.base(key)?;
+    column
+        .contains(key)
+        .then(|| (base.position(), base.velocity))
 }
 
 pub(crate) fn target_kinematics(
@@ -311,30 +336,9 @@ pub(crate) fn target_kinematics(
     target: TrackedTarget,
 ) -> Option<(Vec3, Vec3)> {
     match target {
-        TrackedTarget::Falling(id) => lp
-            .common
-            .lv
-            .entities
-            .falling
-            .iter()
-            .find(|f| f.core.id == id)
-            .map(|f| (f.core.position, f.core.velocity)),
-        TrackedTarget::Stand(id) => lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == id)
-            .map(|a| (a.core.position, a.core.velocity)),
-        TrackedTarget::Item(id) => lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .find(|i| i.core.id == id)
-            .map(|i| (i.core.position, i.core.velocity)),
+        TrackedTarget::Falling(id) => kinematics_in(lp, &lp.common.lv.bodies.falling, id),
+        TrackedTarget::Stand(id) => kinematics_in(lp, &lp.common.lv.bodies.armor_stands, id),
+        TrackedTarget::Item(id) => kinematics_in(lp, &lp.common.lv.bodies.items, id),
         _ => None,
     }
 }
@@ -368,10 +372,11 @@ pub(crate) fn check_hook_tick(
         ));
     }
 
-    let Some(h) = lp.common.pl.hook.as_ref() else {
+    let Some((key, h)) = lp.common.lv.bodies.hooks.iter().next() else {
         errors.push(format!("{label} t={}: hook vanished", expected.tick));
         return;
     };
+    let base = lp.common.lv.store.base(key).unwrap();
     let got_state = match h.state {
         State::Flying => "FLYING",
         State::Hooked(_) => "HOOKED_IN_ENTITY",
@@ -400,18 +405,20 @@ pub(crate) fn check_hook_tick(
             ));
         }
     }
-    let got_pos = vec_bits(h.position);
+    let got_pos = vec_bits(base.position());
     if got_pos != expected.hook_pos_bits {
         errors.push(format!(
             "{label} t={}: hook_pos expected {:?} got {got_pos:?} ({:?})",
-            expected.tick, expected.hook_pos_bits, h.position
+            expected.tick,
+            expected.hook_pos_bits,
+            base.position()
         ));
     }
-    let got_vel = vec_bits(h.velocity);
+    let got_vel = vec_bits(base.velocity);
     if got_vel != expected.hook_vel_bits {
         errors.push(format!(
             "{label} t={}: hook_vel expected {:?} got {got_vel:?} ({:?})",
-            expected.tick, expected.hook_vel_bits, h.velocity
+            expected.tick, expected.hook_vel_bits, base.velocity
         ));
     }
     let got_yaw = fbits(h.yaw);
@@ -432,11 +439,32 @@ pub(crate) fn spawn_test_hook(
 ) {
     game.server.next_entity += 1;
     let id = game.server.next_entity;
-    let mut hook = Hook::remote(id, pos, [0, 0, 0, id as i32]);
+    let mut hook = Hook::remote(pos);
     hook.yaw = -90.0;
-    hook.velocity = vel;
-    hook.random = LegacyRandom::new(hook_seed);
-    game.install_fishing_hook(lp, hook);
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::FISHING_BOBBER,
+        [0, 0, 0, id as i32],
+        pos,
+        DEFAULT_MAX_AIR,
+    );
+    base.velocity = vel;
+    base.yaw = -90.0;
+    let cold = ColdBase::with_random(EntityRandom::own(LegacyRandom::new(hook_seed)));
+    admit_loaded_body(
+        game,
+        lp,
+        base,
+        cold,
+        bounds(pos),
+        FamilyBody::for_kind(base.kind),
+        &[],
+        true,
+        |bodies, key| {
+            bodies.hooks.insert(key, hook);
+        },
+    )
+    .expect("test hook admitted");
 }
 
 use crate::game::client_side::fishing_client::fishing_targets_tests::{run_case, run_extra_case};

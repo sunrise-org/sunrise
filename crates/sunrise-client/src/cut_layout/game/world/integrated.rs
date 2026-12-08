@@ -31,6 +31,17 @@ pub(crate) mod tests {
     use sunrise_gameplay_common::game::native_lifecycle_common::NativeLifecycleCommonGameExt1;
     use sunrise_gameplay_common::game::tables::WorldTablesExt;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     #[derive(Debug, PartialEq, Eq)]
     enum CheckpointEvent {
         LevelSaved,
@@ -1134,33 +1145,32 @@ pub(crate) mod tests {
                         Tag::IntArray(lp.common.lv.persist.uuid_of(victim).unwrap().to_vec());
                     let bystander_uuid =
                         Tag::IntArray(lp.common.lv.persist.uuid_of(bystander).unwrap().to_vec());
-                    let slot = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .position(|m| m.core.id == victim)
-                        .unwrap();
+                    let victim_key = entity_key(lp, victim).unwrap();
                     let ticks_since_hurt = 17;
                     assert!(
-                        lp.common.lv.entities.mobs[slot]
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get(victim_key)
+                            .unwrap()
                             .ai
                             .last_hurt_by_ref
                             .is_none()
                     );
-                    lp.common.lv.entities.mobs.update(slot, |m| {
-                        m.age = (m.ai.last_hurt_by_time + ticks_since_hurt) as u32;
-                    });
+                    let m = lp.common.lv.bodies.mobs.get_mut(victim_key).unwrap();
+                    m.age = (m.ai.last_hurt_by_time + ticks_since_hurt) as u32;
                     // The victim joined first, but re-enters the bystander's section last.
-                    let at = lp.common.lv.entities.mobs[slot].core.position;
+                    let at = lp.common.lv.store.base(victim_key).unwrap().position();
                     let outside = sunrise_core::geometry::Vec3::new(at.x, 50.0, at.z);
                     for (from, to) in [(at, outside), (outside, at)] {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .update(slot, |m| m.core.position = to);
+                        game.entity(lp, victim)
+                            .unwrap()
+                            .set_pos(
+                                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                                [to.x, to.y, to.z],
+                            )
+                            .unwrap();
                         game.entity_section_step(
                             lp,
                             victim,

@@ -82,7 +82,15 @@ fn a_watched_rider_gets_hearts_for_the_dragon_and_local_player_but_not_a_boat() 
                     );
                     spawn(game, lp, DRAGON, "minecraft:ender_dragon");
                     // Seed the live dragon, not its generic mob metadata.
-                    lp.common.lv.entities.dragon.as_mut().unwrap().health = 37.25;
+                    lp.common
+                        .lv
+                        .bodies
+                        .dragons
+                        .iter_mut()
+                        .next()
+                        .unwrap()
+                        .1
+                        .health = 37.25;
                     spawn(game, lp, BOAT, "minecraft:oak_boat");
                     game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: WATCHED }))
                         .unwrap();
@@ -109,7 +117,7 @@ fn a_watched_rider_gets_hearts_for_the_dragon_and_local_player_but_not_a_boat() 
                         )
                         .unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs[watched].extra.mount,
+                            lp.common.lv.bodies.mobs.get(watched).unwrap().extra.mount,
                             Some(vehicle as u32)
                         );
                         assert_eq!(

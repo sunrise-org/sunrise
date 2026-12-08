@@ -95,20 +95,20 @@ impl ClientGame<'_> {
             // for effects, not an authoritative pre-break stack for the hook.
             return;
         }
-        let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id as u32)
-        else {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
             return;
         };
         let Some(stack) = m.item_by_slot(slot) else {
             return;
         };
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let Some(base) = self.client.replica_store.view().base(key) else {
+            return;
+        };
+        let pos = base.position();
+        let at = [pos.x, pos.y, pos.z];
         let (eye, pitch, yaw, silent) = (m.eye_height(), m.head_pitch, m.yaw, m.silent);
         if !silent {
             self.break_sound_at(lp, &stack, at);
@@ -116,7 +116,7 @@ impl ClientGame<'_> {
         let options = self.item_particle(lp, &stack);
         let mut spawned = Vec::new();
         sunrise_level::particle_options::item_use_particles(
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
             pitch,
             yaw,
             at,
@@ -150,7 +150,7 @@ impl ClientGame<'_> {
             },
             _ => return,
         };
-        let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.4;
+        let pitch = 0.8 + lp.common.lv.world.random.get_mut().next_float() * 0.4;
         self.play_audio_unshared(lp, &sound, Some(at), 0.8, pitch);
     }
     /// The slime ball, snowball and cobweb models behind `item_slime`,

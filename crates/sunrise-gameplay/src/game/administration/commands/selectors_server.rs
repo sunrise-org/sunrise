@@ -99,6 +99,7 @@ impl crate::game::ServerGame<'_> {
                         .lv
                         .world
                         .random
+                        .get_mut()
                         .next_int_bound(i as i32 + 1)
                         .unwrap_or(0) as usize;
                     out.swap(i, j);

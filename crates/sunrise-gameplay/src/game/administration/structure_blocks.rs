@@ -3,7 +3,6 @@
 //! memory, written to `<world>/generated/<namespace>/structures/<path>.nbt`),
 //! `StructureBlock.neighborChanged` and `handleSetStructureBlock`.
 use crate::game::ServerGame;
-use std::collections::HashSet;
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::text::Text;
 use sunrise_level::{
@@ -167,8 +166,7 @@ impl ServerGame<'_> {
         )
     }
 
-    /// `StructureTemplate.fillEntityList`: the entities inside the box, at
-    /// positions relative to its minimum corner.
+    /// `StructureTemplate.fillEntityList`: the entities inside the box, at positions relative to its minimum corner.
     fn template_entities(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -177,44 +175,14 @@ impl ServerGame<'_> {
     ) -> Vec<EntityInfo> {
         let min = origin.map(f64::from);
         let max = [0, 1, 2].map(|i| min[i] + f64::from(size[i]));
-        let chunks: HashSet<(i32, i32)> = (origin[0] >> 4..=(origin[0] + size[0] - 1) >> 4)
-            .flat_map(|cx| {
-                (origin[2] >> 4..=(origin[2] + size[2] - 1) >> 4).map(move |cz| (cx, cz))
+        crate::game::server_side::entity_io::capture_structure_entities(self, lp, min, max)
+            .into_iter()
+            .map(|row| EntityInfo {
+                pos: row.pos,
+                block_pos: row.block_pos,
+                nbt: row.nbt,
             })
-            .collect();
-        let mut out = Vec::new();
-        for (_, tags) in self
-            .snapshot_entity_chunks(lp, &chunks, super::persist::EntitySnapshot::Structure)
-            .0
-        {
-            for tag in tags {
-                let Some(Tag::List(pos)) = tag.get("Pos") else {
-                    continue;
-                };
-                let coords: Vec<f64> = pos
-                    .iter()
-                    .filter_map(|t| match t {
-                        Tag::Double(bits) => Some(f64::from_bits(*bits)),
-                        _ => None,
-                    })
-                    .collect();
-                if coords.len() != 3 || (0..3).any(|i| coords[i] < min[i] || coords[i] >= max[i]) {
-                    continue;
-                }
-                let Tag::Compound(mut nbt) = tag else {
-                    continue;
-                };
-                let relative = [0, 1, 2].map(|i| coords[i] - min[i]);
-                let block_pos = relative.map(|v| v.floor() as i32);
-                nbt.remove(&"UUID".into());
-                out.push(EntityInfo {
-                    pos: relative,
-                    block_pos,
-                    nbt,
-                });
-            }
-        }
-        out
+            .collect()
     }
 
     /// `StructureBlockEntity.saveStructure(boolean)`: the template under the

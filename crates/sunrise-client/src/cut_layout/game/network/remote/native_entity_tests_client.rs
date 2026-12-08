@@ -190,15 +190,13 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
         // The client keeps the stand's equipment for rendering, but only its own
         // player is exposed as a LivingRef.
         assert_eq!(game.living(lp, stand), None);
-        let head = &lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == 20)
-            .unwrap()
-            .equipment[EquipmentSlot::Head as usize];
+        let stand_body = game
+            .client
+            .replicas
+            .key_by_wire_i32(20)
+            .and_then(|key| lp.common.lv.bodies.armor_stands.get(key))
+            .unwrap();
+        let head = &stand_body.equipment[EquipmentSlot::Head as usize];
         assert_eq!(
             head.as_ref().map(|s| &*s.item),
             Some("minecraft:diamond_helmet")
@@ -326,14 +324,8 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
                 .get("minecraft:entity.enderman.stare"),
             Some(&1)
         );
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|mob| mob.core.id == 31)
-            .unwrap()
-            .age = 400;
+        let enderman = game.client.replicas.key_by_wire_i32(31).unwrap();
+        lp.common.lv.bodies.mobs.get_mut(enderman).unwrap().age = 400;
         game.handle_packet(lp, metadata(31, vec![creepy(false), stared(false)]))
             .unwrap();
         assert_eq!(

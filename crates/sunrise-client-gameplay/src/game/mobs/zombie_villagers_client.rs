@@ -8,15 +8,11 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id as i32)
+            && let Some(base) = self.client.replica_store.base(key)
+            && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
             && let Some(sunrise_sim::mobs::MobEvent::Sound(name, at, volume, pitch)) =
-                zombie_villager::cure_sound(m)
+                zombie_villager::cure_sound(m, base)
         {
             self.play_audio_unshared(lp, &format!("minecraft:{name}"), Some(at), volume, pitch);
         }

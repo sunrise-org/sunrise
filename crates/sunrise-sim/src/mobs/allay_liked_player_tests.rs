@@ -35,19 +35,20 @@ fn saved_tag(memory: Option<Option<i64>>, no_ai: bool) -> Tag {
     Tag::compound(entries)
 }
 
-fn load(types: &crate::mobs::MobTypes, tag: &Tag) -> Mob {
+fn load(types: &crate::mobs::MobTypes, tag: &Tag) -> crate::mobs::TestMob {
     let kinds: std::collections::HashMap<String, Arc<crate::mobs::MobType>> = types
         .types
         .iter()
         .map(|(id, kind)| (id.clone(), Arc::new(kind.clone())))
         .collect();
-    crate::entity_nbt::mob_from_nbt(tag, &kinds, 1, None).expect("an allay")
+    let (base, mob) = crate::entity_nbt::mob_from_nbt(tag, &kinds, 1, None).expect("an allay");
+    crate::mobs::TestMob { mob, base }
 }
 
 /// The saved memory: None when absent, else its value and time to live.
-fn saved_memory(m: &Mob, raw: Option<&Tag>) -> Option<(Option<Tag>, Option<i64>)> {
+fn saved_memory(m: &crate::mobs::TestMob, raw: Option<&Tag>) -> Option<(Option<Tag>, Option<i64>)> {
     let tag =
-        crate::entity_nbt::mob_to_nbt(m, [95, 0, 0, 1], raw, None, |_| None, &Default::default());
+        crate::entity_nbt::mob_to_nbt(&m.mob, &m.base, raw, None, |_| None, &Default::default());
     let liked = tag
         .get("Brain")
         .and_then(|b| b.get("memories"))
@@ -87,7 +88,8 @@ fn a_loaded_finite_liked_player_saves_its_own_time_to_live() {
             let tag = saved_tag(Some(Some(2)), false);
             let mut m = load(types, &tag);
             crate::mobs::ai::tick(
-                &mut m,
+                &mut m.mob,
+                &mut m.base,
                 w,
                 &mut crate::health::TestLevel::new(1).level(),
                 &mut Vec::new(),
@@ -118,7 +120,8 @@ fn a_finite_liked_player_expires_only_under_ai() {
                 let mut seen = vec![saved_memory(&m, None).map(|(_, t)| t)];
                 for _ in 0..3 {
                     crate::mobs::ai::tick(
-                        &mut m,
+                        &mut m.mob,
+                        &mut m.base,
                         w,
                         &mut crate::health::TestLevel::new(1).level(),
                         &mut Vec::new(),
@@ -168,7 +171,8 @@ fn a_given_item_makes_the_liked_player_permanent_again() {
             assert_eq!(saved_memory(&m, Some(&tag)), Some((mine.clone(), None)));
             for _ in 0..4 {
                 crate::mobs::ai::tick(
-                    &mut m,
+                    &mut m.mob,
+                    &mut m.base,
                     w,
                     &mut crate::health::TestLevel::new(1).level(),
                     &mut Vec::new(),
@@ -197,9 +201,10 @@ fn never_expiring_readded_and_replaced_liked_players() {
         &[],
         |_, _| {},
         |w, types| {
-            let step = |m: &mut Mob| {
+            let step = |m: &mut crate::mobs::TestMob| {
                 crate::mobs::ai::tick(
-                    m,
+                    &mut m.mob,
+                    &mut m.base,
                     w,
                     &mut crate::health::TestLevel::new(1).level(),
                     &mut Vec::new(),

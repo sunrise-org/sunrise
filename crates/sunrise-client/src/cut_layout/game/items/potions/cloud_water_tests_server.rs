@@ -30,6 +30,21 @@ use {
 };
 
 #[cfg(feature = "client")]
+use sunrise_sim::store::column::OccupantKey as _;
+
+#[cfg(feature = "client")]
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+#[cfg(feature = "client")]
 pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_it() {
     let witness = read_witness();
     let witness: Value = serde_json::from_str(&witness).unwrap();
@@ -87,7 +102,15 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
                 "summon minecraft:area_effect_cloud {x} {y} {z} {{UUID:[I;2359,0,{n},1],fall_distance:{initial}d,Duration:{duration}{radius}{extra}}}"
             );
             assert!(game.run_command(lp, &command), "{command}");
-            let id = lp.common.lv.entities.breath_clouds.last().unwrap().id;
+            let key = lp
+                .common
+                .lv
+                .store
+                .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid))
+                .unwrap()
+                .entity_key()
+                .unwrap();
+            let id = lp.common.lv.store.base(key).unwrap().id.get();
             let obs = case["observations"].as_array().unwrap();
             assert!(!obs.is_empty());
             expected_observations += obs.len();
@@ -97,7 +120,7 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
         let mut checked = 0usize;
         for tick in 0..=2usize {
             if tick > 0 {
-                game.tick_potion_clouds(lp);
+                game.tick_entities_walk(lp, true).unwrap();
             }
             for (id, uuid, uid_str, case) in &spawned {
                 let name = case["name"].as_str().unwrap();
@@ -108,12 +131,8 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
 
                 // Saved chunk view (`area_effect_cloud_to_nbt`).
                 let saved = {
-                    let cloud = lp.common.lv
-                        .entities
-                        .breath_clouds
-                        .iter()
-                        .find(|c| c.id == *id)
-                        .unwrap();
+                    let key = entity_key(lp, *id).unwrap();
+                    let cloud = lp.common.lv.bodies.clouds.get(key).unwrap();
                     area_effect_cloud_to_nbt(cloud, *uuid, game.persist_raw(&lp.common, *id))
                 };
                 assert_eq!(
@@ -164,10 +183,8 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
             .unwrap();
         let flow_t0 = &flow_case["observations"].as_array().unwrap()[0];
         let flow_t1 = &flow_case["observations"].as_array().unwrap()[1];
-        let make_dragon_cloud = |id: u32| Breath {
+        let make_dragon_cloud = || Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id,
             at: [1.5, 64.0, 20.5],
             motion: [0.05, 0.0, -0.02],
             fall_distance: 20.0,
@@ -180,22 +197,12 @@ pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_
             victims: Vec::new(),
             potion: None,
         };
-        let admitted_id = game.take_entity_id();
-        let admitted_uuid = [2359, 1, 0, 1];
-        lp.common.lv.persist.uuids.insert(admitted_id, admitted_uuid);
-        lp.common.lv
-            .entities
-            .breath_clouds
-            .push(make_dragon_cloud(admitted_id));
-        game.server.ticked_entities_through = admitted_id;
+        let admitted = game.admit_cloud(lp, make_dragon_cloud()).unwrap();
+        let admitted_uuid = lp.common.lv.store.base(admitted).unwrap().uuid;
+        game.server.ticked_entities_through = lp.common.lv.store.base(admitted).unwrap().id.get();
 
-        let late_id = game.take_entity_id();
-        let late_uuid = [2359, 1, 0, 2];
-        lp.common.lv.persist.uuids.insert(late_id, late_uuid);
-        lp.common.lv
-            .entities
-            .breath_clouds
-            .push(make_dragon_cloud(late_id));
+        let late = game.admit_cloud(lp, make_dragon_cloud()).unwrap();
+        let late_uuid = lp.common.lv.store.base(late).unwrap().uuid;
 
         game.tick_breath(lp);
 

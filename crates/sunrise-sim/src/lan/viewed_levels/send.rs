@@ -157,7 +157,7 @@ impl Hub {
             return false;
         }
         self.send_viewed(ctx, &*players);
-        self.track_entities(ctx, None, players);
+        self.track_level_entities(ctx.level, ctx.entities, None, players);
         true
     }
 

@@ -2,14 +2,13 @@
 use sunrise_core::nbt::Tag;
 use sunrise_sim::mobs::leash::{self, Holder, Pending};
 
-/// Natural fence knot: the fence is its authoritative position, not a render cache.
-/// Its JoinList carries the common residency binding and journal.
+/// A leash knot: the fence is its authoritative position; its id and position live on the store's `EntityBase`.
 pub struct Knot {
     /// Entity-owned registration metadata; content clones are detached.
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
-    pub id: u32,
-    pub join: sunrise_sim::join_seq::JoinSeq,
     pub fence: [i32; 3],
+    /// `BlockAttachedEntity.checkInterval`: ticks since the last survival check.
+    pub check_interval: u32,
     /// Runtime fire ticks use NBT's signed short only when persisted.
     pub fire_ticks: i32,
     pub invulnerable: bool,
@@ -17,7 +16,6 @@ pub struct Knot {
     pub silent: bool,
     pub glowing: bool,
 }
-sunrise_sim::impl_joined!(Knot);
 sunrise_mod_runtime::impl_attachment_lifetime!(Knot);
 
 /// Whether a mob's lead is held by `acting` (`getLeashHolder() == player`).

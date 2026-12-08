@@ -1,6 +1,7 @@
 use super::level_sounds_common::LevelSound;
 use crate::game::ServerGame;
 use mod_api::SoundSource;
+use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::copper_golems::RECHECK_TICKS;
@@ -10,6 +11,7 @@ use sunrise_sim::mobs::{
     Mob, Species,
     transport_items::{held, set_held},
 };
+use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 use sunrise_world::chunk::BlockState;
 
 impl ServerGame<'_> {
@@ -81,28 +83,36 @@ impl ServerGame<'_> {
     pub fn interact_copper_golem(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         item: &str,
     ) -> bool {
-        if lp.common.lv.entities.mobs[index].species() != Species::CopperGolem
-            || !lp.common.lv.entities.mobs[index].alive()
-        {
+        let Some((m, base)) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .zip(lp.common.lv.store.base(key))
+        else {
+            return false;
+        };
+        if m.species() != Species::CopperGolem || !m.alive() {
             return false;
         }
-        let at = {
-            let m = &lp.common.lv.entities.mobs[index];
-            [m.core.position.x, m.core.position.y, m.core.position.z]
-        };
+        let (id, pos, eye) = (base.id.get(), base.position(), m.eye_height());
+        let at = pos.components();
+        let waxed = m.extra.vector[0] as i64 == -2;
+        let weathered = m.extra.variant > 0;
         if item.is_empty() {
             // Empty hand: the golem throws what it carries back.
-            let Some(h) = held(&lp.common.lv.entities.mobs[index]).cloned() else {
+            let Some(h) = held(m).cloned() else {
                 return false;
             };
-            set_held(&mut lp.common.lv.entities.mobs[index], None);
-            // BehaviorUtils.throwItem: from 0.3 below the golem's eyes towards
-            // the player's feet at 0.3 blocks a tick, default pickup delay.
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                set_held(m, None);
+            }
+            // BehaviorUtils.throwItem: from 0.3 below the eyes towards the player's feet at 0.3 a tick.
             let p = lp.common.pl.player.as_ref().map(|p| p.position);
-            let eye = lp.common.lv.entities.mobs[index].eye_height();
             let from = [at[0], at[1] + eye - f64::from(0.3f32), at[2]];
             let v = p.map_or([0.0; 3], |p| {
                 let d = [p.x - at[0], p.y - at[1], p.z - at[2]];
@@ -118,60 +128,62 @@ impl ServerGame<'_> {
         }
         let name = item;
         let is_axe = name.ends_with("_axe");
-        let waxed = lp.common.lv.entities.mobs[index].extra.vector[0] as i64 == -2;
         if self.held_shears(
             lp,
             sunrise_gameplay_common::game::item_abilities::ability::SHEARS_HARVEST,
-        ) && self.common.golem_shearable(&lp.common, index)
+        ) && self.common.golem_shearable(&lp.common, key)
         {
-            // CopperGolem.shear: the sound, the antenna slot emptied (an
-            // unequip) and the flower dropped 1.5 up.
-            // level.playSound(null, this, COPPER_GOLEM_SHEAR, PLAYERS, 1, 1).
+            // CopperGolem.shear: the shear sound, the antenna unequipped and the flower dropped 1.5 up.
             let shear = LevelSound::new("minecraft:entity.copper_golem.shear", at, 1.0, 1.0)
                 .in_source(SoundSource::Players);
-            self.play_bound_sound(shear, lp.common.lv.entities.mobs[index].core.id, None);
-            let antenna = lp.common.lv.entities.mobs[index].saddle_item();
-            lp.common.lv.entities.mobs[index].set_saddle(None);
-            let id = lp.common.lv.entities.mobs[index].core.id;
+            self.play_bound_sound(shear, id, None);
+            let antenna = lp.common.lv.bodies.mobs.get_mut(key).and_then(|m| {
+                let antenna = m.saddle_item();
+                m.set_saddle(None);
+                antenna
+            });
             self.mob_equip_event(lp, id, at, false);
             if let Some(a) = antenna {
-                let p = lp.common.lv.entities.mobs[index].core.position;
-                self.spawn_at_location(lp, p, 1.5, a);
+                self.spawn_at_location(lp, pos, 1.5, a);
             }
-            // mobInteract: gameEvent(SHEAR, player) after the shear, before the
-            // tool's damage.
+            // mobInteract: gameEvent(SHEAR, player) after the shear, before the tool's damage.
             let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Player), None);
             self.post_game_event(lp, "minecraft:shear", at, ctx);
             self.damage_held_tool(lp);
             return true;
         }
-        let block = {
-            let p = lp.common.lv.entities.mobs[index].core.position;
-            [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32]
-        };
+        let block = [
+            pos.x.floor() as i32,
+            pos.y.floor() as i32,
+            pos.z.floor() as i32,
+        ];
         if name == "minecraft:honeycomb" && !waxed {
-            lp.common.lv.entities.mobs[index].extra.vector[0] = -2.0;
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                m.extra.vector[0] = -2.0;
+            }
             self.server_level_event_at(lp, 3003, block, 0);
             self.server_play_sound("minecraft:item.honeycomb.wax_on", at, 1.0, 1.0);
             self.consume_held(lp);
             return true;
         }
         if is_axe && waxed {
-            lp.common.lv.entities.mobs[index].extra.vector[0] = -1.0;
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                m.extra.vector[0] = -1.0;
+            }
             // level.playSound(null, this, AXE_SCRAPE, getSoundSource(), 1, 1).
             let scrape = LevelSound::new("minecraft:item.axe.scrape", at, 1.0, 1.0)
                 .in_source(SoundSource::Neutral);
-            self.play_bound_sound(scrape, lp.common.lv.entities.mobs[index].core.id, None);
+            self.play_bound_sound(scrape, id, None);
             self.server_level_event_at(lp, 3004, block, 0);
             self.damage_held_tool(lp);
             return true;
         }
-        if is_axe && lp.common.lv.entities.mobs[index].extra.variant > 0 {
-            let m = &mut lp.common.lv.entities.mobs[index];
-            m.extra.vector[0] = -1.0;
-            m.extra.variant = sunrise_sim::mobs::copper_golem::weather_previous(m.extra.variant);
-            let id = m.core.id;
-            lp.common.lv.persist.force_meta(id, 16);
+        if is_axe && weathered {
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                m.extra.vector[0] = -1.0;
+                m.extra.variant =
+                    sunrise_sim::mobs::copper_golem::weather_previous(m.extra.variant);
+            }
             let scrape = LevelSound::new("minecraft:item.axe.scrape", at, 1.0, 1.0)
                 .in_source(SoundSource::Neutral);
             self.play_bound_sound(scrape, id, None);
@@ -189,13 +201,7 @@ impl ServerGame<'_> {
         target: u32,
         item: &'static str,
     ) {
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == target)
+        if let Some(m) = self.mob_object_mut(lp, target)
             && m.saddle_item().is_none()
         {
             m.set_saddle(Some(ItemStack::new(item, 1)));
@@ -238,19 +244,20 @@ impl ServerGame<'_> {
                     f64::from(p[2]) + 1.0 + range,
                 ),
             );
-            let count = lp
-                .common
-                .lv
-                .entities
+            let lv = &lp.common.lv;
+            let count = lv
+                .bodies
                 .mobs
                 .iter()
-                .filter(|m| {
-                    m.species() == Species::CopperGolem
-                        && !m.removed
-                        && m.extra
-                            .opened_chest
-                            .is_some_and(|o| o == p || Some(o) == other)
-                        && m.bounds().intersects(area)
+                .filter(|&(key, m)| {
+                    lv.store.base(key).is_some_and(|base| {
+                        m.species() == Species::CopperGolem
+                            && !base.is_removed()
+                            && m.extra
+                                .opened_chest
+                                .is_some_and(|o| o == p || Some(o) == other)
+                            && m.bounds(base).intersects(area)
+                    })
                 })
                 .count() as i32;
             let before = lp
@@ -306,45 +313,43 @@ impl ServerGame<'_> {
             f64::from(p[1]) + 0.5,
             f64::from(p[2]) + 0.5,
         ];
-        let pitch = lp.common.lv.world.random.next_float() * 0.1 + 0.9;
+        let pitch = lp.common.lv.world.random.get_mut().next_float() * 0.1 + 0.9;
         self.server_play_sound(&format!("minecraft:block.{kind}.{side}"), at, 0.5, pitch);
     }
     /// `CopperGolem.turnToStatue`, which its weathering asked for.
     pub fn golem_become_statue(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(i) = lp
+        let Some(key) = self.mob_key_by_id(lp, id) else {
+            return;
+        };
+        let Some(base) = lp
             .common
             .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id && !m.removed)
+            .store
+            .base(key)
+            .filter(|b| !b.is_removed())
+            .copied()
         else {
             return;
         };
-        let statue_at = self.with_entity_held_out(lp, id, |game, lp| {
-            let mut m = lp.common.lv.entities.mobs[i].clone();
-            let became_statue = game.golem_turn_to_statue(lp, &mut m);
-            let position = m.core.position.components();
-            if let Some(i) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|x| x.core.id == id && !x.removed)
-            {
-                lp.common.lv.entities.mobs.update(i, |owner| {
-                    sunrise_sim::join_seq::store_back(owner, m);
-                });
-            }
-            became_statue.then_some(position)
-        });
-        if let Some(at) = statue_at {
+        let Some(mut m) = lp.common.lv.bodies.mobs.remove(key) else {
+            return;
+        };
+        let became_statue = self.golem_turn_to_statue(lp, &mut m, &base);
+        if lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .is_some_and(|b| !b.is_removed())
+        {
+            lp.common.lv.bodies.mobs.insert(key, m);
+        }
+        if became_statue {
+            let at = base.position().components();
             self.remove_mob_now(lp, id, false);
             self.server_play_sound("minecraft:entity.copper_golem_become_statue", at, 1.0, 1.0);
             if self
-                .common
-                .mob_object(&lp.common, id)
+                .mob_object(lp, id)
                 .is_some_and(|mob| mob.extra.leash.is_some())
             {
                 let drop = self
@@ -360,11 +365,13 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         m: &mut Mob,
+        base: &EntityBase,
     ) -> bool {
+        let at = base.position();
         let pos = [
-            m.core.position.x.floor() as i32,
-            m.core.position.y.floor() as i32,
-            m.core.position.z.floor() as i32,
+            at.x.floor() as i32,
+            at.y.floor() as i32,
+            at.z.floor() as i32,
         ];
         let pose = ["standing", "sitting", "running", "star"]
             [m.random.next_int_bound(4).unwrap_or(0) as usize];
@@ -387,20 +394,21 @@ impl ServerGame<'_> {
             return false;
         }
         let mut components = Compound::new();
-        if let Some(name) = self.golem_name_tag(lp, m) {
+        if let Some(name) = self.golem_name_tag(lp, base.id.get(), m) {
             components.insert("minecraft:custom_name".into(), name);
         }
         lp.common.lv.world.block_entities.insert(
             (pos[0], pos[1], pos[2]),
             BlockEntity::CopperGolemStatue(components),
         );
-        self.golem_drop_equipment(lp, m);
+        self.golem_drop_equipment(lp, m, at);
         m.extra.opened_chest = None;
         true
     }
     pub(in crate::game::server_side) fn golem_name_tag(
         &self,
         lp: &crate::game::server_side::ServerTurn,
+        id: u32,
         m: &Mob,
     ) -> Option<Tag> {
         let plain = m.custom_name.as_ref()?;
@@ -409,7 +417,7 @@ impl ServerGame<'_> {
             .lv
             .persist
             .raw
-            .get(&m.core.id)
+            .get(&id)
             .and_then(|raw| raw.get("CustomName"))
             .filter(|name| match name {
                 Tag::String(s) => s.to_string_lossy() == *plain,
@@ -439,14 +447,7 @@ impl ServerGame<'_> {
             },
             _ => None,
         };
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        {
+        if let Some(m) = self.mob_object_mut(lp, id) {
             m.custom_name = plain;
             m.custom_name_text = Some(sunrise_sim::entity_nbt::name_text(&name));
         }
@@ -465,8 +466,8 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         m: &mut Mob,
+        at: Vec3,
     ) {
-        let at = m.core.position;
         for stack in sunrise_gameplay_common::game::golem_preserved_equipment(m) {
             self.spawn_at_location(lp, at, 0.0, stack);
         }
@@ -520,20 +521,19 @@ impl ServerGame<'_> {
         if let Some(name) = name {
             self.name_golem(lp, id, name);
         }
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        {
-            m.yaw = yaw;
-            m.previous_yaw = yaw;
-            m.body_yaw = yaw;
-            m.previous_body_yaw = yaw;
-            m.head_yaw = yaw;
-            m.previous_head_yaw = yaw;
+        if let Some(key) = self.mob_key_by_id(lp, id) {
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                m.yaw = yaw;
+                m.previous_yaw = yaw;
+                m.body_yaw = yaw;
+                m.previous_body_yaw = yaw;
+                m.head_yaw = yaw;
+                m.previous_head_yaw = yaw;
+            }
+            if let Some(mut base) = lp.common.lv.store.base(key).copied() {
+                base.yaw = yaw;
+                self.commit_base(lp, key, &base);
+            }
         }
         self.damage_held(lp, 1);
         self.server_play_sound("minecraft:entity.copper_golem.spawn", at, 1.0, 1.0);

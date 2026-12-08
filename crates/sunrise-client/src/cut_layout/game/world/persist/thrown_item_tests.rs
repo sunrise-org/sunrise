@@ -9,6 +9,7 @@ use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_sim::entity_nbt;
 use sunrise_sim::save::uuid_text;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -177,18 +178,19 @@ fn load_witness_26_3() -> (i32, i32, Vec<WitnessCase>) {
 fn collect_projectile_uuids(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
-) -> HashMap<String, (usize, u32)> {
+) -> HashMap<String, (EntityKey, u32)> {
     let mut by_uuid = HashMap::new();
-    for (idx, p) in lp.common.lv.entities.projectiles.iter().enumerate() {
+    for (key, _) in lp.common.lv.bodies.projectiles.iter() {
+        let id = lp.common.lv.store.base(key).unwrap().id.get();
         let ints = lp
             .common
             .lv
             .persist
-            .uuid_of(p.core.id)
-            .unwrap_or_else(|| panic!("projectile {} missing persisted UUID", p.core.id));
+            .uuid_of(id)
+            .unwrap_or_else(|| panic!("projectile {id} missing persisted UUID"));
         let uuid = uuid_text(ints);
         assert!(
-            by_uuid.insert(uuid.clone(), (idx, p.core.id)).is_none(),
+            by_uuid.insert(uuid.clone(), (key, id)).is_none(),
             "duplicate resident projectile UUID: {uuid}"
         );
     }
@@ -283,7 +285,7 @@ pub(crate) fn run_a_moved_thrown_item_projectile_saves_its_loaded_item() {
             game.remove_unloading_entities(lp, &keys);
             lp.lv.save.0.flush().unwrap();
             assert!(
-                lp.common.lv.entities.projectiles.is_empty(),
+                lp.common.lv.bodies.projectiles.iter().len() == 0,
                 "chunk unload failed to remove resident projectiles"
             );
             for case in &cases {
@@ -313,7 +315,7 @@ pub(crate) fn run_a_moved_thrown_item_projectile_saves_its_loaded_item() {
                 "missing or extra projectiles after chunk reload"
             );
             for case in &cases {
-                let &(idx, id) = reloaded_by_uuid.get(&case.uuid).unwrap_or_else(|| {
+                let &(key, id) = reloaded_by_uuid.get(&case.uuid).unwrap_or_else(|| {
                     panic!("missing reloaded projectile {} {}", case.kind, case.uuid)
                 });
                 let reloaded = game.command_target_nbt(lp, Target::Projectile(id)).unwrap();
@@ -331,7 +333,7 @@ pub(crate) fn run_a_moved_thrown_item_projectile_saves_its_loaded_item() {
                     case.kind,
                     case.uuid
                 );
-                let (_, resaved) = game.save_projectile(lp, idx, &keys).unwrap();
+                let (_, resaved) = game.save_projectile(lp, key, &keys).unwrap();
                 assert_eq!(
                     resaved.get("Item"),
                     Some(&case.reloaded_item),

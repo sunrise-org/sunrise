@@ -22,15 +22,14 @@ impl Hooks for SwimRules {
         host: &dyn Host,
         event: &mut CanStartSwimmingEvent,
     ) -> Option<bool> {
+        let body = event.player.body(host).unwrap();
         self.0
             .lock()
             .unwrap()
-            .push((event.side, event.check, event.player.entity().id()));
-        let feet = host.living(event.player.entity())?.with_equipment(
-            host,
-            EquipmentSlot::Feet,
-            |feet| feet.item(),
-        )?;
+            .push((event.side, event.check, body.entity().id().get()));
+        let feet =
+            host.living(body.entity())?
+                .with_equipment(host, EquipmentSlot::Feet, |feet| feet.item())?;
         let item = mod_api::__private::item_key_id(feet)?;
         match (event.check, item) {
             (SwimmingCheck::Entry, "minecraft:leather_boots")
@@ -112,7 +111,6 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     let mut player = PlayerMotion::new(game.motion, Vec3::new(4.5, 64.5, 4.5));
                     player.entity_id = 42;
                     lp.common.pl.player.set_live(player);
-                    game.bind_local_player_residency(lp);
                     let tick = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                         game.tick_local_player(lp, Vec::new(), 7, None).unwrap();
                     };
@@ -182,14 +180,17 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     let p = lp.common.pl.player.as_mut().unwrap();
                     p.swimming = false;
                     p.set_sprinting(true).unwrap();
-                    lp.common.lv.entities.boats.push(
-                        sunrise_gameplay_common::game::boats_common::Boat::new(
-                            71,
-                            "oak".into(),
-                            Vec3::new(10.5, 64.5, 10.5),
-                            0.0,
-                        ),
+                    let at = Vec3::new(10.5, 64.5, 10.5);
+                    let boat = sunrise_gameplay_common::game::boats_common::Boat::new(
+                        "oak".into(),
+                        at,
+                        0.0,
                     );
+                    let kind = sunrise_gameplay_common::game::boats_common::boat_keys("oak")
+                        .unwrap()[0];
+                    let key =
+                        game.admit_object_replica(lp, 71, kind, at, [0.0, 0.0], boat.bounds_at(at));
+                    lp.common.lv.bodies.boats.insert(key, boat);
                     lp.common.pl.riding = Some(71);
                     tick(game, lp);
                     let p = lp.common.pl.player.as_ref().unwrap();
@@ -306,5 +307,3 @@ fn swim_entry_reads_each_authoritative_guests_own_equipment() {
         },
     );
 }
-
-use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;

@@ -1,5 +1,10 @@
+use mod_api::EntityId;
 use sunrise_core::{geometry::Vec3, position::BlockPos, random::RandomSource};
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use sunrise_sim::{falling_block::bounds, motion::PlayerMotion};
 use {
     crate::game::load_resources, crate::settings::Settings,
@@ -50,39 +55,46 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
         // Equipment breaks are server notifications, with no local visual RNG.
         game.server.players.forged_actor().conn = Some(1);
         let position = Vec3::new(4.5, 100.0, 4.5);
-        lp.common.lv.entities.falling.push(FallingBlock {
-            size_answer: None,
-            state: game
-                .common
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:anvil")
-                .unwrap(),
-            blocks_building: true,
-            start_pos: BlockPos::new(4, 100, 4),
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::FALLING_BLOCK,
-                71,
-                position,
-                Vec3::ZERO,
-            ),
-            previous: position,
-            ground: Default::default(),
-            fire_ticks: 0,
-            sync_velocity: false,
-            attachment_lifetime: Default::default(),
-            rotation: [0.0; 2],
-            age: 0,
-            no_gravity: false,
-            portal: Default::default(),
-            drop_item: false,
-            fall_distance: 0.0,
-            stuck: Vec3::ZERO,
-            damage: Default::default(),
-            saved: None,
-        });
-        let entity = lp.common.lv.entities.falling[0].core.id;
+        let entity = 71;
+        let state = game
+            .common
+            .pack
+            .assets
+            .registry
+            .default_state("minecraft:anvil")
+            .unwrap();
+        let base = EntityBase::new(
+            EntityId::new(entity).unwrap(),
+            mod_api::__private::entity_types::FALLING_BLOCK,
+            [0, 0, 0, entity as i32],
+            position,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_falling(
+            lp,
+            base,
+            ColdBase::new(),
+            FallingBlock {
+                size_answer: None,
+                state,
+                blocks_building: true,
+                start_pos: BlockPos::new(4, 100, 4),
+                previous: position,
+                ground: Default::default(),
+                fire_ticks: 0,
+                sync_velocity: false,
+                attachment_lifetime: Default::default(),
+                rotation: [0.0; 2],
+                age: 0,
+                no_gravity: false,
+                portal: Default::default(),
+                drop_item: false,
+                fall_distance: 0.0,
+                stuck: Vec3::ZERO,
+                damage: Default::default(),
+                saved: None,
+            },
+        );
         let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../tests/fixtures/helmet_damage.json"
@@ -133,6 +145,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
                     .lv
                     .world
                     .random
+                    .get_mut()
                     .set_seed(case["seed"].as_i64().unwrap());
                 let source = format!("minecraft:{}", case["source"].as_str().unwrap());
                 if path == 0 {
@@ -160,7 +173,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
                     .as_ref()
                     .map_or(-1, |s| i64::from(s.damage));
                 let health = lp.common.pl.player.as_ref().unwrap().health.health();
-                let next = lp.common.lv.world.random.clone().next_long();
+                let next = lp.common.lv.world.random.get().clone().next_long();
                 println!(
                     "HELMET {index} {head} {boots} {:08x} {next}",
                     health.to_bits()
@@ -180,7 +193,7 @@ pub(crate) fn run_falling_impacts_wear_the_helmet_before_normal_armor_and_reduct
                     head,
                     "equipment must not wear twice when events drain"
                 );
-                assert_eq!(lp.common.lv.world.random.clone().next_long(), next);
+                assert_eq!(lp.common.lv.world.random.get().clone().next_long(), next);
             }
         }
         // LivingEntity.hurtServer wears the helmet even when the cooldown then

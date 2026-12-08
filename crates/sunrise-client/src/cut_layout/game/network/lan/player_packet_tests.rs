@@ -93,7 +93,6 @@ fn join(
         .hub
         .guests
         .push(guest, &mut server.players);
-    game.reset_entity_residency(lp);
     rx
 }
 
@@ -404,7 +403,7 @@ fn interact(
     for (conn, shift) in [(3, true), (4, false)] {
         let _out = join(game, lp, conn, true);
         assert!(game.as_console(lp, |g, lp| g.run_command(lp, "summon oak_boat 1.5 100 0.5")));
-        let boat = lp.common.lv.entities.boats.last().unwrap().core.id;
+        let boat = last_boat(lp);
         packet_tick(
             game,
             lp,
@@ -422,6 +421,13 @@ fn interact(
             );
         }
     }
+}
+
+fn last_boat(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+    let store = &lp.common.lv.store;
+    let boats = &lp.common.lv.bodies.boats;
+    let ids = boats.iter().filter_map(|(key, _)| store.base(key));
+    ids.map(|base| base.id.get()).max().unwrap()
 }
 
 fn spectate(
@@ -449,7 +455,7 @@ fn spectate(
         ),
     );
     assert!(game.as_console(lp, |g, lp| g.run_command(lp, "summon oak_boat 2.5 100 3.5")));
-    let boat = lp.common.lv.entities.boats.last().unwrap().core.id;
+    let boat = last_boat(lp);
     for active in [false, true] {
         let i = game.guest_index(VIEWER).unwrap();
         if active {
@@ -558,7 +564,7 @@ fn spectate(
             event: &mut mod_api::PlayerChangedDimensionEvent<'_>,
         ) {
             let player = host.players().acting_player().unwrap();
-            let entity = player.entity();
+            let entity = player.body(host).unwrap().entity();
             let level = entity.level(host).unwrap();
             let dim = level.dimension().id(host).unwrap().to_owned();
             let in_place = dim == host.dimension();
@@ -823,9 +829,17 @@ fn crystal_round_trip(
     let tag = nbt::parse_snbt(
         r#"{id:"minecraft:end_crystal",UUID:[I;0,0,0,130],Pos:[18.5d,100d,0.5d],Rotation:[-132.25f,31.5f],Invulnerable:1b,beam_target:[I;0,128,0],Fire:120s,data:{marker:42}}"#,
     ).unwrap().0;
-    game.spawn_loaded_entity(lp, key, tag, None);
-    let crystal = lp.common.lv.entities.crystals.last_mut().unwrap();
-    let id = crystal.id;
+    game.spawn_loaded_entity(lp, key, tag);
+    let crystal_key = lp
+        .common
+        .lv
+        .bodies
+        .crystals
+        .iter()
+        .map(|(key, _)| key)
+        .last()
+        .unwrap();
+    let id = lp.common.lv.store.base(crystal_key).unwrap().id.get();
     let rotation = [-132.25_f32, 31.5].map(|angle| angle.to_bits() as i32);
     witness(
         rows,
@@ -833,14 +847,20 @@ fn crystal_round_trip(
         json!([
             game.target_rotation(lp, sunrise_gameplay::game::commands::Target::Crystal(id))
                 .map(|angle| angle.to_bits() as i32),
-            lp.common.lv.entities.crystals.last().unwrap().invulnerable,
-            lp.common.lv.entities.crystals.last().unwrap().beam,
-            lp.common.lv.entities.crystals.last().unwrap().fire,
+            lp.common
+                .lv
+                .bodies
+                .crystals
+                .get(crystal_key)
+                .unwrap()
+                .invulnerable,
+            lp.common.lv.bodies.crystals.get(crystal_key).unwrap().beam,
+            lp.common.lv.bodies.crystals.get(crystal_key).unwrap().fire,
         ]),
         json!([rotation, true, [0, 128, 0], 120]),
     );
     let moved_pos = Vec3::new(20.5, 102.0, 2.5);
-    let crystal = lp.common.lv.entities.crystals.last_mut().unwrap();
+    let crystal = lp.common.lv.bodies.crystals.get_mut(crystal_key).unwrap();
     crystal.position = moved_pos;
     crystal.invulnerable = false;
     crystal.beam = None;
@@ -849,7 +869,7 @@ fn crystal_round_trip(
         .entity_chunks(lp, &HashSet::from([key]), true)
         .pop()
         .unwrap();
-    assert!(lp.common.lv.entities.crystals.iter().all(|c| c.id != id));
+    assert!(!lp.common.lv.bodies.crystals.contains(crystal_key));
     let tag = tags
         .into_iter()
         .find(|tag| sunrise_sim::entity_nbt::kind(tag).as_deref() == Some("minecraft:end_crystal"))
@@ -864,9 +884,22 @@ fn crystal_round_trip(
     );
     let binary = nbt::write_network(&tag, nbt::Limits::default()).unwrap();
     let (saved, _) = nbt::read_network(&binary, nbt::Limits::default()).unwrap();
-    game.spawn_loaded_entity(lp, key, saved, None);
-    let c = lp.common.lv.entities.crystals.last().unwrap();
-    assert_eq!(c.position, moved_pos);
+    game.spawn_loaded_entity(lp, key, saved);
+    let crystal_key = lp
+        .common
+        .lv
+        .bodies
+        .crystals
+        .iter()
+        .map(|(key, _)| key)
+        .last()
+        .unwrap();
+    let c = lp.common.lv.bodies.crystals.get(crystal_key).unwrap();
+    let id = lp.common.lv.store.base(crystal_key).unwrap().id.get();
+    assert_eq!(
+        lp.common.lv.store.base(crystal_key).unwrap().position(),
+        moved_pos
+    );
     assert_eq!(
         game.crystal_nbt(lp, c)
             .get("data")
@@ -878,7 +911,7 @@ fn crystal_round_trip(
         rows,
         "146/reloaded_crystal",
         json!([
-            game.target_rotation(lp, sunrise_gameplay::game::commands::Target::Crystal(c.id))
+            game.target_rotation(lp, sunrise_gameplay::game::commands::Target::Crystal(id))
                 .map(|angle| angle.to_bits() as i32),
             c.invulnerable,
             c.beam,

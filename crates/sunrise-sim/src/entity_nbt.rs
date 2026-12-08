@@ -14,6 +14,7 @@ use crate::{
         doubles, float, floats, item_from_nbt, item_to_nbt, number, put, read_doubles, text,
         uuid_from_tag, uuid_tag,
     },
+    store::base::EntityBase,
 };
 use std::{collections::HashMap, sync::Arc};
 use sunrise_core::{geometry::Vec3, nbt::JavaString};
@@ -24,7 +25,7 @@ mod item_nbt;
 pub use item_nbt::{item_entity_from_nbt, item_entity_to_nbt};
 #[path = "entities/orb_nbt.rs"]
 mod orb_nbt;
-pub use orb_nbt::{orb_to_nbt, orbs_from_nbt};
+pub use orb_nbt::{orb_from_nbt, orb_to_nbt};
 mod armor_stand_nbt;
 pub use armor_stand_nbt::{armor_stand_from_nbt, armor_stand_tag, armor_stand_to_nbt};
 mod cushion_nbt;
@@ -40,7 +41,6 @@ pub use ai_pause::write_ai_paused;
 mod mob_death;
 mod refs;
 mod saved_attributes;
-pub use refs::who_by_uuid;
 
 use {
     sunrise_core::nbt::{Compound, Tag},
@@ -374,15 +374,7 @@ pub(crate) fn player_uuid() -> [i32; 4] {
         u as u32 as i32,
     ]
 }
-/// The UUID a save writes for a reference to `who`. A mob is only an id here:
-/// its UUID lives in the game layer (`EntityMemory.uuids`), which is what
-/// `uuid_of` answers from. When it answers `None` (the mob is no longer in the
-/// level) nothing is written, rather than a made-up UUID that would name nothing
-/// when the save is read back. The reference comes back with [`who_by_uuid`].
-///
-/// `mob_to_nbt`'s `uuid_of` is this for a field of a mob's own compound; the
-/// game layer's `Game::save_who_uuid` is the same rule for a field written
-/// outside one (a bullet's `Target`), answered from `EntityMemory::uuid_of`.
+/// UUID a save writes for a reference to `who`, returning `None` when a mob is no longer in the level.
 pub fn who_uuid(who: Who, uuid_of: &mut impl FnMut(u32) -> Option<[i32; 4]>) -> Option<[i32; 4]> {
     match who {
         Who::Player => Some(player_uuid()),
@@ -1298,34 +1290,40 @@ mod spell_ticks_nbt_tests;
 
 #[cfg(test)]
 mod tests {
-    use crate::entities::{ArmorStand, ExperienceOrb, ItemEntity};
+    use super::*;
+    use crate::entities::{ArmorStand, ItemEntity, placed::Placed};
+    use crate::store::base::DEFAULT_MAX_AIR;
+    use mod_api::EntityId;
+
+    fn test_base(uuid: [i32; 4], position: Vec3) -> EntityBase {
+        EntityBase::new(
+            EntityId::new(1).unwrap(),
+            mod_api::__private::entity_types::PIG,
+            uuid,
+            position,
+            DEFAULT_MAX_AIR,
+        )
+    }
 
     #[test]
     fn mob_fire_vanilla_save_keeps_the_low_short() {
-        use super::*;
         use sunrise_core::nbt::{Limits, NamedTag, read_named, write_named};
 
         let kind = crate::mobs::sensor_scan_tests::kind();
         let types = [(kind.id.clone(), Arc::clone(&kind))].into();
-        let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+        let mob = Mob::new(kind, 0.0);
+        let mut base = test_base([1, 2, 3, 4], Vec3::ZERO);
         let raw = Tag::compound([("Fire", Tag::Int(1234))]);
-        let save = |mob: &Mob| {
-            mob_to_nbt(
-                mob,
-                [1, 2, 3, 4],
-                Some(&raw),
-                None,
-                |_| None,
-                &Default::default(),
-            )
+        let save = |base: &EntityBase| {
+            mob_to_nbt(&mob, base, Some(&raw), None, |_| None, &Default::default())
         };
         let named = |tag| NamedTag {
             name: "".into(),
             tag,
         };
 
-        mob.fire_ticks = 0;
-        let zero = save(&mob);
+        base.fire_ticks = 0;
+        let zero = save(&base);
         assert_eq!(zero.get("Fire"), Some(&Tag::Short(0)));
         for (ticks, short) in [
             (160, 160_i16),
@@ -1335,8 +1333,8 @@ mod tests {
             (40_000, -25_536),
             (-32_769, 32_767),
         ] {
-            mob.fire_ticks = ticks;
-            let saved = save(&mob);
+            base.fire_ticks = ticks;
+            let saved = save(&base);
             let expected_fire = Tag::Short(short);
             assert_eq!(saved.get("Fire"), Some(&expected_fire), "{ticks}");
 
@@ -1350,7 +1348,10 @@ mod tests {
             );
             let restored = read_named(&bytes, Limits::saved()).unwrap().0.tag;
             assert_eq!(
-                mob_from_nbt(&restored, &types, 2, None).unwrap().fire_ticks,
+                mob_from_nbt(&restored, &types, 2, None)
+                    .unwrap()
+                    .0
+                    .fire_ticks,
                 i32::from(short),
                 "{ticks}",
             );
@@ -1366,7 +1367,7 @@ mod tests {
             let snbt =
                 format!("{{Pos:[0d,0d,0d],Item:{{id:\"minecraft:stone\",count:1}},{fields}}}");
             let tag = sunrise_core::nbt::parse_snbt(&snbt).unwrap().0;
-            let item = super::item_entity_from_nbt(&tag, 1, 0.0).unwrap();
+            let item = super::item_entity_from_nbt(&tag, Vec3::ZERO, 0.0).unwrap();
             (item.age, item.pickup_delay)
         };
         assert_eq!(load("Age:40000,PickupDelay:65546"), (-25536, 10));
@@ -1386,9 +1387,7 @@ mod tests {
             let snbt =
                 format!("{{Pos:[0d,0d,0d],Item:{{id:\"minecraft:stone\",count:1}},{fields}}}");
             let tag = sunrise_core::nbt::parse_snbt(&snbt).unwrap().0;
-            super::item_entity_from_nbt(&tag, 1, 0.0)
-                .unwrap()
-                .fire_ticks
+            fire_ticks_from_nbt(&tag)
         };
         assert_eq!(
             [fire("Fire:40000"), fire("Fire:60s"), fire("Age:1s")],
@@ -1400,8 +1399,13 @@ mod tests {
         )
         .unwrap()
         .0;
-        let item = super::item_entity_from_nbt(&tag, 1, 0.0).unwrap();
-        let saved = super::item_entity_to_nbt(&item, [1; 4], None, &Default::default());
+        let item = super::item_entity_from_nbt(&tag, Vec3::ZERO, 0.0).unwrap();
+        let saved = super::item_entity_to_nbt(
+            &item,
+            &test_base([1; 4], Vec3::ZERO),
+            None,
+            &Default::default(),
+        );
         assert_eq!(saved.get("Age"), Some(&super::Tag::Short(i16::MIN)));
         assert_eq!(saved.get("PickupDelay"), Some(&super::Tag::Short(i16::MAX)));
     }
@@ -1426,7 +1430,7 @@ mod tests {
         for source in [None, Some(&raw)] {
             let saved = super::arrow_to_nbt(
                 &cloned,
-                [197, 0, 0, 1],
+                &test_base([197, 0, 0, 1], Vec3::ZERO),
                 None,
                 None,
                 source,
@@ -1439,7 +1443,7 @@ mod tests {
         arrow.arrow.as_mut().unwrap().can_break = None;
         let saved = super::arrow_to_nbt(
             &arrow,
-            [197, 0, 0, 1],
+            &test_base([197, 0, 0, 1], Vec3::ZERO),
             None,
             None,
             Some(&raw),
@@ -1454,7 +1458,7 @@ mod tests {
         assert!(
             super::arrow_to_nbt(
                 &fresh,
-                [197, 0, 0, 2],
+                &test_base([197, 0, 0, 2], Vec3::ZERO),
                 None,
                 None,
                 Some(&raw),
@@ -1511,7 +1515,11 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
                 ("AttachFace", saved),
             ]);
-            mob_from_nbt(&raw, &types, 1, None).unwrap().extra.variant3
+            mob_from_nbt(&raw, &types, 1, None)
+                .unwrap()
+                .1
+                .extra
+                .variant3
         };
         assert_eq!(face(Tag::Byte(3)), 3);
         assert_eq!(face(Tag::Byte(-2)), 2);
@@ -1677,7 +1685,7 @@ mod tests {
             let ty = Arc::make_mut(&mut kind);
             ty.species = species;
             ty.id = id.into();
-            let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+            let mut mob = Mob::new(kind, 0.0);
             mob.extra.age = -37;
             let expected = (species == Species::Pig).then_some(Tag::Int(-37));
             for age in [None, Some(0), Some(-24000), Some(37)] {
@@ -1689,7 +1697,7 @@ mod tests {
                 }
                 let saved = mob_to_nbt(
                     &mob,
-                    [0; 4],
+                    &test_base([0; 4], Vec3::ZERO),
                     Some(&raw),
                     None,
                     |_| None,
@@ -1698,7 +1706,14 @@ mod tests {
                 assert_eq!(saved.get("Age"), expected.as_ref(), "{species:?}, {age:?}");
                 assert_eq!(saved.get("h228_control"), Some(&Tag::Int(42)));
             }
-            let saved = mob_to_nbt(&mob, [0; 4], None, None, |_| None, &Default::default());
+            let saved = mob_to_nbt(
+                &mob,
+                &test_base([0; 4], Vec3::ZERO),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            );
             assert_eq!(
                 saved.get("Age"),
                 expected.as_ref(),
@@ -1718,7 +1733,7 @@ mod tests {
             let def = Arc::make_mut(&mut kind);
             def.id = id.into();
             def.species = species;
-            let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+            let mut mob = Mob::new(kind, 0.0);
             mob.extra.age = -123;
             mob.extra.forced_age = 19;
             mob.extra.age_locked = true;
@@ -1729,7 +1744,14 @@ mod tests {
                 ("audit:unrelated", Tag::Int(7)),
             ]);
             for base in [None, Some(&raw)] {
-                let saved = mob_to_nbt(&mob, [0; 4], base, None, |_| None, &Default::default());
+                let saved = mob_to_nbt(
+                    &mob,
+                    &test_base([0; 4], Vec3::ZERO),
+                    base,
+                    None,
+                    |_| None,
+                    &Default::default(),
+                );
                 for (key, expected) in [
                     ("Age", Tag::Int(-123)),
                     ("ForcedAge", Tag::Int(19)),
@@ -1765,7 +1787,7 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
                 ("Variant", Tag::Int(saved)),
             ]);
-            let m = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
             (m.extra.variant, m.extra.variant2)
         };
         assert_eq!(look(6 | 4 << 8), (6, 4));
@@ -1780,13 +1802,20 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
                 ("Variant", Tag::Int(loaded)),
             ]);
-            let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
             if let Some(coat) = change {
                 m.extra.variant = coat;
             }
             number(
-                mob_to_nbt(&m, [0; 4], Some(&raw), None, |_| None, &Default::default())
-                    .get("Variant"),
+                mob_to_nbt(
+                    &m,
+                    &test_base([0; 4], Vec3::ZERO),
+                    Some(&raw),
+                    None,
+                    |_| None,
+                    &Default::default(),
+                )
+                .get("Variant"),
             )
         };
         assert_eq!(saved(9, None), Some(9));
@@ -1808,7 +1837,7 @@ mod tests {
                 ("HurtTime", hurt),
                 ("DeathTime", death),
             ]);
-            let m = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
             (m.hurt_time, m.death_time)
         };
         assert_eq!(load(Tag::Int(40000), Tag::Int(65546)), (-25536, 10));
@@ -1831,7 +1860,7 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
                 ("Variant", Tag::Int(saved)),
             ]);
-            mob_from_nbt(&raw, &types, 1, None).unwrap().extra.variant
+            mob_from_nbt(&raw, &types, 1, None).unwrap().1.extra.variant
         };
         let axolotl = |saved| variant(crate::mobs::Species::Axolotl, "minecraft:axolotl", saved);
         let parrot = |saved| variant(crate::mobs::Species::Parrot, "minecraft:parrot", saved);
@@ -1874,10 +1903,17 @@ mod tests {
                 ]),
             ),
         ]);
-        let m = mob_from_nbt(&raw, &types, 1, None).unwrap();
+        let m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
         assert_eq!(m.extra.body_id(), Some("minecraft:diamond_horse_armor"));
         assert_eq!(m.extra.head_id(), Some("minecraft:iron_helmet"));
-        let saved = mob_to_nbt(&m, [0; 4], Some(&raw), None, |_| None, &Default::default());
+        let saved = mob_to_nbt(
+            &m,
+            &test_base([0; 4], Vec3::ZERO),
+            Some(&raw),
+            None,
+            |_| None,
+            &Default::default(),
+        );
         let eq = saved.get("equipment").unwrap();
         let id = |key: &str| {
             eq.get(key)
@@ -1905,12 +1941,19 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
                 ("BatFlags", Tag::Byte(flags)),
             ]);
-            mob_from_nbt(&raw, &types, 1, None).unwrap()
+            mob_from_nbt(&raw, &types, 1, None).unwrap().1
         };
         let saved = |m: &Mob| {
-            mob_to_nbt(m, [0; 4], None, None, |_| None, &Default::default())
-                .get("BatFlags")
-                .cloned()
+            mob_to_nbt(
+                m,
+                &test_base([0; 4], Vec3::ZERO),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            )
+            .get("BatFlags")
+            .cloned()
         };
         assert_eq!(saved(&load(6)), Some(Tag::Byte(6)));
         let mut m = load(-1);
@@ -1936,11 +1979,18 @@ mod tests {
                     .into_iter()
                     .chain(loaded.map(|b| ("EatingHaystack", Tag::Byte(b)))),
             );
-            let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
             m.extra.flag |= eat;
-            mob_to_nbt(&m, [0; 4], Some(&raw), None, |_| None, &Default::default())
-                .get("EatingHaystack")
-                .cloned()
+            mob_to_nbt(
+                &m,
+                &test_base([0; 4], Vec3::ZERO),
+                Some(&raw),
+                None,
+                |_| None,
+                &Default::default(),
+            )
+            .get("EatingHaystack")
+            .cloned()
         };
         use crate::mobs::Species as S;
         let one = Some(Tag::Byte(1));
@@ -1977,10 +2027,17 @@ mod tests {
                 )]),
             ),
         ]);
-        let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap();
+        let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
         assert_eq!(m.extra.body_id(), Some("minecraft:oak_planks"));
         m.extra.set_body_stack(None);
-        let saved = mob_to_nbt(&m, [0; 4], Some(&raw), None, |_| None, &Default::default());
+        let saved = mob_to_nbt(
+            &m,
+            &test_base([0; 4], Vec3::ZERO),
+            Some(&raw),
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert!(saved.get("equipment").is_none(), "{saved:?}");
     }
 
@@ -2019,7 +2076,7 @@ mod tests {
                 ]),
             ),
         ]);
-        let m = mob_from_nbt(&raw, &types, 1, None).unwrap();
+        let m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
         assert_eq!(m.extra.body_id(), Some("minecraft:wolf_armor"));
         assert_eq!(m.extra.body_damage(), 9);
         assert_eq!(m.extra.head_id(), Some("minecraft:iron_helmet"));
@@ -2042,7 +2099,9 @@ mod tests {
             let colour = |saved: Option<Tag>| {
                 let mut fields = vec![("id", string(id)), ("Pos", doubles(&[4.5, 220.0, 4.5]))];
                 fields.extend(saved.map(|c| ("CollarColor", c)));
-                let m = mob_from_nbt(&Tag::compound(fields), &types, 1, None).unwrap();
+                let m = mob_from_nbt(&Tag::compound(fields), &types, 1, None)
+                    .unwrap()
+                    .1;
                 m.extra.color
             };
             assert_eq!(colour(Some(Tag::Byte(11))), 11, "{id}");
@@ -2054,7 +2113,7 @@ mod tests {
         }
     }
 
-    fn fused_creeper(fuse: Option<i16>) -> (Mob, Tag) {
+    fn fused_creeper(fuse: Option<i16>) -> (EntityBase, Mob, Tag) {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let ty = Arc::make_mut(&mut kind);
         ty.id = "minecraft:creeper".into();
@@ -2070,7 +2129,8 @@ mod tests {
         if let (Some(fuse), Tag::Compound(c)) = (fuse, &mut tag) {
             c.insert("Fuse".into(), Tag::Short(fuse));
         }
-        (mob_from_nbt(&tag, &types, 1, None).unwrap(), tag)
+        let (base, mob) = mob_from_nbt(&tag, &types, 1, None).unwrap();
+        (base, mob, tag)
     }
 
     #[test]
@@ -2082,10 +2142,10 @@ mod tests {
             (Some(0), 1),
             (Some(-1), 1),
         ] {
-            let (mut mob, raw) = fused_creeper(fuse);
+            let (base, mut mob, raw) = fused_creeper(fuse);
             let mut events = Vec::new();
             for tick in 1..=boundary {
-                crate::mobs::hostile::creeper_tick(&mut mob, &mut events);
+                crate::mobs::hostile::creeper_tick(&mut mob, &base, &mut events);
                 assert_eq!(mob.removed, tick == boundary, "Fuse={fuse:?}, tick={tick}");
             }
             assert_eq!(
@@ -2096,14 +2156,7 @@ mod tests {
                 1
             );
             mob.max_swell = 7;
-            let saved = mob_to_nbt(
-                &mob,
-                [0; 4],
-                Some(&raw),
-                None,
-                |_| None,
-                &Default::default(),
-            );
+            let saved = mob_to_nbt(&mob, &base, Some(&raw), None, |_| None, &Default::default());
             assert_eq!(saved.get("Fuse"), Some(&Tag::Short(7)));
         }
     }
@@ -2113,10 +2166,10 @@ mod tests {
     /// and `addAdditionalSaveData` writes the value back as a byte.
     #[test]
     fn creeper_explosion_radius_nbt_sizes_the_blast_and_saves() {
-        let blast = |mob: &mut Mob| -> f32 {
+        let blast = |mob: &mut Mob, base: &EntityBase| -> f32 {
             let mut events = Vec::new();
             mob.max_swell = 1;
-            crate::mobs::hostile::creeper_tick(mob, &mut events);
+            crate::mobs::hostile::creeper_tick(mob, base, &mut events);
             events
                 .iter()
                 .find_map(|e| match e {
@@ -2134,7 +2187,7 @@ mod tests {
             // getByteOr takes any numeric tag, narrowed to a byte.
             (Some(Tag::Long(300)), false, 44.0),
         ] {
-            let (mut mob, raw) = fused_creeper(None);
+            let (_, template, raw) = fused_creeper(None);
             let mut tag = raw.clone();
             if let Tag::Compound(c) = &mut tag {
                 if let Some(radius) = radius.clone() {
@@ -2142,22 +2195,19 @@ mod tests {
                 }
                 c.insert("powered".into(), Tag::Byte(i8::from(powered)));
             }
-            let types = [("minecraft:creeper".into(), mob.kind.clone())].into();
-            mob = mob_from_nbt(&tag, &types, 1, None).unwrap();
-            let saved = mob_to_nbt(
-                &mob,
-                [0; 4],
-                Some(&raw),
-                None,
-                |_| None,
-                &Default::default(),
-            );
+            let types = [("minecraft:creeper".into(), template.kind.clone())].into();
+            let (base, mut mob) = mob_from_nbt(&tag, &types, 1, None).unwrap();
+            let saved = mob_to_nbt(&mob, &base, Some(&raw), None, |_| None, &Default::default());
             assert_eq!(
                 saved.get("ExplosionRadius"),
                 Some(&Tag::Byte(expected as i8 / if powered { 2 } else { 1 })),
                 "{radius:?} powered={powered}"
             );
-            assert_eq!(blast(&mut mob), expected, "{radius:?} powered={powered}");
+            assert_eq!(
+                blast(&mut mob, &base),
+                expected,
+                "{radius:?} powered={powered}"
+            );
         }
     }
 
@@ -2166,8 +2216,9 @@ mod tests {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
         for (fuse, expected) in [(Some(1), -4), (None, 25), (Some(40), 35)] {
-            let (mut mob, _) = fused_creeper(fuse);
+            let (mut base, mut mob, _) = fused_creeper(fuse);
             mob.cause_fall_damage_from(
+                &mut base,
                 crate::test_resources::server_loop_context(),
                 level,
                 100.0,
@@ -2196,7 +2247,7 @@ mod tests {
             ("Pos", doubles(&[0.0, 100.0, 0.0])),
             ("VillagerData", data.clone()),
         ]);
-        let mob = mob_from_nbt(&tag, &types, 7, None).unwrap();
+        let mob = mob_from_nbt(&tag, &types, 7, None).unwrap().1;
         assert_eq!(villager_data(&mob), data);
     }
 
@@ -2217,11 +2268,18 @@ mod tests {
             ("Pos", doubles(&[0.0, 100.0, 0.0])),
             ("VillagerData", data.clone()),
         ]);
-        let mob = mob_from_nbt(&tag, &types, 7, None).unwrap();
+        let mob = mob_from_nbt(&tag, &types, 7, None).unwrap().1;
         assert_eq!(villager_data(&mob), data);
         assert_eq!(mob.extra.profession.index(), None);
-        let saved = mob_to_nbt(&mob, [0; 4], None, None, |_| None, &Default::default());
-        let reloaded = mob_from_nbt(&saved, &types, 8, None).unwrap();
+        let saved = mob_to_nbt(
+            &mob,
+            &test_base([0; 4], Vec3::ZERO),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
+        let reloaded = mob_from_nbt(&saved, &types, 8, None).unwrap().1;
         assert_eq!(villager_data(&reloaded), data);
     }
 
@@ -2251,6 +2309,7 @@ mod tests {
         let types = [("minecraft:villager".into(), kind)].into();
         let mut trader = mob_from_nbt(&tag, &types, 7, None)
             .unwrap()
+            .1
             .extra
             .trade
             .unwrap();
@@ -2293,11 +2352,11 @@ mod tests {
                 ("NoAI", Tag::Byte(1)),
                 ("VillagerData", data.clone()),
             ]);
-            let mob = mob_from_nbt(&tag, &types, 7, None).unwrap();
+            let mob = mob_from_nbt(&tag, &types, 7, None).unwrap().1;
             assert_eq!(villager_data(&mob), data);
             assert_eq!(mob.command_name().translation_key(), Some(key));
             put(&mut tag, "CustomName", string("Ada"));
-            let named = mob_from_nbt(&tag, &types, 8, None).unwrap();
+            let named = mob_from_nbt(&tag, &types, 8, None).unwrap().1;
             assert_eq!(
                 named.command_name().component(),
                 crate::text::Text::literal("Ada").component()
@@ -2325,7 +2384,7 @@ mod tests {
             let def = Arc::make_mut(&mut kind);
             def.id = id.into();
             def.species = species;
-            let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+            let mut mob = Mob::new(kind, 0.0);
             mob.extra.variant2 = 4;
             assert_eq!(mob.command_name().translation_key(), Some(key));
             mob.custom_name = Some("Ada".into());
@@ -2350,8 +2409,8 @@ mod tests {
         };
         for id in ["cow", ":cow", "minecraft:cow", "test:cow"] {
             let tag = Tag::compound([("id", string(id)), ("Pos", pos()), ("NoAI", Tag::Byte(1))]);
-            let mob = mob_from_nbt(&tag, &types, 7, None).expect(id);
-            assert_eq!(mob.core.position, Vec3::new(4.5, 220.0, 6.5));
+            let (base, mob) = mob_from_nbt(&tag, &types, 7, None).expect(id);
+            assert_eq!(base.position(), Vec3::new(4.5, 220.0, 6.5));
             assert!(mob.no_ai);
         }
         let unknown = Tag::compound([("id", string("other:cow")), ("Pos", pos())]);
@@ -2498,13 +2557,18 @@ mod tests {
             ("CustomName", string("§6Hello")),
             ("CustomNameVisible", Tag::Byte(1)),
         ]);
-        let a = armor_stand_from_nbt(&tag, 7).unwrap();
+        let a = armor_stand_from_nbt(&tag).unwrap().0;
         let name = a.custom_name.as_ref().unwrap();
         assert_eq!(name.plain(), "Hello");
         assert!(name.spans[0].style.color.is_some());
         assert!(a.name_visible);
-        let saved = armor_stand_to_nbt(&a, [0; 4], Some(&tag), &Default::default());
-        let restored = armor_stand_from_nbt(&saved, 7).unwrap();
+        let saved = armor_stand_to_nbt(
+            &a,
+            &test_base([0; 4], Vec3::ZERO),
+            Some(&tag),
+            &Default::default(),
+        );
+        let restored = armor_stand_from_nbt(&saved).unwrap().0;
         assert_eq!(restored.custom_name, a.custom_name);
         assert!(restored.name_visible);
     }
@@ -2523,16 +2587,26 @@ mod tests {
             ),
             ("NoGravity", Tag::Byte(1)),
         ]);
-        let mut a = armor_stand_from_nbt(&tag, 7).unwrap();
+        let mut a = armor_stand_from_nbt(&tag).unwrap().0;
         assert!(a.no_gravity, "summon NBT sets the flag");
-        let saved = armor_stand_to_nbt(&a, [0; 4], Some(&tag), &Default::default());
+        let saved = armor_stand_to_nbt(
+            &a,
+            &test_base([0; 4], Vec3::ZERO),
+            Some(&tag),
+            &Default::default(),
+        );
         assert_eq!(saved.get("NoGravity"), Some(&Tag::Byte(1)));
-        assert!(armor_stand_from_nbt(&saved, 7).unwrap().no_gravity);
+        assert!(armor_stand_from_nbt(&saved).unwrap().0.no_gravity);
         // `data merge entity @s {NoGravity:0b}` clears it again.
         a.no_gravity = false;
-        let cleared = armor_stand_to_nbt(&a, [0; 4], Some(&saved), &Default::default());
+        let cleared = armor_stand_to_nbt(
+            &a,
+            &test_base([0; 4], Vec3::ZERO),
+            Some(&saved),
+            &Default::default(),
+        );
         assert!(cleared.get("NoGravity").is_none());
-        assert!(!armor_stand_from_nbt(&cleared, 7).unwrap().no_gravity);
+        assert!(!armor_stand_from_nbt(&cleared).unwrap().0.no_gravity);
     }
 
     /// `Entity.load`: a Motion component past 10 blocks a tick loads as 0,
@@ -2545,19 +2619,15 @@ mod tests {
             ("Pos", doubles([0.0, 64.0, 0.0])),
             ("Motion", doubles([1.0e10, -0.5, -10.5])),
         ]);
-        let a = armor_stand_from_nbt(&tag, 7).unwrap();
-        assert_eq!(a.core.velocity, Vec3::new(0.0, -0.5, 0.0));
+        let (_, _, motion, _, _) = armor_stand_from_nbt(&tag).unwrap();
+        assert_eq!(motion, Vec3::new(0.0, -0.5, 0.0));
         let tag = Tag::compound([
             ("id", string("minecraft:armor_stand")),
             ("Pos", doubles([0.0, 64.0, 0.0])),
             ("Motion", doubles([10.0, 0.0, -10.0])),
         ]);
-        let a = armor_stand_from_nbt(&tag, 7).unwrap();
-        assert_eq!(
-            a.core.velocity,
-            Vec3::new(10.0, 0.0, -10.0),
-            "10 itself stays"
-        );
+        let (_, _, motion, _, _) = armor_stand_from_nbt(&tag).unwrap();
+        assert_eq!(motion, Vec3::new(10.0, 0.0, -10.0), "10 itself stays");
     }
 
     fn falling_decode_registry() -> BlockRegistry {
@@ -2703,7 +2773,7 @@ mod tests {
         world
             .chunks
             .insert((0, 0), Arc::new(crate::chunk::Chunk::empty(0, 0)));
-        let tick = |item: &mut ItemEntity| {
+        let tick = |item: &mut Placed<ItemEntity>| {
             item.tick(
                 &world,
                 registry,
@@ -2727,15 +2797,31 @@ mod tests {
         ]);
         for delay in [32767_i16, -1, 0, 1, 2] {
             for age in [-32768_i16, -1, 0, 5998, 5999, 6000, 32767] {
-                let mut item = item_entity_from_nbt(&fresh, 1, 0.0).unwrap();
+                let spawn = Vec3::new(4.5, 210.0, 4.5);
+                let mut item = Placed::new(
+                    item_entity_from_nbt(&fresh, spawn, 0.0).unwrap(),
+                    1,
+                    spawn,
+                    Vec3::ZERO,
+                );
                 for _ in 0..3 {
                     assert!(tick(&mut item));
                 }
                 assert_eq!(item.age, 3);
-                let mut data = item_entity_to_nbt(&item, [0, 0, 0, 1], None, &Default::default());
+                let mut data = item_entity_to_nbt(
+                    &item,
+                    &test_base([0, 0, 0, 1], Vec3::ZERO),
+                    None,
+                    &Default::default(),
+                );
                 put(&mut data, "Age", Tag::Short(age));
                 put(&mut data, "PickupDelay", Tag::Short(delay));
-                let mut item = item_entity_from_nbt(&data, 1, 0.0).unwrap();
+                let mut item = Placed::new(
+                    item_entity_from_nbt(&data, spawn, 0.0).unwrap(),
+                    1,
+                    spawn,
+                    Vec3::ZERO,
+                );
                 let mut alive = true;
                 for step in 0..=3 {
                     if step > 0 && alive {
@@ -2754,7 +2840,12 @@ mod tests {
                     if !alive {
                         continue;
                     }
-                    let data = item_entity_to_nbt(&item, [0, 0, 0, 1], None, &Default::default());
+                    let data = item_entity_to_nbt(
+                        &item,
+                        &test_base([0, 0, 0, 1], Vec3::ZERO),
+                        None,
+                        &Default::default(),
+                    );
                     let expected_delay = if delay > 0 && delay != i16::MAX {
                         (i32::from(delay) - step).max(0)
                     } else {
@@ -2776,18 +2867,27 @@ mod tests {
         // `ItemEntity.addAdditionalSaveData` narrows `age` and `pickupDelay` with `(short)`
         // rather than clamping to 32767 (which would fabricate infinite delay) and omits
         // `Item` when empty.
-        let mut wide = item_entity_from_nbt(&fresh, 1, 0.0).unwrap();
+        let mut wide = item_entity_from_nbt(&fresh, Vec3::ZERO, 0.0).unwrap();
         wide.age = 40000;
         wide.pickup_delay = 40000;
-        let saved = item_entity_to_nbt(&wide, [1, 2, 3, 4], None, &Default::default());
+        let saved = item_entity_to_nbt(
+            &wide,
+            &test_base([1, 2, 3, 4], Vec3::ZERO),
+            None,
+            &Default::default(),
+        );
         assert_eq!(saved.get("Age"), Some(&Tag::Short(40000_i32 as i16)));
         assert_eq!(
             saved.get("PickupDelay"),
             Some(&Tag::Short(40000_i32 as i16))
         );
         wide.stack = ItemStack::new("minecraft:air", 0);
-        let saved_empty =
-            item_entity_to_nbt(&wide, [1, 2, 3, 4], Some(&saved), &Default::default());
+        let saved_empty = item_entity_to_nbt(
+            &wide,
+            &test_base([1, 2, 3, 4], Vec3::ZERO),
+            Some(&saved),
+            &Default::default(),
+        );
         assert_eq!(saved_empty.get("Item"), None);
     }
 
@@ -2828,9 +2928,14 @@ mod tests {
             if let Some(input) = input {
                 put(&mut tag, "Health", input);
             }
-            let item = item_entity_from_nbt(&tag, 9, 0.0).unwrap();
+            let item = item_entity_from_nbt(&tag, Vec3::ZERO, 0.0).unwrap();
             assert_eq!(item.health, expected, "input {tag:?}");
-            let saved = item_entity_to_nbt(&item, [1, 2, 3, 4], None, &Default::default());
+            let saved = item_entity_to_nbt(
+                &item,
+                &test_base([1, 2, 3, 4], Vec3::ZERO),
+                None,
+                &Default::default(),
+            );
             assert_eq!(saved.get("Health"), Some(&Tag::Short(expected as i16)));
         }
     }
@@ -2893,7 +2998,7 @@ mod tests {
                     ("CustomName", string("kept")),
                     (field, value.clone()),
                 ]);
-                let mut item = item_entity_from_nbt(&raw, 7, 0.0).unwrap();
+                let mut item = item_entity_from_nbt(&raw, Vec3::ZERO, 0.0).unwrap();
                 assert_eq!(
                     if field == "Owner" {
                         item.target
@@ -2912,18 +3017,30 @@ mod tests {
                     None
                 );
                 for source in [None, Some(&raw)] {
-                    let saved =
-                        item_entity_to_nbt(&item, [54, 0, 0, 1], source, &Default::default());
+                    let saved = item_entity_to_nbt(
+                        &item,
+                        &test_base([54, 0, 0, 1], Vec3::ZERO),
+                        source,
+                        &Default::default(),
+                    );
                     assert_eq!(saved.get(field), Some(&Tag::IntArray(expected.to_vec())));
                     assert_eq!(saved.get("Item").unwrap().get("count"), Some(&Tag::Int(1)));
                 }
-                let saved =
-                    item_entity_to_nbt(&item, [54, 0, 0, 1], Some(&raw), &Default::default());
+                let saved = item_entity_to_nbt(
+                    &item,
+                    &test_base([54, 0, 0, 1], Vec3::ZERO),
+                    Some(&raw),
+                    &Default::default(),
+                );
                 assert_eq!(saved.get("CustomName"), raw.get("CustomName"));
                 item.target = None;
                 item.thrower = None;
-                let cleared =
-                    item_entity_to_nbt(&item, [54, 0, 0, 1], Some(&saved), &Default::default());
+                let cleared = item_entity_to_nbt(
+                    &item,
+                    &test_base([54, 0, 0, 1], Vec3::ZERO),
+                    Some(&saved),
+                    &Default::default(),
+                );
                 assert!(cleared.get("Owner").is_none());
                 assert!(cleared.get("Thrower").is_none());
             }
@@ -2958,22 +3075,30 @@ mod tests {
                 if let Some(value) = value {
                     put(&mut raw, field, value.clone());
                 }
-                let mut item = item_entity_from_nbt(&raw, 7, 0.0).unwrap();
+                let mut item = item_entity_from_nbt(&raw, Vec3::ZERO, 0.0).unwrap();
                 assert_eq!(
                     (item.target, item.thrower),
                     (None, None),
                     "{field}: {value:?}"
                 );
                 for source in [None, Some(&raw)] {
-                    let saved =
-                        item_entity_to_nbt(&item, [54, 0, 0, 1], source, &Default::default());
+                    let saved = item_entity_to_nbt(
+                        &item,
+                        &test_base([54, 0, 0, 1], Vec3::ZERO),
+                        source,
+                        &Default::default(),
+                    );
                     assert!(saved.get("Owner").is_none());
                     assert!(saved.get("Thrower").is_none());
                 }
                 item.target = Some([54, 1, -2, 3]);
                 item.thrower = Some([54, 4, 5, 6]);
-                let saved =
-                    item_entity_to_nbt(&item, [54, 0, 0, 1], Some(&raw), &Default::default());
+                let saved = item_entity_to_nbt(
+                    &item,
+                    &test_base([54, 0, 0, 1], Vec3::ZERO),
+                    Some(&raw),
+                    &Default::default(),
+                );
                 assert_eq!(saved.get("Owner"), Some(&Tag::IntArray(vec![54, 1, -2, 3])));
                 assert_eq!(
                     saved.get("Thrower"),
@@ -2985,72 +3110,81 @@ mod tests {
 
     #[test]
     fn item_entities_round_trip() {
-        let e = ItemEntity {
-            attachment_lifetime: Default::default(),
-            fall_distance: 2.5,
-            rotation: [0.0, 0.0],
-            no_gravity: false,
-            health: 2,
-            fire_ticks: 73,
-            thrower: Some([5, 6, 7, 8]),
-            previous: Vec3::ZERO,
-            ground: sunrise_world::ground_support::GroundState::from_ground_flag(true),
-            age: 120,
-            pickup_delay: 10,
-            ..ItemEntity::new(
-                7,
-                ItemStack {
-                    item: Arc::from("minecraft:diamond_pickaxe"),
-                    count: 1,
-                    damage: 5,
-                    extra: None,
-                },
-                Vec3::new(100.5, 64.0, -31.5),
-                Vec3::new(0.0, -0.04, 0.0),
-                0.0,
-            )
-        };
-        let tag = item_entity_to_nbt(&e, [1, 2, 3, 4], None, &Default::default());
+        let at = Vec3::new(100.5, 64.0, -31.5);
+        let mut e = ItemEntity::new(
+            ItemStack {
+                item: Arc::from("minecraft:diamond_pickaxe"),
+                count: 1,
+                damage: 5,
+                extra: None,
+            },
+            at,
+            0.0,
+        );
+        e.health = 2;
+        e.thrower = Some([5, 6, 7, 8]);
+        e.ground = sunrise_world::ground_support::GroundState::from_ground_flag(true);
+        e.age = 120;
+        e.pickup_delay = 10;
+        let mut base = test_base([1, 2, 3, 4], at);
+        base.velocity = Vec3::new(0.0, -0.04, 0.0);
+        base.fall_distance = 2.5;
+        let tag = item_entity_to_nbt(&e, &base, None, &Default::default());
         assert_eq!(kind(&tag).as_deref(), Some("minecraft:item"));
         assert_eq!(uuid(&tag), Some([1, 2, 3, 4]));
-        let back = item_entity_from_nbt(&tag, 9, 0.0).unwrap();
+        let back = item_entity_from_nbt(&tag, at, 0.0).unwrap();
         assert_eq!(back.stack.damage, 5);
-        assert_eq!((back.health, back.fire_ticks), (2, 73));
+        assert_eq!(back.health, 2);
         assert_eq!(
             (back.age, back.pickup_delay, back.ground.on_ground),
             (120, 10, true)
         );
-        assert_eq!(back.core.position.x, 100.5);
-        assert_eq!(back.fall_distance, 2.5);
+        assert_eq!(position(&tag), Some(at));
+        assert_eq!(
+            tag.get("fall_distance"),
+            Some(&Tag::Double(2.5f64.to_bits()))
+        );
         assert_eq!(back.thrower, e.thrower);
         let mut cleared = back;
         cleared.thrower = None;
-        let cleared = item_entity_to_nbt(&cleared, [1, 2, 3, 4], Some(&tag), &Default::default());
+        let cleared = item_entity_to_nbt(&cleared, &base, Some(&tag), &Default::default());
         assert!(cleared.get("Thrower").is_none());
     }
     #[test]
     fn item_lifespan_nbt_round_trip_omits_default_and_preserves_extended() {
         let mut e = ItemEntity::new(
-            11,
             ItemStack::new("minecraft:stone", 1),
             Vec3::new(0.5, 64.0, 0.5),
-            Vec3::ZERO,
             0.0,
         );
-        let default_tag = item_entity_to_nbt(&e, [1, 2, 3, 4], None, &Default::default());
+        let default_tag = item_entity_to_nbt(
+            &e,
+            &test_base([1, 2, 3, 4], Vec3::ZERO),
+            None,
+            &Default::default(),
+        );
         assert!(default_tag.get("Lifespan").is_none());
-        let from_default = item_entity_from_nbt(&default_tag, 12, 0.0).unwrap();
+        let from_default = item_entity_from_nbt(&default_tag, Vec3::ZERO, 0.0).unwrap();
         assert_eq!(from_default.lifespan, ItemEntity::LIFETIME);
 
         e.lifespan = 12345;
-        let extended_tag = item_entity_to_nbt(&e, [1, 2, 3, 4], None, &Default::default());
+        let extended_tag = item_entity_to_nbt(
+            &e,
+            &test_base([1, 2, 3, 4], Vec3::ZERO),
+            None,
+            &Default::default(),
+        );
         assert_eq!(extended_tag.get("Lifespan"), Some(&Tag::Int(12345)));
-        let from_extended = item_entity_from_nbt(&extended_tag, 13, 0.0).unwrap();
+        let from_extended = item_entity_from_nbt(&extended_tag, Vec3::ZERO, 0.0).unwrap();
         assert_eq!(from_extended.lifespan, 12345);
 
         e.lifespan = ItemEntity::LIFETIME;
-        let reset_tag =
-            item_entity_to_nbt(&e, [1, 2, 3, 4], Some(&extended_tag), &Default::default());
+        let reset_tag = item_entity_to_nbt(
+            &e,
+            &test_base([1, 2, 3, 4], Vec3::ZERO),
+            Some(&extended_tag),
+            &Default::default(),
+        );
         assert!(reset_tag.get("Lifespan").is_none());
 
         let mut float_tag = extended_tag;
@@ -3059,7 +3193,7 @@ mod tests {
             "Lifespan",
             Tag::Double(1234.9_f64.to_bits()),
         );
-        let from_float = item_entity_from_nbt(&float_tag, 14, 0.0).unwrap();
+        let from_float = item_entity_from_nbt(&float_tag, Vec3::ZERO, 0.0).unwrap();
         assert_eq!(from_float.lifespan, 1234);
     }
     #[test]
@@ -3109,14 +3243,14 @@ mod tests {
                     put(&mut raw, key, value.clone());
                 }
             }
-            let loaded = mob_from_nbt(&raw, &types, 7, None).unwrap();
+            let loaded = mob_from_nbt(&raw, &types, 7, None).unwrap().1;
             assert_eq!(loaded.no_ai, expected, "NoAI {input:?}");
             assert_eq!(loaded.can_pick_up_loot(), expected, "pickup {input:?}");
             assert!(loaded.no_gravity);
             for source in [None, Some(&raw)] {
                 let saved = mob_to_nbt(
                     &loaded,
-                    [45, 0, 0, 1],
+                    &test_base([45, 0, 0, 1], Vec3::ZERO),
                     source,
                     None,
                     |_| None,
@@ -3157,6 +3291,7 @@ mod tests {
             fields.extend(left.map(|v| ("HasLeftHorn", v)));
             mob_from_nbt(&Tag::compound(fields), &types, 1, None)
                 .unwrap()
+                .1
                 .extra
                 .lost_horns
         };
@@ -3205,23 +3340,36 @@ mod tests {
                     put(&mut raw, "NoAI", Tag::Byte(value));
                     put(&mut raw, "PersistenceRequired", Tag::Byte(value));
                 }
-                let stand = armor_stand_from_nbt(&raw, 1).unwrap();
-                let item = item_entity_from_nbt(&raw, 1, 0.0).unwrap();
+                let stand = armor_stand_from_nbt(&raw).unwrap().0;
+                let item = item_entity_from_nbt(&raw, Vec3::ZERO, 0.0).unwrap();
                 let boat = boat_from_nbt(&raw).unwrap();
                 for source in [None, Some(&raw)] {
                     let saved = match id {
-                        "minecraft:armor_stand" => {
-                            armor_stand_to_nbt(&stand, uuid, source, &Default::default())
-                        }
-                        "minecraft:item" => {
-                            item_entity_to_nbt(&item, uuid, source, &Default::default())
-                        }
+                        "minecraft:armor_stand" => armor_stand_to_nbt(
+                            &stand,
+                            &test_base(uuid, Vec3::ZERO),
+                            source,
+                            &Default::default(),
+                        ),
+                        "minecraft:item" => item_entity_to_nbt(
+                            &item,
+                            &test_base(uuid, Vec3::ZERO),
+                            source,
+                            &Default::default(),
+                        ),
                         "minecraft:pig" => {
-                            let mut mob = mob_from_nbt(&raw, &types, 1, None).unwrap();
+                            let mut mob = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
                             // The writer must use live state, even opposite stale raw values.
                             mob.no_ai = input != Some(1);
                             mob.persistent = input != Some(1);
-                            mob_to_nbt(&mob, uuid, source, None, |_| None, &Default::default())
+                            mob_to_nbt(
+                                &mob,
+                                &test_base(uuid, Vec3::ZERO),
+                                source,
+                                None,
+                                |_| None,
+                                &Default::default(),
+                            )
                         }
                         _ => boat_to_nbt(
                             id,
@@ -3314,7 +3462,7 @@ mod tests {
                     put(&mut raw, key, value.clone());
                 }
             }
-            let mob = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let mob = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
             assert_eq!(
                 (mob.extra.age, mob.extra.forced_age, mob.extra.in_love),
                 (expected, expected, expected),
@@ -3324,7 +3472,7 @@ mod tests {
             for source in [None, Some(&raw)] {
                 let saved = mob_to_nbt(
                     &mob,
-                    [0, 0, 0, 55],
+                    &test_base([0, 0, 0, 55], Vec3::ZERO),
                     source,
                     None,
                     |_| None,
@@ -3373,22 +3521,28 @@ mod tests {
                 ("NoGravity", Tag::Byte(1)),
                 ("InLove", input),
             ]);
-            let mob = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let mob = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
             assert_eq!(mob.extra.in_love, expected);
             // Query snapshots and saves both write the live field as an int,
             // regardless of whether there is an old compound to preserve.
             for old in [None, Some(&raw)] {
-                let mut saved =
-                    mob_to_nbt(&mob, [0, 0, 0, 1], old, None, |_| None, &Default::default());
+                let mut saved = mob_to_nbt(
+                    &mob,
+                    &test_base([0, 0, 0, 1], Vec3::ZERO),
+                    old,
+                    None,
+                    |_| None,
+                    &Default::default(),
+                );
                 assert_eq!(saved.get("InLove"), Some(&Tag::Int(expected)));
                 if let Tag::Compound(map) = &mut saved {
                     map.remove(&"InLove".into());
                 }
-                let cleared = mob_from_nbt(&saved, &types, 2, None).unwrap();
+                let cleared = mob_from_nbt(&saved, &types, 2, None).unwrap().1;
                 assert_eq!(cleared.extra.in_love, 0);
                 let saved = mob_to_nbt(
                     &cleared,
-                    [0, 0, 0, 1],
+                    &test_base([0, 0, 0, 1], Vec3::ZERO),
                     Some(&saved),
                     None,
                     |_| None,
@@ -3410,8 +3564,13 @@ mod tests {
                 Tag::compound([("id", string("minecraft:stone")), ("count", Tag::Int(3))]),
             ),
         ]);
-        let e = item_entity_from_nbt(&raw, 1, 0.0).unwrap();
-        let tag = item_entity_to_nbt(&e, [0; 4], Some(&raw), &Default::default());
+        let e = item_entity_from_nbt(&raw, Vec3::ZERO, 0.0).unwrap();
+        let tag = item_entity_to_nbt(
+            &e,
+            &test_base([0; 4], Vec3::ZERO),
+            Some(&raw),
+            &Default::default(),
+        );
         assert_eq!(text(tag.get("CustomName")).as_deref(), Some("x"));
         assert_eq!(number(tag.get("Health")), Some(5));
     }
@@ -3435,11 +3594,12 @@ mod tests {
                 ]),
             ),
         ]);
-        let stand = armor_stand_from_nbt(&tag, 1).unwrap();
-        assert_eq!(stand.yaw, -170.5);
-        assert_eq!(stand.pitch, -90.0);
+        let (stand, _, _, rotation_loaded, _) = armor_stand_from_nbt(&tag).unwrap();
+        assert_eq!(rotation_loaded, [-170.5, -90.0]);
 
-        let saved = armor_stand_to_nbt(&stand, [1, 2, 3, 4], None, &Default::default());
+        let mut base = test_base([1, 2, 3, 4], Vec3::ZERO);
+        (base.yaw, base.pitch) = (rotation_loaded[0], rotation_loaded[1]);
+        let saved = armor_stand_to_nbt(&stand, &base, None, &Default::default());
         let rot = rotation(&saved);
         assert_eq!(rot[0], -170.5);
         assert_eq!(rot[1], -90.0);
@@ -3463,8 +3623,8 @@ mod tests {
                 ]),
             ),
         ]);
-        let normalized = armor_stand_from_nbt(&out_of_range, 2).unwrap();
-        assert_eq!(normalized.pitch, 90.0);
+        let (_, _, _, normalized, _) = armor_stand_from_nbt(&out_of_range).unwrap();
+        assert_eq!(normalized[1], 90.0);
 
         // Nonfinite pitch resets to 0.0f.
         let nonfinite = Tag::compound([
@@ -3485,8 +3645,8 @@ mod tests {
                 ]),
             ),
         ]);
-        let nan_stand = armor_stand_from_nbt(&nonfinite, 3).unwrap();
-        assert_eq!(nan_stand.pitch, 0.0);
+        let (_, _, _, nan_rotation, _) = armor_stand_from_nbt(&nonfinite).unwrap();
+        assert_eq!(nan_rotation[1], 0.0);
     }
 
     #[test]
@@ -3497,7 +3657,7 @@ mod tests {
                 ("Facing", Tag::Byte(raw)),
                 ("block_pos", Tag::IntArray(vec![0, 0, 0])),
             ]);
-            assert_eq!(item_frame_from_nbt(&tag, 1).unwrap().facing, want);
+            assert_eq!(item_frame_from_nbt(&tag).unwrap().facing, want);
         }
         // from2DDataValue: abs(-1 % 4) = 1.
         let tag = Tag::compound([
@@ -3525,13 +3685,13 @@ mod tests {
             None,
         );
         assert_eq!(rotation(&tnt), [90.0, 10.0]);
-        let mut stand = ArmorStand::new(1, Vec3::ZERO, 0.0);
-        stand.yaw = 90.0;
-        stand.pitch = 10.0;
+        let stand = ArmorStand::new(Vec3::ZERO, 0.0);
+        let mut base = test_base([1; 4], Vec3::ZERO);
+        (base.yaw, base.pitch) = (90.0, 10.0);
         assert_eq!(
             rotation(&armor_stand_to_nbt(
                 &stand,
-                [1; 4],
+                &base,
                 None,
                 &Default::default()
             )),
@@ -3553,22 +3713,26 @@ mod tests {
     fn entities_without_fire_save_zero_and_a_mob_saves_its_speed_instance() {
         // Entity.remainingFireTicks starts at 0; LivingEntity.removeFrost makes
         // the movement_speed instance AttributeMap.pack then saves.
-        let orb = orbs_from_nbt(&Tag::compound([("Pos", doubles(&[0.0; 3]))])).remove(0);
-        let tag = orb_to_nbt(&orb, [0; 4]);
+        let orb = orb_from_nbt(&Tag::compound([("Pos", doubles(&[0.0; 3]))]), Vec3::ZERO);
+        let tag = orb_to_nbt(&orb, &test_base([0; 4], Vec3::ZERO));
         assert_eq!(tag.get("Fire"), Some(&Tag::Short(0)));
         // A stand summoned this tick has no instance yet; its first tick makes
         // it, and a save that lists it (`/data merge`, a reload) keeps it.
-        let attributes =
-            |stand: &ArmorStand| match armor_stand_to_nbt(stand, [0; 4], None, &Default::default())
-                .get("attributes")
-            {
-                Some(Tag::List(attrs)) => attrs
-                    .iter()
-                    .map(|a| (text(a.get("id")).unwrap(), a.get("base").cloned()))
-                    .collect::<Vec<_>>(),
-                other => panic!("attributes: {other:?}"),
-            };
-        let mut stand = ArmorStand::new(1, Vec3::ZERO, 0.0);
+        let attributes = |stand: &ArmorStand| match armor_stand_to_nbt(
+            stand,
+            &test_base([0; 4], Vec3::ZERO),
+            None,
+            &Default::default(),
+        )
+        .get("attributes")
+        {
+            Some(Tag::List(attrs)) => attrs
+                .iter()
+                .map(|a| (text(a.get("id")).unwrap(), a.get("base").cloned()))
+                .collect::<Vec<_>>(),
+            other => panic!("attributes: {other:?}"),
+        };
+        let mut stand = ArmorStand::new(Vec3::ZERO, 0.0);
         assert_eq!(attributes(&stand), []);
         stand.speed_instance = true;
         let speed = vec![(
@@ -3576,8 +3740,13 @@ mod tests {
             Some(Tag::Double(0.7f64.to_bits())),
         )];
         assert_eq!(attributes(&stand), speed);
-        let saved = armor_stand_to_nbt(&stand, [0; 4], None, &Default::default());
-        assert_eq!(attributes(&armor_stand_from_nbt(&saved, 1).unwrap()), speed);
+        let saved = armor_stand_to_nbt(
+            &stand,
+            &test_base([0; 4], Vec3::ZERO),
+            None,
+            &Default::default(),
+        );
+        assert_eq!(attributes(&armor_stand_from_nbt(&saved).unwrap().0), speed);
     }
     #[test]
     fn a_loaded_stand_gains_the_speed_instance_its_first_tick_makes() {
@@ -3586,7 +3755,7 @@ mod tests {
         // instance of another attribute stays in front of it.
         let ids = |stand: &ArmorStand, raw: &Tag| match armor_stand_to_nbt(
             stand,
-            [0; 4],
+            &test_base([0; 4], Vec3::ZERO),
             Some(raw),
             &Default::default(),
         )
@@ -3614,7 +3783,7 @@ mod tests {
                 ("base", Tag::Double(20f64.to_bits())),
             ])]),
         )]);
-        let mut stand = ArmorStand::new(1, Vec3::ZERO, 0.0);
+        let mut stand = ArmorStand::new(Vec3::ZERO, 0.0);
         assert_eq!(ids(&stand, &empty), []);
         assert_eq!(ids(&stand, &saved), std::slice::from_ref(&health));
         stand.speed_instance = true;
@@ -3664,22 +3833,23 @@ mod tests {
     fn orbs_keep_their_count() {
         let at = ("Pos", doubles(&[1.0, 2.0, 3.0]));
         let loaded = [at, ("Value", Tag::Short(7)), ("Age", Tag::Short(3))];
-        let o = orbs_from_nbt(&Tag::compound(
-            loaded
-                .into_iter()
-                .chain([("Count", Tag::Int(3)), ("Air", Tag::Short(32767))]),
-        ))
-        .remove(0);
-        let tag = orb_to_nbt(&o, [0; 4]);
-        let back = orbs_from_nbt(&tag);
-        assert_eq!(back.len(), 1);
-        assert_eq!(back[0].value, 7);
-        assert_eq!(back[0].count, 3);
+        let o = orb_from_nbt(
+            &Tag::compound(
+                loaded
+                    .into_iter()
+                    .chain([("Count", Tag::Int(3)), ("Air", Tag::Short(32767))]),
+            ),
+            Vec3::ZERO,
+        );
+        let tag = orb_to_nbt(&o, &test_base([0; 4], Vec3::ZERO));
+        let back = orb_from_nbt(&tag, Vec3::ZERO);
+        assert_eq!(back.value, 7);
+        assert_eq!(back.count, 3);
         // Entity.load keeps the saved Air; the orb writes it back unchanged.
-        assert_eq!(back[0].air, 32767);
+        assert_eq!(back.air, 32767);
         assert_eq!(tag.get("Air"), Some(&Tag::Short(32767)));
         assert_eq!(
-            orb_to_nbt(&back[0], [0; 4]).get("Air"),
+            orb_to_nbt(&back, &test_base([0; 4], Vec3::ZERO)).get("Air"),
             Some(&Tag::Short(32767))
         );
     }
@@ -3690,23 +3860,26 @@ mod tests {
     #[test]
     fn an_orb_keeps_a_negative_age() {
         let at = ("Pos", doubles(&[1.0, 2.0, 3.0]));
-        let mut o = orbs_from_nbt(&Tag::compound([at, ("Age", Tag::Short(-100))])).remove(0);
+        let mut o = orb_from_nbt(&Tag::compound([at, ("Age", Tag::Short(-100))]), Vec3::ZERO);
         assert_eq!(o.age, -100);
         o.age += 1;
-        assert_eq!(orb_to_nbt(&o, [0; 4]).get("Age"), Some(&Tag::Short(-99)));
+        assert_eq!(
+            orb_to_nbt(&o, &test_base([0; 4], Vec3::ZERO)).get("Age"),
+            Some(&Tag::Short(-99))
+        );
         o.age = 40_000;
         assert_eq!(
-            orb_to_nbt(&o, [0; 4]).get("Age"),
+            orb_to_nbt(&o, &test_base([0; 4], Vec3::ZERO)).get("Age"),
             Some(&Tag::Short(-25_536))
         );
     }
     #[test]
     fn every_orb_set_experience_orb_accepts_reloads_unchanged() {
         let at = Tag::compound([("Pos", doubles(&[1.0, 2.0, 3.0]))]);
-        let mut o = orbs_from_nbt(&at).remove(0);
+        let mut o = orb_from_nbt(&at, Vec3::ZERO);
         for (value, count) in [(11, 1), (32767, 2147483647), (-32768, 1)] {
             (o.value, o.count) = (value, count);
-            let back = orbs_from_nbt(&orb_to_nbt(&o, [0; 4])).remove(0);
+            let back = orb_from_nbt(&orb_to_nbt(&o, &test_base([0; 4], Vec3::ZERO)), Vec3::ZERO);
             assert_eq!((back.value, back.count), (value, count));
         }
     }
@@ -3716,26 +3889,29 @@ mod tests {
     #[test]
     fn orb_nbt_validates_persisted_value_and_count_representations() {
         let at = ("Pos", doubles(&[1.0, 2.0, 3.0]));
-        let mut o = orbs_from_nbt(&Tag::compound([at.clone()])).remove(0);
+        let mut o = orb_from_nbt(&Tag::compound([at.clone()]), Vec3::ZERO);
         for (value, saved) in [(0, 0), (-5, -5), (40_000, -25_536)] {
             o.value = value;
             o.count = 2;
-            let tag = orb_to_nbt(&o, [0; 4]);
+            let tag = orb_to_nbt(&o, &test_base([0; 4], Vec3::ZERO));
             assert_eq!(tag.get("Value"), Some(&Tag::Short(saved)));
-            assert_eq!(orbs_from_nbt(&tag)[0].value, i32::from(saved));
+            assert_eq!(orb_from_nbt(&tag, Vec3::ZERO).value, i32::from(saved));
         }
         o.value = 7;
         o.count = i32::MAX as u32;
-        let tag = orb_to_nbt(&o, [0; 4]);
+        let tag = orb_to_nbt(&o, &test_base([0; 4], Vec3::ZERO));
         assert_eq!(tag.get("Count"), Some(&Tag::Int(i32::MAX)));
-        assert_eq!(orbs_from_nbt(&tag)[0].count, i32::MAX as u32);
+        assert_eq!(orb_from_nbt(&tag, Vec3::ZERO).count, i32::MAX as u32);
         for bad_count in [
             Tag::Int(0),
             Tag::Int(-5),
             Tag::Long(i64::from(i32::MAX) + 1),
         ] {
-            let loaded = orbs_from_nbt(&Tag::compound([at.clone(), ("Count", bad_count)]));
-            assert_eq!(loaded[0].count, 1);
+            let loaded = orb_from_nbt(
+                &Tag::compound([at.clone(), ("Count", bad_count)]),
+                Vec3::ZERO,
+            );
+            assert_eq!(loaded.count, 1);
         }
     }
     /// `Entity.saveWithoutId` writes `Fire` for every entity and `Entity.load`
@@ -3744,41 +3920,27 @@ mod tests {
     /// is 0, and the short wraps like `(short) remainingFireTicks`.
     #[test]
     fn orbs_save_and_load_their_fire() {
-        let mut o = ExperienceOrb {
-            size_answer: None,
-            attachment_lifetime: Default::default(),
-            rotation: [0.0, 0.0],
-            core: crate::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::EXPERIENCE_ORB,
-                0,
-                Vec3::new(1.0, 2.0, 3.0),
-                Vec3::ZERO,
-            ),
-            no_gravity: false,
-            previous: Vec3::ZERO,
-            value: 7,
-            age: 3,
-            ground: Default::default(),
-            count: 1,
-            ticks: 0,
-            health: 5,
-            air: 300,
-            following: None,
-            fall_distance: 0.0,
-            fire_ticks: 0,
-        };
+        let o = orb_from_nbt(
+            &Tag::compound([
+                ("Pos", doubles(&[1.0, 2.0, 3.0])),
+                ("Value", Tag::Short(7)),
+                ("Age", Tag::Short(3)),
+            ]),
+            Vec3::ZERO,
+        );
+        let mut base = test_base([0; 4], Vec3::ZERO);
         for (ticks, saved) in [(0, 0), (40, 40), (-1, -1), (300, 300), (40_000, -25_536)] {
-            o.fire_ticks = ticks;
-            let tag = orb_to_nbt(&o, [0; 4]);
+            base.fire_ticks = ticks;
+            let tag = orb_to_nbt(&o, &base);
             assert_eq!(tag.get("Fire"), Some(&Tag::Short(saved)), "saved {ticks}");
-            assert_eq!(orbs_from_nbt(&tag)[0].fire_ticks, i32::from(saved));
+            assert_eq!(fire_ticks_from_nbt(&tag), i32::from(saved));
         }
-        let mut tag = orb_to_nbt(&o, [0; 4]);
+        let mut tag = orb_to_nbt(&o, &base);
         let Tag::Compound(map) = &mut tag else {
             unreachable!()
         };
         map.remove(&"Fire".into());
-        assert_eq!(orbs_from_nbt(&tag)[0].fire_ticks, 0);
+        assert_eq!(fire_ticks_from_nbt(&tag), 0);
     }
 }
 
@@ -3951,10 +4113,10 @@ fn read_variant(m: &mut Mob, tag: &Tag) {
         _ => {}
     }
 }
-fn restore_axolotl_memories(m: &mut Mob, tag: &Tag) {
+fn restore_axolotl_memories(m: &mut Mob, base: &EntityBase, tag: &Tag) {
     let memories = tag.get("Brain").and_then(|b| b.get("memories"));
     // Initialize/clear the slot without applying the runtime setter's positive-TTL rule to saved data.
-    crate::mobs::animal_brain::set_hunting_cooldown(m, 0);
+    crate::mobs::animal_brain::set_hunting_cooldown(m, base, 0);
     if let Some(b) = m.extra.animal_brain.as_mut() {
         if let Some(entry) = memories.and_then(|v| v.get("minecraft:has_hunting_cooldown"))
             && let Some(value) = float(entry.get("value"))
@@ -4091,7 +4253,7 @@ pub fn bucket_components(m: &Mob) -> crate::item_data::StackData {
 /// `applyImplicitComponents`: a bucket's contents (`MobBucketItem.spawn`) and
 /// a spawn egg (`PostSpawnProcessor.apply`) both land here. Vanilla applies
 /// these after `finalizeSpawn`, so a component wins over the biome variant.
-pub fn apply_item_components(m: &mut Mob, stack: &crate::items::ItemStack) {
+pub fn apply_item_components(m: &mut Mob, base: &EntityBase, stack: &crate::items::ItemStack) {
     let Some(components) = stack.data() else {
         return;
     };
@@ -4132,6 +4294,7 @@ pub fn apply_item_components(m: &mut Mob, stack: &crate::items::ItemStack) {
         if m.species() == crate::mobs::Species::Axolotl {
             crate::mobs::animal_brain::set_hunting_cooldown(
                 m,
+                base,
                 number(data.get("HuntingCooldown")).unwrap_or(0),
             );
         }
@@ -4377,10 +4540,10 @@ pub fn mob_from_nbt_with_variants(
     id: u32,
     registry: Option<&BlockRegistry>,
     variants: &crate::mobs::variants::VariantTables,
-) -> Option<Mob> {
-    let mut mob = mob_from_nbt(tag, types, id, registry)?;
+) -> Option<(EntityBase, Mob)> {
+    let (base, mut mob) = mob_from_nbt(tag, types, id, registry)?;
     read_mob_variants(&mut mob, tag, variants);
-    Some(mob)
+    Some((base, mob))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Data-pack zombie nautilus variants: spawn selection, save round trip,
 //! entity-data network id -> client texture and model resolution, and codec validation.
 use super::*;
+use crate::mobs::TestMob;
 use crate::mobs::variants::{VariantTables, ZombieNautilusModelType, ZombieNautilusVariant};
 use crate::{
     enchant::Enchantments,
@@ -14,6 +15,7 @@ use crate::{
         spawn_rules::Reason,
         spawning::LocalDifficulty,
     },
+    store::{base::EntityBase, cold::ColdBase},
 };
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc};
@@ -92,17 +94,17 @@ impl FinalizeLevel for TestLevel<'_> {
     fn no_collision(&self, _: Aabb) -> bool {
         true
     }
-    fn free_chicken(&self, _: Aabb) -> Option<u32> {
+    fn free_chicken(&self, _: Aabb) -> Option<mod_api::EntityId> {
         None
     }
-    fn ride_chicken(&mut self, _: u32, _: u32) {}
+    fn ride_chicken(&mut self, _: mod_api::EntityId, _: mod_api::EntityId) {}
     fn game_time(&self) -> i64 {
         0
     }
     fn halloween(&self) -> bool {
         false
     }
-    fn create(&mut self, _: &str, _: Reason) -> Option<Mob> {
+    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
         None
     }
     fn spawn_data(&self) -> SpawnData<'_> {
@@ -165,7 +167,7 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
 
     // Condition applies -> selects `test:abyssal`.
     let kind = zombie_nautilus_type();
-    let mut mob = Mob::new(1, kind.clone(), Vec3::new(0.5, 40.0, 0.5), 0.0);
+    let mut mob = TestMob::new(1, kind.clone(), Vec3::new(0.5, 40.0, 0.5), 0.0);
     {
         let mut level = test_level("minecraft:deep_lukewarm_ocean", &variants);
         let mut random = LegacyRandom::new(42);
@@ -176,13 +178,20 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
             created: Vec::new(),
             jockey_rider: None,
         };
-        finalize::finalize(&mut cx, &mut mob, Reason::Natural, None);
+        finalize::finalize(
+            &mut cx,
+            &mut mob.base,
+            &mut ColdBase::new(),
+            &mut mob.mob,
+            Reason::Natural,
+            None,
+        );
     }
     assert_eq!(mob.extra.zombie_nautilus_variant, Some(abyssal));
     assert_eq!(variants.zombie_nautilus.id(abyssal), Some("test:abyssal"));
 
     // Condition does not apply -> selects fallback `minecraft:temperate`.
-    let mut fallback_mob = Mob::new(2, kind.clone(), Vec3::new(0.5, 40.0, 0.5), 0.0);
+    let mut fallback_mob = TestMob::new(2, kind.clone(), Vec3::new(0.5, 40.0, 0.5), 0.0);
     {
         let mut level = test_level("minecraft:ocean", &variants);
         let mut random = LegacyRandom::new(42);
@@ -193,7 +202,14 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
             created: Vec::new(),
             jockey_rider: None,
         };
-        finalize::finalize(&mut cx, &mut fallback_mob, Reason::Natural, None);
+        finalize::finalize(
+            &mut cx,
+            &mut fallback_mob.base,
+            &mut ColdBase::new(),
+            &mut fallback_mob.mob,
+            Reason::Natural,
+            None,
+        );
     }
     assert_eq!(fallback_mob.extra.zombie_nautilus_variant, Some(temperate));
 
@@ -201,7 +217,7 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
     let mut writer = EntityTagWriter::from_saved(Tag::compound(Vec::<(&str, Tag)>::new()));
     entity_nbt::write_mob(
         &mob,
-        [1, 2, 3, 4],
+        &mob.base,
         &mut writer,
         None,
         |_| None,
@@ -219,7 +235,7 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
 
     let mut types = HashMap::new();
     types.insert("minecraft:zombie_nautilus".to_owned(), kind);
-    let loaded =
+    let (_, loaded) =
         entity_nbt::mob_from_nbt_with_variants(&saved, &types, 3, None, &variants).unwrap();
     assert_eq!(loaded.extra.zombie_nautilus_variant, Some(abyssal));
 
@@ -228,7 +244,7 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
     if let Tag::Compound(map) = &mut unknown {
         map.insert("variant".into(), Tag::String(JavaString::from("test:gone")));
     }
-    let unknown_loaded =
+    let (_, unknown_loaded) =
         entity_nbt::mob_from_nbt_with_variants(&unknown, &types, 4, None, &variants).unwrap();
     assert_eq!(
         unknown_loaded.extra.zombie_nautilus_variant,
@@ -286,7 +302,7 @@ fn synced_zombie_nautilus_variant_network_id_resolves_texture_and_model_on_clien
     });
     let client_variants = VariantTables::from_synced(&dynamic, &VariantTables::default()).unwrap();
 
-    let mut client_mob = Mob::new(1, zombie_nautilus_type(), Vec3::ZERO, 0.0);
+    let mut client_mob = TestMob::new(1, zombie_nautilus_type(), Vec3::ZERO, 0.0);
     client_mob.extra.zombie_nautilus_variant = Some(RegistryRef::new(abyssal.network_id()));
     assert_eq!(
         nautilus::texture(&client_mob, Some(&client_variants)),

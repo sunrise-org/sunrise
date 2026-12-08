@@ -1,4 +1,5 @@
 //! End-to-end registration and root publication, with unique resource and save roots.
+use mod_api::EntityId;
 use mod_api::{
     DataPackFilesEvent, Hooks, Identifier, ModEntry, PoiKey, ProfessionDefinition, ProfessionKey,
     ProfessionWorkstation, RegisterVillagerProfessionsEvent, RegistrationContext, ServerHost,
@@ -9,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::world_biomes;
 use sunrise_sim::mobs;
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 
 fn definition() -> ProfessionDefinition {
     let id = |name| Identifier::parse(name).unwrap();
@@ -313,6 +316,9 @@ impl Hooks for TradeFiles {
         event.files.push(("villager_trade/test:engineer_offer".into(), br#"{"gives":{"id":"minecraft:iron_ingot","count":2},"wants":{"id":"minecraft:emerald","count":3},"max_uses":12,"xp":7}"#.to_vec()));
     }
 }
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 fn assert_engineer_acquisition(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -407,7 +413,7 @@ fn assert_engineer_acquisition(
             ]),
         ),
     ]);
-    let mut mob =
+    let (mut base, mut mob) =
         sunrise_sim::entity_nbt::mob_from_nbt(&raw, game.res.mob_types(), 901, Some(registry))
             .unwrap();
     mob.ground.on_ground = true;
@@ -421,7 +427,7 @@ fn assert_engineer_acquisition(
     for time in 0..250 {
         world.game_time = time;
         world.day_time = 2000;
-        mobs::villager_brain::tick(&mut mob, &world, &mut level, &mut vec![]);
+        mobs::villager_brain::tick(&mut mob, &mut base, &world, &mut level, &mut vec![]);
         if table.state_index(&mob.extra.profession) == Some(15) {
             break;
         }
@@ -429,17 +435,15 @@ fn assert_engineer_acquisition(
     assert_eq!(mob.extra.profession.id(), "test:engineer");
     assert_eq!(mob.extra.home, Some([1, 64, 0]));
     assert_eq!(mob.extra.profession.index(), None);
-    lp.common.lv.entities.mobs.push(mob);
-    let index = lp
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    game.ensure_offers(lp, key);
+    let offers = &lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
-        .iter()
-        .position(|mob| mob.core.id == 901)
-        .unwrap();
-    game.ensure_offers(lp, index);
-    let offers = &lp.common.lv.entities.mobs[index]
+        .get(key)
+        .unwrap()
         .extra
         .trade
         .as_ref()
@@ -506,15 +510,8 @@ fn villager_game_load_resolves_saved_names_for_both_species_without_reroll() {
             game.with_turn(|game, lp| {
                 for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
                     let id = game.load_mob(lp, saved_engineer(kind), None).unwrap();
-                    let index = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .position(|mob| mob.core.id == id)
-                        .unwrap();
-                    let mob = &lp.common.lv.entities.mobs[index];
+                    let key = entity_key(lp, id).unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
                     assert!(matches!(
                         mob.extra.profession,
                         sunrise_sim::mobs::villager::ProfessionState::Registered { .. }
@@ -528,15 +525,23 @@ fn villager_game_load_resolves_saved_names_for_both_species_without_reroll() {
                     assert_eq!(mob.extra.profession.id(), "test:engineer");
                     let original = mob.extra.trade.as_ref().unwrap().clone();
                     if kind == "minecraft:villager" {
-                        game.ensure_offers(lp, index);
+                        game.ensure_offers(lp, key);
                     }
                     assert_eq!(
-                        lp.common.lv.entities.mobs[index].extra.trade.as_deref(),
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get(key)
+                            .unwrap()
+                            .extra
+                            .trade
+                            .as_deref(),
                         Some(original.as_ref())
                     );
                     let saved = sunrise_sim::entity_nbt::mob_to_nbt(
-                        &lp.common.lv.entities.mobs[index],
-                        [11, 12, 13, 14],
+                        lp.common.lv.bodies.mobs.get(key).unwrap(),
+                        lp.common.lv.store.base(key).unwrap(),
                         None,
                         Some(game.pack.assets.registry),
                         |_| None,
@@ -563,31 +568,38 @@ fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched(
         game.with_turn(|game, lp| {
             for kind in ["minecraft:villager", "minecraft:zombie_villager"] {
                 let id = game.load_mob(lp, saved_engineer(kind), None).unwrap();
-                let index = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|mob| mob.core.id == id)
-                    .unwrap();
+                let key = entity_key(lp, id).unwrap();
                 assert!(matches!(
-                    lp.common.lv.entities.mobs[index].extra.profession,
+                    lp.common.lv.bodies.mobs.get(key).unwrap().extra.profession,
                     sunrise_sim::mobs::villager::ProfessionState::Unresolved(_)
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.mobs[index].extra.profession.index(),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(key)
+                        .unwrap()
+                        .extra
+                        .profession
+                        .index(),
                     None
                 );
-                let original = lp.common.lv.entities.mobs[index]
+                let original = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
                     .extra
                     .trade
                     .as_ref()
                     .unwrap()
                     .clone();
                 if kind == "minecraft:villager" {
-                    game.ensure_offers(lp, index);
-                    let mut mob = sunrise_sim::entity_nbt::mob_from_nbt(
+                    game.ensure_offers(lp, key);
+                    let (mut base, mut mob) = sunrise_sim::entity_nbt::mob_from_nbt(
                         &saved_engineer(kind),
                         game.res.mob_types(),
                         999,
@@ -604,18 +616,40 @@ fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched(
                     for time in 0..100 {
                         world.game_time = time;
                         world.day_time = 2000;
-                        mobs::villager_brain::tick(&mut mob, &world, &mut level, &mut vec![]);
+                        mobs::villager_brain::tick(
+                            &mut mob,
+                            &mut base,
+                            &world,
+                            &mut level,
+                            &mut vec![],
+                        );
                     }
                     assert_eq!(mob.extra.profession.id(), "test:engineer");
                     assert_eq!(mob.extra.profession.index(), None);
                     assert_eq!(mob.extra.trade.as_deref(), Some(original.as_ref()));
                 }
                 assert_eq!(
-                    lp.common.lv.entities.mobs[index].extra.profession.id(),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(key)
+                        .unwrap()
+                        .extra
+                        .profession
+                        .id(),
                     "test:engineer"
                 );
                 assert_eq!(
-                    lp.common.lv.entities.mobs[index].extra.trade.as_deref(),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(key)
+                        .unwrap()
+                        .extra
+                        .trade
+                        .as_deref(),
                     Some(original.as_ref())
                 );
             }

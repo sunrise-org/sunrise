@@ -19,6 +19,7 @@ use sunrise_gameplay_common::game::native_server::{
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
 use sunrise_sim::lan::abilities::PlayerAbilities;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 pub(in crate::game) struct RegisteredClientExecutor {
     pub(in crate::game) callback: RetainedCallback,
@@ -156,16 +157,15 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_player(&self, uuid: u128) -> Option<PlayerRef> {
-        let epoch = self.common.native_lifecycle.epoch()?;
-        let remote = self
+        if !self
             .client
             .remote
             .as_ref()
-            .filter(|r| r.logged_in && r.profile == uuid)?;
-        Some(mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, u32::try_from(remote.entity_id).ok()?),
-            uuid,
-        ))
+            .is_some_and(|r| r.logged_in && r.profile == uuid)
+        {
+            return None;
+        }
+        self.client_player_ref(uuid)
     }
 
     pub(in crate::game) fn client_player_read_both<'a>(
@@ -189,7 +189,7 @@ impl crate::game::ClientGame<'_> {
         player: PlayerRef,
     ) -> Option<mod_api::DimensionKey> {
         let epoch = self.common.native_lifecycle.epoch()?;
-        if epoch != player.fields().entity.epoch() {
+        if epoch != player.fields().epoch {
             return None;
         }
         (self.local_player()? == player).then(|| self.native_level_key(lp))
@@ -259,14 +259,15 @@ impl crate::game::ClientGame<'_> {
         &'w self,
         lp: &'w crate::game::ClientTurn,
         world: &'w World,
-    ) -> Containers<'w> {
+    ) -> Containers<'w, ClientOccupant> {
         Containers {
             world,
             behaviours: self.common.res.behaviours(),
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: None,
-            mobs: &lp.common.lv.entities.mobs,
+            store: &self.client.replica_store,
+            bodies: &lp.common.lv.bodies,
         }
     }
 

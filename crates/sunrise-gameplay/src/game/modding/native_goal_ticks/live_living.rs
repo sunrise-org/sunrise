@@ -14,11 +14,7 @@ use sunrise_sim::mobs::{finalize, villager};
 
 impl GoalCx<'_, '_> {
     fn live_living_mob(&self, living: LivingRef) -> Option<&Mob> {
-        match self.resolve(living.entity())? {
-            Resolved::Own => Some(self.m),
-            Resolved::Live(mob) => Some(mob),
-            _ => None,
-        }
+        self.entity_mob(living.entity())
     }
 
     pub(super) fn r_living_effect(
@@ -184,7 +180,7 @@ impl GoalCx<'_, '_> {
         living: LivingRef,
         target: mod_api::EntityRef,
     ) -> Option<bool> {
-        let mob = self.live_living_mob(living)?;
+        let (mob, base) = self.entity_row(living.entity())?;
         let [min, max] = if self.is_game_entity(target) {
             mod_api::__private::backend_read(self.host, |backend| {
                 backend.entity_bounding_box(target)
@@ -197,7 +193,7 @@ impl GoalCx<'_, '_> {
             sunrise_core::geometry::Vec3::new(min[0], min[1], min[2]),
             sunrise_core::geometry::Vec3::new(max[0], max[1], max[2]),
         );
-        Some(mob.melee_reaches(self.w, bounds))
+        Some(mob.melee_reaches(base, self.w, bounds))
     }
 
     pub(super) fn r_living_bed_orientation(&self, living: LivingRef) -> Option<mod_api::Direction> {
@@ -277,19 +273,19 @@ impl GoalCx<'_, '_> {
         })
     }
     pub(super) fn r_living_is_climbing(&self, living: LivingRef) -> Option<bool> {
-        let mob = self.live_living_mob(living)?;
-        Some(self.w.goal_host?.mob_is_climbing(mob))
+        let (mob, base) = self.entity_row(living.entity())?;
+        Some(self.w.goal_host?.mob_is_climbing(mob, base))
     }
 
     pub(super) fn r_living_last_attacker(&self, living: LivingRef) -> Option<mod_api::EntityRef> {
-        let mob = self.live_living_mob(living)?;
+        let (mob, base) = self.entity_row(living.entity())?;
         let id = match mob.recent_hurt_by()? {
             sunrise_sim::mobs::Who::Mob(id) => {
                 return self
                     .lookup_entity(id)
                     .or_else(|| self.w.goal_host?.mob_attacker_elsewhere(id));
             }
-            sunrise_sim::mobs::Who::Player => self.w.goal_host?.mob_player_credit(mob)??,
+            sunrise_sim::mobs::Who::Player => self.w.goal_host?.mob_player_credit(mob, base)??,
         };
         self.lookup_entity(id)
     }
@@ -301,7 +297,7 @@ impl GoalCx<'_, '_> {
         let (id, tick) = match self.resolve(living.entity()) {
             Some(Resolved::Player) => self.w.selected_player()?.last_hurt,
             Some(Resolved::Own) => self.m.last_hurt_mob,
-            Some(Resolved::Live(mob)) => mob.last_hurt_mob,
+            Some(Resolved::Live(mob, _)) => mob.last_hurt_mob,
             // A snapshot row carries no record, and an unavailable mob answers nothing.
             Some(Resolved::Seen(_) | Resolved::Unavailable) => None,
             // Holders that resolve in the ordinary game view: its raw record, resolved below.
@@ -315,17 +311,14 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_living_kill_credit(&self, living: LivingRef) -> Option<mod_api::EntityRef> {
-        let mob = self.live_living_mob(living)?;
-        if let Some(credit) = self.w.goal_host?.mob_player_credit(mob) {
+        let (mob, base) = self.entity_row(living.entity())?;
+        if let Some(credit) = self.w.goal_host?.mob_player_credit(mob, base) {
             return self.lookup_entity(credit?);
         }
         self.r_living_last_attacker(living)
     }
     pub(super) fn r_living_can_use_portal(&self, living: LivingRef) -> Option<bool> {
-        Some(
-            self.w
-                .goal_host?
-                .mob_can_use_portal(self.live_living_mob(living)?),
-        )
+        let (mob, base) = self.entity_row(living.entity())?;
+        Some(self.w.goal_host?.mob_can_use_portal(mob, base))
     }
 }

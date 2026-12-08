@@ -97,11 +97,12 @@ fn dancing(
 ) -> bool {
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .find(|m| m.species() == sunrise_sim::mobs::Species::Allay)
+        .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::Allay)
         .expect("the allay")
+        .1
         .extra
         .flag
 }

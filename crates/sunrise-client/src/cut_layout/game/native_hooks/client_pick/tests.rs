@@ -249,7 +249,7 @@ fn forward_moving_pick_survives_a_noop_listener_and_extended_replacements() {
                     else {
                         panic!("the moving attack-range ray reaches this pig");
                     };
-                    assert_eq!(entity.id(), 31);
+                    assert_eq!(entity.id().get(), 31);
                     if let Some(vanilla) = vanilla_point {
                         assert_eq!(
                             point, vanilla,
@@ -331,11 +331,13 @@ pub(crate) fn with_picked_cushion(
     mod_platform::testing::with_mods(mods, || {
         with_pick_game("minecraft:cushion", 2.5, |game, server| {
             let target = game.with_here(|game, lp| {
-                lp.common
-                    .lv
-                    .entities
-                    .cushions
-                    .update(0, |c| c.position.y = 2.5);
+                let key = lp.common.lv.bodies.cushions.iter().next().unwrap().0;
+                let mut pos = game.client.replica_store.base(key).unwrap().position();
+                pos.y = 2.5;
+                let mut edit = game.client.replica_store.edit();
+                edit.set_position(sunrise_sim::store::occupant::ClientOccupant(key), pos);
+                edit.flush();
+                drop(edit);
                 lp.common.pl.inventory[0] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:stick", 1));
                 let stone = game
@@ -364,11 +366,13 @@ pub(crate) fn with_picked_cushion(
 fn a_click_on_a_cushion_at_a_non_finite_position_is_refused() {
     with_picked_cushion(|game, server, target| {
         game.with_here(|game, lp| {
-            lp.common
-                .lv
-                .entities
-                .cushions
-                .update(0, |c| c.position.x = f64::NAN);
+            let key = lp.common.lv.bodies.cushions.iter().next().unwrap().0;
+            let mut pos = game.client.replica_store.base(key).unwrap().position();
+            pos.x = f64::NAN;
+            let mut edit = game.client.replica_store.edit();
+            edit.set_position(sunrise_sim::store::occupant::ClientOccupant(key), pos);
+            edit.flush();
+            drop(edit);
             game.refresh_client_pick(lp, 1.0);
             assert_eq!(game.crosshair_target(lp), Some(target));
             game.remote_use(lp, mod_api::InteractionAttempt::Press);
@@ -587,16 +591,11 @@ fn pick_origin_is_the_eye_used_for_each_pick_and_isolated_per_listener() {
                 game.refresh_client_pick(lp, 1.0);
                 game.refresh_client_pick(lp, 0.25);
 
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == 31)
-                    .unwrap();
-                mob.previous = Vec3::new(6.0, 4.0, -1.5);
+                let mob_key = game.client.replicas.key_by_wire_i32(31).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get(mob_key).unwrap();
                 let mob_eye = f64::from(mob.eye_height() as f32);
+                game.client.replicas.live_pose_mut(mob_key).unwrap().old_pos =
+                    Vec3::new(6.0, 4.0, -1.5);
                 game.remote_set_camera(lp, 31);
                 assert_eq!(game.remote_camera_id(), Some(31));
                 game.refresh_client_pick(lp, 0.25);
@@ -623,7 +622,7 @@ impl mod_api::EntityPart for RiderPart {
             .subject
             .with_view(|view| view.handle())
             .expect("live resident entity");
-        assert_eq!(entity.id(), 31);
+        assert_eq!(entity.id().get(), 31);
         *self.0.lock().unwrap() += 1;
         event.allowed = true;
         if self.1 {
@@ -733,13 +732,14 @@ fn client_pick_listener_can_select_pig_occluded_by_closer_block() {
                 assert!(
                     matches!(
                         game.crosshair_target(lp),
-                        Some(CrosshairTarget::Entity { entity, .. }) if entity.id() == 31
+                        Some(CrosshairTarget::Entity { entity, .. }) if entity.id().get() == 31
                     ),
                     "listener selected the pig behind the closer block"
                 );
                 assert_eq!(
-                    game.mob_hit(lp)
-                        .map(|(i, _, _)| lp.common.lv.entities.mobs[i].core.id),
+                    game.mob_hit(lp).map(|(key, _, _)| {
+                        game.client.replicas.wire_of_key(key).unwrap().get()
+                    }),
                     Some(31)
                 );
             });

@@ -9,6 +9,7 @@ use sunrise_core::{
 };
 use sunrise_game_data::nbt_value;
 use sunrise_level::random_source;
+use sunrise_sim::store::key::EntityKey;
 
 /// The part index (`0..8`) of `candidate_id` under `dragon_id`, if it is one of
 /// the eight `EnderDragonPart` sub-entities (`dragon_id + 1..=dragon_id + 8`).
@@ -21,22 +22,24 @@ impl crate::game::CommonGame<'_> {
     /// The boxes of the living dragon's parts a projectile can hit, in `getSubEntities` order.
     pub fn dragon_part_boxes(&self, lp: &crate::game::CommonTurn) -> Option<[Aabb; 8]> {
         lp.lv
-            .entities
-            .dragon
-            .as_ref()
+            .bodies
+            .dragons
+            .iter()
+            .next()
+            .map(|(_, d)| d)
             .filter(|d| d.alive())
             .map(|d| std::array::from_fn(|i| d.part_box(i)))
     }
 
     /// Whether `id` is a live End crystal entity id.
     pub fn is_crystal_id(&self, lp: &crate::game::CommonTurn, id: u32) -> bool {
-        lp.lv.entities.crystals.iter().any(|c| c.id == id)
+        lp.lv.bodies.crystals.iter().any(|(_, c)| c.id == id)
     }
 
     /// Targets for projectiles: crystals (by real entity id) and dragon parts.
     pub fn special_targets(&self, lp: &crate::game::CommonTurn) -> Vec<(u32, Aabb)> {
         let mut out = Vec::new();
-        for c in lp.lv.entities.crystals.iter() {
+        for (_, c) in lp.lv.bodies.crystals.iter() {
             out.push((c.id, c.bounds()));
         }
         if let Some(boxes) = self.dragon_part_boxes(lp) {
@@ -71,7 +74,7 @@ impl crate::game::CommonGame<'_> {
 
     /// `getHeadLookVector`.
     pub fn dragon_look(&self, lp: &crate::game::CommonTurn) -> [f64; 3] {
-        let Some(d) = lp.lv.entities.dragon.as_ref() else {
+        let Some((_, d)) = lp.lv.bodies.dragons.iter().next() else {
             return [0.0; 3];
         };
         let pitch = match d.phase {
@@ -104,7 +107,7 @@ impl crate::game::CommonGame<'_> {
 
     /// The part positions from the yaw and the flight history.
     pub fn place_dragon_parts(&mut self, lp: &mut crate::game::CommonTurn) {
-        let Some(d) = lp.lv.entities.dragon.as_mut() else {
+        let Some((_, d)) = lp.lv.bodies.dragons.iter_mut().next() else {
             return;
         };
         // Mth.sin / Mth.cos on floats, as EnderDragon.aiStep places them.
@@ -157,7 +160,7 @@ impl crate::game::CommonGame<'_> {
 
     /// `EnderDragon.checkCrystals`' search: the nearest crystal whose box
     /// meets the dragon's box grown by 32.
-    pub fn nearest_crystal_to(&self, lp: &crate::game::CommonTurn, p: Vec3) -> Option<usize> {
+    pub fn nearest_crystal_to(&self, lp: &crate::game::CommonTurn, p: Vec3) -> Option<EntityKey> {
         // The dragon's 16 by 8 box.
         let reach = Aabb::new(
             Vec3::new(p.x - 8.0, p.y, p.z - 8.0),
@@ -165,10 +168,9 @@ impl crate::game::CommonGame<'_> {
         )
         .inflate(Vec3::new(32.0, 32.0, 32.0));
         lp.lv
-            .entities
+            .bodies
             .crystals
             .iter()
-            .enumerate()
             .filter(|(_, c)| {
                 // An end crystal's 2 by 2 box.
                 reach.intersects(Aabb::new(
@@ -185,7 +187,7 @@ impl crate::game::CommonGame<'_> {
                     + (b.1.position.z - p.z).powi(2);
                 da.total_cmp(&db)
             })
-            .map(|(i, _)| i)
+            .map(|(key, _)| key)
     }
 }
 
@@ -196,9 +198,11 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let dragon = lp
                 .common
                 .lv
-                .entities
-                .dragon
-                .as_ref()
+                .bodies
+                .dragons
+                .iter()
+                .next()
+                .map(|(_, d)| d)
                 .filter(|d| d.id != 0 || self.side_has_remote())?;
             return Some(dragon_part_wire_id(dragon.id, (id - SPECIAL) as usize));
         }
@@ -217,7 +221,7 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         '__sg: '__loan,
     {
         let part = self.side_resident_dragon_part_index(lp, id)?;
-        Some((lp.common.lv.entities.dragon.as_ref()?, part))
+        Some((lp.common.lv.bodies.dragons.iter().next()?.1, part))
     }
 
     /// The box of the dragon part or end crystal guests know as entity `id`
@@ -227,9 +231,11 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if let Some(d) = lp
             .common
             .lv
-            .entities
-            .dragon
-            .as_ref()
+            .bodies
+            .dragons
+            .iter()
+            .next()
+            .map(|(_, d)| d)
             .filter(|d| d.id != 0 || self.side_has_remote())
             && let Some(part) = dragon_part_index(d.id, uid)
         {
@@ -238,11 +244,11 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
         lp.common
             .lv
-            .entities
+            .bodies
             .crystals
             .iter()
-            .find(|c| c.id == id)
-            .map(Crystal::bounds)
+            .find(|(_, c)| c.id == id)
+            .map(|(_, c)| c.bounds())
     }
 
     /// `EndCrystalItem.useOn`'s checks: obsidian or bedrock at `pos`, air
@@ -326,7 +332,6 @@ pub fn wrap(d: f32) -> f32 {
 pub struct Crystal {
     /// Entity-owned registration metadata; content clones are detached.
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
-    pub join: sunrise_sim::join_seq::JoinSeq,
     /// The entity id a server tracks it by (0 until it is tracked).
     pub id: u32,
     pub position: Vec3,
@@ -349,7 +354,6 @@ pub struct Crystal {
     /// the answer while it holds for its vanilla size.
     pub size_answer: Option<sunrise_sim::pose::SizeAnswer>,
 }
-sunrise_sim::impl_joined!(Crystal);
 sunrise_mod_runtime::impl_attachment_lifetime!(Crystal);
 impl Crystal {
     /// `EntityType.END_CRYSTAL.getDimensions()`: width, height and eye height.
@@ -525,7 +529,6 @@ impl Phase {
 }
 pub struct Dragon {
     pub(in crate::game) residency: DragonResidency,
-    pub join: sunrise_sim::join_seq::JoinSeq,
     /// `Entity.id` once tracked to guests (0 before); its parts take the
     /// eight ids after it (`EnderDragon`'s constructor reserves them).
     pub id: u32,
@@ -586,7 +589,7 @@ pub struct Dragon {
     /// head, neck, body, tail1-3, wing1-2.
     pub parts: [DragonPart; 8],
     pub nodes: Option<[[i32; 3]; 24]>,
-    pub nearest_crystal: Option<usize>,
+    pub nearest_crystal: Option<EntityKey>,
     /// The player a crystal destroyed while it held its pattern sends it
     /// after (`strafe_after_crystal`), taken on its next tick.
     pub strafe_request: Option<FightWho>,
@@ -642,7 +645,6 @@ impl Crystal {
         Self {
             size_answer: None,
             attachment_lifetime: Default::default(),
-            join: Default::default(),
             id,
             position,
             previous: position,
@@ -691,7 +693,6 @@ impl Dragon {
     pub fn new(position: Vec3, yaw: f32, seed: i64) -> Self {
         Self {
             residency: Default::default(),
-            join: Default::default(),
             id: 0,
             position,
             previous: position,
@@ -1034,7 +1035,6 @@ impl Crystal {
         Some(Self {
             size_answer: None,
             attachment_lifetime: Default::default(),
-            join: Default::default(),
             id: 0,
             position,
             previous: position,
@@ -1054,9 +1054,6 @@ impl Crystal {
 pub struct Breath {
     /// Entity-owned registration metadata; content clones are detached.
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
-    pub join: sunrise_sim::join_seq::JoinSeq,
-    /// Its entity id once a server's players track it (0 until then).
-    pub id: u32,
     pub at: [f64; 3],
     pub motion: [f64; 3],
     /// `Entity.fallDistance`: as loaded, until water resets or lava halves it.
@@ -1076,7 +1073,6 @@ pub struct Breath {
     pub potion: Option<PotionCloud>,
 }
 
-sunrise_sim::impl_joined!(Breath, Dragon);
 sunrise_mod_runtime::impl_attachment_lifetime!(Breath);
 
 impl Breath {
@@ -1093,7 +1089,7 @@ use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
 
 #[cfg(any(test, feature = "test-support"))]
 impl Dragon {
-    pub fn set_render_test_crystal(&mut self, crystal: Option<usize>) {
+    pub fn set_render_test_crystal(&mut self, crystal: Option<EntityKey>) {
         self.nearest_crystal = crystal;
     }
 }

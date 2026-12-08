@@ -57,36 +57,20 @@ pub(crate) mod tests {
                 )));
                 assert!(game.run_command(lp, &format!("summon experience_orb {x} 70 12 {{Value:1}}")));
             }
-            // Put all TNT and falling blocks in the early simulation pass.
-            game.server.ordered.late_from = sunrise_sim::join_seq::JoinSeq::MAX;
             lp.lv.chunk_ticking.tickets.update(None);
-            game.begin_ordered_ticks(lp);
-            game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)
-                .unwrap();
+            game.tick_entities_walk(lp, true).unwrap();
             assert_eq!(
-                lp.common.lv
-                    .entities
-                    .tnts
-                    .iter()
-                    .map(|t| t.fuse)
+                lp.common.lv.bodies.tnts.iter().map(|(_, t)| t.fuse)
                     .collect::<Vec<_>>(),
                 [79, 79]
             );
             assert_eq!(
-                lp.common.lv
-                    .entities
-                    .falling
-                    .iter()
-                    .map(|f| f.age)
+                lp.common.lv.bodies.falling.iter().map(|(_, f)| f.age)
                     .collect::<Vec<_>>(),
                 [2, 2]
             );
             assert_eq!(
-                lp.common.lv
-                    .entities
-                    .orbs
-                    .iter()
-                    .map(|o| o.age)
+                lp.common.lv.bodies.orbs.iter().map(|(_, o)| o.age)
                     .collect::<Vec<_>>(),
                 [1, 1]
             );
@@ -126,11 +110,16 @@ pub(crate) mod tests {
                             &format!("summon text_display {x} 70 4 {{text:\"x\"}}")
                         ));
                     }
-                    ids = lp.lv.others.0.iter().map(|o| o.id).collect();
+                    ids = lp
+                        .common
+                        .lv
+                        .bodies
+                        .others
+                        .iter()
+                        .map(|(_, o)| o.id)
+                        .collect();
                     lp.lv.chunk_ticking.tickets.update(None);
-                    game.begin_ordered_ticks(lp);
-                    game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)
-                        .unwrap();
+                    game.tick_entities_walk(lp, true).unwrap();
                 });
             });
         });

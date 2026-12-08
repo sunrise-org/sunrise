@@ -65,7 +65,8 @@ mod tests {
                         .set_live(PlayerMotion::new(game.common.motion, Vec3::ZERO));
                     let local = game.local_player().unwrap();
                     let other = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(local.entity().epoch(), 99),
+                        local.epoch(),
+                        mod_api::PlayerRecord::new(99).unwrap(),
                         99,
                     );
                     // An empty hand: the base attack speed, 4, so a full charge takes 5 ticks.

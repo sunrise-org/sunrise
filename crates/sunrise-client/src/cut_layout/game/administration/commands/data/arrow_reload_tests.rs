@@ -4,10 +4,10 @@
 use crate::game::resource_load::load_resources;
 use crate::settings::Settings;
 use sunrise_core::{geometry::Vec3, nbt::Tag};
-use sunrise_gameplay::game::entity_residency::SlotAccess;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_sim::entities::arrows::Pickup;
 use sunrise_sim::projectiles::ProjectileKind;
+use sunrise_sim::store::key::EntityKey;
 use {sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress};
 
 /// What `entity_merge_nbt` does: the saved compound, `nbt` merged in, loaded back.
@@ -21,6 +21,30 @@ fn merge(
     let merged = sunrise_sim::data_cmd::merged(&old, &nbt);
     assert_ne!(merged, old);
     game.apply_entity_nbt(lp, target, merged).unwrap();
+}
+
+/// The wire id and key of the entity loaded with `uuid`.
+fn loaded_entity(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    uuid: [i32; 4],
+) -> (u32, EntityKey) {
+    let id = lp
+        .common
+        .lv
+        .persist
+        .uuids
+        .iter()
+        .find(|(_, u)| **u == uuid)
+        .map(|(id, _)| *id)
+        .unwrap();
+    let key = lp
+        .common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id).unwrap())
+        .and_then(|o| o.entity_key())
+        .unwrap();
+    (id, key)
 }
 
 #[test]
@@ -75,8 +99,14 @@ fn a_merge_reloads_an_arrows_own_save_data() {
         };
 
         let uuid = [5007, 1, 2, 3];
-        game.load_arrow(lp, stuck("minecraft:arrow", uuid), Some(uuid), None);
-        let id = lp.common.lv.entities.projectiles.last().unwrap().core.id;
+        game.load_arrow(
+            lp,
+            "minecraft:arrow",
+            stuck("minecraft:arrow", uuid),
+            None,
+            Some(uuid),
+        );
+        let (id, key) = loaded_entity(lp, uuid);
         merge(
             game,
             lp,
@@ -89,8 +119,8 @@ fn a_merge_reloads_an_arrows_own_save_data() {
                 ("damage", Tag::Double(5.0_f64.to_bits())),
             ]),
         );
-        let p = lp.common.lv.entities.projectiles.last().unwrap();
-        assert_eq!(p.core.id, id);
+        let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
+        assert_eq!(lp.common.lv.store.base(key).unwrap().id.get(), id);
         let a = p.arrow.as_ref().unwrap();
         // The merged keys are read...
         assert_eq!((a.life, a.pickup, a.pierce), (0, Pickup::Allowed, 3));
@@ -116,18 +146,19 @@ fn a_merge_reloads_an_arrows_own_save_data() {
         let uuid = [5007, 4, 5, 6];
         game.load_arrow(
             lp,
+            "minecraft:spectral_arrow",
             stuck("minecraft:spectral_arrow", uuid),
-            Some(uuid),
             None,
+            Some(uuid),
         );
-        let id = lp.common.lv.entities.projectiles.last().unwrap().core.id;
+        let (id, key) = loaded_entity(lp, uuid);
         merge(
             game,
             lp,
             Target::Projectile(id),
             Tag::compound([("life", Tag::Short(5))]),
         );
-        let p = lp.common.lv.entities.projectiles.last().unwrap();
+        let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
         let a = p.arrow.as_ref().unwrap();
         assert_eq!(a.life, 5);
         assert!(matches!(p.kind, ProjectileKind::SpectralArrow { .. }));
@@ -135,14 +166,9 @@ fn a_merge_reloads_an_arrows_own_save_data() {
         assert_eq!(&*a.pickup_item.item, "minecraft:spectral_arrow");
 
         // A thrown trident's despawn counter resets the same way.
-        game.reset_entity_residency(lp);
         let uuid = [5007, 7, 8, 9];
         game.load_trident(lp, stuck("minecraft:trident", uuid), Some(uuid));
-        let (id, join) = {
-            let t = lp.common.lv.entities.tridents.last().unwrap();
-            (t.core.id, t.core.join)
-        };
-        assert!(join.is_joined());
+        let (id, resident) = loaded_entity(lp, uuid);
         let pos = [9.5_f64, 202.0, 4.5];
         let motion = [0.25_f64, 0.0, -0.5];
         merge(
@@ -161,28 +187,13 @@ fn a_merge_reloads_an_arrows_own_save_data() {
                 ),
             ]),
         );
-        let t = lp
-            .common
-            .lv
-            .entities
-            .tridents
-            .iter()
-            .find(|t| t.core.id == id)
-            .unwrap();
-        assert_eq!(t.core.join, join);
-        assert_eq!(t.core.position, Vec3::new(pos[0], pos[1], pos[2]));
-        assert_eq!(t.core.velocity, Vec3::new(motion[0], motion[1], motion[2]));
+        assert_eq!(loaded_entity(lp, uuid), (id, resident));
+        let t = lp.common.lv.bodies.tridents.get(resident).unwrap();
+        let base = lp.common.lv.store.base(resident).unwrap();
+        assert_eq!(base.position(), Vec3::new(pos[0], pos[1], pos[2]));
+        assert_eq!(base.velocity, Vec3::new(motion[0], motion[1], motion[2]));
         assert_eq!(t.life, 0);
         assert!(t.in_ground);
-        assert_eq!(
-            game.with_resident_slot(
-                lp,
-                &mod_api::DimensionKey::OVERWORLD,
-                id.try_into().unwrap(),
-                |_| ()
-            ),
-            SlotAccess::Done(())
-        );
     });
 }
 

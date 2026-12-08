@@ -15,10 +15,12 @@ use crate::game::ClientGame;
 use crate::game::client_side::remote_client::RemoteDimensionEntry;
 use std::sync::Arc;
 use sunrise_client::level_loading::Reason;
+use sunrise_core::LevelKey;
 use sunrise_protocol::packets::{
     Empty,
     play::{self, Serverbound as S},
 };
+use sunrise_sim::lan::view_transition::{RoleBinding, RoleSet, ViewRole, ViewTransition};
 
 /// `ClientboundRespawnPacket.KEEP_ALL_DATA`: the Respawn of a travel.
 const KEEP_ALL_DATA: i8 = 3;
@@ -43,15 +45,71 @@ impl ClientGame<'_> {
         reason: Reason,
     ) {
         let Some(travel) = self.take_travel(p) else {
+            self.rebuild_view_roles(lp, &p.spawn.dimension, None);
             if let Some(r) = self.client.remote.as_mut() {
                 r.viewed.clear();
             }
             self.enter_remote_dimension(lp, &p.spawn, entry, reason);
             return;
         };
+        self.rebuild_view_roles(lp, &p.spawn.dimension, Some(travel.slot));
         self.keep_as_viewed(lp, travel.slot, travel.entered.columns, p.spawn.seed);
         self.enter_remote_dimension(lp, &p.spawn, entry, reason);
         self.adopt_viewed_world(lp, travel.entered);
+    }
+
+    /// Rebuilds the replica registry's view roles on Respawn, swapping on travel or resetting otherwise.
+    fn rebuild_view_roles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dimension: &str,
+        travel_slot: Option<i32>,
+    ) {
+        let entered = match LevelKey::parse(dimension) {
+            Ok(entered) => entered,
+            Err(err) => {
+                log::warn!("Sunrise: the replicas stay bound, the level is invalid: {err}");
+                return;
+            }
+        };
+        let held = self.client.replicas.binding();
+        if held.level == entered {
+            return;
+        }
+        let Some(epoch) = held.epoch.next() else {
+            log::warn!("Sunrise: the replicas stay bound, the view epochs are spent");
+            return;
+        };
+        let active = RoleBinding {
+            role: ViewRole::Active,
+            epoch,
+            level: entered,
+        };
+        let viewed_role = |slot: i32| u8::try_from(slot).ok().filter(|&slot| slot < 31);
+        let transition = match travel_slot.and_then(viewed_role) {
+            Some(slot) => ViewTransition::Swap {
+                a: active,
+                b: RoleBinding {
+                    role: ViewRole::Viewed(slot),
+                    epoch,
+                    level: held.level,
+                },
+            },
+            None => {
+                let open = self.client.remote.as_ref().map_or(RoleSet::EMPTY, |r| {
+                    (r.viewed.worlds.keys().copied())
+                        .filter_map(viewed_role)
+                        .fold(RoleSet::EMPTY, |set, slot| set.with(ViewRole::Viewed(slot)))
+                });
+                ViewTransition::Reset {
+                    retire: open.with(ViewRole::Active),
+                    reopen: std::iter::once(active).collect(),
+                }
+            }
+        };
+        if let Err(refused) = self.apply_view_transition(lp, &transition) {
+            log::warn!("Sunrise: the view transition was refused: {refused}");
+        }
     }
 
     /// The viewed world `p` travels into, taken out, if it is one: a Respawn keeping all data

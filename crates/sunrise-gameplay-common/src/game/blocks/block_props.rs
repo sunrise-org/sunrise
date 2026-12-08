@@ -167,11 +167,13 @@ pub trait BlockPropsGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         m: &sunrise_sim::mobs::Mob,
+        base: &sunrise_sim::store::base::EntityBase,
     ) -> bool {
+        let id = base.id.get();
         sunrise_sim::mobs::mob_can_use_portal(m)
             && m.extra.mount.is_none()
-            && lp.common.pl.riding != Some(m.core.id)
-            && (!self.guest_rides(lp, m.core.id) || self.carries_riders())
+            && lp.common.pl.riding != Some(id)
+            && (!self.guest_rides(lp, id) || self.carries_riders())
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> BlockPropsGameExt2<'__sg> for G {}

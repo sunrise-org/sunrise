@@ -1,11 +1,22 @@
 //! First-access loot shared by blocks and chest vehicles.
 use crate::game::ServerGame;
+use crate::game::loot_facts::{LootOperands, PlayerLootReads, level_id_for_loan, loot_operands};
+use crate::game::server_side::level_loan::{LevelLoanScope, LoanFault};
+use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::game::container_loot_level::{
-    LootTarget, mixed_state_dropped, place_fill, roll_fill, take_block_pending,
+    FillRoll, LootTarget, OwnedEntityFacts, mixed_state_dropped, place_fill, roll_fill,
+    take_block_pending,
 };
+use sunrise_items::loot_caps::ItemCaps;
 use sunrise_level::containers::BlockEntity;
+use sunrise_level::loot_caps::LevelLootEffects;
+use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::save::PendingContainerLoot;
+use sunrise_sim::store::key::EntityKey;
+use sunrise_world::loot::access::{
+    LevelFacts, LootEntityReads, LootError, LootFacts, LootOps, LootParam, ParamSet,
+};
 
 impl ServerGame<'_> {
     pub fn block_loot_pending(
@@ -43,42 +54,46 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn unpack_ticked_cart_loot(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityKey,
         cart: &mut super::minecarts::Minecart,
     ) -> bool {
         if cart.loot.is_none() {
             return true;
         }
-        let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .position(|c| c.core.id == cart.core.id && c.core.join == cart.core.join)
-        else {
+        let Some(id) = lp.common.lv.store.base(entity).map(|base| base.id.get()) else {
             return false;
         };
-        lp.common.lv.entities.carts.update(i, |owner| {
-            owner.loot = cart.loot.take();
-            owner.items.clone_from(&cart.items);
-            owner.core.position = cart.core.position;
-        });
-        self.unpack_loot(lp, LootTarget::Cart(cart.core.id), None);
-        let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .position(|c| c.core.id == cart.core.id && c.core.join == cart.core.join)
-        else {
+        let Some(owner) = lp.common.lv.bodies.carts.get_mut(entity) else {
             return false;
         };
-        lp.common.lv.entities.carts.update(i, |owner| {
-            cart.loot = owner.loot.take();
-            cart.items.clone_from(&owner.items);
-        });
+        owner.loot = cart.loot.take();
+        owner.items.clone_from(&cart.items);
+        self.unpack_loot(lp, LootTarget::Cart(id), None);
+        let Some(owner) = lp.common.lv.bodies.carts.get_mut(entity) else {
+            return false;
+        };
+        cart.loot = owner.loot.take();
+        cart.items.clone_from(&owner.items);
         true
+    }
+    /// The acting player as `THIS_ENTITY`, copied out so the roll's operands can borrow the game mutably.
+    pub(in crate::game) fn acting_loot_facts(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<OwnedEntityFacts> {
+        let (key, _) = self.acting_record(lp);
+        let view = self.view_player(lp, key).ok()?;
+        let tags = self.server.world_tables.0.as_ref()?.tag_generation();
+        let name = self.acting_player_name(lp);
+        let reads = PlayerLootReads::new(view, tags, &self.common.score, name)?;
+        let facts = reads.facts()?;
+        Some(OwnedEntityFacts {
+            row: facts.row,
+            uuid: facts.uuid,
+            pos: facts.pos,
+            flags: facts.flags,
+            team: reads.team().map(str::to_owned),
+        })
     }
     /// Consumes metadata before callbacks, so reentrant access cannot roll twice.
     /// A player context is captured from the admitted actor, also during as_player.
@@ -99,41 +114,36 @@ impl ServerGame<'_> {
                 (pending, key)
             }
             LootTarget::Cart(id) => {
-                let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .position(|c| c.core.id == id)
+                let Some(key) =
+                    vehicle_key(lp, id).filter(|&k| lp.common.lv.bodies.carts.contains(k))
                 else {
                     return;
                 };
-                let Some(pending) = lp.common.lv.entities.carts.update(i, |c| c.loot.take()) else {
+                let Some(pending) = lp
+                    .common
+                    .lv
+                    .bodies
+                    .carts
+                    .get_mut(key)
+                    .and_then(|c| c.loot.take())
+                else {
                     return;
                 };
                 self.common.store_cart_items(
                     &mut lp.common,
                     (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32),
                 );
-                let c = &lp.common.lv.entities.carts[i];
+                let Some(p) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+                    return;
+                };
                 (
                     pending,
-                    (
-                        c.core.position.x.floor() as i32,
-                        c.core.position.y.floor() as i32,
-                        c.core.position.z.floor() as i32,
-                    ),
+                    (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32),
                 )
             }
             LootTarget::Boat(id) => {
-                let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .position(|b| b.core.id == id)
+                let Some(key) =
+                    vehicle_key(lp, id).filter(|&k| lp.common.lv.bodies.boats.contains(k))
                 else {
                     return;
                 };
@@ -155,49 +165,24 @@ impl ServerGame<'_> {
                     &mut lp.common,
                     (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32),
                 );
-                let b = &lp.common.lv.entities.boats[i];
+                let Some(p) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+                    return;
+                };
                 (
                     pending,
-                    (
-                        b.core.position.x.floor() as i32,
-                        b.core.position.y.floor() as i32,
-                        b.core.position.z.floor() as i32,
-                    ),
+                    (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32),
                 )
             }
         };
         self.journal_block_loot_random(lp);
-        // ContainerEntity unpacks the table even when some vehicle slots are taken.
-        // LootTable.fill chooses only the free slots.
+        // ContainerEntity unpacks the table even when some vehicle slots are taken; fill chooses only the free ones.
         let table = pending.table_id();
         if player.is_some() {
             self.trigger_loot_table(lp, &table);
         }
-        let Some(loot) = self.server.server_loot.0.get() else {
-            return;
-        };
-        let biome = self
-            .biome_name_at(
-                lp,
-                super::Vec3::new(pos.0 as f64, pos.1 as f64, pos.2 as f64),
-            )
-            .unwrap_or_default();
-        let mut entity = player.map(|_| self.killer_loot_entity(lp, None));
-        if let Some(entity) = &mut entity {
-            entity.on_fire = lp
-                .common
-                .pl
-                .player
-                .as_ref()
-                .is_some_and(sunrise_sim::motion::PlayerMotion::is_on_fire);
-        }
+        let this = player.and_then(|_| self.acting_loot_facts(lp));
         let luck = if player.is_some() {
-            lp.common
-                .pl
-                .player
-                .as_mut()
-                .and_then(|p| p.attribute("minecraft:luck").ok())
-                .unwrap_or(0.0) as f32
+            self.acting_luck(lp)
         } else {
             0.0
         };
@@ -220,90 +205,144 @@ impl ServerGame<'_> {
                     items
                 })
             }
-            LootTarget::Cart(id) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)
+            LootTarget::Cart(id) => vehicle_key(lp, id)
+                .and_then(|key| lp.common.lv.bodies.carts.get(key))
                 .map(|c| c.items.clone()),
-            LootTarget::Boat(id) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
+            LootTarget::Boat(id) => vehicle_key(lp, id)
+                .and_then(|key| lp.common.lv.bodies.boats.get(key))
                 .map(|b| b.items.clone()),
         }) else {
             return;
         };
         let origin = match target {
             LootTarget::Block(_) => [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5, pos.2 as f64 + 0.5],
-            LootTarget::Cart(id) => {
-                let p = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id)
+            LootTarget::Cart(id) | LootTarget::Boat(id) => {
+                let p = vehicle_key(lp, id)
+                    .and_then(|key| lp.common.lv.store.base(key))
                     .unwrap()
-                    .core
-                    .position;
-                [p.x, p.y, p.z]
-            }
-            LootTarget::Boat(id) => {
-                let p = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == id)
-                    .unwrap()
-                    .core
-                    .position;
+                    .position();
                 [p.x, p.y, p.z]
             }
         };
-        let mut random = lp.common.lv.world.random.clone();
-        let mut sequences = std::mem::take(&mut self.server.rand_sequences);
-        let rolled = {
-            let level = crate::game::advancements::View(&*self, &*lp);
-            let read = |predicate: &serde_json::Value, at: [f64; 3]| {
-                sunrise_sim::advancements::location(predicate, at, &level)
-            };
-            let context = sunrise_world::loot::ContainerLootContext {
-                biome: Some(&biome),
-                location: Some(sunrise_sim::advancements::loot_location(origin, &read)),
-                luck,
-                entity: entity.as_ref(),
-            };
-            roll_fill(
-                &pending,
-                &loot,
-                &mut random,
-                &mut sequences,
-                self.common.level.seed,
-                context,
-            )
+        let Some(level) = level_id_for_loan(self, lp) else {
+            log::error!("container loot {table}: the level is not loaded");
+            return;
         };
-        if let Some((mut items, source)) = rolled {
-            self.container_fill_hook(lp, &table, target, origin, player, &mut items);
-            place_fill(
+        let mut scope = match LevelLoanScope::<RandomLoan>::open(&mut *self, lp, level) {
+            Ok(scope) => scope,
+            Err(error) => {
+                log::error!("container loot {table}: the level random cannot be lent: {error:?}");
+                return;
+            }
+        };
+        let rolled = scope.run(|game, lp, loan| {
+            let mut operands = loot_operands(game, &*lp)?;
+            let LootOperands {
+                clocks,
+                level_id,
+                game_time,
+                day_time,
+                weather,
+                sources,
+                effects,
+                sequences,
+                seed,
+                registries,
                 items,
-                &mut slots,
-                &loot,
-                source,
-                &mut random,
-                &mut sequences,
-                self.common.level.seed,
-            );
+                generation,
+                ..
+            } = &mut operands;
+            let level = LevelFacts {
+                id: &*level_id,
+                game_time: *game_time,
+                day_time: *day_time,
+            };
+            let reads = sources.reads(level, &*clocks, *weather);
+            let mut effects = LevelLootEffects {
+                structures: &mut effects.structures,
+                maps: &mut effects.maps,
+            };
+            let caps = ItemCaps::new(*items, &*registries);
+            let set = [
+                (true, LootParam::Origin),
+                (this.is_some(), LootParam::ThisEntity),
+            ]
+            .into_iter()
+            .filter(|(present, _)| *present)
+            .fold(ParamSet::default(), |set, (_, param)| set.with(param));
+            let facts = LootFacts {
+                set,
+                origin: Some(Vec3::new(origin[0], origin[1], origin[2])),
+                this: this.as_ref().map(OwnedEntityFacts::as_facts),
+                interacting: None,
+                attacker: None,
+                direct_attacker: None,
+                last_damage_player: None,
+                damage: None,
+                tool: None,
+                explosion_radius: None,
+                block: None,
+                enchantment_level: None,
+                luck,
+            };
+            Some(roll_fill(
+                &**generation,
+                &pending,
+                LootOps {
+                    facts: &facts,
+                    reads: &reads,
+                    items: &caps,
+                    dynamic: None,
+                    effects: &mut effects,
+                },
+                &mut loan.random,
+                &mut **sequences,
+                *seed,
+            ))
+        });
+        let roll = match rolled {
+            Ok(Some(Ok(roll))) => roll,
+            Ok(Some(Err(error))) => {
+                log::error!("container loot {table}: {error}");
+                None
+            }
+            Ok(None) => {
+                log::error!("container loot {table}: the world's loot tables are not loaded");
+                None
+            }
+            Err(fault) => {
+                log::error!("container loot {table}: the level random is not lent: {fault:?}");
+                None
+            }
+        };
+        if let Some(FillRoll { mut stacks, random }) = roll {
+            let placed = (|| -> Result<Result<(), LootError>, LoanFault> {
+                scope.park()?;
+                scope.run_parked(|game, lp| {
+                    game.container_fill_hook(lp, &table, target, origin, player, &mut stacks);
+                })?;
+                scope.resume()?;
+                scope.run(|game, _, loan| {
+                    let seed = game.common.level.seed;
+                    random.with_stream(
+                        &mut loan.random,
+                        &mut game.server.rand_sequences,
+                        seed,
+                        |stream| place_fill(stacks, &mut slots, stream),
+                    )
+                })
+            })();
+            match placed {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => log::error!("container loot {table}: placement: {error}"),
+                Err(fault) => {
+                    log::error!("container loot {table}: the level random is not lent: {fault:?}");
+                }
+            }
         }
-        lp.common.lv.world.random = random;
-        self.server.rand_sequences = sequences;
+        if let Err(fault) = scope.finish() {
+            log::error!("container loot {table}: the level random was not restored: {fault:?}");
+        }
         match target {
             LootTarget::Block(key) => {
                 if let Some(e) = lp.common.lv.world.block_entities.get_mut(&key) {
@@ -313,27 +352,17 @@ impl ServerGame<'_> {
                 }
             }
             LootTarget::Cart(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .position(|c| c.core.id == id)
+                if let Some(c) =
+                    vehicle_key(lp, id).and_then(|key| lp.common.lv.bodies.carts.get_mut(key))
                 {
-                    lp.common.lv.entities.carts.update(i, |c| c.items = slots);
+                    c.items = slots;
                 }
             }
             LootTarget::Boat(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .position(|b| b.core.id == id)
+                if let Some(b) =
+                    vehicle_key(lp, id).and_then(|key| lp.common.lv.bodies.boats.get_mut(key))
                 {
-                    lp.common.lv.entities.boats.update(i, |b| b.items = slots);
+                    b.items = slots;
                 }
             }
         }
@@ -343,21 +372,11 @@ impl ServerGame<'_> {
         };
         if let Some(id) = id {
             let items = match target {
-                LootTarget::Cart(_) => lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id)
+                LootTarget::Cart(_) => vehicle_key(lp, id)
+                    .and_then(|key| lp.common.lv.bodies.carts.get(key))
                     .map(|c| c.items.clone()),
-                _ => lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == id)
+                _ => vehicle_key(lp, id)
+                    .and_then(|key| lp.common.lv.bodies.boats.get(key))
                     .map(|b| b.items.clone()),
             };
             if let (Some(items), Some(BlockEntity::Chest(open))) = (
@@ -374,6 +393,11 @@ impl ServerGame<'_> {
     }
 }
 
-use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
+fn vehicle_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    entity_key_of(&lp.common.lv.store, id)
+}
+
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+use sunrise_gameplay_common::game::commands_common::entity_key_of;
 
 use sunrise_gameplay_common::game::native_hooks::container_loot_filled::ContainerLootFilledGameExt1 as _;

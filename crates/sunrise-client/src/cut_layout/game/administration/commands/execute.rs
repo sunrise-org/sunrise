@@ -76,14 +76,15 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
             assert!(game.run_command(lp, &format!("summon pig {} 200 4.5 {{UUID:[I;147,0,0,{n}],Health:10f,NoAI:1b,NoGravity:1b,Tags:[\"h147\"]}}", n as f64 + 0.5)));
             assert!(
                 lp.common.lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .any(
-                        |m| lp.common.lv.persist.uuids.get(&m.core.id) == Some(&[147, 0, 0, n])
+                    .any(|(key, m)| {
+                        let id = lp.common.lv.store.base(key).unwrap().id.get();
+                        lp.common.lv.persist.uuids.get(&id) == Some(&[147, 0, 0, n])
                             && m.kind.id == "minecraft:pig"
                             && m.health == 10.0
-                    )
+                    })
             );
         }
         let time = game.level_data.game_time;

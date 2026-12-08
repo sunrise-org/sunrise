@@ -18,6 +18,17 @@ pub(crate) mod tests {
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
     };
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     /// handleAttack disconnects a player who attacks a dropped item, an experience orb,
     /// themselves, an arrow or a thrown trident (`invalid_entity_attacked`); a pig is
     /// attacked as before, and an item out of reach, or attacked with a spear in hand,
@@ -111,7 +122,6 @@ pub(crate) mod tests {
                             command: &str| {
                 let before = game.server.next_entity;
                 assert!(game.run_command(lp, command), "{command}");
-                game.lan_assign_ids(lp);
                 assert!(game.server.next_entity > before, "{command}");
                 game.server.next_entity as i32
             };
@@ -207,14 +217,8 @@ pub(crate) mod tests {
 
             let hp = |_g: &sunrise_gameplay::game::ServerGame<'_>,
                       lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id as i32 == pig)
-                    .unwrap()
-                    .health
+                let key = entity_key(lp, pig as u32).unwrap();
+                lp.common.lv.bodies.mobs.get(key).unwrap().health
             };
             let full = hp(game, lp);
             attack(game, lp, 2, pig);

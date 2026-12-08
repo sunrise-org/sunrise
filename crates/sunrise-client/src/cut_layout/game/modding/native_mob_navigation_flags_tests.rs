@@ -1,8 +1,13 @@
 #![cfg(feature = "client")]
-use mod_api::{EntityRef, MobRef, WorldEpoch};
+use mod_api::{EntityId, EntityRef, Incarnation, MobRef, WorldEpoch};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_sim::mobs::{Mob, nav::NavKind};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_gameplay::game::native_entity_refs::tests::{with_game, with_resident_game},
@@ -18,12 +23,19 @@ fn zombie(
         .get("minecraft:zombie")
         .unwrap()
         .clone();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(99).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, 99],
+        Vec3::new(3.5, 65.0, 3.5),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
     game.mob(lp, game.entity(lp, 99).unwrap()).unwrap()
+}
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 fn refused(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -82,7 +94,8 @@ fn navigation_flags_literal_values_and_current_path_unchanged() {
                 dist_to_target: 0.0,
                 reached: true,
             };
-            lp.common.lv.entities.mobs[0].ai.nav.path = Some(path.clone());
+            let key = entity_key(lp, 99).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().ai.nav.path = Some(path.clone());
             assert_eq!(
                 mob.can_open_doors(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -137,7 +150,11 @@ fn navigation_flags_literal_values_and_current_path_unchanged() {
                 }),
                 Some(true)
             );
-            assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.path, Some(path));
+            let key = entity_key(lp, 99).unwrap();
+            assert_eq!(
+                lp.common.lv.bodies.mobs.get(key).unwrap().ai.nav.path,
+                Some(path)
+            );
         });
     });
 }
@@ -149,25 +166,10 @@ fn navigation_flags_refuse_stale_handle() {
             let mob = zombie(game, lp);
             let mob = MobRef::new(EntityRef::new(
                 WorldEpoch::new(mob.entity().epoch().get() + 1),
-                99,
+                EntityId::new(99).unwrap(),
+                Incarnation::ENTITY,
             ));
             refused(game, lp, mob);
-        });
-    });
-}
-#[test]
-#[ignore = "daily"]
-fn navigation_flags_refuse_held_out_of_level() {
-    with_resident_game(|game| {
-        game.with_turn(|game, lp| {
-            let mob = zombie(game, lp);
-            let held = lp.common.lv.entities.mobs.lift();
-            refused(game, lp, mob);
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .restore(held, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
         });
     });
 }
@@ -183,7 +185,8 @@ fn navigation_flags_refuse_no_ground_or_flying_navigation() {
                     prefers_shallow: false,
                 },
             ] {
-                lp.common.lv.entities.mobs[0].ai.nav.kind = kind;
+                let key = entity_key(lp, 99).unwrap();
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().ai.nav.kind = kind;
                 refused(game, lp, mob);
             }
         })
@@ -194,7 +197,11 @@ fn navigation_flags_refuse_no_ground_or_flying_navigation() {
 fn navigation_flags_refuse_client() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            let mob = MobRef::new(EntityRef::new(WorldEpoch::new(1), 99));
+            let mob = MobRef::new(EntityRef::new(
+                WorldEpoch::new(1),
+                EntityId::new(99).unwrap(),
+                Incarnation::ENTITY,
+            ));
             // Setters require `ServerHost`, so writes are refused at compile time on a client.
             assert_eq!(
                 mob.can_open_doors(&sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -228,22 +235,19 @@ fn path_to_exact_goal(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> bool {
-    let mut mobs = lp.common.lv.entities.mobs.lift();
-    let index = mobs.iter().position(|m| m.core.id == id).unwrap();
+    let key = entity_key(lp, id).unwrap();
+    let base = *lp.common.lv.store.base(key).unwrap();
+    let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
     let started = {
         let at = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
             lp: &*lp,
         };
         let world = at.mob_world_base(&[]);
-        let path = mobs[index].create_path_to(&world, [10, 65, 3], 0);
-        mobs[index].nav_move_to_path(&world, path, 1.0)
+        let path = mob.create_path_to(&base, &world, [10, 65, 3], 0);
+        mob.nav_move_to_path(&base, &world, path, 1.0)
     };
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+    lp.common.lv.bodies.mobs.insert(key, mob);
     started
 }
 
@@ -308,15 +312,14 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                     .spawn_mob_raw(lp, "minecraft:zombie", [3.5, 65.0, 3.5], true)
                     .unwrap();
                 let mob = game.mob(lp, game.entity(lp, id).unwrap()).unwrap(); // start block [3, 65, 3]
-                lp.common.lv.entities.mobs[0].ground.on_ground = true;
-                lp.common.lv.entities.mobs[0].persistent = true;
-                lp.common.lv.entities.mobs[0].ai.goals = GoalSelector::default();
-                lp.common.lv.entities.mobs[0].ai.targets = GoalSelector::default();
-                lp.common.lv.entities.mobs[0]
-                    .ai
-                    .goals
-                    .add(1, BreakDoor::zombie());
-                lp.common.lv.entities.mobs[0].extra.can_break_doors = true;
+                let key = entity_key(lp, id).unwrap();
+                let body = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                body.ground.on_ground = true;
+                body.persistent = true;
+                body.ai.goals = GoalSelector::default();
+                body.ai.targets = GoalSelector::default();
+                body.ai.goals.add(1, BreakDoor::zombie());
+                body.extra.can_break_doors = true;
                 assert!(mob.set_can_open_doors(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     true
@@ -340,24 +343,20 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                     let before = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .map(|m| (m.core.position, m.health));
+                        .get(key)
+                        .map(|m| (lp.common.lv.store.base(key).unwrap().position(), m.health));
                     game.tick(lp).unwrap();
                     let at = lp
                         .common
                         .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
+                        .store
+                        .base(key)
                         .unwrap_or_else(|| {
                             panic!("zombie removed at tick {tick}, before={before:?}")
                         })
-                        .core
-                        .position;
+                        .position();
                     if [
                         at.x.floor() as i32,
                         at.y.floor() as i32,
@@ -372,13 +371,13 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                     reached,
                     passable,
                     "600 ticks, can_pass_doors={passable}, final={:?}",
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .map(|m| (m.core.position, m.health, m.ai.nav.is_done()))
+                    lp.common.lv.bodies.mobs.get(key).map(|m| {
+                        (
+                            lp.common.lv.store.base(key).unwrap().position(),
+                            m.health,
+                            m.ai.nav.is_done(),
+                        )
+                    })
                 );
             });
         });

@@ -27,7 +27,10 @@ struct Neutral(&'static str, bool);
 #[mod_api::sunrise_part]
 impl ItemPart for Neutral {
     fn makes_piglins_neutral(&self, _: &dyn Host, event: &mut MakesPiglinsNeutralEvent<'_>) {
-        ASKED.lock().unwrap().push((self.0, event.wearer.id()));
+        ASKED
+            .lock()
+            .unwrap()
+            .push((self.0, event.wearer.id().into()));
         event.neutral = self.1;
     }
 }
@@ -233,13 +236,13 @@ fn targets_the_wearer(
         assert!(game.run_command(lp, "tick step 1"));
         game.tick_server(lp, false).unwrap();
     }
-    let piglin = lp
+    let (_, piglin) = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .find(|m| m.species() == Species::Piglin)
+        .find(|(_, m)| m.species() == Species::Piglin)
         .unwrap();
     piglin.ai.target == Some(Who::Player)
 }

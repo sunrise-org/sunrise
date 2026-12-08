@@ -267,7 +267,7 @@ impl crate::game::ClientGame<'_> {
         camera: glam::DVec3,
         alpha: f64,
         setup: &FallingSetup<'_>,
-        run: std::ops::Range<usize>,
+        run: &[sunrise_sim::store::key::EntityKey],
         out: &mut Vec<Vertex>,
     ) {
         let FallingSetup {
@@ -275,12 +275,19 @@ impl crate::game::ClientGame<'_> {
             forward: falling_forward,
         } = *setup;
         let tables = &self.client.client_pack.context.mesh.tables;
-        for i in run {
-            let f = &lp.common.lv.entities.falling[i];
-            if self.hides_as_camera(lp, f.core.id) {
+        for &key in run {
+            let Some(base) = self.client.replica_store.base(key) else {
+                continue;
+            };
+            let (id, position) = (base.id.get(), base.position());
+            let Some(f) = lp.common.lv.bodies.falling.get(key) else {
+                continue;
+            };
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
-            let p = f.model_origin(alpha, |state, x, z| tables.offset(state, x, z)) - camera;
+            let p =
+                f.model_origin(position, alpha, |state, x, z| tables.offset(state, x, z)) - camera;
             let o = p.as_vec3();
             // Only rear-origin models pay for the envelope/depth check before full frustum culling.
             if falling_forward.dot(o) < 0.0
@@ -308,9 +315,9 @@ impl crate::game::ClientGame<'_> {
             }
             // `FallingBlockEntity.blockPosition()`: the cell its feet are in.
             let (x, y, z) = (
-                f.core.position.x.floor() as i32,
-                f.core.position.y.floor() as i32,
-                f.core.position.z.floor() as i32,
+                position.x.floor() as i32,
+                position.y.floor() as i32,
+                position.z.floor() as i32,
             );
             if !sunrise_gameplay_common::game::falling_block_visible(
                 f.state,
@@ -321,8 +328,7 @@ impl crate::game::ClientGame<'_> {
             let Some((_, tint)) = self.falling_block_face_sprite(f.state) else {
                 continue;
             };
-            let (id, age, rotation) = (f.core.id, f.age, f.rotation);
-            let (previous, position) = (f.previous, f.core.position);
+            let (age, rotation, previous) = (f.age, f.rotation, f.previous);
             self.run_stock_render_state_modifiers(lp, "minecraft:falling_block", id, || {
                 let partial = alpha as f32;
                 let at = [
@@ -342,13 +348,15 @@ impl crate::game::ClientGame<'_> {
                     camera,
                 )
             });
-            let f = &lp.common.lv.entities.falling[i];
+            let Some(f) = lp.common.lv.bodies.falling.get(key) else {
+                continue;
+            };
             let light = lp.common.lv.world.light(x, y + 1, z);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let start = out.len();
             self.mark_motion(
                 start,
-                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(f.core.id),
+                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
             );
             self.falling_model_vertices(f.state, f.start_pos, o, packed, out);
             let tint = sunrise_client::mobs::render::abgr(tint);
@@ -522,7 +530,16 @@ impl crate::game::ClientGame<'_> {
             .live
             .iter()
             .filter_map(|p| match &p.taken {
-                pickups::Taken::Orb(o) => Some((&**o, pickups::position(p, alpha), 1.0)),
+                pickups::Taken::Orb(o) => Some((
+                    &**o,
+                    crate::game::client_side::world_ops_client::OrbPlace {
+                        id: p.wire,
+                        pos: p.pose.pos,
+                        rotation: [p.pose.yaw, p.pose.pitch],
+                    },
+                    pickups::position(p, alpha),
+                    1.0,
+                )),
                 _ => None,
             });
         let frame = self.orb_frame(lp);
@@ -740,15 +757,22 @@ impl crate::game::ClientGame<'_> {
         laps.lap("eg_prep");
         let item_now = std::time::Instant::now();
         let item_range_sq = self.dropped_item_range_sq();
-        for item in &lp.common.lv.entities.dropped {
-            if self.hides_as_camera(lp, item.core.id) {
+        for (key, item) in lp.common.lv.bodies.items.iter() {
+            let (Some(base), Some(pose)) = (
+                self.client.replica_store.base(key),
+                self.client.replicas.live_pose(key),
+            ) else {
+                continue;
+            };
+            if self.hides_as_camera(lp, base.id.get()) {
                 continue;
             }
-            if self.dropped_item_is_on_fire(item) {
-                let at = item.previous.lerp(item.core.position, alpha);
+            if self.dropped_item_is_on_fire(key, item) {
+                let position = base.position();
+                let at = pose.old_pos.lerp(position, alpha);
                 if !self.dropped_item_visible(
                     lp,
-                    item,
+                    position,
                     [at.x, at.y, at.z],
                     camera,
                     item_range_sq,
@@ -770,15 +794,19 @@ impl crate::game::ClientGame<'_> {
             }
         }
         laps.lap("eg_fire_items");
-        for stand in &lp.common.lv.entities.armor_stands {
-            if self.hides_as_camera(lp, stand.core.id) {
+        for (key, stand) in lp.common.lv.bodies.armor_stands.iter() {
+            let Some(base) = self.client.replica_store.base(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
-            if stand.is_on_fire_with_synced(self.tracked_entity_on_fire(stand.core.id))
+            if stand.is_on_fire_with_synced(base.fire_ticks, self.tracked_entity_on_fire(id))
                 && !stand.marker
             {
                 let scale = if stand.small { 0.5 } else { 1.0 };
-                let at = stand.render_position(alpha);
+                let at = stand.render_position(base.position(), alpha);
                 if !fire_visible([at.x, at.y, at.z], 0.5 * scale, 1.975 * scale) {
                     continue;
                 }
@@ -812,102 +840,122 @@ impl crate::game::ClientGame<'_> {
         let falling_setup = std::cell::OnceCell::new();
         let orb_frame = std::cell::OnceCell::new();
         let mut runs = std::mem::take(&mut self.client.entity_runs);
+        let mut keys = std::mem::take(&mut self.client.entity_run_keys);
         let general_frame = self.begin_general_geometry(camera, alpha);
         let crystal_frame = self.begin_crystal_geometry(lp);
         self.ordered_draw_runs(
             lp,
             general_frame.is_some(),
             crystal_frame.is_some(),
+            &mut keys,
             &mut runs,
         );
         // Sets the CEM frame even if there are no mobs; later passes also use it.
         let mob_frame = self.begin_mob_geometry(lp, camera, alpha);
         for run in &runs {
             use crate::game::client_side::entity_client::DrawFamily as F;
-            let range = run.range.clone();
+            let run_keys = &keys[run.range.clone()];
             match run.family {
-                F::Mob => self.mob_run_geometry(lp, &mob_frame, range, &mut out),
+                F::Mob => self.mob_run_geometry(lp, &mob_frame, run_keys, &mut out),
                 F::LocalPlayer => self.local_player_geometry(lp, camera, &mut out),
                 F::RemoteGeneral => {
                     if let Some(frame) = &general_frame {
-                        self.general_run_geometry(lp, frame, range, &mut out);
+                        self.general_run_geometry(lp, frame, run_keys, &mut out);
                     }
                 }
                 F::Dragon => {
                     // A dragon summoned outside the End draws at its join slot too.
-                    if let Some(dragon) = lp
-                        .common
-                        .lv
-                        .entities
-                        .dragon
-                        .as_ref()
-                        .filter(|d| !self.hides_as_camera(lp, d.id))
-                    {
-                        self.dragon_geometry(lp, dragon, camera, alpha, &mut out, additive);
+                    for &key in run_keys {
+                        let Some(dragon) = lp.common.lv.bodies.dragons.get(key) else {
+                            continue;
+                        };
+                        if self
+                            .client
+                            .replicas
+                            .wire_of_key(key)
+                            .is_some_and(|wire| self.hides_as_camera(lp, wire.get()))
+                        {
+                            continue;
+                        }
+                        self.dragon_geometry(lp, key, dragon, camera, alpha, &mut out, additive);
                     }
                 }
                 F::Crystal => {
                     if let Some(frame) = &crystal_frame {
-                        for crystal in &lp.common.lv.entities.crystals[range] {
-                            self.end_crystal_geometry(lp, crystal, frame, camera, &mut out);
+                        for &key in run_keys {
+                            if let Some(crystal) = lp.common.lv.bodies.crystals.get(key) {
+                                self.end_crystal_geometry(
+                                    lp, key, crystal, frame, camera, &mut out,
+                                );
+                            }
                         }
                     }
                 }
                 F::Item => {
                     // `ItemEntityRenderer`.
                     self.mark_entity(out.len(), "minecraft:item");
-                    self.dropped_item_geometry_at(lp, camera, alpha, item_now, &mut out, range);
+                    self.dropped_item_geometry_at(lp, camera, alpha, item_now, &mut out, run_keys);
                 }
                 F::Orb => {
                     self.mark_entity(out.len(), "minecraft:experience_orb");
-                    let live = lp.common.lv.entities.orbs[range]
-                        .iter()
-                        .filter(|o| !self.hides_as_camera(lp, o.core.id))
-                        .map(|o| {
-                            let at = [
-                                o.previous.x + (o.core.position.x - o.previous.x) * alpha,
-                                o.previous.y + (o.core.position.y - o.previous.y) * alpha,
-                                o.previous.z + (o.core.position.z - o.previous.z) * alpha,
-                            ];
-                            (o, at, alpha as f32)
-                        });
+                    let live = run_keys.iter().filter_map(|&key| {
+                        let o = lp.common.lv.bodies.orbs.get(key)?;
+                        let base = self.client.replica_store.base(key)?;
+                        let id = base.id.get();
+                        if self.hides_as_camera(lp, id) {
+                            return None;
+                        }
+                        let (p, q) = (o.previous, base.position());
+                        let at = [
+                            p.x + (q.x - p.x) * alpha,
+                            p.y + (q.y - p.y) * alpha,
+                            p.z + (q.z - p.z) * alpha,
+                        ];
+                        let place = crate::game::client_side::world_ops_client::OrbPlace {
+                            id,
+                            pos: q,
+                            rotation: [base.yaw, base.pitch],
+                        };
+                        Some((o, place, at, alpha as f32))
+                    });
                     let frame = orb_frame.get_or_init(|| self.orb_frame(lp));
                     self.orb_geometry(lp, camera, frame, live, orb_view, &mut out);
                 }
                 F::Falling => {
                     self.mark_entity(out.len(), "minecraft:falling_block");
                     let setup = falling_setup.get_or_init(|| self.falling_setup(lp));
-                    self.falling_geometry(lp, camera, alpha, setup, range, &mut out);
+                    self.falling_geometry(lp, camera, alpha, setup, run_keys, &mut out);
                 }
                 F::Tnt => {
                     self.mark_entity(out.len(), "minecraft:tnt");
                     let sprites = *tnt_sprites.get_or_init(|| self.tnt_face_sprites());
-                    self.tnt_geometry(lp, camera, alpha, &mut out, range, sprites);
+                    self.tnt_geometry(lp, camera, alpha, &mut out, run_keys, sprites);
                 }
                 F::ArmorStand => {
                     self.mark_entity(out.len(), "minecraft:armor_stand");
-                    self.armor_stand_geometry(lp, camera, alpha, &mut out, range);
+                    self.armor_stand_geometry(lp, camera, alpha, &mut out, run_keys);
                 }
                 F::Boat => {
                     self.mark_entity(out.len(), "minecraft:oak_boat");
-                    self.boat_geometry(lp, camera, alpha, &mut out, range);
+                    self.boat_geometry(lp, camera, alpha, &mut out, run_keys);
                 }
                 F::Cart => {
                     self.mark_entity(out.len(), "minecraft:minecart");
-                    self.cart_geometry(lp, camera, alpha, &mut out, range);
+                    self.cart_geometry(lp, camera, alpha, &mut out, run_keys);
                 }
                 F::Trident => {
                     self.mark_entity(out.len(), "minecraft:trident");
-                    self.trident_geometry(lp, camera, alpha, &mut out, range);
+                    self.trident_geometry(lp, camera, alpha, &mut out, run_keys);
                 }
                 F::Rocket => {
                     self.mark_entity(out.len(), "minecraft:firework_rocket");
-                    self.rocket_geometry(lp, camera, alpha, &mut out, range);
+                    self.rocket_geometry(lp, camera, alpha, &mut out, run_keys);
                 }
             }
             self.mark_motion(out.len(), 0);
         }
         self.client.entity_runs = runs;
+        self.client.entity_run_keys = keys;
         laps.lap("eg_ordered_entities");
         // `VaultRenderer`.
         self.mark_entity(out.len(), "");
@@ -925,16 +973,20 @@ impl crate::game::ClientGame<'_> {
         self.mark_motion(out.len(), 0);
         laps.lap("eg_other_creatures");
         // These billboards stay in their later pass, outside the ordered body runs.
-        for m in &lp.common.lv.entities.mobs {
-            if self.hides_as_camera(lp, m.core.id) {
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = self.client.replica_store.base(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
             // Blaze.isOnFire: a charged blaze burns.
             let blazing = m.species() == sunrise_sim::mobs::Species::Blaze && m.extra.flag;
-            if (m.is_on_fire_with_synced(self.tracked_entity_on_fire(m.core.id)) || blazing)
-                && !m.removed
+            if (m.is_on_fire_with_synced(self.tracked_entity_on_fire(id)) || blazing)
+                && !base.is_removed()
             {
-                let at = m.previous.lerp(m.core.position, alpha);
+                let at = m.previous.lerp(base.position(), alpha);
                 if !fire_visible([at.x, at.y, at.z], m.width(), m.height()) {
                     continue;
                 }
@@ -1032,43 +1084,34 @@ impl crate::game::ClientGame<'_> {
             // Each caster carries (interpolated placement pos, current distance pos, radius, strength).
             let mut casters: Vec<(glam::DVec3, glam::DVec3, f32, f32)> =
                 sunrise_client::shadows::mob_casters(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .filter(|m| !self.hides_as_camera(lp, m.core.id)),
+                    lp.common.lv.bodies.mobs.iter().filter_map(|(key, m)| {
+                        let base = self.client.replica_store.base(key)?;
+                        (!self.hides_as_camera(lp, base.id.get())).then(|| (m, base.position()))
+                    }),
                     self.client_res().client_mob_models(),
                     a,
                 )
                 .map(|(pos, r, s)| (pos, pos, r, s))
                 .collect();
             let item = sunrise_client::shadows::shadow_params("minecraft:item");
-            casters.extend(
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .filter(|i| !self.hides_as_camera(lp, i.core.id))
-                    .map(|i| {
-                        let p = lerp(i.previous, i.core.position);
-                        (p, p, item.0, item.1)
-                    }),
-            );
+            casters.extend(lp.common.lv.bodies.items.iter().filter_map(|(key, _)| {
+                let base = self.client.replica_store.base(key)?;
+                let pose = self.client.replicas.live_pose(key)?;
+                if self.hides_as_camera(lp, base.id.get()) {
+                    return None;
+                }
+                let p = lerp(pose.old_pos, base.position());
+                Some((p, p, item.0, item.1))
+            }));
             let orb = sunrise_client::shadows::shadow_params("minecraft:experience_orb");
-            casters.extend(
-                lp.common
-                    .lv
-                    .entities
-                    .orbs
-                    .iter()
-                    .filter(|o| !self.hides_as_camera(lp, o.core.id))
-                    .map(|o| {
-                        let p = lerp(o.previous, o.core.position);
-                        (p, p, orb.0, orb.1)
-                    }),
-            );
+            casters.extend(lp.common.lv.bodies.orbs.iter().filter_map(|(key, o)| {
+                let base = self.client.replica_store.base(key)?;
+                if self.hides_as_camera(lp, base.id.get()) {
+                    return None;
+                }
+                let p = lerp(o.previous, base.position());
+                Some((p, p, orb.0, orb.1))
+            }));
             // Text, block and item displays: same visibility gate, per-entity partial tick,
             // and current-position distance fade as `EntityRenderer.extractShadow`.
             let display_scale = self.view_scale();
@@ -3991,57 +4034,31 @@ impl crate::game::ClientGame<'_> {
                 p.position.y += lift_dy(body);
             }
         }
-        for m in &mut lp.common.lv.entities.mobs {
-            if !m.removed {
-                let body = m.bounds();
-                if body.intersects(bounds) {
-                    m.core.position.y += lift_dy(body);
+        let view = self.client.replica_store.view();
+        let lifts: Vec<_> = view
+            .tick_list()
+            .iter_live()
+            .filter_map(|occupant| {
+                let key = occupant.0;
+                let base = view.base(key)?;
+                let family = sunrise_sim::store::classes_generated::kind_spec(base.kind)?.family;
+                use sunrise_sim::store::family::Family as F;
+                if base.is_removed()
+                    || !matches!(family, F::Mob | F::Item | F::Boat | F::Cart | F::ArmorStand)
+                {
+                    return None;
                 }
-            }
-        }
-        for i in 0..lp.common.lv.entities.dropped.len() {
-            let body = lp.common.lv.entities.dropped[i].bounds();
-            if body.intersects(bounds) {
-                let dy = lift_dy(body);
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .update(i, |item| item.core.position.y += dy);
-            }
-        }
-        for i in 0..lp.common.lv.entities.boats.len() {
-            let body = lp.common.lv.entities.boats[i].bounds();
-            if body.intersects(bounds) {
-                let dy = lift_dy(body);
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .update(i, |boat| boat.core.position.y += dy);
-            }
-        }
-        for i in 0..lp.common.lv.entities.carts.len() {
-            let body = lp.common.lv.entities.carts[i].bounds();
-            if body.intersects(bounds) {
-                let dy = lift_dy(body);
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .update(i, |cart| cart.core.position.y += dy);
-            }
-        }
-        for i in 0..lp.common.lv.entities.armor_stands.len() {
-            let body = lp.common.lv.entities.armor_stands[i].bounds();
-            if body.intersects(bounds) {
-                let dy = lift_dy(body);
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .update(i, |stand| stand.core.position.y += dy);
-            }
+                let body = view.bounds(key)?;
+                body.intersects(bounds).then(|| {
+                    let mut to = base.position();
+                    to.y += lift_dy(body);
+                    (key, to)
+                })
+            })
+            .collect();
+        let mut edit = self.client.replica_store.edit();
+        for (key, to) in lifts {
+            let _ = edit.set_position(sunrise_sim::store::occupant::ClientOccupant(key), to);
         }
     }
     #[inline(always)]
@@ -4101,8 +4118,8 @@ impl crate::game::ClientGame<'_> {
     ) {
         let pitch = match id {
             1009 => {
-                2.6 + (lp.common.lv.world.random.next_float()
-                    - lp.common.lv.world.random.next_float())
+                2.6 + (lp.common.lv.world.random.get_mut().next_float()
+                    - lp.common.lv.world.random.get_mut().next_float())
                     * 0.8
             }
             // LevelEventHandler draws these from the client
@@ -4116,13 +4133,16 @@ impl crate::game::ClientGame<'_> {
                 // level's random, not the server's.
                 self.client.particles.0.level_random().next_float() * 0.1 + 0.9
             }
-            1029 | 1030 | 1042 | 1043 | 1044 => lp.common.lv.world.random.next_float() * 0.1 + 0.9,
+            1029 | 1030 | 1042 | 1043 | 1044 => {
+                lp.common.lv.world.random.get_mut().next_float() * 0.1 + 0.9
+            }
             1026 | 1027 => {
                 let r = self.client.particles.0.level_random();
                 (r.next_float() - r.next_float()) * 0.2 + 1.0
             }
             1019 | 1021 => {
-                (lp.common.lv.world.random.next_float() - lp.common.lv.world.random.next_float())
+                (lp.common.lv.world.random.get_mut().next_float()
+                    - lp.common.lv.world.random.get_mut().next_float())
                     * 0.2
                     + 1.0
             }

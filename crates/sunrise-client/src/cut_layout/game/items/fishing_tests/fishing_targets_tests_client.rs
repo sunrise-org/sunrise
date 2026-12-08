@@ -13,6 +13,15 @@ use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::fishing_common::State;
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::column::SlotColumn;
+
+fn last_id<T>(lp: &sunrise_gameplay::game::server_side::ServerTurn, column: &SlotColumn<T>) -> u32 {
+    column
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .max()
+        .unwrap()
+}
 
 pub(crate) fn reset_arena(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -58,7 +67,7 @@ pub(crate) fn run_case(
     let mut errors = Vec::new();
     let label = &case.target;
     reset_arena(game, lp, &case.target);
-    lp.common.lv.world.random.set_seed(level_seed);
+    lp.common.lv.world.random.get_mut().set_seed(level_seed);
 
     if case.target == "dropped_item" {
         align_next_entity_mod4(game, case.target_id_mod4);
@@ -74,7 +83,7 @@ pub(crate) fn run_case(
         Vec3::new(1.0, 0.0, 0.0),
         hook_seed,
     );
-    lp.common.lv.world.random.set_seed(level_seed);
+    lp.common.lv.world.random.get_mut().set_seed(level_seed);
 
     let is_dragon = matches!(tracked, TrackedTarget::Dragon);
     for expected in &case.ticks {
@@ -141,18 +150,18 @@ pub(crate) fn run_extra_case(
     let mut errors = Vec::new();
     let label = format!("extra {}", case.case);
     reset_arena(game, lp, "extra");
-    lp.common.lv.world.random.set_seed(level_seed);
+    lp.common.lv.world.random.get_mut().set_seed(level_seed);
 
     let (expected_hooked_id, tracked_item): (Option<u32>, Option<u32>) = match case.case.as_str() {
         "owner_vehicle_passenger" => {
             assert!(game.run_command(lp, "summon minecraft:oak_boat 2.5 64.0 4.5 {}"));
-            let boat_id = lp.common.lv.entities.boats.last().unwrap().core.id;
+            let boat_id = last_id(lp, &lp.common.lv.bodies.boats);
             assert!(game.run_command(lp, "summon minecraft:pig 2.5 64.0 4.5 {NoAI:1b,Silent:1b}"));
-            let pig_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
+            let pig_id = last_id(lp, &lp.common.lv.bodies.mobs);
             assert!(game.start_riding_target(lp, Target::Player, Target::Boat(boat_id), true));
             assert!(game.start_riding_target(lp, Target::Mob(pig_id), Target::Boat(boat_id), true));
             assert!(game.run_command(lp, "summon minecraft:armor_stand 5.5 64.0 4.5 {}"));
-            let stand_id = lp.common.lv.entities.armor_stands.last().unwrap().core.id;
+            let stand_id = last_id(lp, &lp.common.lv.bodies.armor_stands);
             game.tick_server(lp, false).unwrap();
             spawn_test_hook(
                 game,
@@ -197,7 +206,7 @@ pub(crate) fn run_extra_case(
                 lp,
                 "summon minecraft:armor_stand 6.9 64.0 5.050000005 {NoGravity:1b}"
             ));
-            let stand_id = lp.common.lv.entities.armor_stands.last().unwrap().core.id;
+            let stand_id = last_id(lp, &lp.common.lv.bodies.armor_stands);
             spawn_test_hook(
                 game,
                 lp,
@@ -213,7 +222,7 @@ pub(crate) fn run_extra_case(
             assert!(game.run_command(
                 lp, r#"summon minecraft:item 3.5 64.0 4.5 {Item:{id:"minecraft:diamond",count:1},Motion:[0.0d,0.0d,0.0d],PickupDelay:32767}"#
             ));
-            let item_id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+            let item_id = last_id(lp, &lp.common.lv.bodies.items);
             assert_eq!(item_id & 3, mod4, "same_tick_retrieve_item tick phase");
             spawn_test_hook(
                 game,
@@ -226,7 +235,7 @@ pub(crate) fn run_extra_case(
         }
         other => panic!("unexpected fishing extra case {other}"),
     };
-    lp.common.lv.world.random.set_seed(level_seed);
+    lp.common.lv.world.random.get_mut().set_seed(level_seed);
 
     for expected in &case.ticks {
         game.start_audio_capture();
@@ -267,7 +276,15 @@ pub(crate) fn run_extra_case(
             break;
         }
         if case.retrieve_on_tick == Some(expected.tick) {
-            let state_now = match lp.common.pl.hook.as_ref().map(|h| h.state) {
+            let state_now = match lp
+                .common
+                .lv
+                .bodies
+                .hooks
+                .iter()
+                .next()
+                .map(|(_, h)| h.state)
+            {
                 Some(State::Flying) => "FLYING",
                 Some(State::Hooked(_)) => "HOOKED_IN_ENTITY",
                 Some(State::Bobbing) => "BOBBING",

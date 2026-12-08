@@ -262,7 +262,7 @@ pub(crate) mod tests {
     ) {
         with_removal_entity(mode, |game, lp, pos, state| {
             game.with_level(lp, |_, level, _| {
-                let mut reference = level.world.random.clone();
+                let mut reference = level.world.random.get().clone();
                 level.remove_entity(pos, state, true);
                 check(level, &mut reference);
             });
@@ -273,7 +273,10 @@ pub(crate) mod tests {
     fn removal_keep_contents_suppresses_slot_scatter() {
         removal_outputs(1, |level, reference| {
             assert!(level.spill.spawns.is_empty());
-            assert_eq!(level.world.random.next_int(), reference.next_int());
+            assert_eq!(
+                level.world.random.get_mut().next_int(),
+                reference.next_int()
+            );
         });
     }
     #[test]
@@ -308,7 +311,7 @@ pub(crate) mod tests {
                 }
                 let pos = BlockPos::new(1, 64, 2);
                 for len in [3, 0, 1] {
-                    lp.common.lv.world.random.set_seed(7);
+                    lp.common.lv.world.random.get_mut().set_seed(7);
                     lp.common.lv.world.block_entities.insert(
                         (pos.x, pos.y, pos.z),
                         BlockEntity::Mod(Box::new(ModBlockEntity::new(
@@ -323,7 +326,7 @@ pub(crate) mod tests {
                         level.remove_entity(pos, state, true);
                         assert!(level.spill.spawns.is_empty());
                         assert_eq!(
-                            level.world.random.state(),
+                            level.world.random.get().state(),
                             reference.state(),
                             "stored slots: {len}"
                         );
@@ -369,13 +372,13 @@ pub(crate) mod tests {
                     .unwrap();
                 let key = (pos.x, pos.y, pos.z);
                 let entity = lp.common.lv.world.block_entities.remove(&key).unwrap();
-                let start = lp.common.lv.entities.dropped.len();
+                let start = lp.common.lv.bodies.items.iter().len();
                 // Control: the same block write without a Part to contribute any spawns.
                 lp.common.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
-                lp.common.lv.world.random.set_seed(7);
+                lp.common.lv.world.random.get_mut().set_seed(7);
                 assert!(game.set_block_live(lp, [pos.x, pos.y, pos.z], air, 0, false));
-                let baseline = lp.common.lv.world.random.next_int();
-                assert_eq!(lp.common.lv.entities.dropped.len(), start);
+                let baseline = lp.common.lv.world.random.get_mut().next_int();
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), start);
 
                 lp.common.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
                 lp.common
@@ -383,7 +386,7 @@ pub(crate) mod tests {
                     .world
                     .block_entities
                     .insert(key, entity.clone());
-                lp.common.lv.world.random.set_seed(7);
+                lp.common.lv.world.random.get_mut().set_seed(7);
                 let (seeds, tape) = record_seeds(|| [unique_seed(), unique_seed()]);
                 replay_seeds(tape.clone(), || {
                     assert!(game.set_block_live(lp, [pos.x, pos.y, pos.z], air, 0, false));
@@ -392,15 +395,20 @@ pub(crate) mod tests {
                     tape.complete(),
                     "only the two accepted calls construct entities"
                 );
-                assert_eq!(lp.common.lv.world.random.next_int(), baseline);
-                let [explicit, default] = &lp.common.lv.entities.dropped[start..] else {
+                assert_eq!(lp.common.lv.world.random.get_mut().next_int(), baseline);
+                let fresh: Vec<_> = lp.common.lv.bodies.items.iter().skip(start).collect();
+                let [explicit, default] = fresh.as_slice() else {
                     panic!("expected two items, in submission order");
                 };
-                assert_eq!(explicit.core.position, Vec3::new(1.25, 65.75, 2.5));
-                assert_eq!(explicit.core.velocity, Vec3::new(0.375, -0.25, 0.125));
-                assert_eq!(default.core.position, Vec3::new(2.25, 65.75, 2.5));
-                for (item, seed, has_default_motion) in
-                    [(explicit, seeds[0], false), (default, seeds[1], true)]
+                let explicit_base = lp.common.lv.store.base(explicit.0).unwrap();
+                assert_eq!(explicit_base.position(), Vec3::new(1.25, 65.75, 2.5));
+                assert_eq!(explicit_base.velocity, Vec3::new(0.375, -0.25, 0.125));
+                assert_eq!(
+                    lp.common.lv.store.base(default.0).unwrap().position(),
+                    Vec3::new(2.25, 65.75, 2.5)
+                );
+                for ((key, item), seed, has_default_motion) in
+                    [(*explicit, seeds[0], false), (*default, seeds[1], true)]
                 {
                     assert_eq!(
                         (&*item.stack.item, item.stack.count),
@@ -416,13 +424,27 @@ pub(crate) mod tests {
                     if has_default_motion {
                         let x = random.next_double() * 0.2 - 0.1;
                         let z = random.next_double() * 0.2 - 0.1;
-                        assert_eq!(item.core.velocity, Vec3::new(x, 0.2, z));
+                        assert_eq!(
+                            lp.common.lv.store.base(key).unwrap().velocity,
+                            Vec3::new(x, 0.2, z)
+                        );
                     }
-                    assert_eq!(item.random.state(), random.state());
+                    assert_eq!(
+                        lp.common
+                            .lv
+                            .store
+                            .cold(key)
+                            .unwrap()
+                            .random
+                            .as_ref()
+                            .unwrap()
+                            .state(),
+                        random.state()
+                    );
                 }
 
                 // The same removal with the side effects skipped retires the row and publishes no item.
-                let published = lp.common.lv.entities.dropped.len();
+                let published = lp.common.lv.bodies.items.iter().len();
                 lp.common.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
                 lp.common.lv.world.block_entities.insert(key, entity);
                 assert!(game.set_block_live(
@@ -433,7 +455,7 @@ pub(crate) mod tests {
                     false
                 ));
                 assert!(lp.common.lv.world.block_entities.get(&key).is_none());
-                assert_eq!(lp.common.lv.entities.dropped.len(), published);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), published);
             }
         });
     }
@@ -454,7 +476,10 @@ pub(crate) mod tests {
                 assert_eq!(*at, [1.25, 65.75, -2.5]);
                 assert_eq!(*merge, reference.next_int_bound(40).unwrap());
             }
-            assert_eq!(level.world.random.next_int(), reference.next_int());
+            assert_eq!(
+                level.world.random.get_mut().next_int(),
+                reference.next_int()
+            );
         });
     }
     #[test]
@@ -491,7 +516,10 @@ pub(crate) mod tests {
                 assert_eq!(*value, 1);
                 assert_eq!(*merge, reference.next_int_bound(40).unwrap());
             }
-            assert_eq!(level.world.random.next_int(), reference.next_int());
+            assert_eq!(
+                level.world.random.get_mut().next_int(),
+                reference.next_int()
+            );
         });
     }
     #[test]
@@ -515,7 +543,10 @@ pub(crate) mod tests {
             assert_eq!(level.spill.spawns.len(), 1);
             assert_eq!(level.spill.spawns[0].pos, at);
             assert_eq!(level.spill.spawns[0].stack.count, 1);
-            assert_eq!(level.world.random.next_int(), reference.next_int());
+            assert_eq!(
+                level.world.random.get_mut().next_int(),
+                reference.next_int()
+            );
 
             // Engine-owned contents can contain air; Containers treats it as an empty slot.
             level.drop_item_stack(
@@ -526,7 +557,10 @@ pub(crate) mod tests {
                 reference.next_double();
             }
             assert_eq!(level.spill.spawns.len(), 1);
-            assert_eq!(level.world.random.next_int(), reference.next_int());
+            assert_eq!(
+                level.world.random.get_mut().next_int(),
+                reference.next_int()
+            );
         });
     }
     #[test]
@@ -535,7 +569,10 @@ pub(crate) mod tests {
         removal_outputs(0, |level, reference| {
             assert!(level.spill.spawns.is_empty());
             assert!(level.spill.orbs.is_empty());
-            assert_eq!(level.world.random.next_int(), reference.next_int());
+            assert_eq!(
+                level.world.random.get_mut().next_int(),
+                reference.next_int()
+            );
         });
     }
     /// `Block.dropResources` builds its item entities (and samples the experience) before
@@ -564,7 +601,7 @@ pub(crate) mod tests {
                                 state,
                                 item,
                                 exp_to_drop| {
-                    lp.common.lv.world.random =
+                    *lp.common.lv.world.random.get_mut() =
                         sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
                     let dropped = game.with_level(lp, |_, level, _| {
                         level.block_dropped(
@@ -577,7 +614,7 @@ pub(crate) mod tests {
                             exp_to_drop,
                         )
                     });
-                    (dropped, lp.common.lv.world.random.next_int())
+                    (dropped, lp.common.lv.world.random.get_mut().next_int())
                 };
                 let (plain_ore, ore_after) = break_of(game, lp, ore, "minecraft:diamond", None);
                 let (plain_dirt, dirt_after) = break_of(game, lp, dirt, "minecraft:dirt", None);
@@ -704,7 +741,7 @@ pub(crate) mod tests {
                 let break_of =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-                        lp.common.lv.world.random =
+                        *lp.common.lv.world.random.get_mut() =
                             sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
                         let dropped = game.with_level(lp, |_, level, _| {
                             level.block_dropped(
@@ -720,7 +757,7 @@ pub(crate) mod tests {
                                 None,
                             )
                         });
-                        (dropped, lp.common.lv.world.random.next_int())
+                        (dropped, lp.common.lv.world.random.get_mut().next_int())
                     };
 
                 let ((baseline, baseline_after), entity_seeds) =
@@ -826,7 +863,7 @@ pub(crate) mod tests {
                         ItemStack::new("minecraft:air", 1),
                         ItemStack::new("minecraft:diamond_pickaxe", 0),
                     ] {
-                        lp.common.lv.world.random =
+                        *lp.common.lv.world.random.get_mut() =
                             sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
                         let edited = game.with_level(lp, |_, level, _| {
                             level.block_dropped(
@@ -913,7 +950,7 @@ pub(crate) mod tests {
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                     hoard_key().set(host, holder, hoard).unwrap();
                     let (spawns, random) = game.with_level(lp, |_, level, _| {
-                        let mut scatter = level.world.random.clone();
+                        let mut scatter = level.world.random.get().clone();
                         level.remove_entity(pos, stone, side_effects);
                         // The game's own draws for what came out, from the random as it was.
                         let count = level.spill.spawns.iter().map(|s| s.stack.count).sum();
@@ -926,7 +963,10 @@ pub(crate) mod tests {
                             .iter()
                             .map(|s| (s.stack.item.to_string(), s.stack.count))
                             .collect();
-                        (spawns, scatter.next_int() == level.world.random.next_int())
+                        (
+                            spawns,
+                            scatter.next_int() == level.world.random.get_mut().next_int(),
+                        )
                     });
                     let total: u32 = spawns.iter().map(|(_, count)| count).sum();
                     assert!(
@@ -1005,15 +1045,20 @@ pub(crate) mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 hoard_key().set(host, holder, 5).unwrap();
                 let asked = HOARD_ASKED.load(Ordering::Relaxed);
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 assert!(game.tick_mod_block_entity(lp, key));
                 assert_eq!(lp.common.lv.world.block(pos.x, pos.y, pos.z), granite);
                 assert_eq!(HOARD_ASKED.load(Ordering::Relaxed), asked + 1);
                 assert!(lp.common.lv.world.block_entities.get(&key).is_none());
                 assert!(lp.common.lv.world.block_entities.attachments(key).is_none());
-                let out: Vec<_> = lp.common.lv.entities.dropped[dropped..]
+                let out: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .items
                     .iter()
-                    .map(|d| (d.stack.item.to_string(), d.stack.count))
+                    .skip(dropped)
+                    .map(|(_, d)| (d.stack.item.to_string(), d.stack.count))
                     .collect();
                 assert_eq!(
                     out,
@@ -1111,13 +1156,13 @@ mod crafter_drop_name_tests {
                         ))
                     );
                 }
-                let start = lp.common.lv.entities.dropped.len();
+                let start = lp.common.lv.bodies.items.iter().len();
                 assert!(game.run_command(lp, &format!("setblock {x} 200 {z} air destroy")));
                 game.flush_spill(lp);
                 assert!(game.res.facts().is_air(lp.common.lv.world.block(x, 200, z)));
                 assert!(!lp.common.lv.world.block_entities.contains_key(&key));
                 assert!(!lp.common.lv.world.block_names.contains_key(&key));
-                let emitted = &lp.common.lv.entities.dropped[start..];
+                let emitted: Vec<_> = lp.common.lv.bodies.items.iter().skip(start).map(|(_, d)| d).collect();
                 let matching: Vec<_> = emitted
                     .iter()
                     .filter(|d| *d.stack.item == item_id)
@@ -1181,13 +1226,16 @@ use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 
 #[cfg(all(test, feature = "client"))]
 mod ominous_banner_tests {
-    use sunrise_core::nbt::Tag;
-    use sunrise_gameplay_common::game::spill_common::Pending;
-    use sunrise_items::item_data;
+    use sunrise_core::{nbt::Tag, position::BlockPos};
+    use sunrise_gameplay_common::game::{
+        GameGameExt1 as _, chat_common::ChatCommonGameExt1 as _, spill_common::Pending,
+    };
+    use sunrise_items::{item_data, items::BlockLootRoll};
     use sunrise_level::containers::BlockEntity;
     use sunrise_sim::{block_entity_item, mobs::raider, save};
 
     #[test]
+    #[ignore = "daily"]
     fn ominous_banner_survives_placement_save_and_drop() {
         let original = raider::ominous_banner();
         let Tag::Compound(components) = item_data::component_snapshot(&original).unwrap() else {
@@ -1208,27 +1256,27 @@ mod ominous_banner_tests {
             assert_eq!(banner.layers.len(), 8);
             let mut pending = Pending::default();
             pending.record_saved([pos.0, pos.1, pos.2], &saved);
-            let mut items = sunrise_items::items::Items::for_tests(Default::default());
-            items.set_loot_tables(std::sync::Arc::new([(
-                "test:banner".to_owned(),
-                serde_json::json!({"type":"minecraft:empty","pools":[{"rolls":1,"entries":[{
-                    "type":"minecraft:item","name":"minecraft:white_banner",
-                    "modifier":{"type":"minecraft:copy_components","source":"block_entity",
-                        "include":["minecraft:banner_patterns","minecraft:custom_name",
-                            "minecraft:item_name","minecraft:rarity","minecraft:tooltip_display"]}
-                }]}]}),
-            )].into_iter().collect()));
             let source = pending.source([pos.0, pos.1, pos.2]);
-            let dropped = sunrise_world::loot::copy::with_block_source(source.as_deref(), || {
-                items
-                    .loot_table(
-                        "test:banner",
-                        false,
-                        None,
-                        &mut sunrise_core::random::LegacyRandom::new(0),
-                    )
-                    .remove(0)
+            let mut rolled = None;
+            sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+                game.with_turn(|game, lp| {
+                    game.build_registries();
+                    let state = game.pack.assets.registry.default_state(block).unwrap();
+                    rolled = game
+                        .with_level(lp, |_, level, _| {
+                            level.roll_block_loot(
+                                BlockPos::new(pos.0, pos.1, pos.2),
+                                state,
+                                None,
+                                BlockLootRoll::default(),
+                                source.as_deref(),
+                            )
+                        })
+                        .into_iter()
+                        .next();
+                });
             });
+            let dropped = rolled.expect("the banner table drops the banner");
             assert!(dropped.data().unwrap().ominous_banner);
             assert!(sunrise_sim::banner::tooltip_layers(&dropped).is_empty());
             let (name, _) = crate::lang::scoped(

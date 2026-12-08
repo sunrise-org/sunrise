@@ -1,11 +1,13 @@
 //! `Mob.playStepSound` and its overrides: the species' own footstep, or the block
 //! sound at 15%, and the block sound ids the facts carry.
 use super::{Mob, MobWorld, Species};
+use crate::store::base::EntityBase;
 use std::borrow::Cow;
 
 /// `playStepSound`: the species' footstep, or the block's step sound at 15%.
 pub fn inherited_step_sound(
     m: &Mob,
+    base: &EntityBase,
     w: &MobWorld,
     pos: [i32; 3],
     state: sunrise_world::registry::BlockStateId,
@@ -115,7 +117,7 @@ pub fn inherited_step_sound(
         S::Warden => Some((Cow::Borrowed("entity.warden.step"), 10.0, 1.0)),
         _ => {
             // Entity.playStepSound: the block's sound type, as its parts answer.
-            let sounds = w.block_sound_type(m, pos, state, mod_api::BlockSoundCause::Step);
+            let sounds = w.block_sound_type(m, base, pos, state, mod_api::BlockSoundCause::Step);
             let step = Cow::Owned(sounds.step.as_str().to_owned());
             Some((step, sounds.volume * 0.15, sounds.pitch))
         }
@@ -149,10 +151,10 @@ mod tests {
             |w, types| {
                 let stepped = |body: Option<&str>| {
                     let kind = Arc::new(types.types["minecraft:sulfur_cube"].clone());
-                    let mut m = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    let mut m = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                     m.extra.set_body(body.map(Into::into));
                     let state = w.world.block(0, 63, 0);
-                    inherited_step_sound(&m, w, [0, 63, 0], state)
+                    inherited_step_sound(&m.mob, &m.base, w, [0, 63, 0], state)
                 };
                 assert_eq!(stepped(Some("minecraft:stone")), None, "loaded");
                 let empty = stepped(None);

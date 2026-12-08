@@ -1,4 +1,8 @@
 use super::*;
+use sunrise_protocol::{
+    entity_data::{Value, serializer},
+    packets::configuration::ClientInformation,
+};
 
 #[test]
 fn players_receive_another_players_initial_main_hand_and_changes() {

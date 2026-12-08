@@ -6,6 +6,7 @@
 //! `Game::lan_mount_valid`, the window's own copy by `Game::tick_mount_menu`.
 #[cfg(test)]
 use crate::game::load_resources;
+use mod_api::EntityId;
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_client::audio::Audio;
 use sunrise_client::settings::Settings;
@@ -16,6 +17,10 @@ use sunrise_gameplay_common::game::Screen;
 use sunrise_gameplay_common::game::execution_role;
 use sunrise_gameplay_common::game::resource_load::Progress;
 use sunrise_protocol::packets::configuration::ClientInformation;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ClientOccupant;
 use sunrise_sim::{
     lan::{Joined, PlayerSender, guest::Guest},
     mobs::{Mob, Species},
@@ -81,14 +86,20 @@ fn game_with_open_donkey<'a>(
             .get("minecraft:donkey")
             .expect("a donkey type")
             .clone();
-        let mut mob = Mob::new(DONKEY, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
+        let width = f64::from(Mob::new(kind, 0.0).width());
+        game.spawn_entity(
+            lp,
+            DONKEY as i32,
+            "minecraft:donkey",
+            [8.5 + gap + width / 2.0, 64.0, 8.5],
+            [0.0; 3],
+        );
+        let key = game.client.replicas.key_by_wire_i32(DONKEY as i32).unwrap();
+        let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
         mob.extra.tame = true;
         mob.extra.chested = true;
         assert_eq!(mob.species(), Species::Donkey);
-        lp.common.lv.entities.mobs.push(mob);
-        lp.common.lv.entities.mobs[0].core.position.x =
-            8.5 + gap + f64::from(lp.common.lv.entities.mobs[0].width()) / 2.0;
-        game.open_mount_menu(lp, 0);
+        game.open_mount_menu(lp, key);
         assert_eq!(
             game.client.mount_menu.opened_mob(),
             Some(DONKEY),
@@ -113,7 +124,12 @@ fn a_mount_moved_five_blocks_away_keeps_its_menu_open() {
             Some(DONKEY),
             "the menu closed 5 blocks from the donkey's box"
         );
-        lp.common.lv.entities.mobs[0].core.position.x += 1.5;
+        let key = game.client.replicas.key_by_wire_i32(DONKEY as i32).unwrap();
+        let at = game.client.replica_store.base(key).unwrap().position();
+        let mut edit = game.client.replica_store.edit();
+        let _ = edit.set_position(ClientOccupant(key), Vec3::new(at.x + 1.5, at.y, at.z));
+        edit.flush();
+        drop(edit);
         game.tick_mount_menu(lp);
         assert_eq!(
             game.client.mount_menu.opened_mob(),
@@ -166,10 +182,17 @@ fn guest_beside_a_donkey<'a>(
             .get("minecraft:donkey")
             .expect("a donkey type")
             .clone();
-        let mut mob = Mob::new(DONKEY, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
+        let mut mob = Mob::new(kind, 0.0);
         mob.extra.tame = true;
         mob.extra.chested = true;
-        lp.common.lv.entities.mobs.push(mob);
+        let base = EntityBase::new(
+            EntityId::new(DONKEY).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, DONKEY as i32],
+            Vec3::new(8.5, 64.0, 8.5),
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
         let (tx, _rx) = mpsc::channel();
         let key = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
@@ -237,7 +260,12 @@ fn box_face(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> f64 {
-    8.5 + f64::from(lp.common.lv.entities.mobs[0].width()) / 2.0
+    let key = entity_key(lp, DONKEY).unwrap();
+    8.5 + f64::from(lp.common.lv.bodies.mobs.get(key).unwrap().width()) / 2.0
+}
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 /// A server checks its guest's mount menu against the guest's own entity

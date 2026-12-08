@@ -342,3 +342,64 @@ pub fn client_tick<O: Copy + Eq>(
         TickEligibility::Skip
     }
 }
+
+/// Vanilla `PlayerRideableJumping` kinds whose jump bar the client drives.
+pub const fn is_jumpable_mount_kind(kind: EntityTypeKey) -> bool {
+    matches!(
+        kind,
+        vt::HORSE
+            | vt::DONKEY
+            | vt::MULE
+            | vt::SKELETON_HORSE
+            | vt::ZOMBIE_HORSE
+            | vt::CAMEL
+            | vt::CAMEL_HUSK
+            | vt::NAUTILUS
+            | vt::ZOMBIE_NAUTILUS
+    )
+}
+
+/// Vanilla `ServerGamePacketListenerImpl.handleMoveVehicle`: the sender's root, when it controls it and it is its last vehicle.
+pub fn accepts_move_vehicle<O: Copy + Eq>(
+    g: &dyn RidingView<O>,
+    sender: O,
+    last_vehicle: Option<O>,
+    f: &dyn ControlFacts<O>,
+) -> Option<O> {
+    let root = root_vehicle(g, sender);
+    (root != sender && controlling(g, root, f) == Some(sender) && Some(root) == last_vehicle)
+        .then_some(root)
+}
+
+/// Vanilla `LocalPlayer.tick`: the root the local player sends `MoveVehicle` for.
+pub fn client_move_vehicle_root<O: Copy + Eq>(
+    g: &dyn RidingView<O>,
+    local: O,
+    f: &dyn ControlFacts<O>,
+) -> Option<O> {
+    let root = root_vehicle(g, local);
+    (root != local && is_local_instance_authoritative(g, root, Side::Client, f)).then_some(root)
+}
+
+/// Vanilla `LocalPlayer.jumpableVehicle`: the directly controlled saddled jumping mount, never the root.
+pub fn client_jump_vehicle<O: Copy + Eq>(
+    g: &dyn RidingView<O>,
+    local: O,
+    f: &dyn ControlFacts<O>,
+) -> Option<O> {
+    direct_controlled_vehicle(g, local, f)
+        .filter(|&v| is_jumpable_mount_kind(f.kind(v)) && f.saddled(v))
+}
+
+/// Vanilla `Entity.couldAcceptPassenger`: false for markers and ominous item spawners.
+pub const fn accepts_passenger_kind(kind: EntityTypeKey) -> bool {
+    !matches!(kind, vt::MARKER | vt::OMINOUS_ITEM_SPAWNER)
+}
+
+/// Vanilla `EntityType.canSerialize`: false for the types built with `noSave()`.
+pub const fn can_serialize_vehicle_kind(kind: EntityTypeKey) -> bool {
+    !matches!(
+        kind,
+        vt::PLAYER | vt::LEASH_KNOT | vt::LIGHTNING_BOLT | vt::FISHING_BOBBER
+    )
+}

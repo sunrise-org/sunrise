@@ -2,8 +2,7 @@
 //! HashSet, so iteration and the following shuffle match vanilla's random
 //! draws), entity damage with exposure and knockback, block interaction with
 //! merged drops and TNT chain priming, and optional fire.
-use super::entity::{Blast, Entity, EntityHandle, with_entity, with_entity_mut};
-use mod_api::ExplosionStart;
+use mod_api::{EntityId, ExplosionStart};
 use std::{cmp::Ordering, collections::HashSet};
 use sunrise_core::{
     geometry::Vec3,
@@ -12,12 +11,19 @@ use sunrise_core::{
 };
 use sunrise_game_data::{Result, text::Text};
 use sunrise_gameplay_common::game::collider_rays::ColliderRays;
+use sunrise_gameplay_common::game::entity::{Blast, Entity};
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::{blocks::Fluid, items::ItemStack};
 use sunrise_level::collisions::SceneCollisions;
 use sunrise_sim::health::DamageLevel;
 use sunrise_sim::mobs::Who;
+use sunrise_sim::store::{
+    base::{EntityBase, RemovalReason},
+    classes_generated::kind_spec,
+    family::Family,
+    key::EntityKey,
+};
 use {
     sunrise_core::java_hash_map::{JavaHashMap, JavaKey},
     sunrise_world::{
@@ -221,12 +227,13 @@ struct Hit {
 fn hurt_mob(
     level: &mut DamageLevel<'_>,
     m: &mut sunrise_sim::mobs::Mob,
+    base: &mut EntityBase,
     hurtable: bool,
     cause: Option<sunrise_sim::mobs::Species>,
     (amount, mut source): (f32, sunrise_sim::mobs::Damage),
 ) -> bool {
     source.attacker_species = cause.map(sunrise_sim::mobs::species::vanilla_id);
-    hurtable && m.damage(level, amount, source)
+    hurtable && m.damage(base, level, amount, source)
 }
 
 /// A blast's causing entity and its name (`Explosion.getIndirectSourceEntity`):
@@ -251,6 +258,107 @@ fn blast_cause(
             .map(|(_, n)| n.clone())
     })?;
     Some((id, name))
+}
+
+/// The mob `id` names in this level, removed or not.
+fn mob_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    let key = lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()?;
+    lp.common.lv.bodies.mobs.contains(key).then_some(key)
+}
+
+/// Whether `id` names a mob in this level that is not removed.
+fn live_mob(lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    mob_key(lp, id).is_some_and(|key| blast_live(lp, key))
+}
+
+/// Whether `key` still names an entity of this level that is not removed.
+fn blast_live(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> bool {
+    lp.common
+        .lv
+        .store
+        .base(key)
+        .is_some_and(|base| !base.is_removed())
+}
+
+/// The family of the entity `key` names.
+fn blast_family(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> Option<Family> {
+    Some(kind_spec(lp.common.lv.store.base(key)?.kind)?.family)
+}
+
+/// The entities the blast's walk covers when no listener left a list, in storage order.
+fn blast_walk(lp: &crate::game::server_side::ServerTurn) -> Vec<(EntityKey, Family)> {
+    let bodies = &lp.common.lv.bodies;
+    let mut walk = Vec::new();
+    walk.extend(bodies.mobs.iter().map(|(key, _)| (key, Family::Mob)));
+    walk.extend(bodies.items.iter().map(|(key, _)| (key, Family::Item)));
+    walk.extend(bodies.boats.iter().map(|(key, _)| (key, Family::Boat)));
+    walk.extend(bodies.carts.iter().map(|(key, _)| (key, Family::Cart)));
+    walk.extend(
+        bodies
+            .armor_stands
+            .iter()
+            .map(|(key, _)| (key, Family::ArmorStand)),
+    );
+    walk.extend(bodies.tnts.iter().map(|(key, _)| (key, Family::Tnt)));
+    walk.extend(bodies.falling.iter().map(|(key, _)| (key, Family::Falling)));
+    walk.extend(bodies.orbs.iter().map(|(key, _)| (key, Family::Orb)));
+    walk.extend(
+        bodies
+            .projectiles
+            .iter()
+            .map(|(key, _)| (key, Family::Projectile)),
+    );
+    walk.extend(bodies.rockets.iter().map(|(key, _)| (key, Family::Rocket)));
+    walk.extend(
+        bodies
+            .tridents
+            .iter()
+            .map(|(key, _)| (key, Family::Trident)),
+    );
+    walk.extend(bodies.general.iter().map(|(key, _)| (key, Family::General)));
+    walk
+}
+
+/// Runs `$out` on the body of the walked family at `$key`, or answers None when it has none.
+macro_rules! with_body {
+    ($lv:expr, $family:expr, $key:expr, $e:ident => $out:expr) => {
+        match $family {
+            Family::Mob => $lv.bodies.mobs.get($key).map(|$e| $out),
+            Family::Item => $lv.bodies.items.get($key).map(|$e| $out),
+            Family::Boat => $lv.bodies.boats.get($key).map(|$e| $out),
+            Family::Cart => $lv.bodies.carts.get($key).map(|$e| $out),
+            Family::ArmorStand => $lv.bodies.armor_stands.get($key).map(|$e| $out),
+            Family::Tnt => $lv.bodies.tnts.get($key).map(|$e| $out),
+            Family::Falling => $lv.bodies.falling.get($key).map(|$e| $out),
+            Family::Orb => $lv.bodies.orbs.get($key).map(|$e| $out),
+            Family::Projectile => $lv.bodies.projectiles.get($key).map(|$e| $out),
+            Family::Rocket => $lv.bodies.rockets.get($key).map(|$e| $out),
+            Family::Trident => $lv.bodies.tridents.get($key).map(|$e| $out),
+            Family::General => $lv.bodies.general.get($key).map(|$e| $out),
+            _ => None,
+        }
+    };
+}
+
+/// [`with_body`] with the body borrowed mutably.
+macro_rules! with_body_mut {
+    ($lv:expr, $family:expr, $key:expr, $e:ident => $out:expr) => {
+        match $family {
+            Family::Mob => $lv.bodies.mobs.get_mut($key).map(|$e| $out),
+            Family::Item => $lv.bodies.items.get_mut($key).map(|$e| $out),
+            Family::Boat => $lv.bodies.boats.get_mut($key).map(|$e| $out),
+            Family::Cart => $lv.bodies.carts.get_mut($key).map(|$e| $out),
+            Family::ArmorStand => $lv.bodies.armor_stands.get_mut($key).map(|$e| $out),
+            Family::Tnt => $lv.bodies.tnts.get_mut($key).map(|$e| $out),
+            Family::Falling => $lv.bodies.falling.get_mut($key).map(|$e| $out),
+            Family::Orb => $lv.bodies.orbs.get_mut($key).map(|$e| $out),
+            Family::Projectile => $lv.bodies.projectiles.get_mut($key).map(|$e| $out),
+            Family::Rocket => $lv.bodies.rockets.get_mut($key).map(|$e| $out),
+            Family::Trident => $lv.bodies.tridents.get_mut($key).map(|$e| $out),
+            Family::General => $lv.bodies.general.get_mut($key).map(|$e| $out),
+            _ => None,
+        }
+    };
 }
 
 thread_local! {
@@ -287,13 +395,7 @@ impl crate::game::ServerGame<'_> {
         cause: &ExplosionCause,
     ) -> bool {
         if !cause.player {
-            return lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == cause.entity.0 && !m.removed);
+            return live_mob(lp, cause.entity.0);
         }
         let acting = self
             .server
@@ -322,13 +424,7 @@ impl crate::game::ServerGame<'_> {
         // longer resolves for kill credit, unlike Sunrise's early exploders.
         if let Some(cause) = &cause
             && cause.species.is_some()
-            && !lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == cause.entity.0)
+            && mob_key(lp, cause.entity.0).is_none()
             && !lp
                 .pl
                 .combat
@@ -494,13 +590,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     fields = (Some(Who::Player), self.player_uuid_of(lp, guest), guest);
                 } else {
-                    mob_cause = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|m| m.core.id == id && !m.removed);
+                    mob_cause = live_mob(lp, id);
                 }
             }
         }
@@ -523,24 +613,10 @@ impl crate::game::ServerGame<'_> {
             }
             // `PrimedTnt.getOwner` is an `EntityReference`: a removed owner
             // does not resolve, though the TNT still saves its UUID.
-            return lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == *id && !m.removed)
-                .then_some(Who::Mob(*id));
+            return live_mob(lp, *id).then_some(Who::Mob(*id));
         }
         if let Some(id) = lp.pl.combat.0.explosion_owner {
-            return lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == id && !m.removed)
-                .then_some(Who::Mob(id));
+            return live_mob(lp, id).then_some(Who::Mob(id));
         }
         // The exploding mob itself: `Explosion.getIndirectSourceEntity` names
         // it directly, even after its own tick marked it removed.
@@ -741,7 +817,8 @@ impl crate::game::ServerGame<'_> {
                     xd /= d;
                     yd /= d;
                     zd /= d;
-                    let mut power = radius * (0.7 + lp.common.lv.world.random.next_float() * 0.6);
+                    let mut power =
+                        radius * (0.7 + lp.common.lv.world.random.get_mut().next_float() * 0.6);
                     let (mut xp, mut yp, mut zp) = (center[0], center[1], center[2]);
                     // A ray's steps are 0.3 long, about three to a block: a
                     // step in the block the last one was in takes what that
@@ -932,6 +1009,7 @@ impl crate::game::ServerGame<'_> {
         // player is borrowed for the hit.
         let causing = attacker.map_or(0, |(id, _)| *id as i32);
         let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
+        crate::game::entity_server::player_victim_causer!(lp; self, decision => lend);
         if let Some(p) = lp.common.pl.player.as_mut()
             && let Some(id) = self.common.health_resources.damage.id(damage_type)
         {
@@ -943,7 +1021,7 @@ impl crate::game::ServerGame<'_> {
                         self,
                         blast_attack,
                         no_push,
-                        crate::game::entity_server::player_victim_causer!(lp; self, decision),
+                        lend,
                         acting_equipment!(lp.common.pl)
                     ),
                     &self.common.health_resources,
@@ -1085,20 +1163,21 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         entity: &E,
+        base: &EntityBase,
         center: [f64; 3],
         diameter: f64,
         blast: &Blast,
         seen: bool,
     ) -> Option<Hit> {
-        if entity.ignores_explosion(blast) || !entity.pushed_by_explosion() {
+        if entity.ignores_explosion(base, blast) || !entity.pushed_by_explosion() {
             return None;
         }
-        let feet = entity.position();
+        let feet = base.position();
         let dist = blast_distance(center, [feet.x, feet.y, feet.z]) / diameter;
         if dist > 1.0 {
             return None;
         }
-        let b = entity.explosion_box();
+        let b = entity.explosion_box(base);
         let (lo, hi) = (b.min_position(), b.max_position());
         let exposure = if seen {
             self.seen_percent(lp, center, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])
@@ -1107,7 +1186,7 @@ impl crate::game::ServerGame<'_> {
         };
         let dir = blast_direction(
             center,
-            [feet.x, feet.y + entity.explosion_eye_height(), feet.z],
+            [feet.x, feet.y + entity.explosion_eye_height(base), feet.z],
         );
         let power = (1.0 - dist) * f64::from(exposure);
         Some(Hit {
@@ -1270,7 +1349,8 @@ impl crate::game::ServerGame<'_> {
                     .0
                     .explosion_owner
                     .or(exploding)
-                    .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
+                    .and_then(|id| mob_key(lp, id))
+                    .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                     .map(|m| m.species())
             });
         // `ServerExplosion.hurtEntities`: every entity in reach, on the walk. Each
@@ -1323,7 +1403,7 @@ impl crate::game::ServerGame<'_> {
         // outside the storages (players, frames, paintings, cushions,
         // crystals, the dragon, hooks) answer no handle here: the player walk
         // and their own passes read the list for them.
-        let mut cursor = self.entity_id_cursor(lp);
+        let mut walk = blast_walk(lp).into_iter();
         let mut listed_at = 0;
         loop {
             let next = if let Some(list) = lp.pl.combat.0.blast_hit_list.as_ref() {
@@ -1359,31 +1439,41 @@ impl crate::game::ServerGame<'_> {
                         interaction,
                     );
                 }
-                self.blast_handle(lp, id).map(|handle| (id, handle))
+                self.blast_key(lp, id)
+                    .and_then(|key| Some((id, key, blast_family(lp, key)?)))
             } else {
-                let Some(next) = self.next_entity_id(lp, &mut cursor) else {
+                let Some((key, family)) = walk.next() else {
                     break;
                 };
-                Some(next)
+                lp.common
+                    .lv
+                    .store
+                    .base(key)
+                    .map(|base| (base.id.get(), key, family))
             };
-            let Some((entity, handle)) = next else {
+            let Some((entity, key, family)) = next else {
                 continue;
             };
             // A callback may discard a later original without sweeping its
             // storage yet. Removed entities no longer receive blast callbacks.
             // A discarded mob stays in its storage flagged removed, and its
             // selector target is gone, so the flag is read on its own.
-            if with_entity!(lp.common, handle, e => e.is_removed())
-                || with_entity!(lp.common, handle, e => e.selector_target())
+            let Some(base) = lp.common.lv.store.base(key).copied() else {
+                continue;
+            };
+            if with_body!(lp.common.lv, family, key, e => e.is_removed(&base)).unwrap_or(true)
+                || with_body!(lp.common.lv, family, key, e => e.selector_target(&base))
+                    .flatten()
                     .is_some_and(|target| self.target_removed(lp, &target))
             {
                 continue;
             }
             // An entity the blast's list does not name is neither hurt nor
             // pushed; without a listener the storages are the walk.
-            let hit = if with_entity!(lp.common, handle, e => lp.pl.combat.0.visits(e.id())) {
+            let hit = if lp.pl.combat.0.visits(entity) {
                 let seen = hurts || knockback != 0.0;
-                with_entity!(lp.common, handle, e => self.blast_hit(lp, e, center, diameter, &blast, seen))
+                with_body!(lp.common.lv, family, key, e => self.blast_hit(lp, e, &base, center, diameter, &blast, seen))
+                    .flatten()
             } else {
                 None
             };
@@ -1395,10 +1485,10 @@ impl crate::game::ServerGame<'_> {
             }) = hit
             {
                 let amount = damage(dist, exposure);
-                match handle {
+                match family {
                     _ if !hurts => {}
-                    EntityHandle::Mob(i) => {
-                        let victim = lp.common.lv.entities.mobs[i].core.id;
+                    Family::Mob => {
+                        let victim = entity;
                         let hurtable = teams_allow(self, &*lp, self.mob_team(&*lp, victim));
                         // The exploding mob is the damage source's entity, so
                         // victims it kills drop its charged-creeper loot
@@ -1469,8 +1559,11 @@ impl crate::game::ServerGame<'_> {
                             crate::game::entity_server::causer_decision!(lp; self, causing);
                         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                         let hit_dim = lp.common.lv.dim();
-                        let (victim_mob, lend) = crate::game::entity_server::victim_and_causer!(lp;
-                            self, i, causing, decision
+                        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
+                            continue;
+                        };
+                        crate::game::entity_server::victim_and_causer!(lp;
+                            self, key, causing, decision => victim_mob, lend
                         );
                         let hurt = hurt_mob(
                             crate::game::entity_server::damage_level_at!(hit_dim; lp;
@@ -1480,12 +1573,14 @@ impl crate::game::ServerGame<'_> {
                                 lend
                             ),
                             victim_mob,
+                            &mut base,
                             hurtable,
                             cause,
                             (amount, source),
                         );
+                        self.commit_base(lp, key, &base);
                         let hurt = self
-                            .complete_mob_hurt(lp, i, hurt)
+                            .complete_mob_hurt(lp, key, hurt)
                             .is_some_and(|(_, hurt)| hurt);
                         self.settle_mob_hurt(lp, victim);
                         // The loan recorded the accepted hit's player credit
@@ -1503,7 +1598,7 @@ impl crate::game::ServerGame<'_> {
                                 }
                             }
                         }
-                        self.finish_mob_damage_at(lp, i);
+                        self.finish_mob_damage_at(lp, key);
                         // Enderman.hurtServer teleports inside the hurt, before
                         // the push (the mob order stays as it was).
                         if let Err(e) = self.settle_hurt_teleports(lp) {
@@ -1516,59 +1611,65 @@ impl crate::game::ServerGame<'_> {
                     // resistance is resolved against this blast's damage type. A
                     // blast with a source entity under `mobGriefing` off never
                     // reaches here (`items_ignore`).
-                    EntityHandle::Item(i) => {
-                        let id = lp.common.lv.entities.dropped[i].core.id as i32;
-                        let blocked = blocked_damage!(id, "minecraft:item");
-                        let Some(EntityHandle::Item(i)) =
-                            self.refresh_entity_handle(lp, entity, handle)
+                    Family::Item => {
+                        let blocked = blocked_damage!(entity as i32, "minecraft:item");
+                        if !blast_live(lp, key) {
+                            continue;
+                        }
+                        let Some(at) = lp.common.lv.store.base(key).map(|base| base.position())
                         else {
                             continue;
                         };
+                        let Some(item) = lp.common.lv.bodies.items.get(key) else {
+                            continue;
+                        };
                         let can_hurt = self
-                            .stack_can_be_hurt_by(
-                                &lp.common.lv.entities.dropped[i].stack,
-                                damage_type,
-                            )
+                            .stack_can_be_hurt_by(&item.stack, damage_type)
                             .unwrap_or(true);
-                        let item = &mut lp.common.lv.entities.dropped[i];
                         if !blocked && can_hurt {
+                            let Some(item) = lp.common.lv.bodies.items.get_mut(key) else {
+                                continue;
+                            };
                             item.health = (item.health as f32 - amount) as i32;
                             destroyed = item.health <= 0;
                             if destroyed {
-                                let at = item.core.position;
                                 // Health was already reduced above. Fire `ItemStack.onDestroyed`
                                 // with the original intact stack before spilling and discarding.
-                                let spilled = self.destroy_item_entity_drops(lp, i, damage_type);
+                                let spilled = self.destroy_item_entity_drops(lp, key, damage_type);
                                 destroyed_contents
                                     .extend(spilled.into_iter().map(|stack| (stack, at)));
                             }
                         }
                     }
                     // `ExperienceOrb.hurtServer` takes the damage off their 5 health.
-                    EntityHandle::Orb(i) => {
-                        let id = lp.common.lv.entities.orbs[i].core.id as i32;
-                        if !blocked_damage!(id, "minecraft:experience_orb") {
-                            let Some(EntityHandle::Orb(i)) =
-                                self.refresh_entity_handle(lp, entity, handle)
-                            else {
+                    Family::Orb => {
+                        if !blocked_damage!(entity as i32, "minecraft:experience_orb") {
+                            if !blast_live(lp, key) {
                                 continue;
-                            };
-                            destroyed = lp.common.lv.entities.orbs[i].hurt(amount);
+                            }
+                            destroyed = lp
+                                .common
+                                .lv
+                                .bodies
+                                .orbs
+                                .get_mut(key)
+                                .is_some_and(|orb| orb.hurt(amount));
                         }
                     }
                     // `VehicleEntity.hurtServer` (explosions ignite TNT carts);
                     // a destroyed one is gone before the push.
-                    EntityHandle::Cart(i) => {
-                        let kind = lp.common.lv.entities.carts[i].kind.id();
+                    Family::Cart => {
+                        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.kind.id())
+                        else {
+                            continue;
+                        };
                         if !blocked_damage!(entity as i32, kind) {
-                            let Some(EntityHandle::Cart(i)) =
-                                self.refresh_entity_handle(lp, entity, handle)
-                            else {
+                            if !blast_live(lp, key) {
                                 continue;
-                            };
+                            }
                             self.hurt_cart(
                                 lp,
-                                i,
+                                key,
                                 amount,
                                 false,
                                 true,
@@ -1577,18 +1678,20 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                     // `VehicleEntity.hurtServer`: damage * 10, broken past 40.
-                    EntityHandle::Boat(i) => {
-                        let kind = lp.common.lv.entities.boats[i].entity_type();
+                    Family::Boat => {
+                        let Some(kind) =
+                            lp.common.lv.bodies.boats.get(key).map(|b| b.entity_type())
+                        else {
+                            continue;
+                        };
                         if !blocked_damage!(entity as i32, &kind) {
-                            let Some(EntityHandle::Boat(i)) =
-                                self.refresh_entity_handle(lp, entity, handle)
-                            else {
+                            if !blast_live(lp, key) {
                                 continue;
-                            };
-                            self.hurt_boat(lp, i, amount, false);
+                            }
+                            self.hurt_boat(lp, key, amount, false);
                         }
                     }
-                    EntityHandle::General(_) => {
+                    Family::General => {
                         let source = sunrise_sim::health::HurtSource {
                             damage_type,
                             causing: attacker.as_ref().map_or(0, |(id, _)| *id as i32),
@@ -1602,10 +1705,11 @@ impl crate::game::ServerGame<'_> {
                     // `hurtServer` does nothing to the rest.
                     _ => {}
                 }
-                if destroyed {
-                    match self.refresh_entity_handle(lp, entity, handle) {
-                        Some(EntityHandle::Item(i)) => {
-                            lp.common.lv.entities.dropped.remove(i);
+                if destroyed && blast_live(lp, key) {
+                    match family {
+                        Family::Item => {
+                            self.edit_server(lp).remove(key, RemovalReason::Killed);
+                            lp.common.lv.bodies.items.remove(key);
                             crate::game::record_departure!(
                                 lp.common.lv.dim(),
                                 entity,
@@ -1613,8 +1717,9 @@ impl crate::game::ServerGame<'_> {
                                 Some("killed")
                             );
                         }
-                        Some(EntityHandle::Orb(i)) => {
-                            lp.common.lv.entities.orbs.remove(i);
+                        Family::Orb => {
+                            self.edit_server(lp).remove(key, RemovalReason::Killed);
+                            lp.common.lv.bodies.orbs.remove(key);
                             crate::game::record_departure!(
                                 lp.common.lv.dim(),
                                 entity,
@@ -1636,44 +1741,59 @@ impl crate::game::ServerGame<'_> {
                     &mut velocity,
                 );
                 let push = Vec3::new(velocity[0], velocity[1], velocity[2]);
-                let Some(handle) = self.refresh_entity_handle(lp, entity, handle) else {
+                if !blast_live(lp, key) {
+                    continue;
+                }
+                let Some(mut push_base) = lp.common.lv.store.base(key).copied() else {
                     continue;
                 };
-                match handle {
-                    EntityHandle::Item(_) | EntityHandle::Orb(_) if destroyed => {}
-                    EntityHandle::Cart(i) => lp
-                        .common
-                        .lv
-                        .entities
-                        .carts
-                        .update(i, |cart| cart.push_from_explosion(push)),
-                    EntityHandle::Boat(i) => lp
-                        .common
-                        .lv
-                        .entities
-                        .boats
-                        .update(i, |boat| boat.push_from_explosion(push)),
-                    EntityHandle::Projectile(i) => {
-                        let redirectable = self.is_redirectable_projectile_type(
-                            lp.common.lv.entities.projectiles[i].entity_type(),
-                        );
+                match family {
+                    Family::Item | Family::Orb if destroyed => {}
+                    Family::Projectile => {
+                        let Some(projectile_type) = lp
+                            .common
+                            .lv
+                            .bodies
+                            .projectiles
+                            .get(key)
+                            .map(|p| p.entity_type())
+                        else {
+                            continue;
+                        };
+                        let redirectable = self.is_redirectable_projectile_type(projectile_type);
                         // `ServerExplosion.hurtEntities`: the damage source's causing entity
                         // takes the redirectable projectiles in reach, and a source without
                         // one leaves them unowned (`Projectile.setOwner`).
                         let owner = if redirectable {
-                            self.blast_projectile_owner(lp, attacker.as_ref().map(|(id, _)| *id))
+                            let (who, uuid, guest) = self
+                                .blast_projectile_owner(lp, attacker.as_ref().map(|(id, _)| *id));
+                            (
+                                who,
+                                uuid.map(|ints| {
+                                    sunrise_sim::store::owner::EntityOwner::new(
+                                        sunrise_sim::lan::playerdata::ints_uuid(ints),
+                                    )
+                                }),
+                                guest,
+                            )
                         } else {
                             (None, None, None)
                         };
-                        lp.common.lv.entities.projectiles.update(i, |p| {
-                            p.push_from_explosion(push);
+                        if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) {
+                            p.push_from_explosion(&mut push_base.velocity, push);
                             if redirectable {
-                                (p.owner, p.owner_uuid, p.guest) = owner;
+                                (p.owner, p.owner_ref, p.guest) = owner;
                                 p.owner_vehicle = None;
                             }
-                        });
+                        }
+                        self.commit_base(lp, key, &push_base);
                     }
-                    other => with_entity_mut!(lp.common, other, e => e.push_from_explosion(push)),
+                    _ => {
+                        let pushed = with_body_mut!(lp.common.lv, family, key, e => e.push_from_explosion(&mut push_base.velocity, push));
+                        if pushed.is_some() {
+                            self.commit_base(lp, key, &push_base);
+                        }
+                    }
                 }
             }
         }
@@ -1723,31 +1843,22 @@ impl crate::game::ServerGame<'_> {
         diameter: f64,
         interaction: BlockInteraction,
     ) {
-        if lp.common.lv.entities.crystals.iter().any(|c| c.id == id)
-            || lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .is_some_and(|d| d.id == id)
-        {
-            self.explosion_hits_special(lp, center, radius, blocks, damage_type, blast_direct);
-        }
-        if lp.common.lv.entities.item_frames.iter().any(|f| f.id == id) {
-            self.explosion_breaks_frames(lp, center, diameter, interaction);
-        }
-        if lp.common.lv.entities.paintings.iter().any(|p| p.id == id)
-            || lp.common.lv.entities.cushions.iter().any(|c| c.id == id)
-            || lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .any(|a| a.core.id == id)
-        {
-            self.explosion_breaks_decorations(lp, center, diameter, interaction);
+        let store = &lp.common.lv.store;
+        let family = mod_api::EntityId::new(id)
+            .and_then(|id| store.by_id(id))
+            .and_then(|occupant| occupant.entity_key())
+            .and_then(|key| blast_family(lp, key));
+        match family {
+            Some(Family::Crystal | Family::Dragon) => {
+                self.explosion_hits_special(lp, center, radius, blocks, damage_type, blast_direct);
+            }
+            Some(Family::ItemFrame) => {
+                self.explosion_breaks_frames(lp, center, diameter, interaction);
+            }
+            Some(Family::Painting | Family::Cushion | Family::ArmorStand) => {
+                self.explosion_breaks_decorations(lp, center, diameter, interaction);
+            }
+            _ => {}
         }
     }
 
@@ -1868,73 +1979,58 @@ impl crate::game::ServerGame<'_> {
         let cause = self.blast_attacker(lp).map(|(id, _)| id);
         let damage_type = self.blast_damage_type(lp);
         let causing = cause.unwrap_or(0);
-        let mut i = 0;
-        while i < lp.common.lv.entities.armor_stands.len() {
-            let a = &lp.common.lv.entities.armor_stands[i];
-            let p = a.core.position;
-            if !super::armor_stands::spared_by_blast(a)
-                && !self.target_removed(lp, &super::commands::Target::Stand(a.core.id))
-                && lp.pl.combat.0.visits(a.core.id)
-                && blast_reaches(center, diameter, [p.x, p.y, p.z])
+        let stands: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .armor_stands
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in stands {
+            let Some((id, p)) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map(|base| (base.id.get(), base.position()))
+            else {
+                continue;
+            };
+            let Some(stand) = lp.common.lv.bodies.armor_stands.get(key) else {
+                continue;
+            };
+            if super::armor_stands::spared_by_blast(stand)
+                || self.target_removed(lp, &super::commands::Target::Stand(id))
+                || !lp.pl.combat.0.visits(id)
+                || !blast_reaches(center, diameter, [p.x, p.y, p.z])
             {
-                let id = a.core.id;
-                let source = sunrise_sim::health::HurtSource {
-                    damage_type,
-                    causing: causing as i32,
-                    direct: causing as i32,
-                    position: Some(center),
-                    direct_type: None,
-                };
-                let creative = self.creative_damage_source_id(lp, source.causing);
-                let vanilla = self.saved_refuses_damage(lp, id, damage_type, creative);
-                if crate::game::entity_server::damage_level_of!(lp;
-                    self,
-                    lp.pl.combat.0.attack(),
-                    no_push,
-                    None
-                )
-                .invulnerability_check(
-                    sunrise_sim::health::Hurting::ArmorStand(id as i32, source),
-                    vanilla,
-                ) {
-                    i += 1;
-                    continue;
-                }
-                // The invulnerability callback can move or remove the stand.
-                let index = if lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .get(i)
-                    .is_some_and(|stand| stand.core.id == id)
-                {
-                    Some(i)
-                } else {
-                    lp.common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .position(|stand| stand.core.id == id)
-                };
-                if let Some(index) = index {
-                    self.break_armor_stand_by_anything(lp, index, damage_type, causing);
-                }
-                // An accepted removal advances the list under us. If the row
-                // stayed, advance the cursor ourselves, even after a refusal.
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .get(i)
-                    .is_some_and(|stand| stand.core.id == id)
-                {
-                    i += 1;
-                }
-            } else {
-                i += 1;
+                continue;
+            }
+            let source = sunrise_sim::health::HurtSource {
+                damage_type,
+                causing: causing as i32,
+                direct: causing as i32,
+                position: Some(center),
+                direct_type: None,
+            };
+            let creative = self.creative_damage_source_id(lp, source.causing);
+            let vanilla = self.saved_refuses_damage(lp, id, damage_type, creative);
+            if crate::game::entity_server::damage_level_of!(lp;
+                self,
+                lp.pl.combat.0.attack(),
+                no_push,
+                None
+            )
+            .invulnerability_check(
+                sunrise_sim::health::Hurting::ArmorStand(id as i32, source),
+                vanilla,
+            ) {
+                continue;
+            }
+            // The invulnerability callback can move or remove the stand.
+            if blast_live(lp, key) {
+                self.break_armor_stand_by_anything(lp, key, damage_type, causing);
             }
         }
     }
@@ -1959,28 +2055,50 @@ impl crate::game::ServerGame<'_> {
         center: [f64; 3],
         diameter: f64,
     ) {
-        let mut i = 0;
-        while i < lp.common.lv.entities.paintings.len() {
-            // HangingEntity.recalculateBoundingBox: a painting stands at the
-            // centre of its box.
-            let (lo, hi) = lp.common.lv.entities.paintings[i].bounds();
-            let at = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0);
-            // A painting a mod keeps stays at `i`.
-            if !(lp.pl.combat.0.visits(lp.common.lv.entities.paintings[i].id)
-                && blast_reaches(center, diameter, at)
-                && self.break_painting_by(lp, i, false, self.explosion_kill_credit(lp)))
-            {
-                i += 1;
+        let paintings: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .paintings
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in paintings {
+            let store = &lp.common.lv.store;
+            let (Some(base), Some(bounds)) = (store.base(key), store.bounds(key)) else {
+                continue;
+            };
+            // HangingEntity.recalculateBoundingBox: a painting stands at the centre of its box.
+            let (lo, hi) = (bounds.min_position(), bounds.max_position());
+            let at = [
+                (lo.x + hi.x) / 2.0,
+                (lo.y + hi.y) / 2.0,
+                (lo.z + hi.z) / 2.0,
+            ];
+            if lp.pl.combat.0.visits(base.id.get()) && blast_reaches(center, diameter, at) {
+                self.break_painting_by(lp, key, false, self.explosion_kill_credit(lp));
             }
         }
-        let mut i = 0;
-        while i < lp.common.lv.entities.cushions.len() {
-            let p = lp.common.lv.entities.cushions[i].position;
-            if !(lp.pl.combat.0.visits(lp.common.lv.entities.cushions[i].id)
-                && blast_reaches(center, diameter, [p.x, p.y, p.z])
-                && self.break_cushion_by(lp, i, self.explosion_kill_credit(lp)))
-            {
-                i += 1;
+        let cushions: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .cushions
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in cushions {
+            let Some((id, p)) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map(|base| (base.id.get(), base.position()))
+            else {
+                continue;
+            };
+            if lp.pl.combat.0.visits(id) && blast_reaches(center, diameter, [p.x, p.y, p.z]) {
+                self.break_cushion_by(lp, key, self.explosion_kill_credit(lp));
             }
         }
     }
@@ -2099,10 +2217,11 @@ impl crate::game::ServerGame<'_> {
         fire: bool,
         damage_type: &'a str,
     ) -> ExplosionStart<'a> {
-        let entity = |id| {
-            Some(mod_api::EntityRef::new(
+        let entity = |id: u32| {
+            Some(mod_api::__private::game::entity_ref(
                 self.common.native_lifecycle.epoch()?,
-                id,
+                EntityId::new(id)?,
+                mod_api::Incarnation::ENTITY,
             ))
         };
         ExplosionStart::from(mod_api::__private::built::ExplosionStart {
@@ -2263,6 +2382,7 @@ impl crate::game::ServerGame<'_> {
                     .lv
                     .world
                     .random
+                    .get_mut()
                     .next_int_bound(i as i32)
                     .unwrap_or(0) as usize;
                 targets.swap(i - 1, swap);
@@ -2279,7 +2399,15 @@ impl crate::game::ServerGame<'_> {
         }
         if fire {
             for &pos in targets.iter() {
-                if lp.common.lv.world.random.next_int_bound(3).unwrap_or(1) == 0
+                if lp
+                    .common
+                    .lv
+                    .world
+                    .random
+                    .get_mut()
+                    .next_int_bound(3)
+                    .unwrap_or(1)
+                    == 0
                     && self
                         .common
                         .res
@@ -2370,7 +2498,7 @@ impl crate::game::ServerGame<'_> {
         // sample their experience then, and pop it while blocks drop.
         if drops && lp.pl.combat.0.blast_owner_player {
             let xp = sunrise_world::level::removal::break_experience(
-                &mut lp.common.lv.world.random,
+                lp.common.lv.world.random.get_mut(),
                 &name,
             )
             .unwrap_or(0);
@@ -2397,23 +2525,18 @@ impl crate::game::ServerGame<'_> {
             // tables' survives_explosion and explosion_decay draw from their
             // random sequence.
             let decay = (interaction == BlockInteraction::DestroyWithDecay).then_some(radius);
-            let place =
-                self.common
-                    .loot_place_at(&lp.common, pos.map(|v| f64::from(v) + 0.5), None);
             // `Explosion.getDirectSourceEntity`.
             let entity = lp.pl.combat.0.explosion_direct.map(|(id, _)| id).or(lp
                 .pl
                 .combat
                 .0
                 .explosion_source);
-            let mut drops = sunrise_world::loot::with_native_loot_place(place, || {
-                let roll = sunrise_items::items::BlockLootRoll {
-                    dynamic: &dynamic,
-                    explosion: decay,
-                    ..Default::default()
-                };
-                self.roll_block_loot(lp, pos, state, entity, roll)
-            });
+            let roll = sunrise_items::items::BlockLootRoll {
+                dynamic: &dynamic,
+                explosion: decay,
+                ..Default::default()
+            };
+            let mut drops = self.roll_block_loot(lp, pos, state, entity, roll);
             self.native_block_loot(lp, pos, state, None, None, Some(radius), &mut drops);
             let items = self.common.res.items();
             for stack in drops {
@@ -2441,7 +2564,7 @@ impl crate::game::ServerGame<'_> {
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES)
         {
-            let r = &mut lp.common.lv.world.random;
+            let r = lp.common.lv.world.random.get_mut();
             let rot = r.next_double() * f64::from(std::f32::consts::TAU);
             let fuse = r.next_int_bound(20).unwrap_or(0) + 10;
             // TntBlock.wasExploded hands the new TNT the blast's indirect
@@ -2528,12 +2651,33 @@ impl crate::game::ServerGame<'_> {
             serde_json::from_str(&std::fs::read_to_string(directory.join("inputs.json"))?)?;
         let mut output = Vec::new();
         for case in cases {
-            lp.common.lv.entities.dropped.clear();
+            let stale: Vec<EntityKey> = lp
+                .common
+                .lv
+                .bodies
+                .items
+                .iter()
+                .map(|(key, _)| key)
+                .collect();
+            for key in stale {
+                self.edit_server(lp).remove(key, RemovalReason::Discarded);
+                lp.common.lv.bodies.items.remove(key);
+            }
             let stack =
                 sunrise_items::item_data::parse_stack(&case.stack)?.ok_or("empty fixture stack")?;
             self.spawn_item(lp, stack, [0.0, 100.0, 0.0], [0.0; 3], 0);
-            lp.common.lv.entities.dropped[0].health = case.health;
-            let original = lp.common.lv.entities.dropped[0].core.id;
+            let original = lp
+                .common
+                .lv
+                .bodies
+                .items
+                .iter()
+                .next()
+                .map(|(key, _)| key)
+                .ok_or("fixture item did not spawn")?;
+            if let Some(item) = lp.common.lv.bodies.items.get_mut(original) {
+                item.health = case.health;
+            }
             if case.sibling {
                 self.spawn_item(
                     lp,
@@ -2545,8 +2689,19 @@ impl crate::game::ServerGame<'_> {
             }
             let mut steps = Vec::new();
             for distance in case.distances {
-                for item in &mut lp.common.lv.entities.dropped {
-                    item.core.position = Vec3::new(distance, 100.0, 0.0);
+                let items: Vec<EntityKey> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .map(|(key, _)| key)
+                    .collect();
+                for key in items {
+                    let at = sunrise_sim::store::occupant::ServerOccupant::Entity(key);
+                    let _ = self
+                        .edit_server(lp)
+                        .set_position(at, Vec3::new(distance, 100.0, 0.0));
                 }
                 self.explosion_hurt_entities(
                     lp,
@@ -2560,21 +2715,14 @@ impl crate::game::ServerGame<'_> {
                 let mut remaining: Vec<_> = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .map(|item| (item.stack.item.to_string(), item.stack.count, item.health))
+                    .map(|(_, item)| (item.stack.item.to_string(), item.stack.count, item.health))
                     .collect();
                 remaining.sort();
                 steps.push(serde_json::json!(remaining));
-                if !lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .any(|item| item.core.id == original)
-                {
+                if !blast_live(lp, original) {
                     break;
                 }
             }
@@ -2714,7 +2862,7 @@ pub mod tests {
                     let level = host.level("minecraft:overworld").unwrap();
                     let level_draw = level.with_random(host, |random| random.next_int()).unwrap();
                     self.joins.lock().unwrap().push(Join {
-                        id: event.subject.id(),
+                        id: event.subject.id().get(),
                         pos: event.pos,
                         level_draw,
                         seed: unique_seed(),
@@ -2760,7 +2908,7 @@ pub mod tests {
                         source: None,
                         owner: None,
                     });
-                    lp.common.lv.world.random.set_seed(7);
+                    lp.common.lv.world.random.get_mut().set_seed(7);
                     let (seeds, replay) = record_seeds(|| {
                         [unique_seed(), unique_seed(), unique_seed(), unique_seed()]
                     });
@@ -2778,7 +2926,7 @@ pub mod tests {
 
                     assert_eq!(hit, 3);
                     assert_eq!(watch.block_drops_calls.load(Ordering::Relaxed), 0);
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 2);
+                    assert_eq!(lp.common.lv.bodies.items.len(), 2);
                     assert!(
                         replay.complete(),
                         "one constructor and one join probe seed per pile"
@@ -2802,18 +2950,19 @@ pub mod tests {
                         ),
                     ];
                     for (i, (name, count, pos, draw)) in expected.into_iter().enumerate() {
-                        let item = &lp.common.lv.entities.dropped[i];
+                        let (key, item) = lp.common.lv.bodies.items.iter().nth(i).unwrap();
+                        let id = lp.common.lv.store.base(key).unwrap().id.get();
                         let join = &joins[i];
                         assert_eq!((&*item.stack.item, item.stack.count), (name, count));
                         assert_eq!(join.pos, pos);
                         assert_eq!(join.level_draw, draw);
                         assert_eq!(join.seed, seeds[2 * i + 1]);
-                        assert_eq!(join.id, item.core.id);
+                        assert_eq!(join.id, id);
                         let uuid =
                             sunrise_sim::save::insecure_uuid(&mut LegacyRandom::new(seeds[2 * i]));
-                        assert_eq!(lp.common.lv.persist.uuids.get(&item.core.id), Some(&uuid));
+                        assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
                     }
-                    assert_eq!(lp.common.lv.world.random.next_int(), 357_425_922);
+                    assert_eq!(lp.common.lv.world.random.get_mut().next_int(), 357_425_922);
                 })
             });
         });
@@ -2904,8 +3053,7 @@ pub mod tests {
                     let dirt = registry.default_state("minecraft:dirt").unwrap();
                     let infested = registry.default_state("minecraft:infested_stone").unwrap();
                     for (x, state) in [(3, dirt), (4, infested), (6, infested)] {
-                        lp.common.lv.entities.dropped.clear();
-                        lp.common.lv.entities.orbs.clear();
+                        clear_items_and_orbs(game, lp);
                         lp.common.lv.world.set(x, 64, 1, state).unwrap();
                         game.handle_mob_events(
                             lp,
@@ -2921,31 +3069,32 @@ pub mod tests {
                         match x {
                             4 => {
                                 assert!(
-                                    lp.common.lv.entities.dropped.is_empty()
-                                        && lp.common.lv.entities.orbs.is_empty()
+                                    lp.common.lv.bodies.items.is_empty()
+                                        && lp.common.lv.bodies.orbs.is_empty()
                                 );
                                 assert!(
-                                    lp.common.lv.entities.mobs.is_empty(),
+                                    lp.common.lv.bodies.mobs.is_empty(),
                                     "cancel suppresses spawnAfterBreak"
                                 );
                             }
                             _ => {
-                                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                                let item = &lp.common.lv.entities.dropped[0];
+                                assert_eq!(lp.common.lv.bodies.items.len(), 1);
+                                let (key, item) = lp.common.lv.bodies.items.iter().next().unwrap();
                                 assert_eq!(
                                     (&*item.stack.item, item.stack.count),
                                     ("minecraft:emerald", 3)
                                 );
-                                assert_eq!(item.core.position, Vec3::new(7.0, 80.0, 7.0));
-                                assert_eq!(item.core.velocity, Vec3::new(0.1, 0.2, 0.3));
+                                let base = lp.common.lv.store.base(key).unwrap();
+                                assert_eq!(base.position(), Vec3::new(7.0, 80.0, 7.0));
+                                assert_eq!(base.velocity, Vec3::new(0.1, 0.2, 0.3));
                                 assert_eq!(item.pickup_delay, 42);
                                 assert_eq!(
                                     lp.common
                                         .lv
-                                        .entities
+                                        .bodies
                                         .orbs
                                         .iter()
-                                        .map(|orb| orb.points() * orb.count)
+                                        .map(|(_, orb)| orb.points() * orb.count)
                                         .sum::<u32>(),
                                     5
                                 );
@@ -2953,18 +3102,33 @@ pub mod tests {
                         }
                     }
                     assert_eq!(
-                        lp.common.lv.entities.mobs.len(),
+                        lp.common.lv.bodies.mobs.len(),
                         1,
                         "allowed spawnAfterBreak runs exactly once"
                     );
                     assert_eq!(
-                        lp.common.lv.entities.mobs[0].species(),
+                        lp.common.lv.bodies.mobs.iter().next().unwrap().1.species(),
                         sunrise_sim::mobs::Species::Silverfish
                     );
                 })
             });
         });
         assert_eq!(*seen.lock().unwrap(), [[3, 64, 1], [4, 64, 1], [6, 64, 1]]);
+    }
+
+    /// Discards every dropped item and experience orb of the level.
+    fn clear_items_and_orbs(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let items = lp.common.lv.bodies.items.iter().map(|(key, _)| key);
+        let orbs = lp.common.lv.bodies.orbs.iter().map(|(key, _)| key);
+        let keys: Vec<_> = items.chain(orbs).collect();
+        for key in keys {
+            game.edit_server(lp).remove(key, RemovalReason::Discarded);
+            lp.common.lv.bodies.items.remove(key);
+            lp.common.lv.bodies.orbs.remove(key);
+        }
     }
 
     /// `exploded_positions` before rays reused their last block's lookup:
@@ -2992,7 +3156,8 @@ pub mod tests {
                     let mut zd = f64::from(zz as f32 / 15.0 * 2.0 - 1.0);
                     let d = (xd * xd + yd * yd + zd * zd).sqrt();
                     (xd, yd, zd) = (xd / d, yd / d, zd / d);
-                    let mut power = radius * (0.7 + lp.common.lv.world.random.next_float() * 0.6);
+                    let mut power =
+                        radius * (0.7 + lp.common.lv.world.random.get_mut().next_float() * 0.6);
                     let (mut xp, mut yp, mut zp) = (center[0], center[1], center[2]);
                     while power > 0.0 {
                         let pos = [xp.floor() as i32, yp.floor() as i32, zp.floor() as i32];
@@ -3075,44 +3240,54 @@ pub mod tests {
         use sunrise_sim::mobs::{Damage, DamageKind, Mob, Species};
         let hit = (10.0, Damage::of(DamageKind::Explosion));
         let push = Vec3::new(0.5, 0.25, -0.5);
-        let mob = |id, species| {
+        let mob = |id: u32, species| {
             let mut kind = (*zombie_type()).clone();
             kind.species = species;
-            Mob::new(id, std::sync::Arc::new(kind), Vec3::ZERO, 0.0)
+            let kind = std::sync::Arc::new(kind);
+            let base = EntityBase::new(
+                EntityId::new(id).unwrap(),
+                kind.type_key,
+                [0, 0, 0, id as i32],
+                Vec3::ZERO,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            let mut mob = Mob::new(kind, 0.0);
+            mob.init_positioned(&base);
+            (mob, base)
         };
-        let pushed = |m: &Mob| {
-            assert_eq!(m.core.velocity, Vec3::new(0.5, 0.25, -0.5));
+        let pushed = |m: &Mob, base: &EntityBase| {
+            assert_eq!(base.velocity, Vec3::new(0.5, 0.25, -0.5));
             assert!(m.needs_sync);
         };
         // An ordinary mob is hurt and pushed.
-        let mut m = mob(1, Species::Zombie);
+        let (mut m, mut base) = mob(1, Species::Zombie);
         let health = m.health;
-        hurt_mob(level, &mut m, true, None, hit);
-        m.push_from_explosion(push);
+        hurt_mob(level, &mut m, &mut base, true, None, hit);
+        m.push_from_explosion(&mut base.velocity, push);
         assert!(m.health < health);
-        pushed(&m);
+        pushed(&m, &base);
         // An invulnerable one refuses the hit, and is pushed all the same.
-        let mut m = mob(2, Species::Zombie);
+        let (mut m, mut base) = mob(2, Species::Zombie);
         m.invulnerable_flag = true;
         let health = m.health;
-        hurt_mob(level, &mut m, true, None, hit);
-        m.push_from_explosion(push);
+        hurt_mob(level, &mut m, &mut base, true, None, hit);
+        m.push_from_explosion(&mut base.velocity, push);
         assert_eq!(m.health, health);
-        pushed(&m);
+        pushed(&m, &base);
         // A team mate of the exploding mob is not hurt, but pushed.
-        let mut m = mob(3, Species::Zombie);
+        let (mut m, mut base) = mob(3, Species::Zombie);
         let health = m.health;
-        hurt_mob(level, &mut m, false, None, hit);
-        m.push_from_explosion(push);
+        hurt_mob(level, &mut m, &mut base, false, None, hit);
+        m.push_from_explosion(&mut base.velocity, push);
         assert_eq!(m.health, health);
-        pushed(&m);
+        pushed(&m, &base);
         // A wither shrugs off a blast an undead caused, and is pushed.
-        let mut m = mob(4, Species::Wither);
+        let (mut m, mut base) = mob(4, Species::Wither);
         let health = m.health;
-        hurt_mob(level, &mut m, true, Some(Species::Skeleton), hit);
-        m.push_from_explosion(push);
+        hurt_mob(level, &mut m, &mut base, true, Some(Species::Skeleton), hit);
+        m.push_from_explosion(&mut base.velocity, push);
         assert_eq!(m.health, health);
-        pushed(&m);
+        pushed(&m, &base);
     }
 
     #[cfg(test)]
@@ -3298,18 +3473,28 @@ pub mod tests {
         let mob = |species| {
             let mut kind = (*zombie_type()).clone();
             kind.species = species;
-            Mob::new(1, std::sync::Arc::new(kind), Vec3::ZERO, 0.0)
+            let kind = std::sync::Arc::new(kind);
+            let base = EntityBase::new(
+                EntityId::new(1).unwrap(),
+                kind.type_key,
+                [0, 0, 0, 1],
+                Vec3::ZERO,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            let mut mob = Mob::new(kind, 0.0);
+            mob.init_positioned(&base);
+            (mob, base)
         };
-        let adult = mob(Species::Zombie);
-        assert_eq!(adult.explosion_box(), adult.bounds());
-        let mut baby = mob(Species::Zombie);
+        let (adult, adult_base) = mob(Species::Zombie);
+        assert_eq!(adult.explosion_box(&adult_base), adult.bounds(&adult_base));
+        let (mut baby, baby_base) = mob(Species::Zombie);
         baby.extra.age = -24000;
-        let mut slime = mob(Species::Slime);
+        let (mut slime, slime_base) = mob(Species::Slime);
         slime.extra.size = 4;
-        for m in [&baby, &slime] {
-            let b = Entity::explosion_box(m);
-            assert_eq!(b, m.bounds());
-            assert_eq!(Entity::explosion_eye_height(m), m.eye_height());
+        for (m, base) in [(&baby, &baby_base), (&slime, &slime_base)] {
+            let b = Entity::explosion_box(m, base);
+            assert_eq!(b, m.bounds(base));
+            assert_eq!(Entity::explosion_eye_height(m, base), m.eye_height());
             assert_ne!(
                 f64::from(m.height()),
                 f64::from(adult.height()),

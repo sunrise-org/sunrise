@@ -1,6 +1,7 @@
 //! Server-only entity tick helpers (`others` family, server players, section-scope gate).
 use crate::game::ServerGame;
 use sunrise_gameplay_common::game::native_ticks::{TickRound, Told};
+use sunrise_sim::store::key::EntityKey;
 
 /// Whether an entity the server keeps without simulating it (`others`) is told its tick here.
 pub(in crate::game) fn other_ticks(kind: &str) -> bool {
@@ -23,21 +24,24 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         told: Told,
-        i: usize,
+        key: EntityKey,
     ) {
         if !told.listening() {
             return;
         }
+        let Some(other) = lp.common.lv.bodies.others.get(key) else {
+            return;
+        };
+        let id = other.id;
         let mut buffers = std::mem::take(&mut self.common.creatures.tick_hooks);
-        let (id, join) = (lp.lv.others.0[i].id, lp.lv.others.0[i].join);
         buffers.name.clear();
-        buffers.name.push_str(&lp.lv.others.0[i].kind);
+        buffers.name.push_str(&other.kind);
         let mut round = TickRound {
             told,
             ..TickRound::default()
         };
         if self.native_tick_pre_one(lp, &mut round, id, &buffers.name)
-            && lp.lv.others.0.locate(join).is_some()
+            && lp.common.lv.bodies.others.get(key).is_some()
         {
             self.native_tick_post_one(lp, &round, id, &buffers.name);
         }

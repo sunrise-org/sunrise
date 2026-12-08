@@ -363,21 +363,15 @@ fn attack_by_id_hits_the_entity_it_turned_to() {
                 Some("attack")
             );
             assert_eq!(calls(listener), 0, "the command itself picks nothing");
-            let health = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 31)
-                .unwrap()
-                .health;
+            let mob_key = game.client.replicas.key_by_wire_i32(31).unwrap();
+            let health = lp.common.lv.bodies.mobs.get(mob_key).unwrap().health;
             frame(game, lp);
             tick(game, lp);
             assert_eq!(calls(listener), 2, "the frame's and the tick's own picks");
             assert_eq!(
                 game.mob_hit(lp)
-                    .map(|(i, _, _)| lp.common.lv.entities.mobs[i].core.id),
+                    .and_then(|(key, _, _)| game.client.replicas.wire_of_key(key))
+                    .map(|id| id.get()),
                 Some(31)
             );
             assert_eq!(

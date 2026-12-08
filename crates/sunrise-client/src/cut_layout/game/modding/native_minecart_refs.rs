@@ -11,11 +11,69 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 mod tests {
     use super::super::native_entity_refs::tests::with_resident_game;
     use super::*;
+    use mod_api::EntityId;
     use mod_api::WorldEpoch;
     use sunrise_core::geometry::Vec3;
     use sunrise_core::nbt::Tag;
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
+    use sunrise_gameplay_common::game::minecarts::cart_key;
     use sunrise_sim::entities::ArmorStand;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
+
+    fn cart_body(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Minecart {
+        lp.common
+            .lv
+            .bodies
+            .carts
+            .get(entity_key(lp, id).unwrap())
+            .unwrap()
+    }
+
+    fn cart_body_mut(
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> &mut Minecart {
+        let key = entity_key(lp, id).unwrap();
+        lp.common.lv.bodies.carts.get_mut(key).unwrap()
+    }
+
+    fn tick_carts(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
+        let keys: Vec<_> = lp
+            .common
+            .lv
+            .bodies
+            .carts
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in keys {
+            game.tick_cart_body(lp, key).unwrap();
+        }
+    }
+
+    fn pose(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> (Vec3, Vec3) {
+        let base = lp
+            .common
+            .lv
+            .store
+            .base(entity_key(lp, id).unwrap())
+            .unwrap();
+        (base.position(), base.velocity)
+    }
 
     fn spawn(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -23,11 +81,14 @@ mod tests {
         id: u32,
         kind: CartKind,
     ) -> MinecartRef {
-        lp.common
-            .lv
-            .entities
-            .carts
-            .push(Minecart::new(id, kind, Vec3::ZERO));
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            cart_key(kind),
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_cart(lp, base, ColdBase::new(), Minecart::new(kind, Vec3::ZERO));
         game.minecart(lp, game.entity(lp, id).unwrap()).unwrap()
     }
 
@@ -62,10 +123,7 @@ mod tests {
                 assert_eq!(game.minecart_push(lp, furnace), Some([0.0, 0.0, 0.0]));
                 assert!(game.minecart_set_push(lp, furnace, [0.5, 0.0, -0.5]));
                 assert_eq!(game.minecart_push(lp, furnace), Some([0.5, 0.0, -0.5]));
-                assert_eq!(
-                    lp.common.lv.entities.carts[0].push,
-                    Vec3::new(0.5, 0.0, -0.5)
-                );
+                assert_eq!(cart_body(lp, 50).push, Vec3::new(0.5, 0.0, -0.5));
                 // Not a furnace cart, or a push that isn't finite: refused.
                 assert_eq!(game.minecart_push(lp, chest), None);
                 assert!(!game.minecart_set_push(lp, chest, [0.5, 0.0, 0.0]));
@@ -125,13 +183,22 @@ mod tests {
                 );
 
                 // Saved and loaded back as the same state and offset.
-                let saved = lp.common.lv.entities.carts[0].to_nbt([0; 4], None, game.res.items());
-                let mut loaded = Minecart::from_nbt(&saved, 61, CartKind::Chest).unwrap();
+                let saved = cart_body(lp, 60).to_nbt(pose(lp, 60), [0; 4], None, game.res.items());
+                let (mut loaded, position, velocity) =
+                    Minecart::from_nbt(&saved, CartKind::Chest).unwrap();
                 sunrise_gameplay_common::game::minecarts::forget_unreadable_display(
                     &mut loaded,
                     |t| game.state_from_nbt(t).is_some(),
                 );
-                lp.common.lv.entities.carts.push(loaded);
+                let mut base = EntityBase::new(
+                    EntityId::new(61).unwrap(),
+                    cart_key(CartKind::Chest),
+                    [0, 0, 0, 61],
+                    position,
+                    DEFAULT_MAX_AIR,
+                );
+                base.velocity = velocity;
+                game.admit_new_cart(lp, base, ColdBase::new(), loaded);
                 let loaded = game.minecart(lp, game.entity(lp, 61).unwrap()).unwrap();
                 assert_eq!(
                     loaded.custom_display_block(
@@ -172,8 +239,8 @@ mod tests {
                     Some(None)
                 );
                 assert!(
-                    lp.common.lv.entities.carts[0]
-                        .to_nbt([0; 4], None, game.res.items())
+                    cart_body(lp, 60)
+                        .to_nbt(pose(lp, 60), [0; 4], None, game.res.items())
                         .get("DisplayState")
                         .is_none()
                 );
@@ -220,11 +287,19 @@ mod tests {
                 let [rideable, _, furnace, tnt, hopper, ..] = carts[..] else {
                     unreachable!()
                 };
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(99, Vec3::ZERO, 0.0));
+                game.admit_new_armor_stand(
+                    lp,
+                    EntityBase::new(
+                        EntityId::new(99).unwrap(),
+                        mod_api::__private::resolved_entity_type_key("minecraft:armor_stand")
+                            .unwrap(),
+                        [0, 0, 0, 99],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    ),
+                    ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 assert!(game.minecart(lp, game.entity(lp, 99).unwrap()).is_none());
 
                 // Max speed: old behaviour, water, furnace, then the experiment's rule.
@@ -242,7 +317,7 @@ mod tests {
                     }),
                     Some(0.2)
                 );
-                lp.common.lv.entities.carts.update(2, |c| c.in_water = true);
+                cart_body_mut(lp, 12).in_water = true;
                 assert_eq!(
                     furnace.max_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -250,11 +325,7 @@ mod tests {
                     }),
                     Some(0.2 * 0.75)
                 );
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .update(2, |c| c.in_water = false);
+                cart_body_mut(lp, 12).in_water = false;
                 let mut features = game.level.enabled_features.to_vec();
                 features.push("minecraft:minecart_improvements".into());
                 game.level.enabled_features = features.into();
@@ -275,7 +346,7 @@ mod tests {
                     }),
                     Some(8.0 / 20.0 * 0.5)
                 );
-                lp.common.lv.entities.carts.update(0, |c| c.in_water = true);
+                cart_body_mut(lp, 10).in_water = true;
                 assert_eq!(
                     rideable.max_speed(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -291,7 +362,7 @@ mod tests {
                     }),
                     Some(false)
                 );
-                lp.common.lv.entities.carts.update(0, |c| c.on_rails = true);
+                cart_body_mut(lp, 10).on_rails = true;
                 assert_eq!(
                     rideable.is_on_rails(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -332,7 +403,7 @@ mod tests {
                     ),
                     (Some(12.5), Some(7))
                 );
-                let saved = lp.common.lv.entities.carts[0].to_nbt([0; 4], None, game.res.items());
+                let saved = cart_body(lp, 10).to_nbt(pose(lp, 10), [0; 4], None, game.res.items());
                 assert_eq!(saved.get("FlippedRotation"), Some(&Tag::Byte(1)));
 
                 // Furnace fuel, saved and synced as the lit flag.
@@ -365,7 +436,7 @@ mod tests {
                     }),
                     None
                 );
-                let saved = lp.common.lv.entities.carts[2].to_nbt([0; 4], None, game.res.items());
+                let saved = cart_body(lp, 12).to_nbt(pose(lp, 12), [0; 4], None, game.res.items());
                 assert_eq!(saved.get("Fuel"), Some(&Tag::Short(3600)));
                 // The field is an int; only the save casts to a short.
                 assert!(furnace.set_fuel(
@@ -380,8 +451,8 @@ mod tests {
                     Some(40_000)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.carts[2]
-                        .to_nbt([0; 4], None, game.res.items())
+                    cart_body(lp, 12)
+                        .to_nbt(pose(lp, 12), [0; 4], None, game.res.items())
                         .get("Fuel"),
                     Some(&Tag::Short(40_000_i32 as i16))
                 );
@@ -429,12 +500,12 @@ mod tests {
                         .lan_queues
                         .entity_events
                         .iter()
-                        .any(|e| (e.0, e.1) == (tnt.entity().id() as i32, 70))
+                        .any(|e| (e.0, e.1) == (tnt.entity().wire_id(), 70))
                 );
                 game.stop_audio_capture();
                 assert_eq!(
-                    lp.common.lv.entities.carts[3]
-                        .to_nbt([0; 4], None, game.res.items())
+                    cart_body(lp, 13)
+                        .to_nbt(pose(lp, 13), [0; 4], None, game.res.items())
                         .get("fuse"),
                     Some(&Tag::Int(80))
                 );
@@ -448,7 +519,7 @@ mod tests {
                     "tnt_explodes",
                     sunrise_game_data::gamerules::Value::Bool(false),
                 );
-                lp.common.lv.entities.carts.update(3, |c| c.fuse = -1);
+                cart_body_mut(lp, 13).fuse = -1;
                 assert!(
                     !tnt.prime_fuse(&mut sunrise_gameplay::game::server_side::ServerAt {
                         g: game,
@@ -472,7 +543,7 @@ mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     0.0
                 ));
-                game.tick_carts(lp);
+                tick_carts(game, lp);
                 assert_eq!(
                     rideable.hurt_time(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -488,7 +559,7 @@ mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     -0.5
                 ));
-                game.tick_carts(lp);
+                tick_carts(game, lp);
                 assert_eq!(
                     (
                         rideable.hurt_time(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -510,7 +581,7 @@ mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     2.5
                 ));
-                game.tick_carts(lp);
+                tick_carts(game, lp);
                 assert_eq!(
                     (
                         rideable.hurt_time(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -538,8 +609,8 @@ mod tests {
                     false
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.carts[4]
-                        .to_nbt([0; 4], None, game.res.items())
+                    cart_body(lp, 14)
+                        .to_nbt(pose(lp, 14), [0; 4], None, game.res.items())
                         .get("Enabled"),
                     Some(&Tag::Byte(0))
                 );
@@ -567,11 +638,7 @@ mod tests {
                         .as_deref(),
                     Some("")
                 );
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .update(5, |c| c.command.success_count = 3);
+                cart_body_mut(lp, 15).command.success_count = 3;
                 assert!(command.set_command(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     "gamerule mob_griefing false"
@@ -585,11 +652,11 @@ mod tests {
                         .as_deref(),
                     Some("gamerule mob_griefing false")
                 );
-                let cart = &lp.common.lv.entities.carts[5];
+                let cart = cart_body(lp, 15);
                 assert_eq!(cart.command.success_count, 0);
                 assert_eq!(cart.synced_command, "gamerule mob_griefing false");
                 assert!(cart.synced_output.is_none());
-                let id = command.entity().id();
+                let id = command.entity().id().get();
                 assert!(
                     game.ui
                         .rules
@@ -618,6 +685,7 @@ mod tests {
                 let stale = MinecartRef::new(EntityRef::new(
                     WorldEpoch::new(rideable.entity().epoch().get() + 1),
                     rideable.entity().id(),
+                    mod_api::Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     stale.kind(&sunrise_gameplay::game::server_side::ServerAtRef {

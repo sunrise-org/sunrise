@@ -96,16 +96,16 @@ pub(crate) fn boat_speed(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> f64 {
-    let v = lp
+    let key = lp
         .common
         .lv
-        .entities
+        .bodies
         .boats
         .iter()
-        .find(|b| b.core.id == id)
-        .unwrap()
-        .core
-        .velocity;
+        .map(|(k, _)| k)
+        .find(|key| lp.common.lv.store.base(*key).unwrap().id.get() == id)
+        .unwrap();
+    let v = lp.common.lv.store.base(key).unwrap().velocity;
     (v.x * v.x + v.y * v.y + v.z * v.z).sqrt()
 }
 

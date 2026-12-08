@@ -6,7 +6,8 @@
 use std::sync::Arc;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::mobs::MobEvent;
+use sunrise_sim::mobs::{Mob, MobEvent};
+use sunrise_sim::store::key::EntityKey;
 
 const EMPTY: &str = "0000609b-0000-0000-0000-000000000001";
 const CHANCES: &str = "0000609b-0000-0000-0000-000000000002";
@@ -16,27 +17,30 @@ fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::game_tests::tests::TestServerGame<'a> {
     let mut fixture = sunrise_gameplay::game::game_tests::tests::server_game(resources);
-    fixture.game_mut().with_turn(|game, lp| {game.build_registries();
-    game.set_allow_commands(true);
-    lp.common.lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-    lp.common.lv
-        .block_ticks
-        .add_empty_chunk(ChunkPos::new(0, 0))
-        .unwrap();
-    for command in [
-        "forceload add 0 0",
-        "fill 0 199 0 15 199 15 stone",
-        "tick freeze",
-        // Waxed (`next_weather_age` -2): no statue while the test runs.
-        "summon copper_golem 2.5 200 2.5 {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L,UUID:[I;24731,0,0,1]}",
-        "summon copper_golem 6.5 200 2.5 {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L,UUID:[I;24731,0,0,2],drop_chances:{head:0.5f,mainhand:0.25f}}",
-        "summon copper_golem 10.5 200 2.5 {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L,UUID:[I;24731,0,0,3]}",
-    ] {
-        assert!(game.run_command(lp, command), "{command}");
-    }
+    fixture.game_mut().with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        for command in [
+            "forceload add 0 0",
+            "fill 0 199 0 15 199 15 stone",
+            "tick freeze",
+            // Waxed (`next_weather_age` -2): no statue while the test runs.
+            "summon copper_golem 2.5 200 2.5 {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L,UUID:[I;24731,0,0,1]}",
+            "summon copper_golem 6.5 200 2.5 {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L,UUID:[I;24731,0,0,2],drop_chances:{head:0.5f,mainhand:0.25f}}",
+            "summon copper_golem 10.5 200 2.5 {NoAI:1b,PersistenceRequired:1b,next_weather_age:-2L,UUID:[I;24731,0,0,3]}",
+        ] {
+            assert!(game.run_command(lp, command), "{command}");
+        }
     });
     fixture
 }
@@ -50,6 +54,23 @@ fn id(
         Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => id,
         other => panic!("{other:?}"),
     }
+}
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn mob(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
 }
 
 /// `OfferFlowerGoal.stop` for the golem whose UUID is `uuid`.
@@ -134,30 +155,32 @@ fn the_gift_keeps_the_other_slots_chances() {
     let mut resources = None;
     let mut fixture = game(&mut resources);
     let game = fixture.game_mut();
-    game.with_turn(|game, lp| {assert!(holds(
-        game,
-        lp, CHANCES,
-        "{drop_chances:{head:0.5f,mainhand:0.25f}}"
-    ));
-    gift(game, lp, CHANCES);
-    assert!(holds(
-        game,
-        lp, CHANCES,
-        "{equipment:{saddle:{id:\"minecraft:poppy\"}},drop_chances:{head:0.5f,mainhand:0.25f,saddle:2.0f}}"
-    ));
-    let i = lp.common.lv
-        .entities
-        .mobs
-        .iter()
-        .position(|m| m.core.id == id(&*game, lp, CHANCES))
-        .unwrap();
-    let chances = *lp.common.lv.entities.mobs[i].extra.drop_chances.clone().unwrap();
-    // EquipmentSlot.VALUES: mainhand, offhand, feet, legs, chest, head, body, saddle.
-    let default = sunrise_sim::mobs::drops::DEFAULT_DROP_CHANCE;
-    assert_eq!(
-        chances,
-        [0.25, default, default, default, default, 0.5, default, 2.0]
-    );});
+    game.with_turn(|game, lp| {
+        assert!(holds(
+            game,
+            lp,
+            CHANCES,
+            "{drop_chances:{head:0.5f,mainhand:0.25f}}"
+        ));
+        gift(game, lp, CHANCES);
+        assert!(holds(
+            game,
+            lp,
+            CHANCES,
+            "{equipment:{saddle:{id:\"minecraft:poppy\"}},drop_chances:{head:0.5f,mainhand:0.25f,saddle:2.0f}}"
+        ));
+        let chances = *mob(lp, id(&*game, lp, CHANCES))
+            .extra
+            .drop_chances
+            .clone()
+            .unwrap();
+        // EquipmentSlot.VALUES: mainhand, offhand, feet, legs, chest, head, body, saddle.
+        let default = sunrise_sim::mobs::drops::DEFAULT_DROP_CHANCE;
+        assert_eq!(
+            chances,
+            [0.25, default, default, default, default, 0.5, default, 2.0]
+        );
+    });
 }
 
 /// The antenna is only filled by a gift here (a loaded or commanded antenna
@@ -174,15 +197,7 @@ fn an_antenna_that_holds_an_item_keeps_it_and_its_chance() {
             lp,
             &format!("execute if items entity {OCCUPIED} saddle minecraft:dandelion")
         ));
-        let i = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id(&*game, lp, OCCUPIED))
-            .unwrap();
-        let chances = lp.common.lv.entities.mobs[i].extra.drop_chances.clone();
+        let chances = mob(lp, id(&*game, lp, OCCUPIED)).extra.drop_chances.clone();
         gift(game, lp, OCCUPIED);
         assert!(game.run_command(
             lp,
@@ -192,16 +207,9 @@ fn an_antenna_that_holds_an_item_keeps_it_and_its_chance() {
             lp,
             &format!("execute if items entity {OCCUPIED} saddle minecraft:poppy")
         ));
-        let i = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id(&*game, lp, OCCUPIED))
-            .unwrap();
         assert_eq!(
-            lp.common.lv.entities.mobs[i].extra.drop_chances, chances,
+            mob(lp, id(&*game, lp, OCCUPIED)).extra.drop_chances,
+            chances,
             "the chances stay"
         );
     });
@@ -214,14 +222,7 @@ fn effective(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     uuid: &str,
 ) -> Vec<f32> {
-    let m = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id(game, lp, uuid))
-        .unwrap();
+    let m = mob(lp, id(game, lp, uuid));
     sunrise_sim::mobs::drops::SLOTS
         .iter()
         .map(|slot| sunrise_sim::mobs::drops::drop_chance(m, slot))
@@ -246,16 +247,8 @@ fn every_other_slot_keeps_its_effective_chance() {
             assert_eq!(after[..7], before[..7], "{uuid}: the other slots");
             assert_eq!(after[7], 2.0, "{uuid}: the antenna is a guaranteed drop");
         }
-        let i = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id(&*game, lp, EMPTY))
-            .unwrap();
         assert!(
-            lp.common.lv.entities.mobs[i].extra.drop_chances.is_some(),
+            mob(lp, id(&*game, lp, EMPTY)).extra.drop_chances.is_some(),
             "the gift made the array"
         );
     });

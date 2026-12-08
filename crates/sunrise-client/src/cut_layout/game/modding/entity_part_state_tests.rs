@@ -9,8 +9,8 @@ use sunrise_gameplay_common::game::GameGameExt1;
 
 use mod_api::{
     AttachmentDescriptor, AttachmentKey, EntityPart, EntityPartState, EntityRef, EntityResidency,
-    Hooks, HostTransaction, PartStateError, Registrar, ServerHost, WorldEpoch, edit_part_state,
-    read_state,
+    Hooks, HostTransaction, Incarnation, PartStateError, Registrar, ServerHost, WorldEpoch,
+    edit_part_state, read_state,
 };
 use sunrise_core::{
     geometry::Vec3,
@@ -22,6 +22,7 @@ use sunrise_mod_runtime::attachments::{
 };
 
 use sunrise_gameplay_common::game::Dim;
+use sunrise_sim::store::family::Family;
 
 fn i32_codec() -> mod_api::AttachmentCodec<i32> {
     mod_api::AttachmentCodec {
@@ -230,6 +231,34 @@ fn mob(
     game.entity(lp, id).unwrap()
 }
 
+fn drop_body(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, family: Family, id: u32) {
+    let key = lp
+        .common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id).unwrap())
+        .unwrap()
+        .entity_key()
+        .unwrap();
+    lp.common.lv.bodies.remove(family, key);
+}
+
+fn load_transferred_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    tag: Tag,
+    state: sunrise_gameplay::game::server_side::entity_initialization::TransferredEntityState,
+) -> u32 {
+    let id = game.load_mob(lp, tag, None).unwrap();
+    game.adopt_transferred_entity_state(lp, id, state);
+    id
+}
+
+fn general_row_id(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+    let (key, _) = lp.common.lv.bodies.general.iter().next().unwrap();
+    lp.common.lv.store.base(key).unwrap().id.get()
+}
+
 /// A saved `part_state:robot` record with `uuid`.
 fn robot_tag(uuid: i32) -> Tag {
     sunrise_gameplay_common::game::general::GeneralEntityRecord {
@@ -282,7 +311,7 @@ fn indexed(game: &sunrise_gameplay::game::ServerGame<'_>, level: Dim) -> Vec<(u3
             let mod_api::AttachmentHolder::Entity(entity) = row.holder else {
                 panic!("not an entity row");
             };
-            (entity.id(), *row.entry.read(&CHARGE).unwrap())
+            (entity.id().get(), *row.entry.read(&CHARGE).unwrap())
         })
         .collect();
     rows.sort();
@@ -317,7 +346,7 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                 Ok(0)
             );
             assert_eq!(stored(charge, game, lp, a), None);
-            assert!(!game.entity_attachments.contains_key(&a.id()));
+            assert!(!game.entity_attachments.contains_key(&a.id().get()));
             assert_eq!(
                 charge.edit_state(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -332,12 +361,16 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
             );
             assert_eq!(
                 indexed(game, Dim::Overworld),
-                [(a.id(), 7)],
+                [(a.id().get(), 7)],
                 "bound at first store"
             );
 
             // A handle of another world open is refused, and creates nothing.
-            let foreign = EntityRef::new(WorldEpoch::new(a.epoch().get() + 1), b.id());
+            let foreign = EntityRef::new(
+                WorldEpoch::new(a.epoch().get() + 1),
+                b.id(),
+                Incarnation::ENTITY,
+            );
             assert_eq!(
                 foreign.residency(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -361,7 +394,7 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                 ),
                 Err(PartStateError::Stale)
             );
-            assert!(!game.entity_attachments.contains_key(&b.id()));
+            assert!(!game.entity_attachments.contains_key(&b.id().get()));
 
             // An inner edit commits into the outer transaction, which then aborts: the value goes
             // back, and with it the save gate.
@@ -376,15 +409,15 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                             "later steps see it"
                         );
                         assert!(
-                            !sunrise_sim::join_seq::visibility::passes_settled(),
+                            !sunrise_gameplay_common::game::transactions::save_gate_settled(),
                             "no save while it is tentative"
                         );
                         Err(())
                     });
             assert_eq!(aborted, Err(mod_api::TransactionError::Aborted(())));
             assert_eq!(stored(charge, game, lp, a), Some(7));
-            assert!(sunrise_sim::join_seq::visibility::passes_settled());
-            assert_eq!(indexed(game, Dim::Overworld), [(a.id(), 7)]);
+            assert!(sunrise_gameplay_common::game::transactions::save_gate_settled());
+            assert_eq!(indexed(game, Dim::Overworld), [(a.id().get(), 7)]);
 
             // A panic inside an edit leaves no default behind.
             let host: &mut dyn ServerHost =
@@ -440,8 +473,9 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                 Tag::Compound([("n".into(), Tag::String("ten".into()))].into()),
             );
             game.entity_attachments
-                .insert(b.id(), Attachments::from_nbt(raw.clone()));
-            game.bind_resident_entity_attachments(lp, b.id()).unwrap();
+                .insert(b.id().get(), Attachments::from_nbt(raw.clone()));
+            game.bind_resident_entity_attachments(lp, b.id().get())
+                .unwrap();
             let decode = PartStateError::Attachment {
                 namespace: "part_state",
                 name: "charge",
@@ -466,14 +500,14 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
             );
             assert!(!ran);
             assert_eq!(
-                game.entity_attachments[&b.id()]
+                game.entity_attachments[&b.id().get()]
                     .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                     .unwrap(),
                 raw
             );
 
             // A mob out of its list for its own tick can't be reached until it is back.
-            let taken = lp.common.lv.entities.mobs.lift();
+            game.server.held_out.push(a.id().get());
             assert_eq!(
                 a.residency(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -497,11 +531,7 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
                 ),
                 Err(PartStateError::HolderBusy)
             );
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+            game.server.held_out.pop();
             assert_eq!(
                 a.residency(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -570,8 +600,11 @@ fn a_removed_or_unloaded_entity_is_stale_and_a_reloaded_one_reads_its_saved_valu
                     .any(|tag| sunrise_sim::entity_nbt::uuid(tag) == Some([20, 0, 0, 1])),
                 "saved"
             );
-            assert!(game.entity(lp, sheep.id()).is_some(), "still in its level");
-            assert!(!game.entity_attachments.contains_key(&sheep.id()));
+            assert!(
+                game.entity(lp, sheep.id().get()).is_some(),
+                "still in its level"
+            );
+            assert!(!game.entity_attachments.contains_key(&sheep.id().get()));
             assert!(indexed(game, Dim::Overworld).is_empty(), "no index row");
 
             // Removed, then a new cow: the old handle is stale, the new one reads the default.
@@ -595,7 +628,7 @@ fn a_removed_or_unloaded_entity_is_stale_and_a_reloaded_one_reads_its_saved_valu
                 Err(PartStateError::Stale)
             );
             let again = mob(game, lp, "minecraft:cow", 22);
-            assert_ne!(again.id(), gone.id());
+            assert_ne!(again.id().get(), gone.id().get());
             assert_eq!(
                 charge.state(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -639,7 +672,7 @@ fn a_removed_or_unloaded_entity_is_stale_and_a_reloaded_one_reads_its_saved_valu
                 .flat_map(|(_, tags)| tags)
                 .find(|tag| sunrise_sim::entity_nbt::uuid(tag) == Some([22, 0, 0, 1]))
                 .unwrap();
-            game.entity_attachments.remove(&again.id());
+            game.entity_attachments.remove(&again.id().get());
             lp.common
                 .lv
                 .world
@@ -647,12 +680,22 @@ fn a_removed_or_unloaded_entity_is_stale_and_a_reloaded_one_reads_its_saved_valu
                 .push(((0, 0), vec![saved.into()]));
             game.spawn_loaded_entities(lp);
             assert_eq!(
-                lp.common.lv.entities.mobs.len(),
+                lp.common.lv.bodies.mobs.iter().len(),
                 1,
                 "the reloaded cow alone"
             );
-            let reloaded = lp.common.lv.entities.mobs[0].core.id;
-            let reloaded = game.entity(lp, reloaded).unwrap();
+            let reloaded = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .iter()
+                .map(|(key, _)| key)
+                .next()
+                .and_then(|key| lp.common.lv.store.base(key))
+                .unwrap()
+                .id;
+            let reloaded = game.entity(lp, reloaded.get()).unwrap();
             assert_ne!(reloaded, again);
             assert_eq!(
                 charge.state(
@@ -716,7 +759,7 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
                 );
                 assert_eq!(
                     indexed(game, Dim::Overworld),
-                    [(cow.id(), 7)],
+                    [(cow.id().get(), 7)],
                     "nothing retired yet"
                 );
                 // A spawn inside it exists at once and keeps state; the abort removes both.
@@ -738,7 +781,7 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
                 );
                 assert_eq!(
                     indexed(game, Dim::Overworld),
-                    [(cow.id(), 7), (pig.id(), 5)]
+                    [(cow.id().get(), 7), (pig.id().get(), 5)]
                 );
                 (pig, false)
             });
@@ -758,8 +801,8 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
                 ),
                 Err(PartStateError::Stale)
             );
-            assert!(!game.entity_attachments.contains_key(&pig.id()));
-            assert_eq!(indexed(game, Dim::Overworld), [(cow.id(), 7)]);
+            assert!(!game.entity_attachments.contains_key(&pig.id().get()));
+            assert_eq!(indexed(game, Dim::Overworld), [(cow.id().get(), 7)]);
 
             // A nested removal committed into its parent still waits; the root commit retires it.
             game.storage_scope(lp, |game, lp, _| {
@@ -767,7 +810,7 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
                     assert!(game.entity_discard(lp, cow));
                     ((), true)
                 });
-                assert_eq!(indexed(game, Dim::Overworld), [(cow.id(), 7)]);
+                assert_eq!(indexed(game, Dim::Overworld), [(cow.id().get(), 7)]);
                 ((), true)
             });
             assert_eq!(
@@ -782,14 +825,13 @@ fn a_spawn_or_removal_inside_an_aborted_action_keeps_the_bindings() {
             game.native_removals_flush(lp);
             lp.lv.chunk_ticking.tickets.update(None);
             game.tick_creature_entities(lp).unwrap();
-            assert!(
+            assert!(lp.common.lv.bodies.mobs.iter().all(|(key, _)| {
                 lp.common
                     .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .all(|m| m.core.id != cow.id())
-            );
+                    .store
+                    .base(key)
+                    .is_some_and(|base| base.id != cow.id())
+            }));
             assert!(indexed(game, Dim::Overworld).is_empty());
         });
     });
@@ -814,18 +856,16 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 ),
                 Ok(())
             );
-            let state = game.take_transferred_entity_state(lp, cow.id());
-            lp.common.lv.entities.mobs.retain(|m| m.core.id != cow.id());
-            game.detach_entity(lp, cow.id());
+            let state = game.take_transferred_entity_state(lp, cow.id().get());
+            drop_body(lp, Family::Mob, cow.id().get());
+            game.detach_entity(lp, cow.id().get());
             assert!(indexed(game, Dim::Overworld).is_empty());
             enter_nether(game, lp);
-            let moved = game
-                .load_mob_transferred(lp, mob_tag("minecraft:cow", 41), None, Some(state))
-                .unwrap();
+            let moved = load_transferred_mob(game, lp, mob_tag("minecraft:cow", 41), state);
             let moved = game.entity(lp, moved).unwrap();
             assert_ne!(moved, cow);
             assert_eq!(stored(charge, game, lp, moved), Some(7));
-            assert_eq!(indexed(game, Dim::Nether), [(moved.id(), 7)]);
+            assert_eq!(indexed(game, Dim::Nether), [(moved.id().get(), 7)]);
             assert_eq!(
                 charge.state(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -843,15 +883,15 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 Err(PartStateError::Stale)
             );
             assert!(
-                !game.entity_attachments.contains_key(&cow.id()),
+                !game.entity_attachments.contains_key(&cow.id().get()),
                 "no map on the old handle"
             );
             game.set_root_dim(lp, Dim::Overworld).unwrap();
 
             // A general row: bound at its first store, then moved with its binding.
             let next = game.server.next_entity;
-            game.spawn_loaded_entity(lp, (0, 0), robot_tag(42), None);
-            let robot = lp.common.lv.entities.general.rows[0].core.id;
+            game.spawn_loaded_entity(lp, (0, 0), robot_tag(42));
+            let robot = general_row_id(lp);
             assert!(robot > next);
             let robot = game.entity(lp, robot).unwrap();
             assert_eq!(
@@ -872,31 +912,27 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
             );
             assert_eq!(
                 indexed(game, Dim::Overworld),
-                [(robot.id(), 9)],
+                [(robot.id().get(), 9)],
                 "first store"
             );
-            let state = game.take_transferred_entity_state(lp, robot.id());
-            lp.common
-                .lv
-                .entities
-                .general
-                .rows
-                .retain(|row| row.core.id != robot.id());
-            game.detach_entity(lp, robot.id());
+            let state = game.take_transferred_entity_state(lp, robot.id().get());
+            drop_body(lp, Family::General, robot.id().get());
+            game.detach_entity(lp, robot.id().get());
             enter_nether(game, lp);
             lp.common
                 .lv
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-            game.spawn_loaded_entity(lp, (0, 0), robot_tag(42), Some(state));
-            let arrived = lp.common.lv.entities.general.rows[0].core.id;
+            game.spawn_loaded_entity(lp, (0, 0), robot_tag(42));
+            let arrived = general_row_id(lp);
+            game.adopt_transferred_entity_state(lp, arrived, state);
             let arrived = game.entity(lp, arrived).unwrap();
             assert_ne!(arrived, robot);
             assert_eq!(stored(charge, game, lp, arrived), Some(9));
             assert_eq!(
                 indexed(game, Dim::Nether),
-                [(moved.id(), 7), (arrived.id(), 9)],
+                [(moved.id().get(), 7), (arrived.id().get(), 9)],
                 "bound on transfer adopt"
             );
             game.set_root_dim(lp, Dim::Overworld).unwrap();
@@ -944,7 +980,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 .get_mut(key)
                 .unwrap()
                 .body_parts()
-                .vehicle = Some(pig.id());
+                .vehicle = Some(pig.id().get());
             super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                 game,
                 lp,
@@ -955,7 +991,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
             lp.lv
                 .portal_states
                 .entities
-                .entry(pig.id())
+                .entry(pig.id().get())
                 .or_default()
                 .set_inside(
                     sunrise_core::position::BlockPos::new(1, 70, 3),
@@ -993,15 +1029,17 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 lp,
                 departure,
                 arrival,
-                pig.id(),
+                pig.id().get(),
                 Vec3::new(1.0, 70.0, 3.0),
                 0.0,
+                sunrise_gameplay::game::server_side::server_travel::TravelCause::NetherPortal,
+                &[],
             );
             assert_eq!(
                 game.server.players.get(key).unwrap().body_view().vehicle,
-                Some(pig.id())
+                Some(pig.id().get())
             );
-            assert_eq!(game.entity(lp, pig.id()), Some(pig));
+            assert_eq!(game.entity(lp, pig.id().get()), Some(pig));
             assert_eq!(stored(charge, game, lp, pig), Some(5));
             assert_eq!(
                 charge.edit_state(
@@ -1012,7 +1050,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 Ok(())
             );
             assert_eq!(stored(charge, game, lp, pig), Some(6));
-            assert!(indexed(game, Dim::Nether).contains(&(pig.id(), 6)));
+            assert!(indexed(game, Dim::Nether).contains(&(pig.id().get(), 6)));
             game.set_root_dim(lp, Dim::Overworld).unwrap();
             assert_eq!(
                 charge.state(
@@ -1052,18 +1090,16 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     ),
                     Ok(())
                 );
-                let state = game.take_transferred_entity_state(lp, cow.id());
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != cow.id());
-                game.detach_entity(lp, cow.id());
+                let state = game.take_transferred_entity_state(lp, cow.id().get());
+                drop_body(lp, Family::Mob, cow.id().get());
+                game.detach_entity(lp, cow.id().get());
                 assert_eq!(
                     indexed(game, Dim::Overworld),
-                    [(cow.id(), 9)],
+                    [(cow.id().get(), 9)],
                     "the source index keeps its row until the root closes"
                 );
                 enter_nether(game, lp);
-                let moved = game
-                    .load_mob_transferred(lp, mob_tag("minecraft:cow", 51), None, Some(state))
-                    .unwrap();
+                let moved = load_transferred_mob(game, lp, mob_tag("minecraft:cow", 51), state);
                 let moved = game.entity(lp, moved).unwrap();
                 assert_eq!(stored(charge, game, lp, moved), Some(9));
                 assert_eq!(
@@ -1089,10 +1125,10 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                 ),
                 Err(PartStateError::Stale)
             );
-            assert!(!game.entity_attachments.contains_key(&cow.id()));
+            assert!(!game.entity_attachments.contains_key(&cow.id().get()));
             enter_nether(game, lp);
             assert_eq!(stored(charge, game, lp, moved), Some(7));
-            assert_eq!(indexed(game, Dim::Nether), [(moved.id(), 7)]);
+            assert_eq!(indexed(game, Dim::Nether), [(moved.id().get(), 7)]);
 
             // Two transfers in one action, A to B and B to C: the second take keeps B's map as it
             // is then (9), but the abort restores what the action first found (7), at C.
@@ -1115,22 +1151,18 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     ),
                     Ok(())
                 );
-                let state = game.take_transferred_entity_state(lp, a.id());
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != a.id());
-                game.detach_entity(lp, a.id());
+                let state = game.take_transferred_entity_state(lp, a.id().get());
+                drop_body(lp, Family::Mob, a.id().get());
+                game.detach_entity(lp, a.id().get());
                 enter_nether(game, lp);
-                let b = game
-                    .load_mob_transferred(lp, mob_tag("minecraft:cow", 52), None, Some(state))
-                    .unwrap();
+                let b = load_transferred_mob(game, lp, mob_tag("minecraft:cow", 52), state);
                 let b = game.entity(lp, b).unwrap();
                 assert_eq!(stored(charge, game, lp, b), Some(9));
-                let state = game.take_transferred_entity_state(lp, b.id());
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != b.id());
-                game.detach_entity(lp, b.id());
+                let state = game.take_transferred_entity_state(lp, b.id().get());
+                drop_body(lp, Family::Mob, b.id().get());
+                game.detach_entity(lp, b.id().get());
                 game.set_root_dim(lp, Dim::Overworld).unwrap();
-                let c = game
-                    .load_mob_transferred(lp, mob_tag("minecraft:cow", 52), None, Some(state))
-                    .unwrap();
+                let c = load_transferred_mob(game, lp, mob_tag("minecraft:cow", 52), state);
                 let c = game.entity(lp, c).unwrap();
                 assert_eq!(stored(charge, game, lp, c), Some(9));
                 ((b, c), false)
@@ -1142,7 +1174,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                 Some(7),
                 "the value the action first found"
             );
-            assert_eq!(indexed(game, Dim::Overworld), [(c.id(), 7)]);
+            assert_eq!(indexed(game, Dim::Overworld), [(c.id().get(), 7)]);
             for stale in [a, b] {
                 assert_eq!(
                     charge.state(
@@ -1153,14 +1185,14 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     Err(PartStateError::Stale)
                 );
                 assert!(
-                    !game.entity_attachments.contains_key(&stale.id()),
+                    !game.entity_attachments.contains_key(&stale.id().get()),
                     "nothing left behind"
                 );
             }
             enter_nether(game, lp);
             assert_eq!(
                 indexed(game, Dim::Nether),
-                [(moved.id(), 7)],
+                [(moved.id().get(), 7)],
                 "no row for B"
             );
 
@@ -1185,26 +1217,20 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     ),
                     Ok(())
                 );
-                let state = game.take_transferred_entity_state(lp, late.id());
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .retain(|m| m.core.id != late.id());
-                game.detach_entity(lp, late.id());
+                let state = game.take_transferred_entity_state(lp, late.id().get());
+                drop_body(lp, Family::Mob, late.id().get());
+                game.detach_entity(lp, late.id().get());
                 (state, false)
             });
             assert!(game.transactions.is_empty());
             assert_eq!(
                 indexed(game, Dim::Overworld),
-                [(c.id(), 7)],
+                [(c.id().get(), 7)],
                 "its row retired"
             );
-            assert!(!game.entity_attachments.contains_key(&late.id()));
+            assert!(!game.entity_attachments.contains_key(&late.id().get()));
             enter_nether(game, lp);
-            let arrived = game
-                .load_mob_transferred(lp, mob_tag("minecraft:cow", 53), None, Some(state))
-                .unwrap();
+            let arrived = load_transferred_mob(game, lp, mob_tag("minecraft:cow", 53), state);
             let arrived = game.entity(lp, arrived).unwrap();
             assert_eq!(
                 stored(charge, game, lp, arrived),
@@ -1213,7 +1239,7 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
             );
             assert_eq!(
                 indexed(game, Dim::Nether),
-                [(moved.id(), 7), (arrived.id(), 7)]
+                [(moved.id().get(), 7), (arrived.id().get(), 7)]
             );
 
             // Both at once: A to B adopted inside the action, then B taken again and the action
@@ -1237,33 +1263,21 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     ),
                     Ok(())
                 );
-                let state = game.take_transferred_entity_state(lp, first.id());
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .retain(|m| m.core.id != first.id());
-                game.detach_entity(lp, first.id());
+                let state = game.take_transferred_entity_state(lp, first.id().get());
+                drop_body(lp, Family::Mob, first.id().get());
+                game.detach_entity(lp, first.id().get());
                 enter_nether(game, lp);
-                let second = game
-                    .load_mob_transferred(lp, mob_tag("minecraft:cow", 54), None, Some(state))
-                    .unwrap();
+                let second = load_transferred_mob(game, lp, mob_tag("minecraft:cow", 54), state);
                 let second = game.entity(lp, second).unwrap();
                 assert_eq!(stored(charge, game, lp, second), Some(9));
-                let state = game.take_transferred_entity_state(lp, second.id());
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .retain(|m| m.core.id != second.id());
-                game.detach_entity(lp, second.id());
+                let state = game.take_transferred_entity_state(lp, second.id().get());
+                drop_body(lp, Family::Mob, second.id().get());
+                game.detach_entity(lp, second.id().get());
                 game.set_root_dim(lp, Dim::Overworld).unwrap();
                 ((state, second), false)
             });
             assert!(game.transactions.is_empty());
-            let third = game
-                .load_mob_transferred(lp, mob_tag("minecraft:cow", 54), None, Some(state))
-                .unwrap();
+            let third = load_transferred_mob(game, lp, mob_tag("minecraft:cow", 54), state);
             let third = game.entity(lp, third).unwrap();
             assert_eq!(
                 stored(charge, game, lp, third),
@@ -1280,18 +1294,18 @@ fn a_transfer_inside_an_aborted_action_leaves_the_state_with_the_entity() {
                     Err(PartStateError::Stale)
                 );
                 assert!(
-                    !game.entity_attachments.contains_key(&stale.id()),
+                    !game.entity_attachments.contains_key(&stale.id().get()),
                     "nothing left behind"
                 );
             }
             assert_eq!(
                 indexed(game, Dim::Overworld),
-                [(c.id(), 7), (third.id(), 7)]
+                [(c.id().get(), 7), (third.id().get(), 7)]
             );
             enter_nether(game, lp);
             assert_eq!(
                 indexed(game, Dim::Nether),
-                [(moved.id(), 7), (arrived.id(), 7)],
+                [(moved.id().get(), 7), (arrived.id().get(), 7)],
                 "no row for B"
             );
         });

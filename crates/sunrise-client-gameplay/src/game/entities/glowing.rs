@@ -2,9 +2,9 @@
 //! appear glowing, in which team colour, and their silhouettes for the renderer's entity
 //! outline (`OutlineBufferSource`).
 use super::Vertex;
-use crate::game::client_side::entity_client::RenderEntity;
 use sunrise_game_data::scoreboard as sb;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::key::EntityKey;
 
 /// `Entity.getTeamColor`: the team's colour, else white.
 pub(in crate::game::client_side) fn team_color(team: Option<&sb::Team>) -> u32 {
@@ -51,19 +51,21 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn mob_outline(
         &self,
         lp: &crate::game::ClientTurn,
+        key: EntityKey,
         m: &Mob,
     ) -> Option<u32> {
-        let vanilla = m.render_glowing(self).then(|| {
-            let team = if &*m.kind.id == "minecraft:player" {
+        let wire = self.client.replicas.wire_of_key(key)?.get();
+        let vanilla = self.tracked_entity_glowing(wire).then(|| {
+            if &*m.kind.id == "minecraft:player" {
                 let names = self.remote_player_names();
-                let name = names.into_iter().find(|(id, _)| *id == m.core.id);
-                name.and_then(|(_, name)| self.common.score.board.players_team(&name))
+                let name = names.into_iter().find(|(id, _)| *id == wire);
+                let team = name.and_then(|(_, name)| self.common.score.board.players_team(&name));
+                team_color(team)
             } else {
-                self.client_mob_team_of(lp, m)
-            };
-            team_color(team)
+                self.with_client_mob_team(lp, wire, team_color)
+            }
         });
-        self.entity_outline(lp, m.core.id, &m.kind.id, vanilla)
+        self.entity_outline(lp, wire, &m.kind.id, vanilla)
     }
 
     /// Adds one glowing entity's geometry to the outline pass in `rgb`, the textures'

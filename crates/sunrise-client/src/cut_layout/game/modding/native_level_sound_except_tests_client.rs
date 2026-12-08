@@ -38,13 +38,13 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
                     });
                     // Load Nether once so it sits in `levels.parked` when Overworld is active.
                     game.set_root_dim(lp, Dim::Nether).unwrap();
-                    let mut expected_nether_random = lp.common.lv.world.random.clone();
+                    let mut expected_nether_random = lp.common.lv.world.random.get().clone();
                     game.set_root_dim(lp, Dim::Overworld).unwrap();
-                    let mut expected_overworld_random = lp.common.lv.world.random.clone();
+                    let mut expected_overworld_random = lp.common.lv.world.random.get().clone();
 
                     let player13 = game.player(lp, 13).unwrap();
-                    let entity13 = player13.entity();
-                    let entity13_id = i32::try_from(entity13.id()).unwrap();
+                    let entity13 = player13.body(&game.at_ref(lp)).unwrap().entity();
+                    let entity13_id = entity13.id().wire();
                     let at = [3.0, 64.0, 5.0];
                     let pos = [3, 64, 5];
                     let anvil = "minecraft:block.anvil.use";
@@ -236,7 +236,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
 
                     // Overworld's `world.random` must remain completely untouched by Nether's `play_sound`.
                     assert_eq!(
-                        lp.common.lv.world.random.clone().next_long(),
+                        lp.common.lv.world.random.get().clone().next_long(),
                         expected_overworld_random.next_long(),
                         "Nether PlayerRef::play_sound must not advance Overworld world.random"
                     );
@@ -282,6 +282,7 @@ fn cross_level_transaction_replays_effects_in_request_level_and_preserves_packet
     );
 }
 
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
@@ -333,8 +334,8 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     g.sender = PlayerSender::new(tx13, Arc::default());
                 }).unwrap();
                 let player13 = game.player(lp, 13).unwrap();
-                let entity13 = player13.entity();
-                let entity13_id = i32::try_from(entity13.id()).unwrap();
+                let entity13 = player13.body(&game.at_ref(lp)).unwrap().entity();
+                let entity13_id = entity13.id().wire();
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let pos = [3, 64, 5];
                 lp.common.pl.player.set_live(
@@ -397,7 +398,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                     .hub
                     .set_sound_seeds(LegacyRandom::new(0x5A17_CAFE));
                 let mut expected_sound_seeds = LegacyRandom::new(0x5A17_CAFE);
-                let mut expected_level_random = lp.common.lv.world.random.clone();
+                let mut expected_level_random = lp.common.lv.world.random.get().clone();
 
                 let portal_before_abort = portal_plays(game, lp);
                 assert!(game.ui.rules.set("global_sound_events", Value::Bool(true)));
@@ -450,7 +451,7 @@ fn entity_sounds_bound_sounds_particles_and_level_events_defer_inside_transactio
                 assert!(decode_packets(&rx12).is_empty());
                 assert!(decode_packets(&rx13).is_empty());
                 assert_eq!(
-                    lp.common.lv.world.random.clone().next_long(),
+                    lp.common.lv.world.random.get().clone().next_long(),
                     expected_level_random.clone().next_long(),
                     "rolled-back transaction must not advance world.random"
                 );

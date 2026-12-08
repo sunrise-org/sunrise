@@ -16,6 +16,7 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 use sunrise_assets::resource_source::ResourceRoot;
 use sunrise_core::geometry::trig::Mth;
+use sunrise_sim::store::base::EntityBase;
 
 /// The models that draw with `RenderTypes::entityCutoutCull`.
 fn culls_back_faces(key: &str) -> bool {
@@ -232,6 +233,7 @@ impl render::RenderDataSource for ClientMobRender<'_> {
 /// vertices textured from the shared atlas.
 pub fn render_single_mob(
     mob: &Mob,
+    base: &EntityBase,
     models: &ClientMobModels,
     alpha: f32,
     camera: glam::DVec3,
@@ -239,7 +241,7 @@ pub fn render_single_mob(
     light: u32,
     out: &mut Vec<Vertex>,
 ) {
-    render::render_single(mob, models, alpha, camera, uv, light, out);
+    render::render_single(mob, base, models, alpha, camera, uv, light, out);
 }
 
 /// A parsed `entity-models.json` document, shared while loading model batches.
@@ -628,7 +630,7 @@ mod model_document_sharing_tests {
                 "{{id:\"minecraft:rabbit\",Pos:[0.0d,0.0d,0.0d],Age:{age}}}"
             ))
             .unwrap();
-            let m = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+            let (_, m) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
             assert_eq!(m.extra.age, age);
             assert_eq!(m.is_baby(), baby);
             assert_eq!(

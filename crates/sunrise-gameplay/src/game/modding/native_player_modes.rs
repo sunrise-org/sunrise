@@ -102,12 +102,13 @@ impl ServerGame<'_> {
     ) -> Option<bool> {
         self.player_handle_view(lp, player)?;
         self.player_handle_view(lp, other)?;
-        let attacker =
-            self.native_target_team(lp, self.native_entity_target(lp, player.entity())?)?;
-        let victim = self.native_target_team(lp, self.native_entity_target(lp, other.entity())?)?;
+        let player_body = self.server_player_body(lp, player)?.entity();
+        let other_body = self.server_player_body(lp, other)?.entity();
+        let attacker = self.native_target_team(lp, self.native_entity_target(lp, player_body)?)?;
+        let victim = self.native_target_team(lp, self.native_entity_target(lp, other_body)?)?;
         Some(self.player_may_harm(
-            player.entity().id() as i32,
-            other.entity().id() as i32,
+            player_body.wire_id(),
+            other_body.wire_id(),
             attacker,
             victim,
         ))

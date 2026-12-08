@@ -1,17 +1,12 @@
 //! A server's levels (`MinecraftServer.levels`), kept in deterministic slots while resting and swapped into the active turn one at a time.
 
-use super::entity_residency;
 use super::level_life::{
     CloseProgress, CloseStep, LevelLife, LevelPin, LifePhase, MarkOutcome, PinMiss, SlotFault,
 };
-#[cfg(any(test, feature = "state-digest"))]
-use super::resident_walk::MembershipSources;
+use super::transfer::{OpenScopes, PlayerRecordHomes, TransferBoundary};
 use super::{
-    Dim, Mob, ServerShared,
+    Dim, ServerShared,
     creaking::CreakingLevelState,
-    entity_memory::{
-        ExceptionalMembership, OffLevel, exceptional_location, mob_membership_subtype,
-    },
     nether_portal::PortalLevelState,
     raids::RaidLevelState,
     sculk_server::{SculkLevelState, SculkState},
@@ -28,22 +23,25 @@ use std::{
     time::{Duration, Instant},
 };
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::commands_common::{OtherEntity, Target};
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::end_state::EndLevelState;
-use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
+use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::transactions::LevelKey;
-use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_gameplay_common::game::{CommonLevel, GameGameExt3};
 use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_level::spans::time as span;
 use sunrise_level::world::World;
 use sunrise_level::{block_entity_ticks::BlockEntityLevelTicks, chunk_streamer::ChunkStreamer};
-use sunrise_sim::join_seq::residency::{
-    Journal,
-    table::{EntityLookup, Location, SourceEntity},
-};
-use sunrise_sim::store::level_lifetime::{
-    CloseRefused, LevelInstance, LevelLifetime, LevelLives, LevelRegistryPin as _, RegisterRefused,
+use sunrise_sim::store::{
+    classes_generated::kind_spec,
+    entity_store::EntityStore,
+    family::Family,
+    level_lifetime::{
+        CloseRefused, LevelInstance, LevelLifetime, LevelLives, LevelPin as StorePin,
+        LevelRegistryPin as _, PinMiss as StorePinMiss, RegisterRefused,
+    },
+    occupant::ServerOccupant,
+    owner::ServerDirectory,
 };
 use sunrise_sim::{
     random_tick_sections::RandomTickSections,
@@ -80,91 +78,57 @@ impl LevelScopeTestExt for crate::game::ServerGame<'_> {
     }
 }
 
-/// A borrowed counting view: no resident-table scans and no allocation for gauges.
+/// A level's live entities counted from its store by kind, without a family-list scan.
 pub(in crate::game) struct EntityCountView<'a> {
-    pub(in crate::game) fixed: [(&'static str, usize); 19],
-    pub(in crate::game) mobs: &'a [Mob],
-    pub(in crate::game) projectiles: &'a [sunrise_sim::projectiles::Projectile],
-    pub(in crate::game) general: &'a super::general::GeneralRows,
-    pub(in crate::game) others: &'a [OtherEntity],
+    store: &'a EntityStore<ServerOccupant>,
 }
+
 impl EntityCountView<'_> {
     pub(in crate::game::server_side) fn total(&self) -> usize {
-        self.fixed.iter().map(|(_, n)| n).sum::<usize>()
-            + self.projectiles.len()
-            + self.mobs.len()
-            + self.general.len()
-            + self.others.len()
+        self.store.live_count()
     }
+
     pub(in crate::game::server_side) fn registry_counts(&self) -> Vec<(String, u32)> {
-        let mut counts = std::collections::BTreeMap::<String, u32>::new();
-        for &(id, n) in &self.fixed {
-            if n > 0 {
-                *counts.entry(id.to_owned()).or_default() += n as u32;
+        let mut counts = std::collections::BTreeMap::<&'static str, u32>::new();
+        for (_, base) in self.store.iter_live_bases() {
+            if let Some(spec) = kind_spec(base.kind) {
+                *counts.entry(spec.id).or_default() += 1;
             }
         }
-        for projectile in self.projectiles {
-            *counts.entry(projectile.kind.id().to_owned()).or_default() += 1;
+        counts
+            .into_iter()
+            .map(|(id, n)| (id.to_owned(), n))
+            .collect()
+    }
+
+    /// Live entities per storage family, indexed by `Family::index`.
+    pub(in crate::game::server_side) fn by_family(&self) -> [usize; Family::COUNT] {
+        let mut counts = [0; Family::COUNT];
+        for (_, base) in self.store.iter_live_bases() {
+            if let Some(spec) = kind_spec(base.kind) {
+                counts[spec.family.index()] += 1;
+            }
         }
-        for mob in self.mobs.iter().filter(|mob| !mob.removed) {
-            *counts.entry(mob.kind.id.clone()).or_default() += 1;
-        }
-        for row in self.general.iter() {
-            *counts
-                .entry(
-                    super::general::general_type_catalog()
-                        .key(row.type_slot)
-                        .to_owned(),
-                )
-                .or_default() += 1;
-        }
-        for row in self.others {
-            *counts.entry(row.kind.clone()).or_default() += 1;
-        }
-        counts.into_iter().collect()
+        counts
+    }
+
+    /// `sunrise-report`'s loose entities: items, experience orbs, projectiles, minecarts and boats.
+    pub(in crate::game::server_side) fn loose(&self) -> [usize; 5] {
+        let counts = self.by_family();
+        [
+            Family::Item,
+            Family::Orb,
+            Family::Projectile,
+            Family::Cart,
+            Family::Boat,
+        ]
+        .map(|family| counts[family.index()])
     }
 }
 
-/// The counting view over a level's typed entity families and its other entities.
-pub(in crate::game) fn entity_counts<'a>(
-    lv: &'a CommonLevel,
-    server: &'a ServerLevel,
-) -> EntityCountView<'a> {
-    let store = &lv.entities;
-    EntityCountView {
-        fixed: [
-            ("minecraft:item", store.dropped.len()),
-            ("minecraft:experience_orb", store.orbs.len()),
-            ("minecraft:minecart", store.carts.len()),
-            ("minecraft:boat", store.boats.len()),
-            ("minecraft:falling_block", store.falling.len()),
-            ("minecraft:painting", store.paintings.len()),
-            ("minecraft:item_frame", store.item_frames.len()),
-            ("minecraft:armor_stand", store.armor_stands.len()),
-            ("minecraft:trident", store.tridents.len()),
-            ("minecraft:firework_rocket", store.rockets.len()),
-            ("minecraft:tnt", store.tnts.len()),
-            ("minecraft:end_crystal", store.crystals.len()),
-            ("minecraft:leash_knot", store.knots.len()),
-            (
-                "minecraft:ominous_item_spawner",
-                store.ominous_spawners.len(),
-            ),
-            ("minecraft:cushion", store.cushions.len()),
-            ("minecraft:area_effect_cloud", store.breath_clouds.len()),
-            ("minecraft:lightning_bolt", store.bolts.len()),
-            ("minecraft:evoker_fangs", store.fangs.perf_count()),
-            // Multipart hitboxes are not independently admitted world entities.
-            (
-                "minecraft:ender_dragon",
-                usize::from(store.dragon.as_ref().is_some()),
-            ),
-        ],
-        mobs: &store.mobs,
-        projectiles: &store.projectiles,
-        general: &store.general.rows,
-        others: &server.others.0,
-    }
+/// The counting view over a level's entity store.
+pub(in crate::game) fn entity_counts(lv: &CommonLevel) -> EntityCountView<'_> {
+    EntityCountView { store: &lv.store }
 }
 
 fn should_run_idle_maintenance(paused: bool) -> bool {
@@ -176,13 +140,6 @@ fn should_run_idle_maintenance(paused: bool) -> bool {
 pub struct ChunkTickingLevelState {
     pub tickets: ChunkTickets,
     pub(in crate::game::server_side) random_tick_sections: RandomTickSections,
-}
-
-/// Per-level fence knot ids and broken fence positions.
-#[derive(Default)]
-pub struct KnotLevelState {
-    pub knot_ids: HashMap<[i32; 3], u32>,
-    pub broken_knots: Vec<[i32; 3]>,
 }
 
 /// Per-level queued LAN block, entity, and critical-hit events.
@@ -202,9 +159,7 @@ pub struct ServerLevel {
     pub chunk_ticking: ChunkTickingLevelState,
     /// Entity portal processes and cooldowns belong to this level's entities.
     pub portal_states: PortalLevelState,
-    pub others: ServerShared<sunrise_sim::join_seq::ResidentList<OtherEntity>>,
     pub hoppers: HashMap<(i32, i32, i32), HopperState>,
-    pub knot_state: KnotLevelState,
     pub(in crate::game::server_side) lectern_pulses: Vec<((i32, i32, i32), i32)>,
     pub lid_openers: HashMap<(i32, i32, i32), i32>,
     pub(in crate::game::server_side) lid_opener_entities: HashMap<(i32, i32, i32), u64>,
@@ -221,6 +176,8 @@ pub struct ServerLevel {
     pub(in crate::game::server_side) creaking: CreakingLevelState,
     /// Natural spawning's candidate cache: each level keeps its own players' squares.
     pub(in crate::game::server_side) spawn_scratch: super::natural_spawning::SpawnScratch,
+    /// `ServerChunkCache.lastSpawnState`: spawnable chunks and each `MobCategory`'s count.
+    pub(in crate::game) spawn_counts: Option<(i32, [i32; 8])>,
     /// The ender dragon fight (game/mobs/dragon.rs); only the End's is ever loaded.
     pub fight: super::dragon::Fight,
 }
@@ -262,402 +219,45 @@ impl LevelRecord {
         self.server.save.0 = save;
     }
 
-    #[inline(always)]
-    pub(in crate::game) fn transfer_root_membership(
-        &self,
-        source: Dim,
-        destination: Dim,
-        id: u32,
-        join: sunrise_sim::join_seq::JoinSeq,
-        root: &OffLevel,
-    ) -> ExceptionalMembership {
-        use sunrise_sim::join_seq::{
-            JoinSeq,
-            residency::{IdentityDetails, table::MembershipRecord},
-        };
-        let (kind, _, subtype) = root.membership_identity();
-        let record = std::num::NonZeroU32::new(id).map(|id| {
-            MembershipRecord::transferred(
-                exceptional_location(source.key(), kind, join),
-                id,
-                IdentityDetails {
-                    known_uuid: self.common.persist.uuids.get(&id.get()).copied(),
-                    subtype,
-                },
-                Some(exceptional_location(
-                    destination.key(),
-                    kind,
-                    JoinSeq::UNJOINED,
-                )),
-            )
-        });
-        ExceptionalMembership::publish(self.common.persist.membership_journal(), record)
-    }
-
-    #[inline(always)]
-    fn extract_mob_passenger_for_transfer(&mut self, id: u32) -> Option<Mob> {
-        if let Some(index) = self
-            .common
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            Some(self.common.entities.mobs.remove_for_transfer(index))
-        } else {
-            // Boats and carts are only roots, which the caller takes.
-            match self.common.persist.take_refused_object(id) {
-                Some(OffLevel::Mob(mob)) => Some(mob),
-                _ => None,
-            }
-        }
-    }
-
-    /// The exact body restored by a cross-level transfer during natural-spawn admission.
-    pub(in crate::game) fn natural_spawn_mob(
-        &self,
-        id: u32,
-        join: sunrise_sim::join_seq::JoinSeq,
-    ) -> Option<(&Mob, Option<mod_api::EntityTags<'_>>)> {
-        super::natural_spawning::natural_spawn_mob_in(&self.common, id, join)
-    }
-
     /// Whether `obstructs` returns `true` for any live `blocksBuilding` entity in this level without allocating.
     pub(super) fn any_building_blocker(
         &self,
         mut obstructs: impl FnMut(sunrise_core::geometry::Aabb) -> bool,
     ) -> bool {
-        self.common
-            .entities
-            .mobs
-            .iter()
-            .any(|m| !m.removed && obstructs(m.bounds()))
-            || sunrise_gameplay_common::game::native_datapack_values::obstruction_tail(
-                &self.common.entities,
-                obstructs,
+        let lv = &self.common;
+        lv.store.iter_live_bases().any(|(key, base)| {
+            kind_spec(base.kind)
+                .is_some_and(|spec| matches!(spec.family, Family::Mob | Family::Dragon))
+                && lv.store.bounds(key).is_some_and(&mut obstructs)
+        }) || lv
+            .bodies
+            .non_mob_building_blocker_boxes(
+                &lv.store,
+                lv.bodies
+                    .carts
+                    .iter()
+                    .filter_map(|(key, cart)| lv.store.base(key).map(|base| cart.bounds(base))),
             )
-    }
-
-    #[inline(always)]
-    pub(in crate::game::server_side) fn bind_resident_owners(
-        &mut self,
-        journal: &Journal,
-        dimension: DimensionKey,
-        track_saved_uuids: bool,
-    ) {
-        entity_residency::bind_resident_owners(
-            &mut self.common,
-            &mut self.server,
-            journal,
-            dimension,
-            track_saved_uuids,
-        );
-    }
-
-    #[inline(always)]
-    pub(in crate::game::server_side) fn with_resident_owner_slot<R>(
-        &mut self,
-        at: Location,
-        visit: impl FnOnce(&mut sunrise_mod_runtime::attachments::AttachmentLifetime) -> R,
-    ) -> entity_residency::SlotAccess<R> {
-        entity_residency::with_resident_owner_slot(&mut self.common, &mut self.server, at, visit)
-    }
-
-    #[inline(always)]
-    pub(in crate::game::server_side) fn locate_resident_owner(
-        &self,
-        at: Location,
-    ) -> Option<SourceEntity<(Target, bool)>> {
-        entity_residency::locate_resident_owner(&self.common, &self.server, at)
+            .any(obstructs)
     }
 }
 
 impl crate::game::ServerGame<'_> {
-    /// Visit exactly the actual physical lifetime slot. Resolution releases the
-    /// table and its journal before lending storage; no lift, swap or replacement
-    /// occurs, including when the visitor unwinds. Logical visibility is a caller
-    /// policy, just as for the underlying owner resolver. The visitor must not
-    /// call entity lookup or recursively enter this seam.
-    pub fn with_resident_slot<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        dimension: &mod_api::DimensionKey,
-        id: std::num::NonZeroU32,
-        visit: impl FnOnce(&mut sunrise_mod_runtime::attachments::AttachmentLifetime) -> R,
-    ) -> super::entity_residency::SlotAccess<R> {
-        use super::entity_residency::SlotAccess;
-        let resolved = {
-            self.common
-                .resident_entities
-                .table
-                .borrow_mut()
-                .entity_lookup(dimension, id.get(), |at| {
-                    self.locate_server_resident_owner(lp, at)
-                })
-        };
-        let location = match resolved {
-            EntityLookup::Found { location, .. } => location,
-            EntityLookup::Taken => return SlotAccess::Taken,
-            EntityLookup::Missing => return SlotAccess::Missing,
-        };
-        debug_assert!(self.resident_entities.table.try_borrow_mut().is_ok());
-        if matches!(
-            location.owner.kind,
-            sunrise_sim::join_seq::residency::Kind::Player
-                | sunrise_sim::join_seq::residency::Kind::Hook
-        ) {
-            if *dimension != lp.common.lv.dim().key() {
-                let dim = Dim::from_key(*dimension);
-                if !self.server.levels.0.is_home(dim) {
-                    return SlotAccess::Missing;
-                }
-            }
-            return self.with_specialized_resident_slot(lp, location, visit);
-        }
-        if *dimension == lp.common.lv.dim().key() {
-            self.with_resident_owner_slot(lp, location, visit)
-        } else {
-            let dim = Dim::from_key(*dimension);
-            self.server
-                .levels
-                .0
-                .home_mut(dim)
-                .map_or(SlotAccess::Missing, |home| {
-                    home.with_resident_owner_slot(location, visit)
-                })
+    /// The actor scopes and store edits still open, across the installed and every parked level.
+    pub(in crate::game) fn open_scopes(&self, lp: &ServerTurn) -> OpenScopes {
+        let levels = &self.server.levels.0;
+        let parked_edits = levels
+            .parked_stores()
+            .map(|store| store.journal().depth() as u32)
+            .sum::<u32>();
+        OpenScopes {
+            actor_scopes: self.server.players.depth() + levels.depth(),
+            edits: lp.common.lv.store.journal().depth() as u32 + parked_edits,
         }
     }
 
-    /// Whether the living entity `id` resident in a home level is alive (`Entity.isAlive`).
-    pub(in crate::game::server_side) fn parked_living_alive(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        id: u32,
-    ) -> bool {
-        let EntityLookup::Found { location, value } = self.server_resident_entity(lp, id) else {
-            return false;
-        };
-        let Some(home) = (self.server.levels.0.iter_home())
-            .find(|(dim, _)| dim.key() == location.owner.dimension)
-            .map(|(_, home)| home)
-        else {
-            return false;
-        };
-        super::combat::living_alive_in(&home.common, value, location.join)
-    }
-
-    /// `ServerLevel.getEntity(UUID)`: search this level's admitted entities, not unloaded
-    /// saves or tracking entries. A departure can overlap a replacement with the same UUID.
-    pub(in crate::game::server_side) fn level_target_by_uuid(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        dim: Dim,
-        uuid: [i32; 4],
-    ) -> Option<Target> {
-        let dimension = dim.key();
-        let mut table = self.common.resident_entities.table.borrow_mut();
-        let mut after = None;
-        loop {
-            let id = table.level_uuid_candidate(dimension, uuid, after)?;
-            if let EntityLookup::Found {
-                value: (target, true),
-                ..
-            } = table.entity_lookup(&dimension, id.get(), |at| {
-                self.locate_server_resident_owner(lp, at)
-            }) && self.resident_source_target_visible(lp, dimension, target)
-            {
-                return Some(target);
-            }
-            after = Some(id);
-        }
-    }
-
-    /// `PersistentEntitySectionManager.isLoaded(UUID)` for the destination level in place,
-    /// including the in-place player and any guests in this level, independently of command visibility.
-    pub(in crate::game) fn is_loaded_uuid_in_level(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        uuid: [i32; 4],
-    ) -> bool {
-        if self
-            .level_target_by_uuid(lp, lp.common.lv.dim(), uuid)
-            .is_some()
-        {
-            return true;
-        }
-        if self
-            .common
-            .resident_entities
-            .local_player
-            .location()
-            .is_none()
-            && self.server.players.actor_conn().is_none()
-            && lp.common.pl.player.is_some()
-            && self.common.level.player_uuid == Some(uuid)
-        {
-            return true;
-        }
-        self.server
-            .lan
-            .iter()
-            .flat_map(|h| h.hub.guests.iter())
-            .any(|g| {
-                g.placed
-                    && !g.released
-                    && Dim::try_from_id(&g.dimension) == Some(lp.common.lv.dim())
-                    && sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == uuid
-            })
-    }
-
-    /// Find the canonical level without swapping or probing physical families.
-    pub(in crate::game) fn resident_target_dimension(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        target: Target,
-    ) -> Option<Dim> {
-        let id = self.resident_target_id(lp, target)?;
-        let found = match self.server_resident_entity(lp, id) {
-            EntityLookup::Found { location, value }
-                if value == target
-                    || matches!(
-                        (value, target),
-                        (Target::Player, Target::Guest(_)) | (Target::Guest(_), Target::Player)
-                    ) =>
-            {
-                location
-            }
-            _ => return None,
-        };
-        Some(Dim::from_key(found.owner.dimension))
-    }
-
-    /// A new epoch invalidates every old producer before rebinding retained levels.
-    pub fn reset_entity_residency(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        self.reset_entity_residency_epoch(lp, cfg!(any(test, feature = "state-digest")));
-    }
-
-    #[cfg(test)]
-    pub(in crate::game) fn reset_entity_residency_with_membership(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        enabled: bool,
-    ) {
-        self.reset_entity_residency_epoch(lp, enabled);
-    }
-
-    #[inline(always)]
-    fn reset_entity_residency_epoch(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        enabled: bool,
-    ) {
-        let table = self.common.resident_entities.table.get_mut();
-        table.reset_with_membership(enabled);
-        let journal = table.producer();
-        self.bind_resident_owners(
-            lp,
-            &journal,
-            lp.common.lv.dim().key(),
-            self.common.is_logical_server(),
-        );
-        self.bind_specialized_resident_owners(lp, &journal);
-        if self.common.is_logical_server() {
-            lp.common
-                .lv
-                .persist
-                .bind_exceptional_membership(&journal, lp.common.lv.dim().key());
-            for arrival in &mut self.common.end.arrivals {
-                arrival.bind_membership(&journal);
-            }
-            if let Some(super::natural_spawning::NaturalAdmission::Detached(candidate)) =
-                &mut self.server.natural_admission
-            {
-                candidate.membership.rebind(&journal);
-            }
-        }
-        for (dim, home) in self.server.levels.0.iter_home_mut() {
-            home.bind_resident_owners(&journal, dim.key(), true);
-            home.common
-                .persist
-                .bind_exceptional_membership(&journal, dim.key());
-        }
-    }
-}
-
-impl crate::game::ServerGame<'_> {
-    /// Share the resting level's stores, world, tickets, and transaction/admission records for the lifetime of the result.
-    #[cfg(any(test, feature = "state-digest"))]
-    #[inline(always)]
-    pub fn parked_membership_sources(&self, dim: Dim) -> Option<MembershipSources<'_>> {
-        let home = self.server.levels.0.home(dim)?;
-        Some(MembershipSources::of(
-            &home.common,
-            &home.server,
-            &self.common,
-        ))
-    }
-
-    /// Resolve through the exact owner, never by trying dimension swaps.
-    pub(in crate::game) fn locate_server_resident_owner(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        at: Location,
-    ) -> Option<SourceEntity<(Target, bool)>> {
-        if matches!(
-            at.owner.kind,
-            sunrise_sim::join_seq::residency::Kind::Player
-                | sunrise_sim::join_seq::residency::Kind::Hook
-        ) {
-            return self
-                .locate_specialized_resident_owner(lp, at)
-                .map(|mut source| {
-                    source.value.1 &=
-                        self.resident_source_target_visible(lp, at.owner.dimension, source.value.0);
-                    source
-                });
-        }
-        if at.owner.dimension == lp.common.lv.dim().key() {
-            // An open transaction's removal reads as gone already.
-            return self.locate_resident_owner(lp, at).map(|mut source| {
-                source.value.1 &= !self.removal_pending(lp, &source.value.0);
-                source
-            });
-        }
-        let dim = Dim::from_key(at.owner.dimension);
-        // The transactions stay with the game when a level is parked: its pending removals too.
-        self.server
-            .levels
-            .0
-            .home(dim)?
-            .locate_resident_owner(at)
-            .map(|mut source| {
-                source.value.1 &= !self.removal_pending_in(lp, dim, &source.value.0);
-                source
-            })
-    }
-
-    pub fn server_resident_entity(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        id: u32,
-    ) -> EntityLookup<Target> {
-        let found = self
-            .common
-            .resident_entities
-            .table
-            .borrow_mut()
-            .server_entity_lookup(id, |at| self.locate_server_resident_owner(lp, at));
-        match found {
-            EntityLookup::Found {
-                location,
-                value: (value, true),
-            } => EntityLookup::Found { location, value },
-            EntityLookup::Found {
-                value: (_, false), ..
-            }
-            | EntityLookup::Missing => EntityLookup::Missing,
-            EntityLookup::Taken => EntityLookup::Taken,
-        }
+    pub(in crate::game) fn transfer_boundary_mut(&mut self) -> &mut TransferBoundary {
+        self.server.levels.0.transfer_boundary_mut()
     }
 }
 
@@ -820,6 +420,35 @@ struct LevelSlot {
     state: SlotState,
     /// Open `run_in_level` scopes that return to this slot.
     pins: u32,
+}
+
+/// What a transfer commit writes: both stores, the server directory, the lifetimes and the player homes.
+pub(in crate::game) struct CommitParts<'a> {
+    pub source: &'a mut EntityStore<ServerOccupant>,
+    pub dest: &'a mut EntityStore<ServerOccupant>,
+    pub directory: &'a mut ServerDirectory,
+    pub lives: &'a LevelLives,
+    pub homes: &'a mut PlayerRecordHomes,
+}
+
+/// The store of a healthy parked slot holding exactly `lifetime`.
+fn parked_store(
+    slot: &mut LevelSlot,
+    lifetime: LevelLifetime,
+) -> Option<&mut EntityStore<ServerOccupant>> {
+    match &mut slot.state {
+        SlotState::Home { record, life, .. }
+            if !life.is_faulted() && life.lifetime() == lifetime =>
+        {
+            Some(&mut record.common.store)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the turn holds `lifetime`'s boxes in a healthy, non-shell slot.
+fn holds_installed(slot: &LevelSlot, lifetime: LevelLifetime) -> bool {
+    matches!(&slot.state, SlotState::InTurn { life, .. } if !life.is_faulted() && life.lifetime() == lifetime)
 }
 
 #[must_use]
@@ -1054,6 +683,12 @@ pub struct Levels {
     poisoned: Option<&'static str>,
     /// The one lifetime authority: it witnesses every slot's instance and counts every hold on it, from any layer.
     lives: LevelLives,
+    /// The server-wide wire-id and UUID lookup over every open level's store.
+    directory: ServerDirectory,
+    /// Where each player record's body lives, for transfers that carry players.
+    player_homes: PlayerRecordHomes,
+    /// Transfer intents raised in turns, drained once every scope has closed.
+    transfer_boundary: TransferBoundary,
     /// What the hub's clocks were last synced against; entering the same level with nothing changed skips the sync.
     clock_synced: Option<ClockSyncMark>,
     /// The shutdown that stopped with levels still open, until they settle and it finishes.
@@ -1631,6 +1266,7 @@ impl Levels {
     /// Ends `life` in the registry; refused while anything holds it, and then nothing changes.
     fn retire_life(&mut self, life: &LevelLife) -> std::result::Result<(), CloseRefused> {
         self.lives.close(life.lifetime().instance)?;
+        self.directory.retire_level(life.lifetime().instance);
         if life.phase() != LifePhase::Retired {
             life.set_phase(LifePhase::Retired);
         }
@@ -1658,6 +1294,7 @@ impl Levels {
         if life.phase() != LifePhase::Retired {
             life.set_phase(LifePhase::Retired);
         }
+        self.directory.retire_level(life.lifetime().instance);
         if let Some((lifetime, cut)) = self.lives.abandon(life.lifetime().instance)
             && cut != 0
         {
@@ -1669,10 +1306,152 @@ impl Levels {
         }
     }
 
-    /// The one lifetime authority, for W3 store edits and transfer publications: its pins hold the count close checks.
-    #[allow(dead_code)]
+    /// The one lifetime authority, for store edits and transfer publications: its pins hold the count close checks.
     pub(in crate::game) fn lives(&self) -> &LevelLives {
         &self.lives
+    }
+
+    pub(in crate::game) fn lives_mut(&mut self) -> &mut LevelLives {
+        &mut self.lives
+    }
+
+    /// How deep `run_in_level` nests now; a transfer drains only at depth zero.
+    pub(in crate::game) fn depth(&self) -> u32 {
+        self.depth
+    }
+
+    pub(in crate::game) fn directory(&self) -> &ServerDirectory {
+        &self.directory
+    }
+
+    pub(in crate::game) fn directory_mut(&mut self) -> &mut ServerDirectory {
+        &mut self.directory
+    }
+
+    pub(in crate::game) fn player_homes(&self) -> &PlayerRecordHomes {
+        &self.player_homes
+    }
+
+    pub(in crate::game) fn player_homes_mut(&mut self) -> &mut PlayerRecordHomes {
+        &mut self.player_homes
+    }
+
+    pub(in crate::game) fn transfer_boundary(&self) -> &TransferBoundary {
+        &self.transfer_boundary
+    }
+
+    pub(in crate::game) fn transfer_boundary_mut(&mut self) -> &mut TransferBoundary {
+        &mut self.transfer_boundary
+    }
+
+    /// Lends the boundary out so its drain can reach the whole game; `restore_transfer_boundary` puts it back.
+    pub(in crate::game) fn take_transfer_boundary(&mut self) -> TransferBoundary {
+        std::mem::take(&mut self.transfer_boundary)
+    }
+
+    /// Intents raised while the boundary was out go through its publish queue, so the placeholder stays empty.
+    pub(in crate::game) fn restore_transfer_boundary(&mut self, boundary: TransferBoundary) {
+        assert!(
+            self.transfer_boundary.is_empty(),
+            "a transfer intent bypassed the boundary while it drained"
+        );
+        self.transfer_boundary = boundary;
+    }
+
+    /// The exact lifetime `key` names while a slot carries it.
+    pub(in crate::game) fn lifetime_of_key(&self, key: LevelKey) -> Option<LevelLifetime> {
+        self.life(key).map(|life| life.lifetime())
+    }
+
+    /// A store pin on exactly `lifetime`, refused for a faulted, shell, retired or unslotted instance.
+    pub(in crate::game) fn pin_lifetime(
+        &self,
+        lifetime: LevelLifetime,
+    ) -> std::result::Result<StorePin, StorePinMiss> {
+        let slot = self
+            .by_instance
+            .get(&lifetime.instance.get())
+            .and_then(|&id| self.live(id));
+        match slot.map(|slot| &slot.state) {
+            Some(SlotState::Home { life, .. } | SlotState::InTurn { life, .. })
+                if !life.is_faulted() && life.phase() != LifePhase::Retired =>
+            {
+                self.lives.pin(lifetime)
+            }
+            Some(_) => Err(StorePinMiss::Retired),
+            None => self.lives.pin(lifetime).and(Err(StorePinMiss::Retired)),
+        }
+    }
+
+    /// Every parked level's store, for open-edit counts across levels.
+    pub(in crate::game) fn parked_stores(
+        &self,
+    ) -> impl Iterator<Item = &EntityStore<ServerOccupant>> {
+        self.iter_home().map(|(_, level)| &level.common.store)
+    }
+
+    /// The parked level holding exactly `instance`, for reads that must not swap levels.
+    pub(in crate::game) fn parked_level_by_instance(
+        &self,
+        instance: LevelInstance,
+    ) -> Option<(&CommonLevel, &ServerLevel)> {
+        let id = *self.by_instance.get(&instance.get())?;
+        match &self.live(id)?.state {
+            SlotState::Home { record, life, .. } if life.lifetime().instance == instance => {
+                Some((&record.common, &record.server))
+            }
+            _ => None,
+        }
+    }
+
+    /// The two stores a transfer commit moves between, with the registry parts it writes; `installed` is the turn's.
+    pub(in crate::game) fn commit_parts<'a>(
+        &'a mut self,
+        installed: &'a mut EntityStore<ServerOccupant>,
+        from: LevelLifetime,
+        to: LevelLifetime,
+    ) -> Option<CommitParts<'a>> {
+        if from.instance == to.instance {
+            return None;
+        }
+        let Levels {
+            slots,
+            positions,
+            by_instance,
+            directory,
+            lives,
+            player_homes,
+            ..
+        } = self;
+        let position = |lifetime: LevelLifetime| -> Option<usize> {
+            let id = *by_instance.get(&lifetime.instance.get())?;
+            let position = *positions.get(id.index as usize)? as usize;
+            let slot = slots.get(position)?;
+            (slot.state.generation() == id.generation).then_some(position)
+        };
+        let (from_at, to_at) = (position(from)?, position(to)?);
+        let installed_lifetime = installed.lifetime();
+        let (source, dest) = if installed_lifetime == from {
+            if !holds_installed(&slots[from_at], from) {
+                return None;
+            }
+            (installed, parked_store(&mut slots[to_at], to)?)
+        } else if installed_lifetime == to {
+            if !holds_installed(&slots[to_at], to) {
+                return None;
+            }
+            (parked_store(&mut slots[from_at], from)?, installed)
+        } else {
+            let [a, b] = slots.get_disjoint_mut([from_at, to_at]).ok()?;
+            (parked_store(a, from)?, parked_store(b, to)?)
+        };
+        Some(CommitParts {
+            source,
+            dest,
+            directory,
+            lives,
+            homes: player_homes,
+        })
     }
 
     #[inline(always)]
@@ -2298,6 +2077,45 @@ impl Levels {
         })
     }
 
+    /// `physical_level` with the directory and lifetimes beside it, for a store edit that runs no callback.
+    pub(in crate::game) fn physical_level_edit<'a>(
+        &'a mut self,
+        lp: &'a mut ServerTurn,
+        key: LevelKey,
+    ) -> Option<(PhysicalLevel<'a>, &'a mut ServerDirectory, &'a LevelLives)> {
+        if lp.common.lv.instance_id() == key.instance {
+            if self.installed_is_shell() {
+                return None;
+            }
+            let level = PhysicalLevel {
+                level: &mut lp.common.lv,
+                server: &mut lp.lv,
+            };
+            return Some((level, &mut self.directory, &self.lives));
+        }
+        let Levels {
+            slots,
+            positions,
+            by_instance,
+            directory,
+            lives,
+            ..
+        } = self;
+        let id = *by_instance.get(&key.instance)?;
+        let position = *positions.get(id.index as usize)? as usize;
+        let slot = slots
+            .get_mut(position)
+            .filter(|slot| slot.state.generation() == id.generation)?;
+        let SlotState::Home { record, .. } = &mut slot.state else {
+            return None;
+        };
+        let level = PhysicalLevel {
+            level: &mut record.common,
+            server: &mut record.server,
+        };
+        Some((level, directory, lives))
+    }
+
     pub(in crate::game) fn announce(&mut self, dim: Dim) {
         self.order.push(dim);
         self.reorder();
@@ -2500,66 +2318,37 @@ impl Levels {
         }
     }
 
-    /// Whether a resting level's general rows hold any of these UUIDs.
+    /// Whether a resting level's store already admits any of these UUIDs.
     pub(in crate::game::server_side) fn home_general_holds_any_uuid(
         &self,
         dim: Dim,
         uuids: &std::collections::HashSet<[i32; 4]>,
     ) -> bool {
         self.home(dim).is_some_and(|home| {
-            home.common
-                .entities
-                .general
-                .rows
-                .iter()
-                .any(|row| uuids.contains(&row.uuid))
+            uuids.iter().any(|&uuid| {
+                home.common
+                    .store
+                    .by_uuid(sunrise_sim::store::base::uuid_to_u128(uuid))
+                    .is_some()
+            })
         })
     }
 
-    /// The entities of a resting level, counted as `Game::entity_count` counts the one in place.
+    /// The live entities of a resting level, counted as `Game::entity_count` counts the one in place.
     pub(in crate::game::server_side) fn home_entity_count(&self, dim: Dim) -> Option<usize> {
-        let l = self.home(dim)?;
-        Some(
-            l.common.entities.mobs.iter().filter(|m| !m.removed).count()
-                + l.common.entities.dropped.len()
-                + l.common.entities.orbs.len()
-                + l.common.entities.projectiles.len()
-                + l.common.entities.carts.len()
-                + l.common.entities.boats.len()
-                + l.common.entities.falling.len()
-                + l.common.entities.paintings.len()
-                + l.common.entities.item_frames.len()
-                + l.common.entities.armor_stands.len()
-                + l.common.entities.cushions.len()
-                + l.common.entities.tridents.len()
-                + l.common.entities.rockets.len()
-                + l.common.entities.tnts.len(),
-        )
+        self.home(dim).map(|l| l.common.store.live_count())
     }
 
     pub(in crate::game::server_side) fn home_perf_views(
         &self,
     ) -> impl Iterator<Item = (Dim, &World, EntityCountView<'_>)> {
-        self.iter_home().map(|(dim, level)| {
-            (
-                dim,
-                &level.common.world,
-                entity_counts(&level.common, &level.server),
-            )
-        })
+        self.iter_home()
+            .map(|(dim, level)| (dim, &level.common.world, entity_counts(&level.common)))
     }
 
     /// A resting level's loose entities for `sunrise-report`: items, experience orbs, projectiles, minecarts, and boats.
     pub(in crate::game::server_side) fn home_entity_counts(&self, dim: Dim) -> Option<[usize; 5]> {
-        self.home(dim).map(|l| {
-            [
-                l.common.entities.dropped.len(),
-                l.common.entities.orbs.len(),
-                l.common.entities.projectiles.len(),
-                l.common.entities.carts.len(),
-                l.common.entities.boats.len(),
-            ]
-        })
+        self.home(dim).map(|l| entity_counts(&l.common).loose())
     }
 }
 
@@ -2577,14 +2366,11 @@ fn new_level_record(
 ) -> LevelRecord {
     // Keep this order: the defaults draw thread-local RandomStates.
     let end = EndLevelState::new(locator);
-    let entities = Default::default();
     let block_ticks = Ticks::new(seed as i32);
     let tick_chunks = Default::default();
     let chunk_ticking = Default::default();
     let portal_states = Default::default();
-    let others = Default::default();
     let hoppers = HashMap::new();
-    let knot_state = Default::default();
     let persist = Default::default();
     let lid_openers = HashMap::new();
     let lid_opener_entities = HashMap::new();
@@ -2599,7 +2385,6 @@ fn new_level_record(
     LevelRecord {
         common: Box::new(CommonLevel::new(
             world,
-            entities,
             dim,
             clock,
             end,
@@ -2614,9 +2399,7 @@ fn new_level_record(
             tick_chunks,
             chunk_ticking,
             portal_states,
-            others: ServerShared::new(others),
             hoppers,
-            knot_state,
             lectern_pulses: Vec::new(),
             lid_openers,
             lid_opener_entities,
@@ -2630,6 +2413,7 @@ fn new_level_record(
             sculk,
             creaking,
             spawn_scratch,
+            spawn_counts: None,
             fight: Default::default(),
         }),
     }
@@ -3424,176 +3208,6 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    /// Follow the direct mount of a travelling player through complete source objects.
-    pub(in crate::game::server_side) fn parked_vehicle_root(
-        &self,
-        from: Dim,
-        mut id: u32,
-    ) -> Option<u32> {
-        let p = self.server.levels.0.home(from)?;
-        for _ in 0..=p.common.entities.mobs.len() + p.common.persist.off_level.len() + 1 {
-            let mob = p
-                .common
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .or_else(|| {
-                    p.common
-                        .persist
-                        .off_level
-                        .get(&id)
-                        .and_then(OffLevel::as_mob)
-                })
-                .filter(|m| !m.removed);
-            if let Some(parent) = mob.and_then(|m| m.extra.mount) {
-                id = parent;
-                continue;
-            }
-            let present = mob.is_some()
-                || p.common.entities.boats.iter().any(|b| b.core.id == id)
-                || p.common.entities.carts.iter().any(|c| c.core.id == id);
-            let removed = p
-                .common
-                .persist
-                .removals
-                .iter()
-                .chain(p.common.persist.destroying_vehicles.iter())
-                .any(|target| {
-                    matches!(
-                        target, Target::Mob(n) | Target::Boat(n) | Target::Cart(n) if *n == id
-                    )
-                });
-            return (present && !removed).then_some(id);
-        }
-        None
-    }
-
-    /// Move the source tree's object memory and take its Mob descendants in canonical postorder.
-    pub(in crate::game::server_side) fn move_entity_memory(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        from: Dim,
-        root: u32,
-    ) -> Vec<Mob> {
-        let Some(p) = self.server.levels.0.home_mut(from) else {
-            return Vec::new();
-        };
-        let mut edges: Vec<_> = p
-            .common
-            .entities
-            .mobs
-            .iter()
-            .chain(
-                p.common
-                    .persist
-                    .off_level
-                    .values()
-                    .filter_map(OffLevel::as_mob),
-            )
-            .filter(|mob| !mob.removed)
-            .map(|mob| (mob.extra.mount, mob.extra.vehicle_order, mob.core.id))
-            .collect();
-        edges.sort_by_key(|&(_, order, id)| (order, id));
-        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-        for (parent, _, id) in edges {
-            if let Some(parent) = parent {
-                children.entry(parent).or_default().push(id);
-            }
-        }
-        let mut pending = vec![(root, false)];
-        let mut seen = std::collections::HashSet::new();
-        let mut ordered = Vec::new();
-        while let Some((id, done)) = pending.pop() {
-            if done {
-                ordered.push(id);
-            } else if seen.insert(id) {
-                pending.push((id, true));
-                if let Some(riders) = children.get(&id) {
-                    pending.extend(riders.iter().rev().map(|&rider| (rider, false)));
-                }
-            }
-        }
-        use sunrise_sim::join_seq::{
-            JoinSeq,
-            residency::{IdentityDetails, Kind, table::MembershipRecord},
-        };
-        let mut moved = Vec::new();
-        let mut transfers = Vec::new();
-        for id in ordered {
-            p.common
-                .persist
-                .move_object_to(id, &mut lp.common.lv.persist);
-            if id == root {
-                continue;
-            }
-            if let Some(state) = p.server.portal_states.entities.remove(&id) {
-                lp.lv.portal_states.entities.insert(id, state);
-            }
-            if let Some(mut mob) = p.extract_mob_passenger_for_transfer(id) {
-                let record = std::num::NonZeroU32::new(id).map(|id| {
-                    MembershipRecord::transferred(
-                        exceptional_location(from.key(), Kind::Mob, mob.core.join),
-                        id,
-                        IdentityDetails {
-                            known_uuid: lp.common.lv.persist.uuids.get(&id.get()).copied(),
-                            subtype: mob_membership_subtype(&mob),
-                        },
-                        Some(exceptional_location(
-                            lp.common.lv.dim().key(),
-                            Kind::Mob,
-                            JoinSeq::UNJOINED,
-                        )),
-                    )
-                });
-                transfers.push((
-                    id,
-                    ExceptionalMembership::publish(p.common.persist.membership_journal(), record),
-                ));
-                mob.core.join = JoinSeq::UNJOINED;
-                moved.push(mob);
-            }
-        }
-        lp.common.lv.persist.passenger_transfers.extend(transfers);
-        moved
-    }
-
-    /// An already-owned body changes level, never construction identity.
-    /// `PersistentEntitySectionManager.addEntityUuid` decides its residency:
-    /// a body whose UUID an earlier arrival took is retained off-level.
-    pub(in crate::game::server_side) fn admit_transferred_object(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        mut object: OffLevel,
-    ) {
-        let id = match &mut object {
-            OffLevel::Mob(mob) => {
-                self.rebind_transferred_entity(lp, mob.core.id, mob);
-                mob.core.id
-            }
-            OffLevel::Boat(boat) => {
-                self.rebind_transferred_entity(lp, boat.core.id, boat);
-                boat.core.id
-            }
-            OffLevel::Cart(cart) => {
-                self.rebind_transferred_entity(lp, cart.core.id, cart);
-                cart.core.id
-            }
-        };
-        self.common.journal_arrival(&mut lp.common, id);
-        let level = lp.common.lv.dim();
-        self.common.entity_attachments.move_collider(id, level);
-        if self.uuid_admission_refused(lp, lp.common.lv.persist.uuids.get(&id).copied()) {
-            self.retain_refused_admission(lp, id, object);
-            return;
-        }
-        match object {
-            OffLevel::Mob(mob) => lp.common.lv.entities.mobs.push(mob),
-            OffLevel::Boat(boat) => lp.common.lv.entities.boats.push(boat),
-            OffLevel::Cart(cart) => lp.common.lv.entities.carts.push(cart),
-        }
-    }
-
     pub fn tick_server(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -3601,7 +3215,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         let rng_tick = crate::rng_count::begin_tick();
         let holding = sunrise_sim::lan::Holding::start();
-        let result = self.with_residency_tick(lp, |game, lp| game.tick_server_body(lp, paused));
+        let result = self.tick_server_body(lp, paused);
         if self.server.lan.is_some() {
             sunrise_level::spans::time("lan_handoff", || drop(holding));
         } else {
@@ -4695,19 +4309,6 @@ impl crate::game::ServerGame<'_> {
             log::error!("{} opened with no level to open", dim.id());
             return;
         }
-        let journal = self.common.resident_entities.table.borrow().producer();
-        if in_place {
-            self.bind_resident_owners(lp, &journal, dim.key(), true);
-            lp.common
-                .lv
-                .persist
-                .bind_exceptional_membership(&journal, dim.key());
-        } else if let Some(home) = self.server.levels.0.home_mut(dim) {
-            home.bind_resident_owners(&journal, dim.key(), true);
-            home.common
-                .persist
-                .bind_exceptional_membership(&journal, dim.key());
-        }
         if let Some(level) = self.level(lp, dim.id()) {
             let target = if in_place {
                 Some(&mut *lp.common.lv)
@@ -5220,34 +4821,6 @@ impl crate::game::ServerGame<'_> {
             }
         }
         moved
-    }
-
-    /// Rebind only an already-owning transfer, before installing it in this level.
-    /// Memory still belongs to the parked source until the caller moves it.
-    pub fn rebind_transferred_entity(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        id: u32,
-        entity: &mut impl sunrise_mod_runtime::attachments::HasAttachmentLifetime,
-    ) {
-        let slot = entity.attachment_lifetime();
-        if !slot.is_bound() {
-            return;
-        }
-        let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
-            return;
-        };
-        let Some(map) = self.common.entity_attachments.get_mut(&id) else {
-            return;
-        };
-        slot.bind(
-            map,
-            self.common
-                .attachment_indexes
-                .entry(lp.common.lv.dim())
-                .or_default(),
-            mod_api::AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id)),
-        );
     }
 }
 
@@ -5906,7 +5479,7 @@ mod tests {
                             .unwrap();
                         let invalid = (0..=DISK_WRITE_NESTING_GUARD)
                             .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
-                        game.spawn_loaded_entity(lp, (0, 0), invalid, None);
+                        game.spawn_loaded_entity(lp, (0, 0), invalid);
                         let disk =
                             SaveDir::new(lp.lv.save.0.root.clone(), lp.lv.save.0.shape, None);
                         game.set_root_dim(lp, Dim::Overworld).unwrap();
@@ -5916,9 +5489,18 @@ mod tests {
                         assert!(lp.common.lv.world.modified.contains(&(0, 0)));
                         assert!(!lp.common.lv.world.chunks.contains_key(&(1, 0)));
                         assert!(!lp.common.lv.world.modified.contains(&(1, 0)));
-                        assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                        let items: Vec<_> = lp.common.lv.store.iter_live_keys().collect();
+                        assert_eq!(items.len(), 1);
                         assert_eq!(
-                            lp.common.lv.entities.dropped[0].stack.item.as_ref(),
+                            lp.common
+                                .lv
+                                .bodies
+                                .items
+                                .get(items[0])
+                                .unwrap()
+                                .stack
+                                .item
+                                .as_ref(),
                             "minecraft:diamond"
                         );
                         assert_eq!(disk.load_entities(0, 0).unwrap(), [previous]);
@@ -5955,16 +5537,28 @@ mod tests {
                     [0.0; 3],
                     0,
                 );
-                let id = lp.common.lv.entities.dropped[0].core.id;
-                let uuid = game.uuid_for(lp, id);
+                let (_, item) = lp
+                    .common
+                    .lv
+                    .store
+                    .iter_live_bases()
+                    .next()
+                    .expect("the item");
+                let uuid = item.uuid;
                 let sections = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
                 assert_eq!(sections.len(), 1);
                 let (chunk, records) = &sections[0];
                 assert_eq!(*chunk, (0, 0));
                 assert_eq!(records.len(), 1);
                 assert_eq!(sunrise_sim::entity_nbt::uuid(&records[0]), Some(uuid));
-                assert!(lp.common.lv.entities.dropped.is_empty());
-                assert!(!lp.common.lv.persist.uuids.contains_key(&id));
+                assert_eq!(lp.common.lv.store.live_count(), 0);
+                assert!(
+                    lp.common
+                        .lv
+                        .store
+                        .by_uuid(sunrise_sim::store::base::uuid_to_u128(uuid))
+                        .is_none()
+                );
             });
         });
     }
@@ -6485,93 +6079,6 @@ mod tests {
 
             game.server.levels.0.slots[position].pins = 0;
             game.server.levels.0.assert_at_rest().unwrap();
-        });
-    }
-}
-
-#[cfg(test)]
-mod departure_order_tests {
-    use super::*;
-    use crate::game::{
-        native_entity_refs::tests::with_resident_game,
-        nether_portal::{Arrival, Plan, TransferredArrivalState},
-    };
-    use sunrise_core::{geometry::Vec3, nbt::Tag, position::BlockPos};
-    use sunrise_level::chunk::Chunk;
-
-    #[test]
-    #[ignore = "daily"]
-    fn mounted_portal_arrival_lands_passenger_before_root_in_an_earlier_level() {
-        with_resident_game(|game| {
-            game.with_turn(|game, lp| {
-                let saves = tempfile::tempdir().unwrap();
-                game.server.session.install_fixture_root(saves.path());
-                let earlier = lp.common.lv.dim();
-                let layout = lp.common.lv.world.layout();
-                for x in -1..=1 {
-                    for z in -1..=1 {
-                        lp.lv.streaming.insert_remote(
-                            &mut lp.common.lv.world,
-                            Chunk::with_layout(x, z, layout),
-                        );
-                    }
-                }
-                lp.common
-                    .lv
-                    .world
-                    .loaded_entities
-                    .push(((5, 5), vec![Tag::Int(17).into()]));
-                game.set_root_dim(lp, Dim::End).unwrap();
-
-                let boat = game.take_entity_id();
-                let rider = game.take_entity_id();
-                let at = Vec3::new(0.5, 64.0, 0.5);
-                lp.common.lv.entities.boats.push(
-                    sunrise_gameplay_common::game::boats_common::Boat::new(
-                        boat,
-                        "oak".into(),
-                        at,
-                        0.0,
-                    ),
-                );
-                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut mob = Mob::new(rider, kind, at, 0.0);
-                mob.extra.mount = Some(boat);
-                mob.extra.passenger = true;
-                lp.common.lv.entities.mobs.push(mob);
-                let tag = game.vehicle_tree_nbt_for(lp, boat, true).unwrap();
-                let state = game.capture_vehicle_tree_state(lp, boat).unwrap();
-                game.remove_portal_vehicle_tree(lp, boat);
-                game.server.portals.arrivals.push(Arrival {
-                    plan: Plan::end_portal(Dim::End, earlier, BlockPos::new(0, 64, 0), 1.0, 1.0),
-                    tag,
-                    tnt_used_portal: false,
-                    transferred: Some(TransferredArrivalState::VehicleTree(state)),
-                });
-                assert!(!game.land_arrivals_in_earlier_levels(lp, &[]));
-                assert_eq!(game.server.portals.arrivals.len(), 1);
-
-                assert!(game.land_arrivals_in_earlier_levels(lp, &[earlier]));
-                assert_eq!(lp.common.lv.dim(), Dim::End);
-                assert!(game.server.portals.arrivals.is_empty());
-
-                game.set_root_dim(lp, earlier).unwrap();
-                assert_eq!(lp.common.lv.dim(), earlier);
-                assert_eq!(lp.common.lv.world.loaded_entities.len(), 1);
-                assert_eq!(lp.common.lv.world.loaded_entities[0].0, (5, 5));
-                assert_eq!(
-                    (
-                        lp.common.lv.entities.boats.len(),
-                        lp.common.lv.entities.mobs.len()
-                    ),
-                    (1, 1)
-                );
-                let boat = &lp.common.lv.entities.boats[0];
-                let rider = &lp.common.lv.entities.mobs[0];
-                assert_eq!(rider.extra.mount, Some(boat.core.id));
-                assert!(rider.core.join < boat.core.join);
-                assert!(rider.core.id < boat.core.id);
-            });
         });
     }
 }

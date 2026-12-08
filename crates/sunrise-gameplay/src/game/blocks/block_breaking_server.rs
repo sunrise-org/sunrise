@@ -52,11 +52,11 @@ impl crate::game::ServerGame<'_> {
         let at = [position.x, position.y, position.z];
         // playRemoveOneSound, then Player.drop and playDropContentsSound at
         // the player's block.
-        let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.4;
+        let pitch = 0.8 + lp.common.lv.world.random.get_mut().next_float() * 0.4;
         self.server_play_sound(sunrise_items::bundle::REMOVE_ONE, at, 0.8, pitch);
         self.player_drop(lp, removed);
         let block = BlockPos::containing(position);
-        let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.4;
+        let pitch = 0.8 + lp.common.lv.world.random.get_mut().next_float() * 0.4;
         self.server_play_sound(
             sunrise_items::bundle::DROP_CONTENTS,
             [block.x, block.y, block.z].map(|v| f64::from(v) + 0.5),

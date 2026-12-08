@@ -10,15 +10,15 @@ use sunrise_client::{
 };
 #[cfg(test)]
 use sunrise_core::geometry::Aabb;
-use sunrise_core::{geometry::Vec3, random::LegacyRandom};
+use sunrise_core::geometry::Vec3;
 use sunrise_game_data::text::Text;
-use sunrise_gameplay_common::game::potions_common::{PotionState, ThrownPotion};
 use sunrise_items::items::ItemStack;
 #[cfg(test)]
 use sunrise_level::effects::EffectInstance;
 use sunrise_level::effects::PlayerEffects;
 #[cfg(test)]
 use sunrise_sim::mobs::Who;
+use sunrise_sim::projectiles::ProjectileKind;
 
 /// The player (not one of `skip`, the thrower and who rides with them before
 /// it has left them) whose box, grown by `margin` (`ProjectileUtil.computeMargin`),
@@ -72,38 +72,32 @@ impl crate::game::ClientGame<'_> {
         );
         self.apply_effect_status(lp);
     }
-    #[inline(always)]
-    fn with_lifted_remote_thrown(&mut self, work: impl FnOnce(&mut Self, &mut Vec<ThrownPotion>)) {
-        let mut thrown = std::mem::take(&mut self.common.potions.thrown);
-        work(self, &mut thrown);
-        self.common.potions.thrown = thrown;
-    }
-    /// `ThrowableProjectile.tick` on a server's client: it falls and moves
-    /// by itself between the server's updates and stops at a block; only
-    /// the server breaks it.
-    pub fn step_remote_thrown(&mut self, lp: &mut crate::game::ClientTurn) {
-        self.with_lifted_remote_thrown(|game, thrown| {
-            for t in thrown {
-                t.previous = t.position;
-                t.age += 1;
-                game.common.thrown_potion_motion(&lp.common, t);
-                let next = Vec3::new(
-                    t.position.x + t.velocity.x,
-                    t.position.y + t.velocity.y,
-                    t.position.z + t.velocity.z,
-                );
-                let state = lp.common.lv.world.block(
-                    next.x.floor() as i32,
-                    next.y.floor() as i32,
-                    next.z.floor() as i32,
-                );
-                if game.common.res.facts().get(state).full_collision {
-                    t.velocity = Vec3::ZERO;
-                } else {
-                    t.position = next;
-                }
-            }
-        });
+    /// The thrown potions in the level (`ProjectileKind::Potion` replicas), as the client draws them.
+    fn thrown_potion_views(&self, lp: &crate::game::ClientTurn) -> Vec<ThrownPotionView> {
+        let replicas = self.client.replica_store.view();
+        lp.common
+            .lv
+            .bodies
+            .projectiles
+            .iter()
+            .filter_map(|(key, p)| {
+                let stack = match &p.kind {
+                    ProjectileKind::Potion(stack, _) => (**stack).clone(),
+                    ProjectileKind::ExperienceBottle => {
+                        ItemStack::new("minecraft:experience_bottle", 1)
+                    }
+                    _ => return None,
+                };
+                let base = replicas.base(key)?;
+                Some(ThrownPotionView {
+                    id: base.id.get(),
+                    age: p.age,
+                    previous: p.previous,
+                    position: base.position(),
+                    stack,
+                })
+            })
+            .collect()
     }
     /// `ThrownItemRenderer` for thrown splash and lingering potions and
     /// experience bottles: the item (GROUND) facing the camera at scale 1,
@@ -116,7 +110,7 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) {
         let orientation = glam::Mat4::from_quat(self.camera_orientation(lp));
-        for t in &self.common.potions.thrown {
+        for t in self.thrown_potion_views(lp) {
             if self.hides_as_camera(lp, t.id) {
                 continue;
             }
@@ -391,7 +385,7 @@ impl crate::game::ClientGame<'_> {
     ) -> serde_json::Value {
         serde_json::json!({
             "active": lp.common.pl.potion_effects.list.iter().map(|e| serde_json::json!({ "id": e.id, "duration": e.duration, "amplifier": e.amplifier })).collect::<Vec<_>>(),
-            "thrown": self.potions.thrown.iter().map(|t| [t.position.x, t.position.y, t.position.z]).collect::<Vec<_>>(),
+            "thrown": self.thrown_potion_views(lp).iter().map(|t| [t.position.x, t.position.y, t.position.z]).collect::<Vec<_>>(),
         })
     }
 }
@@ -410,60 +404,14 @@ pub(in crate::game::client_side) fn client_tick_effects(
     *darkness = super::sculk::darkness_blend_tick(effects, *darkness);
 }
 
-/// `handleAddEntity` for a thrown potion or bottle on a server's client:
-/// drawn where the server says (its item comes in its entity data).
-pub fn add_remote_thrown(potions: &mut PotionState, id: u32, kind: &str, at: Vec3, velocity: Vec3) {
-    potions.thrown.retain(|t| t.id != id);
-    let item = match kind {
-        "minecraft:lingering_potion" | "minecraft:experience_bottle" => kind,
-        _ => "minecraft:splash_potion",
-    };
-    potions.thrown.push(ThrownPotion {
-        id,
-        stack: ItemStack::new(item, 1),
-        previous: at,
-        position: at,
-        velocity,
-        age: 0,
-        owner: None,
-        thrower: None,
-        guest: None,
-        left_owner: false,
-        last_deflected_by: None,
-        random: LegacyRandom::new(i64::from(id)),
-    });
-}
-
-/// ThrowableItemProjectile.DATA_ITEM_STACK: the potion it shows.
-pub(in crate::game) fn remote_thrown_item(potions: &mut PotionState, id: u32, stack: ItemStack) {
-    if let Some(t) = potions.thrown.iter_mut().find(|t| t.id == id) {
-        t.stack = stack;
-    }
-}
-
-pub(in crate::game) fn move_remote_thrown(potions: &mut PotionState, id: u32, at: Vec3) -> bool {
-    let Some(t) = potions.thrown.iter_mut().find(|t| t.id == id) else {
-        return false;
-    };
-    t.position = at;
-    true
-}
-
-/// `handleSetEntityMotion` for a thrown potion. False when `id` isn't one.
-pub(in crate::game) fn remote_thrown_motion(
-    potions: &mut PotionState,
+/// A thrown potion as the client draws it: its wire id, age, positions and stack.
+#[cfg(feature = "client")]
+struct ThrownPotionView {
     id: u32,
-    velocity: Vec3,
-) -> bool {
-    let Some(t) = potions.thrown.iter_mut().find(|t| t.id == id) else {
-        return false;
-    };
-    t.velocity = velocity;
-    true
-}
-
-pub(in crate::game) fn remove_remote_thrown(potions: &mut PotionState, id: u32) {
-    potions.thrown.retain(|t| t.id != id);
+    age: u32,
+    previous: Vec3,
+    position: Vec3,
+    stack: ItemStack,
 }
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;

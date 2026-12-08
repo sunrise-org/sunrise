@@ -1,6 +1,6 @@
 use super::Dim;
 use crate::game::server_side::players::{AttachmentRegistration, Players, RetainedAttachments};
-use mod_api::{AttachmentHolder, EntityRef};
+use mod_api::AttachmentHolder;
 use sunrise_mod_runtime::attachments::ResidentAttachments;
 
 /// A write addressed a claim that is neither its header's current one nor a live retained one.
@@ -35,16 +35,13 @@ impl crate::game::ServerGame<'_> {
     /// Scope changes always replace the registration, even for an emptied map.
     pub fn bind_player_attachments(
         &mut self,
-        _lp: &mut crate::game::server_side::ServerTurn,
+        lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         first_store: bool,
     ) {
         if !self.native_authoritative() {
             return;
         }
-        let Some(epoch) = self.common.native_lifecycle.epoch() else {
-            return;
-        };
         let Some(guest) = self.server.lan.as_ref().and_then(|host| {
             host.hub
                 .guests
@@ -60,11 +57,10 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let key = guest.player;
-        let uuid = guest.uuid;
-        let holder = AttachmentHolder::Player(mod_api::__private::game::player_ref(
-            EntityRef::new(epoch, guest.entity_id as u32),
-            uuid,
-        ));
+        let Some(player) = self.server_player_ref(lp, key) else {
+            return;
+        };
+        let holder = AttachmentHolder::Player(player);
         let Some(unclaimed) = self
             .server
             .players

@@ -9,19 +9,11 @@ pub(crate) mod tests {
     #[test]
     fn a_shot_rocket_starts_turned_to_its_motion() {
         use sunrise_core::geometry::Vec3;
-        let mut rocket = sunrise_gameplay_common::game::fireworks::Rocket::remote(
-            1,
-            Vec3::ZERO,
-            Vec3::new(0.0, 0.5, 0.0),
-        );
-        rocket.turn_to_shot();
+        let mut rocket = sunrise_gameplay_common::game::fireworks::Rocket::remote(Vec3::ZERO);
+        rocket.turn_to_shot(Vec3::new(0.0, 0.5, 0.0));
         assert!((rocket.rotation[1] - 90.0).abs() < 1e-3);
-        let mut rocket = sunrise_gameplay_common::game::fireworks::Rocket::remote(
-            1,
-            Vec3::ZERO,
-            Vec3::new(1.0, 0.0, 1.0),
-        );
-        rocket.turn_to_shot();
+        let mut rocket = sunrise_gameplay_common::game::fireworks::Rocket::remote(Vec3::ZERO);
+        rocket.turn_to_shot(Vec3::new(1.0, 0.0, 1.0));
         assert!((rocket.rotation[0] - 45.0).abs() < 1e-4);
         assert!(rocket.rotation[1].abs() < 1e-4);
     }
@@ -60,6 +52,29 @@ pub(crate) mod tests {
         ));
     }
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    fn mob(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> &sunrise_sim::mobs::Mob {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(entity_key(lp, id).unwrap())
+            .unwrap()
+    }
+
     /// `FireworkRocketItem.use` on the server, while fall-flying: a lead on a
     /// mob within the 32-block box drops as an item and one
     /// `minecraft:item.lead.break` follows the player on NEUTRAL, heard by the
@@ -71,7 +86,14 @@ pub(crate) mod tests {
         use crate::game::{Settings, load_resources};
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::{Mob, leash::Holder};
-        use {sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress};
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+        };
+        use {
+            mod_api::EntityId, sunrise_gameplay_common::game::Options,
+            sunrise_gameplay_common::game::Progress,
+        };
 
         let root = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
         let settings = Settings::default();
@@ -125,11 +147,18 @@ pub(crate) mod tests {
             game.server.players.forged_actor().entity = Some(37);
             let me = game.acting_uuid(lp);
             let someone_else = [me[0].wrapping_add(1), me[1], me[2], me[3]];
-            let mut leashed = |id, at: Vec3, owner: [i32; 4]| {
-                let mut mob = Mob::new(id, kind.clone(), at, 0.0);
+            let mut leashed = |id: u32, at: Vec3, owner: [i32; 4]| {
+                let mut mob = Mob::new(kind.clone(), 0.0);
                 mob.extra.leash = Some(Holder::Player);
                 mob.extra.leash_player = Some(owner);
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
             };
             let here = Vec3::new(feet[0] + 1.0, feet[1], feet[2]);
             leashed(1, here, me);
@@ -144,34 +173,25 @@ pub(crate) mod tests {
             game.start_audio_capture();
 
             assert!(!game.boost_firework(lp, &stack));
-            assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.leash,
-                Some(Holder::Player)
-            );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert_eq!(mob(lp, 1).extra.leash, Some(Holder::Player));
+            assert!(lp.common.lv.bodies.items.iter().next().is_none());
             assert!(game.server.pending_sounds.is_empty());
 
             lp.common.pl.player.as_mut().unwrap().fall_flying = true;
             assert!(game.boost_firework(lp, &stack));
             assert!(
-                lp.common.lv.entities.mobs[0].extra.leash.is_none(),
+                mob(lp, 1).extra.leash.is_none(),
                 "the mob on the lead comes free"
             );
-            assert_eq!(
-                lp.common.lv.entities.mobs[1].extra.leash,
-                Some(Holder::Player)
-            );
-            assert_eq!(
-                lp.common.lv.entities.mobs[2].extra.leash,
-                Some(Holder::Player)
-            );
+            assert_eq!(mob(lp, 2).extra.leash, Some(Holder::Player));
+            assert_eq!(mob(lp, 3).extra.leash, Some(Holder::Player));
             let leads: Vec<_> = lp
                 .common
                 .lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
-                .filter(|d| &*d.stack.item == "minecraft:lead")
+                .filter(|(_, d)| &*d.stack.item == "minecraft:lead")
                 .collect();
             assert_eq!(leads.len(), 1);
             let heard = std::mem::take(&mut game.server.pending_sounds);

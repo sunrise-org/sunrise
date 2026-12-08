@@ -3,7 +3,7 @@
 use super::particle_culling::section_scene;
 use super::{
     Vertex,
-    entity_client::{RenderEntity, RenderEntityBounds},
+    entity_client::RenderEntityBounds,
     occlusion_culling::{AsyncOcclusionCuller, opaque},
 };
 use sunrise_client::graphics::EntityCullingMode;
@@ -14,6 +14,7 @@ pub(in crate::game) use sunrise_client_gameplay::entity_occlusion::{
 };
 use sunrise_client_gameplay::occlusion_culling::QuerySource;
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_sim::store::key::EntityKey;
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -82,29 +83,70 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Cull from the shared entity AABB before generating its model vertices.
-    pub(in crate::game) fn entity_cull_decision<T: RenderEntityBounds>(
+    pub(in crate::game) fn entity_cull_decision(
         &self,
         lp: &crate::game::client_side::ClientTurn,
-        entity: &T,
+        key: EntityKey,
         alpha: f64,
     ) -> EntityCullDecision {
-        self.entity_cull_decision_in_bounds(lp, entity, entity.render_bounds(alpha))
+        let Some(bounds) = self.replica_cull_bounds(lp, key, alpha) else {
+            return EntityCullDecision::Hidden;
+        };
+        self.entity_cull_decision_in_bounds(lp, key, bounds)
+    }
+
+    /// Vanilla `getBoundingBoxForCulling` at the replica's interpolated render position.
+    fn replica_cull_bounds(
+        &self,
+        lp: &crate::game::client_side::ClientTurn,
+        key: EntityKey,
+        alpha: f64,
+    ) -> Option<Aabb> {
+        let base = self.client.replica_store.base(key)?;
+        let at = self
+            .client
+            .replicas
+            .live_pose(key)?
+            .old_pos
+            .lerp(base.position(), alpha);
+        let bodies = &lp.common.lv.bodies;
+        bodies
+            .armor_stands
+            .get(key)
+            .map(|b| b.render_bounds(at))
+            .or_else(|| bodies.items.get(key).map(|b| b.render_bounds(at)))
+            .or_else(|| bodies.boats.get(key).map(|b| b.render_bounds(at)))
+            .or_else(|| bodies.carts.get(key).map(|b| b.render_bounds(at)))
+            .or_else(|| bodies.item_frames.get(key).map(|b| b.render_bounds(at)))
+            .or_else(|| bodies.paintings.get(key).map(|b| b.render_bounds(at)))
+            .or_else(|| bodies.cushions.get(key).map(|b| b.render_bounds(at)))
+            .or_else(|| {
+                let shift = at.subtract(base.position());
+                self.client
+                    .replica_store
+                    .bounds(key)
+                    .map(|b| b.move_by(shift))
+            })
     }
 
     /// Cull from a renderer-computed envelope when the rendered transform has
     /// extra offsets or model geometry that the entity type alone cannot see.
-    pub(in crate::game::client_side) fn entity_cull_decision_in_bounds<T: RenderEntity>(
+    pub(in crate::game::client_side) fn entity_cull_decision_in_bounds(
         &self,
         lp: &crate::game::client_side::ClientTurn,
-        entity: &T,
+        key: EntityKey,
         render_bounds: Aabb,
     ) -> EntityCullDecision {
+        let wire = self.client.replicas.wire_of_key(key);
         if self.client.settings.sunrise.entity_culling == EntityCullingMode::Off
             || self.client.occlusion.0.shadow_casters.0
-            || entity.render_glowing(self)
+            || wire.is_some_and(|w| self.tracked_entity_glowing(w.get()))
         {
             return EntityCullDecision::Bypass;
         }
+        let Some(wire) = wire else {
+            return EntityCullDecision::Hidden;
+        };
         // `render_bounds` is already the conservative model and animation
         // envelope. Only cover f32 vertex rounding here; another half-block
         // would make coarse walls falsely visible and force mesh generation.
@@ -155,7 +197,7 @@ impl crate::game::ClientGame<'_> {
                 let Some(query) = culler.query_entity_bounds(bounds) else {
                     return EntityCullDecision::CheckVertices;
                 };
-                culler.sample_entity_aabb(entity.render_id(), &query);
+                culler.sample_entity_aabb(wire.get(), &query);
                 match culler.query_result(&query, QuerySource::EntityAabb) {
                     Some((false, _)) => EntityCullDecision::CheckVertices,
                     Some((true, Some(proof)))
@@ -180,17 +222,21 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Refine an AABB-visible result with the exact bounds of the rendered mesh.
-    pub(in crate::game) fn finish_entity_occlusion<T: RenderEntity>(
+    pub(in crate::game) fn finish_entity_occlusion(
         &self,
         lp: &crate::game::client_side::ClientTurn,
         decision: EntityCullDecision,
-        entity: &T,
+        key: EntityKey,
         vertices: &mut Vec<Vertex>,
         start: usize,
     ) {
         if decision.checks_vertices()
             && !self.client.occlusion.0.shadow_casters.0
-            && !entity.render_glowing(self)
+            && !self
+                .client
+                .replicas
+                .wire_of_key(key)
+                .is_some_and(|w| self.tracked_entity_glowing(w.get()))
         {
             self.cull_entity_vertices(lp, vertices, start);
         }
@@ -398,6 +444,7 @@ mod precheck_envelope_tests {
     use sunrise_client::mobs_render::{ClientMobData, ClientMobModels, ClientMobRender};
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::{Mob, MobTypes, Species};
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
     #[test]
     fn vanilla_models_and_animations_stay_inside_the_precheck_envelope() {
@@ -420,7 +467,14 @@ mod precheck_envelope_tests {
         let mut checked = 0;
         for kind in types.types.values() {
             for sample in 0..12 {
-                let mut mob = Mob::new(1, Arc::new(kind.clone()), Vec3::new(1.5, 64.0, 3.25), 37.0);
+                let mut mob = Mob::new(Arc::new(kind.clone()), 37.0);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(1).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 1],
+                    Vec3::new(1.5, 64.0, 3.25),
+                    DEFAULT_MAX_AIR,
+                );
                 mob.previous = Vec3::new(1.25, 64.25, 3.0);
                 mob.age = sample * 37;
                 mob.limb_speed = 0.8;
@@ -446,7 +500,7 @@ mod precheck_envelope_tests {
                     mob.custom_name = Some("Dinnerbone".into());
                 }
                 for partial in [0.0, 0.4, 1.0] {
-                    let bounds = mob_render_bounds(&mob, &models, f64::from(partial))
+                    let bounds = mob_render_bounds(&mob, &models, base.position())
                         .unwrap_or_else(|| panic!("missing visual for {}", kind.id));
                     let lo = bounds.min_position();
                     let hi = bounds.max_position();
@@ -455,6 +509,7 @@ mod precheck_envelope_tests {
                     let mut vertices = Vec::new();
                     render::render_with(
                         &mob,
+                        &base,
                         partial,
                         camera,
                         &|_| Some([0.0, 0.0, 1.0, 1.0]),

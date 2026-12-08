@@ -6,10 +6,40 @@ use sunrise_gameplay_common::game_side;
 use sunrise_items::items::ItemStack;
 use sunrise_level::{chunk::Chunk, containers::BlockEntity};
 use sunrise_sim::mobs::{Mob, Who};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use {
     crate::game::load_resources, crate::settings::Settings, sunrise_gameplay_common::game::Options,
     sunrise_gameplay_common::game::Progress,
 };
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+    at: Vec3,
+) -> EntityKey {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+
 #[test]
 #[ignore = "daily"]
 fn entering_hive_posts_block_change_from_bee() {
@@ -33,11 +63,7 @@ fn entering_hive_posts_block_change_from_bee() {
                 .block_entities
                 .insert((2, 4, 3), BlockEntity::Beehive(Box::default()));
             let kind = game.res.mob_types().get("minecraft:bee").unwrap().clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(42, kind, Vec3::new(2.0, 4.0, 3.0), 0.0));
+            admit_mob(game, lp, 42, Mob::new(kind, 0.0), Vec3::new(2.0, 4.0, 3.0));
             sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                 .with(|events| *events.borrow_mut() = Some(Vec::new()));
             game.bee_enter_hive(lp, 42, [2, 4, 3]);
@@ -93,12 +119,13 @@ fn tying_to_fence_and_knot_posts_block_attach_from_player() {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            let mut cow = Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0);
+            let mut cow = Mob::new(kind, 0.0);
             cow.extra.leash = Some(Holder::Player);
             cow.extra.leash_player = Some(game.acting_uuid(lp));
-            lp.common.lv.entities.mobs.push(cow);
+            admit_mob(game, lp, 42, cow, Vec3::new(2.5, 4.0, 3.5));
             for (knot_hit, expected) in [(false, [2.5, 4.5, 3.5]), (true, [2.5, 4.375, 3.5])] {
-                lp.common.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
+                let key = entity_key(lp, 42).unwrap();
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.leash = Some(Holder::Player);
                 sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                     .with(|events| *events.borrow_mut() = Some(Vec::new()));
                 assert!(game.use_knot(lp, [2, 4, 3], knot_hit));
@@ -154,15 +181,11 @@ fn saddling_a_pig_posts_equip_from_the_pig() {
             .chunks
             .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(Mob::new(42, kind, Vec3::new(2.5, 4.0, 3.5), 0.0));
+        let mob = admit_mob(game, lp, 42, Mob::new(kind, 0.0), Vec3::new(2.5, 4.0, 3.5));
         *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:saddle", 1));
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
-        assert!(game.interact_mount(lp, 0, "minecraft:saddle"));
+        assert!(game.interact_mount(lp, mob, "minecraft:saddle"));
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
             assert!(events.borrow().as_ref().unwrap().contains(&(
                 "minecraft:equip",
@@ -301,7 +324,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
             .unwrap();
         for (eggs, left) in [(2, egg(1)), (1, lp2.common.lv.world.air)] {
             lp2.common.lv.world.set(2, 4, 3, egg(eggs)).unwrap();
-            lp2.common.lv.world.random.set_seed(seed);
+            lp2.common.lv.world.random.get_mut().set_seed(seed);
             let posted = land(game, lp2, egg(eggs));
             assert_eq!(lp2.common.lv.world.block(2, 4, 3), left, "{eggs} egg(s)");
             assert_eq!(

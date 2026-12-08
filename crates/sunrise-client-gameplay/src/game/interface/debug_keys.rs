@@ -1129,12 +1129,17 @@ impl crate::game::ClientGame<'_> {
             "client"
         };
         if self.entity_targeted(lp)
-            && let Some((index, _, _)) = self.mob_hit(lp)
+            && let Some((key, _, _)) = self.mob_hit(lp)
         {
-            let (kind, position, id) = {
-                let m = &lp.common.lv.entities.mobs[index];
-                (m.kind.id.clone(), m.core.position, m.core.id)
+            let Some(base) = self.client.replica_store.view().base(key) else {
+                return;
             };
+            let Some(kind) = sunrise_sim::store::classes_generated::kind_spec(base.kind)
+                .map(|spec| spec.id.to_owned())
+            else {
+                return;
+            };
+            let (position, id) = (base.position(), base.id.get());
             if query {
                 // DebugQueryHandler.queryEntityTag: the answer copies it.
                 let reply = QueryReply::Entity { id, kind, position };
@@ -1236,14 +1241,12 @@ impl crate::game::ClientGame<'_> {
             QueryReply::Entity { id, kind, position } => {
                 // Entity.position() when the answer comes: where it is now,
                 // else where it was last.
-                let position = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .map_or(position, |m| m.core.position);
+                let position = self
+                    .client
+                    .replicas
+                    .key_by_wire_i32(id as i32)
+                    .and_then(|key| self.client.replica_store.view().base(key))
+                    .map_or(position, |base| base.position());
                 self.copy_create_entity_command(&kind, position, tag);
                 self.debug_translated(lp, "debug.inspect.server.entity");
             }
@@ -1324,18 +1327,26 @@ impl crate::game::ClientGame<'_> {
             .flatten();
         let lerp = |a: f64, b: f64| a + f64::from(alpha) * (b - a);
         let lerpf = |a: f32, b: f32| a + alpha * (b - a);
-        for m in lp.common.lv.entities.mobs.iter() {
-            if m.removed || m.is_invisible() || hide_camera == Some(m.core.id) {
+        let replicas = &self.client.replicas;
+        let store = self.client.replica_store.view();
+        // A replica's base (where it is now) and its live pose (where it was last tick).
+        let entity = |key| store.base(key).zip(replicas.live_pose(key));
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            if base.is_removed() || m.is_invisible() || hide_camera == Some(base.id.get()) {
                 continue;
             }
+            let now = base.position();
             let pos = [
-                lerp(m.previous.x, m.core.position.x),
-                lerp(m.previous.y, m.core.position.y),
-                lerp(m.previous.z, m.core.position.z),
+                lerp(pose.old_pos.x, now.x),
+                lerp(pose.old_pos.y, now.y),
+                lerp(pose.old_pos.z, now.z),
             ];
             let view = (
                 lerpf(m.previous_head_pitch, m.head_pitch),
-                lerpf(m.previous_head_yaw, m.head_yaw),
+                lerpf(pose.old_head_yaw, pose.head_yaw),
             );
             g.hitbox(
                 pos,
@@ -1351,17 +1362,22 @@ impl crate::game::ClientGame<'_> {
             Some([width, height, eye]) => ((width, height), eye),
             None => (size, eye),
         };
-        for item in &lp.common.lv.entities.dropped {
-            if hide_camera == Some(item.core.id) {
+        for (key, _) in lp.common.lv.bodies.items.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
+            let now = base.position();
             let pos = [
-                lerp(item.previous.x, item.core.position.x),
-                lerp(item.previous.y, item.core.position.y),
-                lerp(item.previous.z, item.core.position.z),
+                lerp(pose.old_pos.x, now.x),
+                lerp(pose.old_pos.y, now.y),
+                lerp(pose.old_pos.z, now.z),
             ];
             // EntityType.ITEM: 0.25 by 0.25, eyes at 0.2125.
-            let (size, eye) = sized(item.core.id, (0.25, 0.25), 0.2125);
+            let (size, eye) = sized(id, (0.25, 0.25), 0.2125);
             g.hitbox(pos, size, eye, false, (0.0, 0.0));
         }
         // The other entities (EntityTypes sizes; eyes at 0.85 of the height
@@ -1373,32 +1389,37 @@ impl crate::game::ClientGame<'_> {
                 lerp(previous.z, now.z),
             ]
         };
-        for p in &lp.common.lv.entities.paintings {
-            if hide_camera == Some(p.id) {
+        for (key, p) in lp.common.lv.bodies.paintings.iter() {
+            let Some((base, _)) = entity(key) else {
+                continue;
+            };
+            if hide_camera == Some(base.id.get()) {
                 continue;
             }
             let (min, max) = p.bounds();
             let centre = std::array::from_fn(|i| (min[i] + max[i]) / 2.0);
             g.entity_box(min, max, centre, 0.425, false, step_view(p.step()));
         }
-        for f in lp
-            .common
-            .lv
-            .entities
-            .item_frames
-            .iter()
-            .filter(|f| !f.invisible && hide_camera != Some(f.id))
-        {
+        for (key, f) in lp.common.lv.bodies.item_frames.iter() {
+            let Some((base, _)) = entity(key) else {
+                continue;
+            };
+            if f.invisible || hide_camera == Some(base.id.get()) {
+                continue;
+            }
             let (min, max) = f.bounds();
             let centre = std::array::from_fn(|i| (min[i] + max[i]) / 2.0);
             g.entity_box(min, max, centre, 0.0, false, step_view(f.step()));
         }
-        for c in &lp.common.lv.entities.cushions {
-            if hide_camera == Some(c.id) {
+        for (key, c) in lp.common.lv.bodies.cushions.iter() {
+            let Some((base, _)) = entity(key) else {
+                continue;
+            };
+            if hide_camera == Some(base.id.get()) {
                 continue;
             }
-            let (min, max) = c.bounds();
-            let p = c.position;
+            let p = base.position();
+            let (min, max) = c.bounds_at(p);
             g.entity_box(min, max, [p.x, p.y, p.z], 0.2125, false, (0.0, c.yaw));
         }
         for (&id, i) in &self.client.interactions {
@@ -1427,14 +1448,13 @@ impl crate::game::ClientGame<'_> {
                 ),
             );
         }
-        for a in lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .filter(|a| !a.invisible && hide_camera != Some(a.core.id))
-        {
+        for (key, a) in lp.common.lv.bodies.armor_stands.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            if a.invisible || hide_camera == Some(base.id.get()) {
+                continue;
+            }
             // ArmorStand.getDimensions: a marker has none, a small one is
             // half scale with its eyes at 0.9875.
             let (size, eye) = match (a.marker, a.small) {
@@ -1442,104 +1462,131 @@ impl crate::game::ClientGame<'_> {
                 (_, true) => ((0.25, 0.9875), 0.9875),
                 _ => ((0.5, 1.975), 1.7775),
             };
-            let (size, eye) = sized(a.core.id, size, eye);
+            let (size, eye) = sized(base.id.get(), size, eye);
             g.hitbox(
-                at(a.previous, a.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 true,
                 (0.0, a.render_yaw(alpha)),
             );
         }
-        for b in &lp.common.lv.entities.boats {
-            if hide_camera == Some(b.core.id) {
+        for (key, _) in lp.common.lv.bodies.boats.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
             let h = sunrise_gameplay_common::game::boats_common::HEIGHT as f32;
             let (size, eye) = sized(
-                b.core.id,
+                id,
                 (sunrise_gameplay_common::game::boats_common::WIDTH as f32, h),
                 h,
             );
             g.hitbox(
-                at(b.previous, b.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 false,
-                (0.0, b.yaw),
+                (0.0, base.yaw),
             );
         }
-        for c in &lp.common.lv.entities.carts {
-            if hide_camera == Some(c.core.id) {
+        for (key, _) in lp.common.lv.bodies.carts.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
             let (w, h) = (
                 super::minecarts::WIDTH as f32,
                 super::minecarts::HEIGHT as f32,
             );
-            let (size, eye) = sized(c.core.id, (w, h), h * 0.85);
+            let (size, eye) = sized(id, (w, h), h * 0.85);
             g.hitbox(
-                at(c.previous, c.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 false,
-                (0.0, c.yaw),
+                (0.0, base.yaw),
             );
         }
-        for o in &lp.common.lv.entities.orbs {
-            if hide_camera == Some(o.core.id) {
+        for (key, _) in lp.common.lv.bodies.orbs.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
-            let (size, eye) = sized(o.core.id, (0.5, 0.5), 0.425);
+            let (size, eye) = sized(id, (0.5, 0.5), 0.425);
             g.hitbox(
-                at(o.previous, o.core.position),
-                size,
-                eye,
-                false,
-                (0.0, 0.0),
-            );
-        }
-        for f in &lp.common.lv.entities.falling {
-            if hide_camera == Some(f.core.id) {
-                continue;
-            }
-            let (size, eye) = sized(f.core.id, (0.98, 0.98), 0.833);
-            g.hitbox(
-                at(f.previous, f.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 false,
                 (0.0, 0.0),
             );
         }
-        for t in &lp.common.lv.entities.tnts {
-            if hide_camera == Some(t.core.id) {
+        for (key, _) in lp.common.lv.bodies.falling.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
-            let (size, eye) = sized(t.core.id, (0.98, 0.98), 0.15);
+            let (size, eye) = sized(id, (0.98, 0.98), 0.833);
             g.hitbox(
-                at(t.previous, t.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 false,
                 (0.0, 0.0),
             );
         }
-        for c in &lp.common.lv.entities.crystals {
-            if hide_camera == Some(c.id) {
+        for (key, _) in lp.common.lv.bodies.tnts.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
-            let p = c.position;
-            let (size, eye) = sized(c.id, (2.0, 2.0), 1.7);
+            let (size, eye) = sized(id, (0.98, 0.98), 0.15);
+            g.hitbox(
+                at(pose.old_pos, base.position()),
+                size,
+                eye,
+                false,
+                (0.0, 0.0),
+            );
+        }
+        for (key, _) in lp.common.lv.bodies.crystals.iter() {
+            let Some((base, _)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
+                continue;
+            }
+            let p = base.position();
+            let (size, eye) = sized(id, (2.0, 2.0), 1.7);
             g.hitbox([p.x, p.y, p.z], size, eye, false, (0.0, 0.0));
         }
-        for p in &lp.common.lv.entities.projectiles {
-            if hide_camera == Some(p.core.id) {
+        for (key, p) in lp.common.lv.bodies.projectiles.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            if hide_camera == Some(base.id.get()) {
                 continue;
             }
             use sunrise_sim::projectiles::ProjectileKind as K;
             let (size, eye) = match p.kind {
-                K::Arrow { .. } | K::SpectralArrow { .. } | K::Trident => (0.5, 0.13),
+                K::Arrow { .. } | K::SpectralArrow { .. } => (0.5, 0.13),
                 K::Snowball
                 | K::Egg
                 | K::EnderPearl
@@ -1553,26 +1600,30 @@ impl crate::game::ClientGame<'_> {
                 K::WindCharge | K::BreezeWindCharge => (0.3125, 0.0),
                 K::LargeFireball { .. } | K::DragonFireball => (1.0, 0.85),
             };
-            let (size, eye) = sized(p.core.id, (size, size), eye);
+            let (size, eye) = sized(base.id.get(), (size, size), eye);
             g.hitbox(
-                at(p.previous, p.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 false,
-                (p.pitch, p.yaw),
+                (base.pitch, base.yaw),
             );
         }
-        for t in &lp.common.lv.entities.tridents {
-            if hide_camera == Some(t.core.id) {
+        for (key, _) in lp.common.lv.bodies.tridents.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
-            let (size, eye) = sized(t.core.id, (0.5, 0.5), 0.13);
+            let (size, eye) = sized(id, (0.5, 0.5), 0.13);
             g.hitbox(
-                at(t.previous, t.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 false,
-                (t.pitch, t.yaw),
+                (base.pitch, base.yaw),
             );
         }
         // EntityType.EYE_OF_ENDER: 0.25 by 0.25, never turned.
@@ -1586,17 +1637,21 @@ impl crate::game::ClientGame<'_> {
                 (0.0, 0.0),
             );
         }
-        for r in &lp.common.lv.entities.rockets {
-            if hide_camera == Some(r.core.id) {
+        for (key, _) in lp.common.lv.bodies.rockets.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
                 continue;
             }
             // Projectile.updateRotation: the look follows the motion.
-            let v = r.core.velocity;
+            let v = base.velocity;
             let yaw = v.x.atan2(v.z).to_degrees() as f32;
             let pitch = v.y.atan2(v.x.hypot(v.z)).to_degrees() as f32;
-            let (size, eye) = sized(r.core.id, (0.25, 0.25), 0.2125);
+            let (size, eye) = sized(id, (0.25, 0.25), 0.2125);
             g.hitbox(
-                at(r.previous, r.core.position),
+                at(pose.old_pos, base.position()),
                 size,
                 eye,
                 false,
@@ -1605,10 +1660,11 @@ impl crate::game::ClientGame<'_> {
         }
         for h in lp
             .common
-            .pl
-            .hook
+            .lv
+            .bodies
+            .hooks
             .iter()
-            .map(|h| (h.previous, h.position))
+            .filter_map(|(key, h)| Some((h.previous, store.base(key)?.position())))
             .chain(
                 self.client
                     .remote_hooks
@@ -1618,8 +1674,12 @@ impl crate::game::ClientGame<'_> {
         {
             g.hitbox(at(h.0, h.1), (0.25, 0.25), 0.2125, false, (0.0, 0.0));
         }
-        for b in &lp.common.lv.entities.bolts {
-            g.hitbox(b.at, (0.0, 0.0), 0.0, false, (0.0, 0.0));
+        for (key, _) in lp.common.lv.bodies.bolts.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            let p = base.position();
+            g.hitbox([p.x, p.y, p.z], (0.0, 0.0), 0.0, false, (0.0, 0.0));
         }
         // AreaEffectCloud.getDimensions: diameter follows synced radius,
         // height is 0.5; EntityDimensions.scalable gives eyes at 85% height.
@@ -1628,20 +1688,16 @@ impl crate::game::ClientGame<'_> {
             g.hitbox(c.at, size, eye, false, (0.0, 0.0));
         }
         // The dragon: 16 by 8, a living entity; its parts follow.
-        if let Some(d) = lp
-            .common
-            .lv
-            .entities
-            .dragon
-            .as_ref()
-            .filter(|d| hide_camera != Some(d.id))
+        if let Some((key, _)) = lp.common.lv.bodies.dragons.iter().next()
+            && let Some((base, pose)) = entity(key)
+            && hide_camera != Some(base.id.get())
         {
             g.hitbox(
-                at(d.previous, d.position),
+                at(pose.old_pos, base.position()),
                 (16.0, 8.0),
                 6.8,
                 true,
-                (0.0, d.yaw),
+                (0.0, base.yaw),
             );
         }
         // The dragon's parts.

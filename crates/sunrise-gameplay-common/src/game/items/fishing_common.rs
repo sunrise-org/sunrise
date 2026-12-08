@@ -1,6 +1,6 @@
 use sunrise_core::{
     geometry::{Aabb, Vec3},
-    random::{LegacyRandom, RandomSource},
+    random::{HookSyncRandom, LegacyRandom, RandomSource},
 };
 use sunrise_level::random_source;
 
@@ -11,17 +11,12 @@ pub enum State {
     Hooked(u32),
 }
 
+/// A bobber's body; its id, UUID, position, velocity and own random live in the store.
 pub struct Hook {
-    pub uuid: [i32; 4],
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
-    pub join: sunrise_sim::join_seq::JoinSeq,
-    pub caster: Option<u32>,
-    pub caster_generation: sunrise_sim::join_seq::JoinSeq,
-    /// Its entity id, which a server's players track it under.
-    pub id: u32,
-    pub position: Vec3,
+    /// `Projectile.getOwner`: the player who cast it.
+    pub owner_ref: Option<sunrise_sim::store::owner::EntityOwner>,
     pub previous: Vec3,
-    pub velocity: Vec3,
     pub state: State,
     /// `FishingHook.hookedIn`: set in `onHitEntity`, transitioned to `State::Hooked` on the next tick.
     pub hooked_in: Option<u32>,
@@ -54,21 +49,13 @@ pub struct Hook {
     pub medium: Option<HookMedium>,
     /// The position a server's update put it heading for.
     pub lerp: HookLerp,
-    pub random: LegacyRandom,
+    /// `FishingHook.syncronizedRandom`, reseeded each tick; never the entity's own random.
+    pub sync_random: HookSyncRandom,
     /// The bobber's base entity state, which is never saved.
     pub base: crate::game::native_entity_base::EntityBase,
 }
 
 sunrise_mod_runtime::impl_attachment_lifetime!(Hook);
-
-impl sunrise_sim::join_seq::Joined for Hook {
-    fn join_seq(&self) -> sunrise_sim::join_seq::JoinSeq {
-        self.join
-    }
-    fn set_join_seq(&mut self, join: sunrise_sim::join_seq::JoinSeq) {
-        self.join = join;
-    }
-}
 
 /// What a hook keeps of the mod's fishing medium it floats in, on the server.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -100,9 +87,9 @@ pub fn inside_medium(position: Vec3, medium: &mod_api::FishingMedium) -> bool {
 /// `FishingHook.syncronizedRandom`, reseeded every tick from the hook's UUID and the game
 /// time so the server and its clients draw alike. Kept off the level's random,
 /// whose draws must stay in vanilla's order.
-pub fn synchronized_random(uuid: [i32; 4], game_time: i64) -> LegacyRandom {
+pub fn synchronized_random(uuid: [i32; 4], game_time: i64) -> HookSyncRandom {
     let least = (i64::from(uuid[2]) << 32) | i64::from(uuid[3] as u32);
-    LegacyRandom::new(least ^ game_time)
+    HookSyncRandom::for_hook(LegacyRandom::new(least ^ game_time))
 }
 
 /// `FishingHook.onSyncedDataUpdated` on DATA_BITING: the downward plunge,
@@ -170,16 +157,10 @@ impl HookLerp {
 }
 
 impl Hook {
-    pub fn bounds(&self) -> Aabb {
-        bounds(self.position)
-    }
     /// `FishingHook.tick` returns before `applyEffectsFromBlocks` while it
     /// holds an entity.
     pub fn applies_block_effects(&self) -> bool {
         !matches!(self.state, State::Hooked(_))
-    }
-    pub fn id(&self) -> u32 {
-        self.id
     }
     /// `FishingHook.getHookedIn`, by entity id.
     pub fn hooked_in(&self) -> Option<u32> {
@@ -194,26 +175,16 @@ impl Hook {
     }
     /// A server's update of this client's own hook (`handleMoveEntity` also
     /// sets `onGround`).
-    pub fn move_to(&mut self, target: [f64; 3], on_ground: bool) {
-        self.ground.on_ground = resting(self.ground.on_ground, self.position, target, on_ground);
+    pub fn move_to(&mut self, at: Vec3, target: [f64; 3], on_ground: bool) {
+        self.ground.on_ground = resting(self.ground.on_ground, at, target, on_ground);
         self.lerp.start(target);
     }
-    /// This client's own hook as its server tracks it: drawn, never ticked here.
-    pub fn remote(id: u32, at: Vec3, uuid: [i32; 4]) -> Self {
-        let mut random = random_source::entity();
-        // Entity initializes a local UUID before recreateFromPacket replaces it.
-        let _local_uuid = sunrise_sim::save::insecure_uuid(&mut random);
-        let _synchronized = random_source::create();
+    /// A hook a server sent (`handleAddEntity`), drawn and never ticked here; `at` seeds `previous`.
+    pub fn remote(at: Vec3) -> Self {
         Self {
-            uuid,
             attachment_lifetime: Default::default(),
-            join: sunrise_sim::join_seq::JoinSeq::UNJOINED,
-            caster: None,
-            caster_generation: sunrise_sim::join_seq::JoinSeq::UNJOINED,
-            id,
-            position: at,
+            owner_ref: None,
             previous: at,
-            velocity: Vec3::ZERO,
             state: State::Flying,
             hooked_in: None,
             left_owner: false,
@@ -236,7 +207,7 @@ impl Hook {
             lure: 0,
             medium: None,
             lerp: HookLerp::default(),
-            random,
+            sync_random: HookSyncRandom::for_hook(random_source::create()),
             base: Default::default(),
         }
     }

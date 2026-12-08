@@ -256,25 +256,31 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             );
             assert!(summoned.contains(KEY), "{summoned}");
             assert_eq!(
-                pair.call(|_, lp| lp.common.lv.entities.dropped[0].stack.custom_name())
-                    .as_deref(),
+                pair.call(|_, lp| {
+                    let (_, item) = lp.common.lv.bodies.items.iter().next().unwrap();
+                    item.stack.custom_name()
+                })
+                .as_deref(),
                 Some("Diary")
             );
             run(
                 pair,
                 r#"summon minecraft:item 6.5 200 4.5 {Item:{id:"minecraft:paper",count:1}}"#,
             );
-            assert_eq!(pair.call(|_, lp| lp.common.lv.entities.dropped.len()), 2);
+            assert_eq!(pair.call(|_, lp| lp.common.lv.bodies.items.iter().len()), 2);
             let killed = run(pair, &format!(r#"kill @e[type=item,name="{KEY}"]"#));
             assert!(killed.contains(KEY), "{killed}");
-            assert_eq!(pair.call(|_, lp| lp.common.lv.entities.dropped.len()), 1);
+            assert_eq!(pair.call(|_, lp| lp.common.lv.bodies.items.iter().len()), 1);
             assert_eq!(
-                pair.call(|_, lp| lp.common.lv.entities.dropped[0].stack.count),
+                pair.call(|_, lp| {
+                    let (_, item) = lp.common.lv.bodies.items.iter().next().unwrap();
+                    item.stack.count
+                }),
                 1
             );
             let killed = run(pair, r#"kill @e[type=item,name="Paper"]"#);
             assert!(killed.contains("Paper"), "{killed}");
-            assert!(pair.call(|_, lp| lp.common.lv.entities.dropped.is_empty()));
+            assert!(pair.call(|_, lp| lp.common.lv.bodies.items.iter().len() == 0));
 
             // An entity's own custom name takes precedence over the item name.
             let summoned = run(
@@ -284,7 +290,7 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
             assert!(summoned.contains("Loose Notes"), "{summoned}");
             let killed = run(pair, r#"kill @e[type=item,name="Loose Notes"]"#);
             assert!(killed.contains("Loose Notes"), "{killed}");
-            assert!(pair.call(|_, lp| lp.common.lv.entities.dropped.is_empty()));
+            assert!(pair.call(|_, lp| lp.common.lv.bodies.items.iter().len() == 0));
 
             // EnchantCommand on a mob: its main-hand stack's getHoverName().getString(), the
             // Part's name for the stack of two it holds.
@@ -293,13 +299,13 @@ fn a_part_names_its_stacks_everywhere_the_game_names_them() {
                 let named = named.clone();
                 move |game, lp| {
                     with_command_player(game, lp, |game, lp| {
-                        let zombie = lp
+                        let (_, zombie) = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
                             .iter_mut()
-                            .find(|m| m.kind.id == "minecraft:zombie")
+                            .find(|(_, m)| m.kind.id == "minecraft:zombie")
                             .expect("the summoned zombie");
                         zombie.extra.set_main_hand_stack(Some(named.clone()));
                         let refusal = game

@@ -1,5 +1,6 @@
 //! Dual-role entity and level handle lookups shared across server and client roles.
 
+use crate::game::side_ops::world::ServerResident;
 use crate::game::{
     collider_rays::{ClipData, ColliderRays},
     commands_common::Target,
@@ -12,7 +13,7 @@ use mod_api::{
 };
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
-use sunrise_sim::join_seq::residency::table::{EntityLookup, Location};
+use sunrise_sim::store::occupant::ServerOccupant;
 
 /// The mod API face of an engine direction.
 fn api_face(direction: sunrise_core::geometry::Direction) -> BlockFace {
@@ -84,7 +85,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The entity `id` as a handle for the `entity_*` methods.
     fn entity(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<EntityRef> {
-        let entity = EntityRef::new(self.native_lifecycle.epoch()?, id);
+        let entity = self.side_mint_entity(lp, id)?;
         let found = if self.is_logical_server() {
             self.native_entity_target(lp, entity)
                 .is_some_and(|target| self.entity_target_accessible(lp, target))
@@ -114,7 +115,10 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         entity: EntityRef,
     ) -> Option<ItemStack> {
         self.native_entity_read_target(lp, entity)?;
-        self.pick_result_of(lp, crate::game::entity_ids::wire_entity_id(entity.id()))
+        self.pick_result_of(
+            lp,
+            crate::game::entity_ids::wire_entity_id(entity.id().get()),
+        )
     }
 
     /// `IEntityExtension.getParts` in `EnderDragon.getSubEntities` order.
@@ -167,7 +171,7 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<[f64; 3]> {
         if self.native_lifecycle.epoch() == Some(entity.epoch())
             && let Some((id, position)) = self.native_lifecycle.entity_sections.write_position
-            && id == entity.id()
+            && id == entity.id().get()
         {
             return Some(position);
         }
@@ -370,28 +374,79 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Option<sunrise_level::collisions::PowderSnowSubject<'_>>,
         ) -> R,
     ) -> Option<R> {
-        use super::entity::with_entity;
+        use super::entity::Entity;
         let target = self.native_entity_read_target(lp, entity)?;
         if let Some(body) = self.side_native_player_body(lp, target) {
             let context = sunrise_sim::motion::player_context(
-                entity.id(),
+                entity.id().get(),
                 body.position.y,
                 body.shift_key_down,
                 body.main_hand.as_deref(),
             );
             return Some(f(context, Some(body.powder_snow_subject())));
         }
-        if let Some(handle) = self.native_walk_entity(&lp.common, entity.id()) {
-            let tags = &self.items().entity_type_tags;
-            return Some(with_entity!(lp.common, handle, e => {
-                let (context, subject) =
-                    super::entity::Entity::support_collision(e, tags);
-                f(context, subject)
-            }));
+        let tags = &self.items().entity_type_tags;
+        let bodies = &lp.common.lv.bodies;
+        let support = self.side_entity_key(lp, entity).and_then(|key| {
+            let base = self.side_entity_base(lp, key)?;
+            match target {
+                Target::Mob(_) => bodies
+                    .mobs
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Item(_) => bodies
+                    .items
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Orb(_) => bodies
+                    .orbs
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Boat(_) => bodies
+                    .boats
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Cart(_) => bodies
+                    .carts
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Stand(_) => bodies
+                    .armor_stands
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Tnt(_) => bodies
+                    .tnts
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Falling(_) => bodies
+                    .falling
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Projectile(_) => bodies
+                    .projectiles
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Rocket(_) => bodies
+                    .rockets
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Trident(_) => bodies
+                    .tridents
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::General(_) => bodies
+                    .general
+                    .get(key)
+                    .map(|row| Entity::support_collision(row, base, tags)),
+                _ => None,
+            }
+        });
+        if let Some((context, subject)) = support {
+            return Some(f(context, subject));
         }
         let [x, y, z] = self.entity_position(lp, entity)?;
         Some(f(
-            sunrise_sim::motion::BodyMotion::entity_context(entity.id(), Vec3::new(x, y, z)),
+            sunrise_sim::motion::BodyMotion::entity_context(entity.id().get(), Vec3::new(x, y, z)),
             None,
         ))
     }
@@ -506,6 +561,15 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         entity: EntityRef,
     ) -> mod_api::EntityResidency {
         self.side_entity_residency(lp, entity)
+    }
+
+    /// The exact current body of `player` (`EntitiesBackend::player_body`).
+    fn player_body(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: mod_api::PlayerRef,
+    ) -> Option<mod_api::PlayerBodyRef> {
+        self.side_player_body(lp, player)
     }
 
     /// The entity's type (`Entity.getType`): `minecraft:zombie`. API 373.
@@ -629,12 +693,24 @@ pub trait NativeEntityRefsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             Target::Player => lp.common.pl.riding,
             Target::Guest(conn) => self.command_guest_read(lp, conn)?.body.vehicle,
             Target::Mob(id) => {
-                self.mob_object(&lp.common, id)
-                    .filter(|m| !m.removed)?
-                    .extra
-                    .mount
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
+                self.side_entity_base(lp, key)
+                    .filter(|base| !base.is_removed())?;
+                lp.common.lv.bodies.mobs.get(key)?.extra.mount
             }
-            Target::General(id) => self.general_row(&lp.common, id)?.mount,
+            Target::General(id) => {
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
+                self.side_entity_base(lp, key)
+                    .filter(|base| !base.is_removed())?;
+                lp.common.lv.bodies.general.get(key)?;
+                let store = &lp.common.lv.store;
+                let ServerOccupant::Entity(vehicle) =
+                    store.riding().vehicle_of(ServerOccupant::Entity(key))?
+                else {
+                    return None;
+                };
+                Some(store.base(vehicle)?.id.get())
+            }
             _ => None,
         }
     }
@@ -658,7 +734,7 @@ pub trait NativeEntityRefsCommonGameExt3<'__sg>: crate::game::SideGame<'__sg> {
                 .map(|(kind, _)| kind)
                 .or_else(|| {
                     (self.native_lifecycle.epoch() == Some(entity.epoch())).then_some(())?;
-                    self.mob_in_other_level(lp, entity.id())
+                    self.mob_in_other_level(lp, entity.id().get())
                         .map(|(_, mob)| mob.kind.id.as_str())
                 }),
         }
@@ -677,14 +753,10 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         let keys = self.res.living_type_keys();
         match target {
             Target::Player | Target::Guest(_) => keys.player,
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|mob| mob.core.id == id)
-                .map(|mob| mob.kind.type_key),
+            Target::Mob(id) => {
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
+                Some(self.side_entity_base(lp, key)?.kind)
+            }
             Target::Stand(_) => keys.armor_stand,
             Target::Dragon(_) | Target::DragonPart(_) => keys.ender_dragon,
             target => mod_api::__private::resolved_entity_type_key(
@@ -704,35 +776,31 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         Some(match target {
             Target::Player | Target::Guest(_) => super::native_living_body::PLAYER,
             Target::Mob(id) => {
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
                 super::native_living_body::body_kind_name(sunrise_sim::health::LivingBody::Mob(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == id)?,
+                    lp.common.lv.bodies.mobs.get(key)?,
+                    self.side_entity_base(lp, key)?,
                 ))
             }
             Target::Item(_) => "minecraft:item",
             Target::Orb(_) => "minecraft:experience_orb",
-            Target::Projectile(id) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == id)?
-                .entity_type(),
+            Target::Projectile(id) => {
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
+                lp.common.lv.bodies.projectiles.get(key)?.entity_type()
+            }
             Target::Stand(_) => super::native_living_body::ARMOR_STAND,
-            Target::General(id) => self.general_kind(lp, id)?,
+            Target::General(id) => {
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
+                crate::game::general::general_type_catalog()
+                    .key(lp.common.lv.bodies.general.get(key)?.type_slot)
+            }
             Target::Frame(id) => {
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .any(|frame| frame.id == id && frame.glow)
+                let key = self
+                    .side_mint_entity(lp, id)
+                    .and_then(|entity| self.side_entity_key(lp, entity));
+                if key
+                    .and_then(|key| lp.common.lv.bodies.item_frames.get(key))
+                    .is_some_and(|frame| frame.glow)
                 {
                     "minecraft:glow_item_frame"
                 } else {
@@ -740,23 +808,14 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
             Target::Painting(_) => "minecraft:painting",
-            Target::Boat(id) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)?
-                .entity_type_name(),
-            Target::Cart(id) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|cart| cart.core.id == id)?
-                .kind
-                .id(),
+            Target::Boat(id) => {
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
+                lp.common.lv.bodies.boats.get(key)?.entity_type_name()
+            }
+            Target::Cart(id) => {
+                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
+                lp.common.lv.bodies.carts.get(key)?.kind.id()
+            }
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
                 self.side_state(),
                 lp,
@@ -785,13 +844,63 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         entity: EntityRef,
     ) -> Result<Option<PushReaction>, LevelReadError> {
         use super::api_values::api_push_reaction;
-        use super::entity::{Entity, with_entity};
+        use super::entity::Entity;
         use super::general::general_type_catalog;
 
         let target = self.native_entity_read_target(lp, entity);
-        if let Some(handle) = target.and_then(|_| self.native_walk_entity(&lp.common, entity.id()))
-        {
-            let reaction = with_entity!(lp.common, handle, row => row.get_piston_push_reaction());
+        let bodies = &lp.common.lv.bodies;
+        let reaction = match (target, self.side_entity_key(lp, entity)) {
+            (Some(Target::Mob(_)), Some(key)) => bodies
+                .mobs
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Item(_)), Some(key)) => bodies
+                .items
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Orb(_)), Some(key)) => bodies
+                .orbs
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Boat(_)), Some(key)) => bodies
+                .boats
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Cart(_)), Some(key)) => bodies
+                .carts
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Stand(_)), Some(key)) => bodies
+                .armor_stands
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Tnt(_)), Some(key)) => bodies
+                .tnts
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Falling(_)), Some(key)) => bodies
+                .falling
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Projectile(_)), Some(key)) => bodies
+                .projectiles
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Rocket(_)), Some(key)) => bodies
+                .rockets
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::Trident(_)), Some(key)) => bodies
+                .tridents
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            (Some(Target::General(_)), Some(key)) => bodies
+                .general
+                .get(key)
+                .map(|row| Entity::get_piston_push_reaction(row)),
+            _ => None,
+        };
+        if let Some(reaction) = reaction {
             return Ok(Some(api_push_reaction(reaction)));
         }
         if let Some(slot) = self.side_native_client_general_type_slot(entity) {
@@ -801,7 +910,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         }
         if target.is_none()
             && self.native_lifecycle.epoch() == Some(entity.epoch())
-            && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id())
+            && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id().get())
         {
             return Ok(Some(api_push_reaction(mob.get_piston_push_reaction())));
         }
@@ -891,20 +1000,20 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
         dimension: DimensionKey,
-    ) -> Result<(Target, Option<Location>), EntityReadError> {
+    ) -> Result<(Target, Option<ServerResident>), EntityReadError> {
         if !self.is_logical_server() {
             return Err(EntityReadError::Unavailable);
         }
         if self.native_lifecycle.epoch() != Some(entity.epoch())
-            || crate::game::Side::held_out(self.side_state()).contains(&entity.id())
+            || crate::game::Side::held_out(self.side_state()).contains(&entity.id().get())
         {
             return Err(EntityReadError::Stale);
         }
-        let EntityLookup::Found { location, value } =
+        let Some(resident) =
             <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
                 lp,
                 self,
-                entity.id(),
+                entity.id().get(),
             )
         else {
             // A lifecycle event lends the body without admitting it to the level.
@@ -913,7 +1022,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 .cloning_players
                 .iter()
                 .rev()
-                .find(|player| player.entity == Some(entity.id()))
+                .find(|player| player.entity == Some(entity.id().get()))
                 .ok_or(EntityReadError::Stale)?
                 .conn;
             return if crate::game::Side::actor_conn(self.side_state()) == Some(conn) {
@@ -924,14 +1033,18 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 Ok((Target::Guest(conn), None))
             };
         };
-        // Players are server-wide records. Ordinary body operations retain
-        // their existing current-level domain; source membership is global.
-        if !matches!(value, Target::Player | Target::Guest(_))
-            && location.owner.dimension != dimension
+        if let ServerOccupant::Entity(key) = resident.occupant
+            && self.side_entity_key(lp, entity) != Some(key)
+        {
+            return Err(EntityReadError::Stale);
+        }
+        // Players are server-wide records; body operations keep the current-level domain.
+        if !matches!(resident.target, Target::Player | Target::Guest(_))
+            && resident.dim.key() != dimension
         {
             return Err(EntityReadError::Unavailable);
         }
-        Ok((value, Some(location)))
+        Ok((resident.target, Some(resident)))
     }
 
     /// Resolve the handle and return its resident location, if admitted to the level.
@@ -939,7 +1052,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         entity: EntityRef,
-    ) -> Option<(Target, Option<Location>)> {
+    ) -> Option<(Target, Option<ServerResident>)> {
         self.resolve_server_entity_in(lp, entity, lp.common.lv.dim().key())
             .ok()
     }
@@ -974,9 +1087,17 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
     ) -> bool {
         match target {
             Target::Player | Target::Guest(_) => true,
-            Target::DragonPart(_) => lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
-                self.entity_position_accessible(lp, [d.position.x, d.position.y, d.position.z])
-            }),
+            Target::DragonPart(_) => lp
+                .common
+                .lv
+                .bodies
+                .dragons
+                .iter()
+                .next()
+                .and_then(|(key, _)| self.side_entity_base(lp, key))
+                .is_some_and(|base| {
+                    self.entity_position_accessible(lp, base.position().components())
+                }),
             _ => self
                 .side_server_target_position(lp, target)
                 .is_some_and(|pos| self.entity_position_accessible(lp, pos)),
@@ -1113,19 +1234,18 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         if !self.is_logical_server() {
             return None;
         }
-        let EntityLookup::Found {
-            location,
-            value: Target::Mob(_),
-        } = <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
-            lp, self, id,
-        )
-        else {
+        let resident =
+            <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
+                lp, self, id,
+            )?;
+        if !matches!(resident.target, Target::Mob(_)) {
             return None;
-        };
+        }
+        let key = resident.occupant.entity_key()?;
         <Self::State as crate::game::side_ops::world::SideOps>::side_parked_mob(
-            self.side_state(),
-            location.owner.dimension,
-            location.join,
+            self,
+            resident.level,
+            key,
         )
     }
 }
@@ -1148,17 +1268,13 @@ pub trait NativeEntityRefsCommonGameExt6<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         mob: MobRef,
     ) -> Option<bool> {
-        let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
+        let Target::Mob(_) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)?;
-        Some(self.mob_portal_eligible(lp, mob))
+        let key = self.side_entity_key(lp, mob.entity())?;
+        let body = lp.common.lv.bodies.mobs.get(key)?;
+        let base = self.side_entity_base(lp, key)?;
+        Some(self.mob_portal_eligible(lp, body, base))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt6<'__sg> for G {}
@@ -1193,14 +1309,10 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
             if let Some(name) = result.ok()? {
                 return Some(name.to_owned());
             }
-            if let Target::Stand(id) = t
-                && let Some(name) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == id)
+            if let Target::Stand(_) = t
+                && let Some(name) = self
+                    .side_entity_key(lp, entity)
+                    .and_then(|key| lp.common.lv.bodies.armor_stands.get(key))
                     .and_then(|a| a.custom_name.as_ref())
             {
                 return Some(name.plain());
@@ -1222,67 +1334,61 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
         }
         match self.native_entity_read_target(lp, entity)? {
             Target::Player | Target::Guest(_) => None,
-            Target::Mob(id) => {
+            Target::Mob(_) => {
                 let mob = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?;
+                    .get(self.side_entity_key(lp, entity)?)?;
                 mob.custom_name_text.clone().or_else(|| {
                     mob.custom_name
                         .as_deref()
                         .map(sunrise_game_data::text::Text::literal)
                 })
             }
-            Target::General(id) => lp.common.lv.entities.general.row(id)?.custom_name.clone(),
-            Target::Stand(id) => lp
+            Target::General(_) => lp
                 .common
                 .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)?
+                .bodies
+                .general
+                .get(self.side_entity_key(lp, entity)?)?
                 .custom_name
                 .clone(),
-            Target::Frame(id) => decode(
-                lp.common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .find(|f| f.id == id)?
-                    .custom_name
-                    .as_ref()?,
-            ),
-            Target::Bolt(id) => decode(
-                lp.common
-                    .lv
-                    .entities
-                    .bolts
-                    .iter()
-                    .find(|b| b.id == id)?
-                    .custom_name
-                    .as_ref()?,
-            ),
-            Target::Cushion(id) => decode(
-                lp.common
-                    .lv
-                    .entities
-                    .cushions
-                    .iter()
-                    .find(|c| c.id == id)?
-                    .custom_name
-                    .as_ref()?,
-            ),
-            Target::Falling(id) => lp
+            Target::Stand(_) => lp
                 .common
                 .lv
-                .entities
-                .falling
-                .iter()
-                .find(|f| f.core.id == id)
+                .bodies
+                .armor_stands
+                .get(self.side_entity_key(lp, entity)?)?
+                .custom_name
+                .clone(),
+            Target::Frame(_) => decode(
+                lp.common
+                    .lv
+                    .bodies
+                    .item_frames
+                    .get(self.side_entity_key(lp, entity)?)?
+                    .custom_name
+                    .as_ref()?,
+            ),
+            Target::Bolt(_) => {
+                let key = self.side_entity_key(lp, entity)?;
+                lp.common.lv.bodies.bolts.get(key)?;
+                decode(lp.common.lv.store.cold(key)?.custom_name()?)
+            }
+            Target::Cushion(_) => decode(
+                lp.common
+                    .lv
+                    .bodies
+                    .cushions
+                    .get(self.side_entity_key(lp, entity)?)?
+                    .custom_name
+                    .as_ref()?,
+            ),
+            Target::Falling(id) => self
+                .side_entity_key(lp, entity)
+                .and_then(|key| lp.common.lv.bodies.falling.get(key))
                 .and_then(|f| f.saved.as_ref())
                 .and_then(|saved| saved.1.get("CustomName"))
                 .or_else(|| self.persist_raw(&lp.common, id)?.get("CustomName"))
@@ -1311,4 +1417,3 @@ use crate::game::commands_common::CommandsCommonGameExt2 as _;
 use crate::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 use crate::game::pick_entity_common::PickEntityCommonGameExt1 as _;
-use crate::game::remote::general::GeneralGameExt1 as _;

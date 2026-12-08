@@ -4,7 +4,9 @@
 //! the process's table, so each test runs in a fresh process.
 use super::tests::with_mod_menu_game;
 use std::sync::Arc;
+use sunrise_core::identifier::Identifier;
 use sunrise_core::nbt::Tag;
+use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
 use sunrise_game_data::text::{RED, Text};
 use sunrise_gameplay::game::{ServerGame, server_side::native_menus::tests::mod_menu_guest};
 use sunrise_gameplay_common::game::{
@@ -18,6 +20,36 @@ use sunrise_level::{
 };
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_sim::lan::{Out, data::component_nbt};
+use sunrise_world::{
+    loot::{
+        bind::{GenerationSources, LootRegistry},
+        kinds::RegistryKind,
+    },
+    rows::{RegistryRows, RowRegistry},
+};
+
+struct EmeraldRows(TagGeneration);
+
+impl GenerationSources for EmeraldRows {
+    fn rows(&self) -> &dyn RegistryRows {
+        &self.0
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
 
 const KEY: (i32, i32, i32) = (0, 64, 0);
 /// Guest 1 of `mod_menu_guest`.
@@ -61,6 +93,17 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
                 .block_entities
                 .insert(KEY, BlockEntity::Chest(vec![None; 9]));
             let files = [("loot_table/test:lucky".into(), vec![LUCKY.to_vec()])];
+            let item_tags = TagSources {
+                item: RegistrySource {
+                    ids: vec![Identifier::parse("minecraft:emerald").unwrap()],
+                    tags: Vec::new(),
+                },
+                ..Default::default()
+            };
+            let rows = EmeraldRows(TagGeneration::bind_with_rows(
+                [(RowRegistry::ITEM, "minecraft:emerald", 0)],
+                &item_tags,
+            ));
             let loot = sunrise_world::loot::LootData::load(
                 &game.options.resources,
                 &sunrise_world::loot::PackOverlay {
@@ -68,6 +111,8 @@ fn with_pending_container(test: impl FnOnce(&mut ServerGame<'_>, &std::sync::mps
                     ..sunrise_world::loot::PackOverlay::default()
                 },
                 game.res.item_defaults(),
+                |_| {},
+                &rows,
             )
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));

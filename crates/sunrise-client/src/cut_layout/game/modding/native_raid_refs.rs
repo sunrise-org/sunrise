@@ -191,12 +191,19 @@ mod tests {
             .get("minecraft:pillager")
             .unwrap()
             .clone();
-        let mut mob = Mob::new(id, kind, Vec3::new(5.0, 70.0, 5.0), 0.0);
+        let mut mob = Mob::new(kind, 0.0);
         mob.health = health;
         let state = raider::state_mut(&mut mob);
         state.raid_id = Some(raid);
         state.wave = wave;
-        lp.common.lv.entities.mobs.push(mob);
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::new(5.0, 70.0, 5.0),
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
     }
 
     #[test]
@@ -213,13 +220,13 @@ mod tests {
                     sunrise_gameplay::game::server_side::raids::Raiding::with_level();
                 game.read_raids(lp);
                 use sunrise_core::random::RandomSource;
-                let before = lp.common.lv.world.random.clone().next_long();
+                let before = lp.common.lv.world.random.get().clone().next_long();
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let raid = game.level_raid_at(lp, level, [10, 70, 10]).unwrap();
                 assert_eq!(game.raid_center(lp, raid), Some([10, 70, 10]));
                 assert_eq!(game.raid_omen_level(lp, raid), Some(2));
                 // Reading drew nothing from the world random; the raid tick seeds.
-                assert_eq!(lp.common.lv.world.random.clone().next_long(), before);
+                assert_eq!(lp.common.lv.world.random.get().clone().next_long(), before);
                 let _ = std::fs::remove_dir_all(root);
             });
         });

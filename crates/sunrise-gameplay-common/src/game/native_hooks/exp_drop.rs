@@ -61,7 +61,13 @@ impl GameLevel<'_> {
         let breaker = if breaker.is_some() {
             self.api_level
                 .zip(self.native_player_entity)
-                .map(|(level, id)| mod_api::EntityRef::new(level.epoch(), id as u32))
+                .and_then(|(level, id)| {
+                    Some(mod_api::EntityRef::new(
+                        level.epoch(),
+                        mod_api::EntityId::new(id as u32)?,
+                        mod_api::Incarnation::ENTITY,
+                    ))
+                })
         } else {
             self.drop_entity
                 .filter(|_| self.drop_breaker_at == Some(pos))

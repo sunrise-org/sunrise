@@ -3,11 +3,13 @@
 //! an empty stack, or one `getEquipmentSlotForItem` puts in that slot. A stand's
 //! `canUseSlot` refuses body and saddle, so only clearing works there. A mod's
 //! `set_equipment` is not asked.
-use mod_api::EquipmentSlot;
+use mod_api::{EntityId, EquipmentSlot};
 use sunrise_core::geometry::Vec3;
 use sunrise_items::equipment::{BODY, CHEST, SADDLE};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ArmorStand;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 use sunrise_gameplay::game::native_entity_refs::tests::with_resident_game;
 
@@ -18,15 +20,23 @@ fn item_replace_asks_the_slot_predicate_of_a_stand_and_the_dragon() {
         game.with_turn(|game, lp| {
             game.build_registries();
             game.ui.registries.permission = 4;
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(16, Vec3::ZERO, 0.0));
+            let stand_base = EntityBase::new(
+                EntityId::new(16).unwrap(),
+                mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap(),
+                [0, 0, 0, 16],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            let stand_key = game.admit_new_armor_stand(
+                lp,
+                stand_base,
+                ColdBase::new(),
+                ArmorStand::new(Vec3::ZERO, 0.0),
+            );
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 17;
-            lp.common.lv.entities.dragon.replace(dragon);
+            let dragon_key = game.admit_dragon(lp, dragon, None).unwrap();
             let stand = "@e[type=minecraft:armor_stand,limit=1]";
             let dragon_sel = "@e[type=minecraft:ender_dragon,limit=1]";
             let replace = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -39,12 +49,26 @@ fn item_replace_asks_the_slot_predicate_of_a_stand_and_the_dragon() {
             let stand_slot = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                               lp: &sunrise_gameplay::game::server_side::ServerTurn,
                               slot| {
-                lp.common.lv.entities.armor_stands[0].equipment[slot].clone()
+                lp.common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .get(stand_key)
+                    .unwrap()
+                    .equipment[slot]
+                    .clone()
             };
             let dragon_slot = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                slot| {
-                lp.common.lv.entities.dragon.as_ref().unwrap().equipment[slot].clone()
+                lp.common
+                    .lv
+                    .bodies
+                    .dragons
+                    .get(dragon_key)
+                    .unwrap()
+                    .equipment[slot]
+                    .clone()
             };
 
             // A stand refuses body and saddle items and a chestplate in the wrong slot.
@@ -57,7 +81,16 @@ fn item_replace_asks_the_slot_predicate_of_a_stand_and_the_dragon() {
             );
             replace(game, lp, stand, "saddle", "minecraft:saddle");
             replace(game, lp, stand, "armor.legs", "minecraft:iron_chestplate");
-            assert!(lp.common.lv.entities.armor_stands[0].equipment.is_empty());
+            assert!(
+                lp.common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .get(stand_key)
+                    .unwrap()
+                    .equipment
+                    .is_empty()
+            );
             replace(game, lp, stand, "armor.chest", "minecraft:iron_chestplate");
             assert_eq!(
                 stand_slot(game, lp, CHEST),
@@ -84,9 +117,9 @@ fn item_replace_asks_the_slot_predicate_of_a_stand_and_the_dragon() {
             assert!(
                 lp.common
                     .lv
-                    .entities
-                    .dragon
-                    .as_ref()
+                    .bodies
+                    .dragons
+                    .get(dragon_key)
                     .unwrap()
                     .equipment
                     .is_empty()

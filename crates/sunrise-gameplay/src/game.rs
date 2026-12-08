@@ -120,8 +120,6 @@ pub(in crate::game) use server_side::enderman;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::entity_initialization;
 #[allow(unused_imports)]
-pub use server_side::entity_residency;
-#[allow(unused_imports)]
 pub(in crate::game) use server_side::entity_sizes;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::server_effects;
@@ -252,6 +250,8 @@ pub(in crate::game) use server_side::levels;
 pub use server_side::living_attributes;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::llamas;
+#[allow(unused_imports)]
+pub(in crate::game) use server_side::loot_facts;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::loot_rolls;
 #[allow(unused_imports)]
@@ -545,8 +545,6 @@ pub(in crate::game) use server_side::piston_carry_state;
 pub(in crate::game) use server_side::player_destroy;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::player_hit_sources;
-#[allow(unused_imports)]
-pub(in crate::game) use server_side::player_residency;
 #[allow(unused_imports)]
 pub(in crate::game) use server_side::player_spawn;
 #[allow(unused_imports)]

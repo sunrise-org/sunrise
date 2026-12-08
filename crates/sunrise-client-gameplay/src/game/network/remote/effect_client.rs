@@ -40,24 +40,16 @@ impl crate::game::ClientGame<'_> {
             }
             return;
         }
-        let id = p.id as u32;
-        let (list, darkness) = if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, id)
-        {
+        let Some(key) = self.client.replicas.key_by_wire_i32(p.id) else {
+            return;
+        };
+        let bodies = &mut lp.common.lv.bodies;
+        let (list, darkness) = if let Some(m) = bodies.mobs.get_mut(key) {
             (
                 &mut m.extra.client_effects.list,
                 &mut m.extra.darkness_blend,
             )
-        } else if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter_mut()
-            .find(|a| a.core.id == id)
-        {
+        } else if let Some(a) = bodies.armor_stands.get_mut(key) {
             (&mut a.client_effects.list, &mut a.darkness_blend)
         } else {
             return;

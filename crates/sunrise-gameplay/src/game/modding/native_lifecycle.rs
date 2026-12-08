@@ -26,7 +26,6 @@ impl crate::game::ServerGame<'_> {
         {
             self.server.levels.0.open_incarnation(lp.common.lv.dim());
         }
-        self.reset_entity_residency(lp);
         self.common.entity_initialization = Default::default();
         self.common.attachment_indexes.clear();
         self.common.creatures.custom_spawners.clear();

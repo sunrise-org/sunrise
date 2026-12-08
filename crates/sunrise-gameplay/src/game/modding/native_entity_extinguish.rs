@@ -1,5 +1,8 @@
 //! `Entity.extinguishFire`, distinct from the silent `clearFire` write.
-use super::{commands::Target, powder_snow::extinguish_pitch};
+use super::{
+    commands::{Target, entity_key_of},
+    powder_snow::extinguish_pitch,
+};
 use mod_api::{EntityRef, SoundSource};
 
 impl crate::game::ServerGame<'_> {
@@ -33,82 +36,42 @@ impl crate::game::ServerGame<'_> {
                 })
                 .unwrap_or(false),
             Some(Target::Mob(id)) => {
-                let Some(mob) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == id)
+                let lv = &mut lp.common.lv;
+                let Some(key) = entity_key_of(&lv.store, id) else {
+                    return false;
+                };
+                let (Some(base), Some(mob)) = (lv.store.base(key), lv.bodies.mobs.get_mut(key))
                 else {
                     return false;
                 };
                 // Own random, effective fire immunity, sound outbox, then clearFire.
-                mob.extinguish_fire();
+                mob.extinguish_fire(base);
                 mob.needs_sync = true;
                 true
             }
-            Some(Target::Stand(id)) => {
-                let Some(index) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .position(|stand| stand.core.id == id)
-                else {
-                    return false;
-                };
-                let stand = &lp.common.lv.entities.armor_stands[index];
-                let ticks = stand.fire_ticks;
-                let at = [
-                    stand.core.position.x,
-                    stand.core.position.y,
-                    stand.core.position.z,
-                ];
-                if stand.is_on_fire() {
-                    let pitch = extinguish_pitch(&mut self.server.effect_rng);
-                    self.server_play_sound_on(
-                        SoundSource::Neutral.index(),
-                        "minecraft:entity.generic.extinguish_fire",
-                        at,
-                        0.7,
-                        pitch,
-                    );
-                }
-                lp.common.lv.entities.armor_stands[index].fire_ticks = ticks.min(0);
-                true
-            }
             Some(Target::Item(id)) => {
-                let Some(index) = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .position(|item| item.core.id == id)
+                let lv = &mut lp.common.lv;
+                let Some(key) = entity_key_of(&lv.store, id) else {
+                    return false;
+                };
+                let (Some(base), Some(item)) = (lv.store.base(key), lv.bodies.items.get(key))
                 else {
                     return false;
                 };
-                let immune = self.stack_can_be_hurt_by(
-                    &lp.common.lv.entities.dropped[index].stack,
-                    "minecraft:in_fire",
-                ) == Some(false);
-                let sound = {
-                    let item = &mut lp.common.lv.entities.dropped[index];
-                    let play = (item.fire_ticks > 0 && !immune).then(|| {
-                        let at = [
-                            item.core.position.x,
-                            item.core.position.y,
-                            item.core.position.z,
-                        ];
-                        let pitch = extinguish_pitch(&mut item.random);
-                        (at, pitch)
-                    });
-                    item.fire_ticks = item.fire_ticks.min(0);
-                    play
-                };
-                if let Some((at, pitch)) = sound {
+                let (fire_ticks, at) = (base.fire_ticks, base.position().components());
+                let immune =
+                    self.stack_can_be_hurt_by(&item.stack, "minecraft:in_fire") == Some(false);
+                let play = fire_ticks > 0 && !immune;
+                let pitch = play
+                    .then(|| lv.store.random_mut(key).map(extinguish_pitch))
+                    .flatten();
+                if self
+                    .edit_actor(lp, key, |actor| actor.set_fire_ticks(fire_ticks.min(0)))
+                    .is_none()
+                {
+                    return false;
+                }
+                if let Some(pitch) = pitch {
                     self.server_play_sound_on(
                         SoundSource::Ambient.index(),
                         "minecraft:entity.generic.extinguish_fire",

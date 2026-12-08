@@ -4,6 +4,7 @@ use mod_api::{__private::entity_types as vt, EntityId, EntityTypeKey};
 use sunrise_core::{
     LevelKey,
     geometry::{Aabb, Vec3},
+    random::EntityRandom,
 };
 use sunrise_world::entity_move::MoverType;
 
@@ -13,7 +14,8 @@ use super::{
     classes_generated::{
         AreaEffectCloudSlots, AreaEffectCloudSyncedSlots, AvatarSlots, ClassId, DisplaySlots,
         DragonSyncedSlots, EnderDragonSlots, ItemEntitySlots, ItemEntitySyncedSlots, LivingSlots,
-        MobBaseSyncedSlots, MobSlots, PlayerSlots, PlayerSyncedSlots, kind_spec,
+        MobBaseSyncedSlots, MobSlots, PlayerSlots, PlayerSyncedSlots, SlotSpec, TextDisplaySlots,
+        kind_spec,
     },
     cold::ColdBase,
     column::{OccupantKey, SlotColumn},
@@ -30,12 +32,14 @@ use super::{
         DirectoryClash, DirectoryEntry, DirectoryRow, EntityDirectory, PartAlias, ServerClash,
         ServerDirectory,
     },
+    query::{DragonPartBox, QueryControl, QueryHit, QueryRoute, visit_store},
     riding::{RideRefusal, RideRules, RideUndo, RidingGraph},
     section_index::{SectionIndex, SectionSeat, section_for_position},
     synced::{
+        effects_server::{self, ServerEffectBodies},
         identity::{IdentifiedSlotMut, IdentifiedSlotRef},
         receive::SyncedWireValue,
-        types::{Identified, SlotHumanoidArm, SlotItemStack, SyncedHeader},
+        types::{Identified, SlotComponent, SlotHumanoidArm, SlotItemStack, SyncedHeader},
         write::{
             SyncedHost, SyncedJournalSink, SyncedMut, SyncedSnapshotValue, read_base_slot,
             read_plain_slot, restore_synced_slot, write_base_slot, write_plain_slot,
@@ -56,6 +60,17 @@ use crate::{
 pub const DISPLAY_LATCH_START_TICK: u32 = 1 << 0;
 pub const DISPLAY_LATCH_INTERP_DURATION: u32 = 1 << 1;
 pub const DISPLAY_LATCH_RENDER_STATE: u32 = 1 << 2;
+
+/// Moves a detached working base (a borrowed or not yet admitted entity); live bases move through `ServerEdit::set_position`.
+pub(crate) fn set_working_base_position(base: &mut EntityBase, position: Vec3) {
+    base.set_position_raw(position);
+}
+
+fn clear_synced_header(header: &mut SyncedHeader) {
+    for bit in 0..SyncedHeader::BITS {
+        header.clear_dirty(bit);
+    }
+}
 
 fn default_living_slots() -> LivingSlots {
     LivingSlots {
@@ -102,6 +117,42 @@ fn default_display_slots() -> DisplaySlots {
         data_width_id: 0.0,
         data_height_id: 0.0,
         data_glow_color_override_id: -1,
+    }
+}
+
+fn default_text_display_slots() -> TextDisplaySlots {
+    TextDisplaySlots {
+        data_text_id: SlotComponent::default(),
+        data_line_width_id: 200,
+        data_background_color_id: 0x4000_0000,
+        data_text_opacity_id: -1,
+        data_style_flags_id: 0,
+    }
+}
+
+fn read_text_display_plain(text: &TextDisplaySlots, index: u8) -> Option<SyncedWireValue> {
+    match index {
+        23 => Some(read_plain_slot(&text.data_text_id)),
+        24 => Some(read_plain_slot(&text.data_line_width_id)),
+        25 => Some(read_plain_slot(&text.data_background_color_id)),
+        26 => Some(read_plain_slot(&text.data_text_opacity_id)),
+        27 => Some(read_plain_slot(&text.data_style_flags_id)),
+        _ => None,
+    }
+}
+
+fn write_text_display_plain(
+    text: &mut TextDisplaySlots,
+    index: u8,
+    value: SyncedWireValue,
+) -> Option<SyncedWireValue> {
+    match index {
+        23 => write_plain_slot(&mut text.data_text_id, value),
+        24 => write_plain_slot(&mut text.data_line_width_id, value),
+        25 => write_plain_slot(&mut text.data_background_color_id, value),
+        26 => write_plain_slot(&mut text.data_text_opacity_id, value),
+        27 => write_plain_slot(&mut text.data_style_flags_id, value),
+        _ => None,
     }
 }
 
@@ -353,6 +404,7 @@ impl ItemBody {
 pub struct DisplayBody {
     header: SyncedHeader,
     display: DisplaySlots,
+    text: Option<TextDisplaySlots>,
     pub latch_flags: u32,
     pub interpolation_ticks: i32,
 }
@@ -368,8 +420,16 @@ impl DisplayBody {
         Self {
             header: SyncedHeader::default(),
             display: default_display_slots(),
+            text: None,
             latch_flags: 0,
             interpolation_ticks: 0,
+        }
+    }
+
+    pub fn with_text() -> Self {
+        Self {
+            text: Some(default_text_display_slots()),
+            ..Self::new()
         }
     }
 
@@ -379,6 +439,29 @@ impl DisplayBody {
 
     pub fn display(&self) -> &DisplaySlots {
         &self.display
+    }
+
+    /// The `TextDisplay` slots; `None` for block and item displays.
+    pub fn text(&self) -> Option<&TextDisplaySlots> {
+        self.text.as_ref()
+    }
+
+    fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
+        match (index, &self.text) {
+            (..TextDisplaySlots::FIRST_INDEX, _) => read_display_plain(&self.display, index),
+            (_, Some(text)) => read_text_display_plain(text, index),
+            (_, None) => None,
+        }
+    }
+
+    fn write_plain(&mut self, index: u8, value: SyncedWireValue) -> Option<SyncedWireValue> {
+        match (index, &mut self.text) {
+            (..TextDisplaySlots::FIRST_INDEX, _) => {
+                write_display_plain(&mut self.display, index, value)
+            }
+            (_, Some(text)) => write_text_display_plain(text, index, value),
+            (_, None) => None,
+        }
     }
 }
 
@@ -449,6 +532,8 @@ impl FamilyBody {
             Self::Mob(MobBody::new())
         } else if spec.has_class(ClassId::ItemEntity) {
             Self::Item(ItemBody::new())
+        } else if spec.has_class(ClassId::TextDisplay) {
+            Self::Display(DisplayBody::with_text())
         } else if spec.has_class(ClassId::Display) {
             Self::Display(DisplayBody::new())
         } else if spec.has_class(ClassId::AreaEffectCloud) {
@@ -557,7 +642,7 @@ impl FamilyBody {
                 16 => Some(read_plain_slot(&b.synced.dragon.data_phase)),
                 _ => None,
             },
-            Self::Display(b) => read_display_plain(&b.display, index),
+            Self::Display(b) => b.read_plain(index),
             Self::Cloud(b) => match index {
                 8 => Some(read_plain_slot(&b.synced.cloud.data_radius)),
                 9 => Some(read_plain_slot(&b.synced.cloud.data_waiting)),
@@ -580,7 +665,7 @@ impl FamilyBody {
                 16 => write_plain_slot(&mut b.synced.dragon.data_phase, value),
                 _ => None,
             },
-            Self::Display(b) => write_display_plain(&mut b.display, index, value),
+            Self::Display(b) => b.write_plain(index, value),
             Self::Cloud(b) => match index {
                 8 => write_plain_slot(&mut b.synced.cloud.data_radius, value),
                 9 => write_plain_slot(&mut b.synced.cloud.data_waiting, value),
@@ -1960,6 +2045,7 @@ pub struct EntityStore<O: OccupantKey> {
     tracker: TrackOrder<PlayerBody>,
     tracker_stream: Vec<TrackOutput>,
     part_aliases: FxHashMap<EntityKey, Vec<(EntityId, PartAlias)>>,
+    dragon_parts: Vec<DragonPartBox>,
 }
 
 impl<O: OccupantKey> EntityStore<O> {
@@ -1983,6 +2069,7 @@ impl<O: OccupantKey> EntityStore<O> {
             tracker: TrackOrder::new(),
             tracker_stream: Vec::new(),
             part_aliases: FxHashMap::default(),
+            dragon_parts: Vec::new(),
         }
     }
 
@@ -2026,6 +2113,28 @@ impl<O: OccupantKey> EntityStore<O> {
         self.cold.get(key)
     }
 
+    /// The entity's own random (`Entity.random`); `None` when it is gone or was stored without one.
+    pub fn random_mut(&mut self, key: EntityKey) -> Option<&mut EntityRandom> {
+        self.cold.get_mut(key)?.random.as_mut()
+    }
+
+    /// Clears `occupant`'s synced dirty bits once the tracker has packed them; at rest nothing journals.
+    pub fn clear_synced_dirty_at_rest(&mut self, occupant: O, _rest: &LevelAtRest) {
+        if let Some(key) = occupant.entity_key() {
+            if let Some(base) = self.bases.get_mut(key) {
+                base.synced_mut().clear_dirty();
+            }
+            if let Some(body) = self.bodies.get_mut(key) {
+                clear_synced_header(body.header_mut());
+            }
+        } else if let Some(body) = occupant.player_body()
+            && let Some(player) = self.players.get_mut(body)
+        {
+            player.base.clear_dirty();
+            clear_synced_header(&mut player.synced.header);
+        }
+    }
+
     #[inline]
     pub fn bounds(&self, key: EntityKey) -> Option<Aabb> {
         self.bounds.get(key).copied()
@@ -2044,6 +2153,51 @@ impl<O: OccupantKey> EntityStore<O> {
     #[inline]
     pub fn player_body(&self, body: PlayerBody) -> Option<&PlayerSyncedBody> {
         self.players.get(body)
+    }
+
+    /// Every dragon part box of the level, in part-table order.
+    #[inline]
+    pub fn dragon_parts(&self) -> &[DragonPartBox] {
+        &self.dragon_parts
+    }
+
+    /// Runs one route-owned query over `bounds` (`query::visit_store`).
+    pub fn visit(
+        &self,
+        bounds: Aabb,
+        route: QueryRoute<'_, O>,
+        visitor: impl FnMut(QueryHit<O>) -> QueryControl,
+    ) {
+        visit_store(self.view(), bounds, route, visitor);
+    }
+
+    pub fn iter_live_bases(&self) -> impl Iterator<Item = (EntityKey, &EntityBase)> {
+        self.bases.iter().filter(|(_, b)| !b.is_removed())
+    }
+
+    pub fn iter_live_keys(&self) -> impl Iterator<Item = EntityKey> + '_ {
+        self.iter_live_bases().map(|(key, _)| key)
+    }
+
+    /// The number of entities not yet flagged removed.
+    pub fn live_count(&self) -> usize {
+        self.iter_live_bases().count()
+    }
+
+    #[inline]
+    pub fn by_id(&self, id: EntityId) -> Option<ServerOccupant> {
+        self.directory.by_id(id)
+    }
+
+    #[inline]
+    pub fn by_uuid(&self, uuid: u128) -> Option<ServerOccupant> {
+        self.directory.by_uuid(uuid)
+    }
+
+    fn forget_dragon_parts(&mut self, key: EntityKey) {
+        if self.part_aliases.contains_key(&key) {
+            self.dragon_parts.retain(|part| part.dragon != key);
+        }
     }
 
     #[inline]
@@ -2171,6 +2325,7 @@ impl<O: OccupantKey> EntityStore<O> {
             let pending: Vec<PendingRemoval> = std::mem::take(&mut self.pending_removals);
             for item in pending {
                 authority.on_remove_retire(item.directory, &item.part_aliases);
+                self.forget_dragon_parts(item.key);
                 self.part_aliases.remove(&item.key);
                 if let Some(row) = item.directory {
                     self.directory.remove_exact(row);
@@ -2215,6 +2370,7 @@ impl<O: OccupantKey> EntityStore<O> {
                         self.sections.undo_insert(o, s);
                     }
                     authority.on_spawn_unwind(directory, &part_aliases);
+                    self.forget_dragon_parts(key);
                     self.part_aliases.remove(&key);
                     if let Some(row) = directory {
                         self.directory.remove_exact(row);
@@ -2337,6 +2493,16 @@ impl<O: OccupantKey> EntityStore<O> {
                         }
                     }
                     DerivedUndo::PositionCodecBase(_) => {}
+                    DerivedUndo::DragonPartBounds { part, aabb } => {
+                        if let Some(key) = at.entity_key()
+                            && let Some(entry) = self
+                                .dragon_parts
+                                .iter_mut()
+                                .find(|p| p.dragon == key && p.part == part)
+                        {
+                            entry.bounds = aabb;
+                        }
+                    }
                 },
             }
         }
@@ -2551,6 +2717,7 @@ impl<O: OccupantKey> EntityStore<O> {
             });
         } else {
             authority.on_remove_retire(dir_row, &part_aliases);
+            self.forget_dragon_parts(key);
             self.part_aliases.remove(&key);
             if let Some(row) = dir_row {
                 self.directory.remove_exact(row);
@@ -2828,59 +2995,116 @@ impl<O: OccupantKey> SyncedHost<O> for EntityStore<O> {
     }
 
     fn run_on_set(&mut self, occupant: O, index: u8) {
+        if let Some(slot) = self.slot_spec(occupant, index) {
+            effects_server::run_on_set(&mut StoreEffects(self), occupant, slot);
+        }
+    }
+}
+
+impl<O: OccupantKey> EntityStore<O> {
+    fn slot_spec(&self, occupant: O, index: u8) -> Option<&'static SlotSpec> {
+        let kind = match occupant.entity_key() {
+            Some(key) => self.bases.get(key)?.kind,
+            None => vt::PLAYER,
+        };
+        kind_spec(kind)?.layout.slots.get(usize::from(index))
+    }
+
+    fn latch_display(&mut self, occupant: O, bit: u32) {
         let Some(key) = occupant.entity_key() else {
             return;
         };
         let Some(FamilyBody::Display(display)) = self.bodies.get_mut(key) else {
             return;
         };
-        let latch_bit = match index {
-            8 => Some(DISPLAY_LATCH_START_TICK),
-            9 => Some(DISPLAY_LATCH_INTERP_DURATION),
-            11..=16 | 18 | 19 => Some(DISPLAY_LATCH_RENDER_STATE),
-            _ => None,
-        };
-        if let Some(bit) = latch_bit {
-            let was = display.latch_flags;
-            if (was & bit) == 0 {
-                display.latch_flags = was | bit;
-                if self.journal.is_open() {
-                    self.journal
-                        .record_derived(occupant, DerivedUndo::LatchFlags(was));
-                }
-            }
+        let was = display.latch_flags;
+        if (was & bit) != 0 {
             return;
         }
-        if matches!(index, 20 | 21)
-            && let Some(pos) = self.bases.get(key).map(EntityBase::position)
-        {
-            let width = display.display.data_width_id;
-            let height = display.display.data_height_id;
-            let new_aabb = if width > 0.0 && height > 0.0 {
-                let half = f64::from(width) * 0.5;
-                Aabb::new(
-                    Vec3::new(pos.x - half, pos.y, pos.z - half),
-                    Vec3::new(pos.x + half, pos.y + f64::from(height), pos.z + half),
-                )
-            } else {
-                Aabb::new(pos, pos)
-            };
-            let prev = self.bounds.insert(key, new_aabb);
-            if self.journal.is_open()
-                && let Some(aabb) = prev
-            {
-                self.journal.record_derived(
-                    occupant,
-                    DerivedUndo::Bounds {
-                        width,
-                        height,
-                        eye_height: 0.0,
-                        aabb,
-                    },
-                );
-            }
+        display.latch_flags = was | bit;
+        if self.journal.is_open() {
+            self.journal
+                .record_derived(occupant, DerivedUndo::LatchFlags(was));
         }
     }
+
+    /// `Display.updateCulling`: the box spans the display's width and height from its position.
+    fn update_display_culling(&mut self, occupant: O) {
+        let Some(key) = occupant.entity_key() else {
+            return;
+        };
+        let Some(FamilyBody::Display(display)) = self.bodies.get(key) else {
+            return;
+        };
+        let Some(pos) = self.bases.get(key).map(EntityBase::position) else {
+            return;
+        };
+        let width = display.display.data_width_id;
+        let height = display.display.data_height_id;
+        let new_aabb = if width > 0.0 && height > 0.0 {
+            let half = f64::from(width) * 0.5;
+            Aabb::new(
+                Vec3::new(pos.x - half, pos.y, pos.z - half),
+                Vec3::new(pos.x + half, pos.y + f64::from(height), pos.z + half),
+            )
+        } else {
+            Aabb::new(pos, pos)
+        };
+        let prev = self.bounds.insert(key, new_aabb);
+        if self.journal.is_open()
+            && let Some(aabb) = prev
+        {
+            self.journal.record_derived(
+                occupant,
+                DerivedUndo::Bounds {
+                    width,
+                    height,
+                    eye_height: 0.0,
+                    aabb,
+                },
+            );
+        }
+    }
+}
+
+/// The `on_set` bodies whose state the store owns: display latches and display culling.
+struct StoreEffects<'a, O: OccupantKey>(&'a mut EntityStore<O>);
+
+impl<O: OccupantKey> ServerEffectBodies<O> for StoreEffects<'_, O> {
+    fn display_update_culling(&mut self, at: O) {
+        self.0.update_display_culling(at);
+    }
+    fn display_latch_start_tick(&mut self, at: O) {
+        self.0.latch_display(at, DISPLAY_LATCH_START_TICK);
+    }
+    fn display_latch_interpolation_duration(&mut self, at: O) {
+        self.0.latch_display(at, DISPLAY_LATCH_INTERP_DURATION);
+    }
+    fn display_latch_render_state(&mut self, at: O) {
+        self.0.latch_display(at, DISPLAY_LATCH_RENDER_STATE);
+    }
+    // These bodies live outside the store, so the host that owns them runs these effects.
+    fn refresh_dimensions(&mut self, _: O) {}
+    fn armadillo_reset_state_ticks(&mut self, _: O) {}
+    fn camel_sync_dash_cooldown(&mut self, _: O) {}
+    fn nautilus_sync_dash_cooldown(&mut self, _: O) {}
+    fn frog_pose_animations(&mut self, _: O) {}
+    fn sniffer_sync_state_and_dimensions(&mut self, _: O) {}
+    fn armor_stand_sync_client_flags(&mut self, _: O) {}
+    fn hanging_set_direction(&mut self, _: O) {}
+    fn item_frame_on_item_changed(&mut self, _: O) {}
+    fn hanging_recalculate_bounding_box(&mut self, _: O) {}
+    fn guardian_reset_attack_target(&mut self, _: O) {}
+    fn phantom_update_size_info(&mut self, _: O) {}
+    fn shulker_rebuild_bounding_box(&mut self, _: O) {}
+    fn cube_mob_sync_size(&mut self, _: O) {}
+    fn sulfur_cube_sync_fuse(&mut self, _: O) {}
+    fn warden_pose_animations(&mut self, _: O) {}
+    fn fishing_hook_sync_hooked_entity(&mut self, _: O) {}
+    fn fishing_hook_sync_biting(&mut self, _: O) {}
+    fn arrow_sync_in_ground_shake(&mut self, _: O) {}
+    fn command_cart_sync_last_output(&mut self, _: O) {}
+    fn command_cart_sync_command(&mut self, _: O) {}
 }
 
 #[derive(Debug)]
@@ -3000,6 +3224,45 @@ impl<'a, O: OccupantKey> StoreView<'a, O> {
     #[inline]
     pub fn part_aliases(&self, key: EntityKey) -> &'a [(EntityId, PartAlias)] {
         self.store.part_aliases(key)
+    }
+
+    #[inline]
+    pub fn dragon_parts(&self) -> &'a [DragonPartBox] {
+        &self.store.dragon_parts
+    }
+
+    /// Runs one route-owned query over `bounds` (`query::visit_store`).
+    pub fn visit(
+        &self,
+        bounds: Aabb,
+        route: QueryRoute<'_, O>,
+        visitor: impl FnMut(QueryHit<O>) -> QueryControl,
+    ) {
+        visit_store(*self, bounds, route, visitor);
+    }
+
+    pub fn iter_live_bases(
+        &self,
+    ) -> impl Iterator<Item = (EntityKey, &'a EntityBase)> + use<'a, O> {
+        self.store.iter_live_bases()
+    }
+
+    pub fn iter_live_keys(&self) -> impl Iterator<Item = EntityKey> + use<'a, O> {
+        self.store.iter_live_keys()
+    }
+
+    pub fn live_count(&self) -> usize {
+        self.store.live_count()
+    }
+
+    #[inline]
+    pub fn by_id(&self, id: EntityId) -> Option<ServerOccupant> {
+        self.store.by_id(id)
+    }
+
+    #[inline]
+    pub fn by_uuid(&self, uuid: u128) -> Option<ServerOccupant> {
+        self.store.by_uuid(uuid)
     }
 }
 
@@ -4018,6 +4281,17 @@ impl<'a> ServerEdit<'a> {
             aliases.push((part_id, alias));
         }
         if !aliases.is_empty() {
+            let at_spawn = Aabb::new(pos, pos);
+            self.core
+                .store
+                .dragon_parts
+                .extend(aliases.iter().map(|&(part_id, alias)| DragonPartBox {
+                    dragon: key,
+                    dragon_id: id,
+                    part_id,
+                    part: alias.part,
+                    bounds: at_spawn,
+                }));
             self.core.store.part_aliases.insert(key, aliases.clone());
         }
         let seat = self
@@ -4134,6 +4408,27 @@ impl<'a> ServerEdit<'a> {
         self.core.store.part_aliases(key)
     }
 
+    /// Moves one dragon part's box (vanilla `EnderDragon.tickPart`); false when the dragon has no such part.
+    pub fn set_dragon_part_bounds(&mut self, dragon: EntityKey, part: u8, bounds: Aabb) -> bool {
+        let store = &mut *self.core.store;
+        store.journal.flush_pending_tag_undo();
+        let Some(entry) = store
+            .dragon_parts
+            .iter_mut()
+            .find(|p| p.dragon == dragon && p.part == part)
+        else {
+            return false;
+        };
+        let was = std::mem::replace(&mut entry.bounds, bounds);
+        if store.journal.is_open() && was != bounds {
+            store.journal.record_derived(
+                ServerOccupant::Entity(dragon),
+                DerivedUndo::DragonPartBounds { part, aabb: was },
+            );
+        }
+        true
+    }
+
     pub fn body_live(&mut self, key: EntityKey) -> Option<LiveBodyMut<'_, ServerOccupant>> {
         self.core.body_live(key)
     }
@@ -4157,6 +4452,15 @@ impl<'a> ServerEdit<'a> {
         StoreQueryView<'_, ServerOccupant>,
     )> {
         self.core.turn_view(actor)
+    }
+
+    /// `Entity.setRemainingFireTicks` through the journal; false for a player or a gone entity.
+    pub fn set_fire_ticks(&mut self, at: ServerOccupant, ticks: i32) -> bool {
+        let Some((mut actor, _)) = at.entity_key().and_then(|key| self.turn_view(key)) else {
+            return false;
+        };
+        actor.set_fire_ticks(ticks);
+        true
     }
 
     pub fn player_turn_view(

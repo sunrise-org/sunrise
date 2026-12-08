@@ -1,38 +1,38 @@
 use super::{
-    Base, Compound, EntityTagWriter, Tag, flag, float, floats, loaded_motion, name_text, number,
-    position, put_live_attributes, rotation, string, text,
+    Base, Compound, EntityTagWriter, Tag, Vec3, flag, float, floats, loaded_motion, name_text,
+    number, position, put_live_attributes, rotation, string, text,
 };
-use crate::entities::ArmorStand;
+use crate::{entities::ArmorStand, store::base::EntityBase};
 
 /// ArmorStand.addAdditionalSaveData with LivingEntity's `equipment`.
 pub fn armor_stand_to_nbt(
     a: &ArmorStand,
-    uuid: [i32; 4],
+    base: &EntityBase,
     raw: Option<&Tag>,
     items: &crate::items::Items,
 ) -> Tag {
-    armor_stand_tag(a, uuid, raw, items, true)
+    armor_stand_tag(a, base, raw, items, true)
 }
 
 pub fn armor_stand_tag(
     a: &ArmorStand,
-    uuid: [i32; 4],
+    base: &EntityBase,
     raw: Option<&Tag>,
     items: &crate::items::Items,
     include_id: bool,
 ) -> Tag {
-    let base = Base {
+    let writer = Base {
         id: "minecraft:armor_stand",
-        uuid,
-        position: a.core.position,
-        motion: a.core.velocity,
-        rotation: [a.yaw, a.pitch],
+        uuid: base.uuid,
+        position: base.position(),
+        motion: base.velocity,
+        rotation: [base.yaw, base.pitch],
         on_ground: a.ground.on_ground,
-        fall_distance: a.enchantment_fall_distance,
+        fall_distance: base.fall_distance,
     };
     let mut out = EntityTagWriter::new(raw);
     out.saved
-        .insert("Fire".into(), Tag::Short(a.fire_ticks as i16));
+        .insert("Fire".into(), Tag::Short(base.fire_ticks as i16));
     out.saved.insert("Air".into(), Tag::Short(a.air as i16));
     for (key, value) in [
         ("NoGravity", a.no_gravity),
@@ -58,7 +58,7 @@ pub fn armor_stand_tag(
     }
     out.remove(&"NoAI".into());
     out.remove(&"PersistenceRequired".into());
-    base.write(&mut out, include_id);
+    writer.write(&mut out, include_id);
 
     // LivingEntity.addAdditionalSaveData.
     out.insert("Health".into(), Tag::Float(a.health.to_bits()));
@@ -134,22 +134,23 @@ fn normalize_pitch(pitch: f32) -> f32 {
     }
 }
 
-pub fn armor_stand_from_nbt(tag: &Tag, id: u32) -> Option<ArmorStand> {
+/// The stand body, its position, loaded motion, normalized rotation and fall distance.
+pub fn armor_stand_from_nbt(tag: &Tag) -> Option<(ArmorStand, Vec3, Vec3, [f32; 2], f64)> {
     let rot = rotation(tag);
-    let mut a = ArmorStand::new(id, position(tag)?, rot[0]);
+    let at = position(tag)?;
+    let mut a = ArmorStand::new(at, rot[0]);
     // Entity.load calls ArmorStand.setYBodyRot, which only sets the old body and both head angles. Current body rotation starts at zero.
     a.body_yaw = 0.0;
-    a.pitch = normalize_pitch(rot[1]);
+    let pitch = normalize_pitch(rot[1]);
     // Entity.load ends with setOldPosAndRot.
-    a.previous_pitch = a.pitch;
-    a.enchantment_fall_distance = float(tag.get("fall_distance")).unwrap_or(0.0);
+    a.previous_pitch = pitch;
+    let fall_distance = float(tag.get("fall_distance")).unwrap_or(0.0);
     // AttributeMap.load makes an instance for each saved attribute.
     a.speed_instance = matches!(tag.get("attributes"), Some(Tag::List(list))
         if list.iter().any(|attr| text(attr.get("id")).as_deref() == Some(SPEED_ATTRIBUTE)));
-    a.core.velocity = loaded_motion(tag);
+    let motion = loaded_motion(tag);
     a.health = float(tag.get("Health")).unwrap_or(20.0) as f32;
     a.death_time = number(tag.get("DeathTime")).unwrap_or(0) as i16;
-    a.fire_ticks = i32::from(number(tag.get("Fire")).unwrap_or(0) as i16);
     a.custom_name = tag.get("CustomName").map(name_text);
     // Entity.load and LivingEntity.readAdditionalSaveData.
     a.hurt_time = i32::from(number(tag.get("HurtTime")).unwrap_or(0) as i16);
@@ -182,5 +183,5 @@ pub fn armor_stand_from_nbt(tag: &Tag, id: u32) -> Option<ArmorStand> {
             }
         }
     }
-    Some(a)
+    Some((a, at, motion, [rot[0], pitch], fall_distance))
 }

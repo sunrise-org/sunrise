@@ -1,9 +1,111 @@
-//! Game-owned residency state; no second membership directory.
+//! Typed per-family bodies of one level, keyed by the `EntityKey` its `EntityStore` minted.
 use super::*;
+use sunrise_mod_runtime::attachments::{AttachmentLifetime, HasAttachmentLifetime};
+use sunrise_sim::store::{
+    barrier::{BarrierActive, StoreBarrier},
+    column::SlotColumn,
+    family::Family,
+    key::EntityKey,
+};
 
-pub struct ResidentEntities {
-    pub table: Box<RefCell<sunrise_sim::join_seq::residency::table::EntityTable>>,
-    pub local_player: sunrise_sim::join_seq::residency::member::Member,
+macro_rules! level_bodies {
+    ($($field:ident: $body:ty => $family:ident,)*) => {
+        /// One column per canonical family; the store owns identity, position and bounds.
+        #[derive(Default)]
+        pub struct LevelBodies {
+            $(pub $field: SlotColumn<$body>,)*
+        }
+
+        impl LevelBodies {
+            /// Drops the body `key` holds in `family`'s column; false when it held none.
+            pub fn remove(&mut self, family: Family, key: EntityKey) -> bool {
+                match family {
+                    $(Family::$family => self.$field.remove(key).is_some(),)*
+                }
+            }
+
+            /// Frees vacated slots in every column once the store's barrier allows it.
+            pub fn compact(
+                &mut self,
+                barrier: &StoreBarrier,
+            ) -> std::result::Result<usize, BarrierActive> {
+                let mut freed = 0;
+                $(freed += self.$field.compact(barrier)?;)*
+                Ok(freed)
+            }
+
+            pub fn clear(&mut self) {
+                *self = Self::default();
+            }
+        }
+    };
+}
+
+level_bodies! {
+    mobs: sunrise_sim::mobs::Mob => Mob,
+    items: sunrise_sim::entities::ItemEntity => Item,
+    orbs: sunrise_sim::entities::ExperienceOrb => Orb,
+    projectiles: sunrise_sim::projectiles::Projectile => Projectile,
+    tridents: sunrise_sim::thrown_trident::ThrownTrident => Trident,
+    rockets: fireworks::Rocket => Rocket,
+    tnts: tnt_common::PrimedTnt => Tnt,
+    falling: FallingBlock => Falling,
+    boats: boats_common::Boat => Boat,
+    carts: minecarts::Minecart => Cart,
+    armor_stands: sunrise_sim::entities::ArmorStand => ArmorStand,
+    item_frames: sunrise_sim::entities::ItemFrame => ItemFrame,
+    paintings: sunrise_sim::entities::Painting => Painting,
+    cushions: sunrise_sim::entities::Cushion => Cushion,
+    knots: crate::leash_knot::Knot => Knot,
+    eyes: end_state::EyeOfEnder => EyeOfEnder,
+    hooks: fishing_common::Hook => Hook,
+    bolts: lightning_common::Bolt => Bolt,
+    crystals: dragon_common::Crystal => Crystal,
+    fangs: fangs_common::Fangs => Fangs,
+    ominous_spawners: ominous_item_spawner_common::OminousItemSpawner => OminousSpawner,
+    clouds: dragon_common::Breath => Cloud,
+    dragons: dragon_common::Dragon => Dragon,
+    others: commands_common::OtherEntity => Other,
+    general: general::GeneralRow => General,
+}
+
+impl LevelBodies {
+    /// The attachment lifetime slot of the body `key` holds in `family`'s column; none for a kind without one or an empty slot.
+    pub fn attachment_lifetime_mut(
+        &mut self,
+        family: Family,
+        key: EntityKey,
+    ) -> Option<&mut AttachmentLifetime> {
+        match family {
+            Family::Mob => Some(self.mobs.get_mut(key)?.attachment_lifetime()),
+            Family::Item => Some(self.items.get_mut(key)?.attachment_lifetime()),
+            Family::Orb => Some(self.orbs.get_mut(key)?.attachment_lifetime()),
+            Family::Projectile => Some(self.projectiles.get_mut(key)?.attachment_lifetime()),
+            Family::Trident => Some(self.tridents.get_mut(key)?.attachment_lifetime()),
+            Family::Rocket => Some(self.rockets.get_mut(key)?.attachment_lifetime()),
+            Family::Tnt => Some(self.tnts.get_mut(key)?.attachment_lifetime()),
+            Family::Falling => Some(self.falling.get_mut(key)?.attachment_lifetime()),
+            Family::Boat => Some(self.boats.get_mut(key)?.attachment_lifetime()),
+            Family::Cart => Some(self.carts.get_mut(key)?.attachment_lifetime()),
+            Family::ArmorStand => Some(self.armor_stands.get_mut(key)?.attachment_lifetime()),
+            Family::ItemFrame => Some(self.item_frames.get_mut(key)?.attachment_lifetime()),
+            Family::Painting => Some(self.paintings.get_mut(key)?.attachment_lifetime()),
+            Family::Cushion => Some(self.cushions.get_mut(key)?.attachment_lifetime()),
+            Family::Knot => Some(self.knots.get_mut(key)?.attachment_lifetime()),
+            Family::EyeOfEnder => None,
+            Family::Hook => Some(self.hooks.get_mut(key)?.attachment_lifetime()),
+            Family::Bolt => Some(self.bolts.get_mut(key)?.attachment_lifetime()),
+            Family::Crystal => Some(self.crystals.get_mut(key)?.attachment_lifetime()),
+            Family::Fangs => Some(self.fangs.get_mut(key)?.attachment_lifetime()),
+            Family::OminousSpawner => {
+                Some(self.ominous_spawners.get_mut(key)?.attachment_lifetime())
+            }
+            Family::Cloud => Some(self.clouds.get_mut(key)?.attachment_lifetime()),
+            Family::Dragon => Some(self.dragons.get_mut(key)?.attachment_lifetime()),
+            Family::Other => Some(self.others.get_mut(key)?.attachment_lifetime()),
+            Family::General => Some(self.general.get_mut(key)?.attachment_lifetime()),
+        }
+    }
 }
 
 pub trait ResidentStateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
@@ -18,108 +120,3 @@ pub trait ResidentStateGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> ResidentStateGameExt1<'__sg> for G {}
-
-impl Default for ResidentEntities {
-    fn default() -> Self {
-        Self {
-            table: Box::new(RefCell::new(
-                sunrise_sim::join_seq::residency::table::EntityTable::new(Default::default()),
-            )),
-            local_player: Default::default(),
-        }
-    }
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! bind_resident_list {
-    (Mob, $list:expr, $journal:expr, $owner:expr) => {
-        $list.bind_residency_with_subtype(
-            $journal,
-            $owner,
-            |entity| (entity.core.id, entity.join_seq()),
-            |entity| {
-                if matches!(
-                    entity.species(),
-                    sunrise_sim::mobs::Species::Villager
-                        | sunrise_sim::mobs::Species::WanderingTrader
-                ) {
-                    sunrise_sim::join_seq::residency::EntitySubtype::Merchant
-                } else {
-                    sunrise_sim::join_seq::residency::EntitySubtype::Ordinary
-                }
-            },
-        )
-    };
-    (Other, $list:expr, $journal:expr, $owner:expr) => {
-        $list.bind_residency_with_subtype(
-            $journal,
-            $owner,
-            |entity| (entity.id, entity.join_seq()),
-            |entity| {
-                use sunrise_sim::join_seq::residency::EntitySubtype;
-                match entity.kind.as_str() {
-                    "minecraft:block_display" => EntitySubtype::BlockDisplay,
-                    "minecraft:item_display" => EntitySubtype::ItemDisplay,
-                    "minecraft:text_display" => EntitySubtype::TextDisplay,
-                    _ => EntitySubtype::Ordinary,
-                }
-            },
-        )
-    };
-    (Cart, $list:expr, $journal:expr, $owner:expr) => {
-        $list.bind_residency_with_subtype(
-            $journal,
-            $owner,
-            |entity| (entity.core.id, entity.join_seq()),
-            |entity| {
-                use sunrise_sim::join_seq::residency::EntitySubtype;
-                use $crate::game::minecarts::CartKind;
-                match entity.kind {
-                    CartKind::Chest => EntitySubtype::ChestCart,
-                    CartKind::Furnace => EntitySubtype::FurnaceCart,
-                    CartKind::Hopper => EntitySubtype::HopperCart,
-                    CartKind::Tnt => EntitySubtype::TntCart,
-                    CartKind::CommandBlock => EntitySubtype::CommandCart,
-                    _ => EntitySubtype::Ordinary,
-                }
-            },
-        )
-    };
-    (Item, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (Orb, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (Stand, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (Boat, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (Tnt, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (Falling, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (Rocket, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (General, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (Trident, $list:expr, $journal:expr, $owner:expr) => {
-        $crate::bind_resident_list!(@core, $list, $journal, $owner)
-    };
-    (@core, $list:expr, $journal:expr, $owner:expr) => {
-        $list.bind_residency($journal, $owner, |entity| {
-            (entity.core.id, entity.join_seq())
-        })
-    };
-    ($kind:ident, $list:expr, $journal:expr, $owner:expr) => {
-        $list.bind_residency($journal, $owner, |entity| (entity.id, entity.join_seq()))
-    };
-}
-pub use crate::bind_resident_list;

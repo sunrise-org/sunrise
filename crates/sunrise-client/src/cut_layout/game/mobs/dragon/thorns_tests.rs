@@ -1,13 +1,20 @@
 //! Exercise the server's attack entry points with real enchantment data.
 #![cfg(feature = "client")]
+use mod_api::EntityId;
 use sunrise_gameplay_common::game::{Arc, ItemStack, Vec3};
 use sunrise_sim::{
     mobs::{Damage, Mob, MobEvent, Who, finalize as f},
     projectiles::{Hit, Projectile, ProjectileKind},
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    },
 };
 
 #[allow(unused_imports)]
-pub(crate) use crate::game::client_side::dragon_client::thorns_tests::with_game;
+pub(crate) use crate::game::client_side::dragon_client::thorns_tests::{
+    mob, mob_base, mob_mut, with_game,
+};
 pub(crate) fn thorny() -> ItemStack {
     let mut stack = ItemStack::new("minecraft:diamond_chestplate", 1);
     stack.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
@@ -35,7 +42,7 @@ fn mob_thorns_melee_projectiles_and_non_attacks() {
                 )
                 .unwrap();
                 check_answer(g, lp, slot, true);
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 96.139_27); // Java Random(1), then the husk's 2 armor.
+                assert_eq!(mob(lp, 41).health, 96.139_27); // Java Random(1), then the husk's 2 armor.
             }
             for case in 0..5 {
                 let source = pair(g, lp, f::CHEST);
@@ -65,8 +72,8 @@ fn mob_thorns_melee_projectiles_and_non_attacks() {
                         source,
                     },
                     _ => {
-                        lp.common.lv.entities.mobs[1].invulnerable = 20;
-                        lp.common.lv.entities.mobs[1].last_hurt = 10.0;
+                        mob_mut(lp, 42).invulnerable = 20;
+                        mob_mut(lp, 42).last_hurt = 10.0;
                         MobEvent::AttackMob {
                             target: 42,
                             amount: 1.0,
@@ -87,7 +94,6 @@ fn mob_thorns_melee_projectiles_and_non_attacks() {
                     },
                     true,
                 ),
-                (ProjectileKind::Trident, true),
                 (ProjectileKind::SmallFireball, true),
                 (ProjectileKind::LargeFireball { power: 0 }, true),
                 (ProjectileKind::LlamaSpit, true),
@@ -97,7 +103,6 @@ fn mob_thorns_melee_projectiles_and_non_attacks() {
                         dir: None,
                         steps: 0,
                         delta: [0.0; 3],
-                        seed: 1,
                     },
                     true,
                 ),
@@ -108,26 +113,33 @@ fn mob_thorns_melee_projectiles_and_non_attacks() {
                 (ProjectileKind::Egg, false),
             ] {
                 pair(g, lp, f::CHEST);
-                let mut p = Projectile::new(
-                    kind,
-                    lp.common.lv.entities.mobs[1].core.position,
-                    Some(Who::Mob(41)),
-                );
-                p.core.velocity = Vec3::new(-1.0, 0.0, 0.0);
+                let p = Projectile::new(kind, mob_base(lp, 42).position(), Some(Who::Mob(41)));
+                let (key, _) = g
+                    .add_projectile(
+                        lp,
+                        p,
+                        Vec3::new(-1.0, 0.0, 0.0),
+                        sunrise_core::random::EntityRandom::own(
+                            sunrise_core::random::LegacyRandom::new(0),
+                        ),
+                    )
+                    .unwrap();
+                let p = lp.common.lv.bodies.projectiles.get(key).unwrap().clone();
                 g.projectile_hit(
                     lp,
+                    key,
                     &p,
                     Hit::Entity {
                         who: Who::Mob(42),
-                        at: p.core.position,
+                        at: p.previous,
                     },
                 )
                 .unwrap();
                 check_answer(g, lp, f::CHEST, answers);
             }
             pair(g, lp, f::CHEST);
-            g.insert_fangs(&mut lp.common, 100, [0.5, 64.0, 0.5], 0.0, -7, 41);
-            g.tick_fangs(lp);
+            g.add_fangs(lp, [0.5, 64.0, 0.5], 0.0, -7, 41);
+            g.tick_fangs_now(lp).unwrap();
             check_answer(g, lp, f::CHEST, true);
         });
     });
@@ -226,12 +238,19 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
                     .guests
                     .push(guest, &mut server.players);
             }
-            lp.common.lv.entities.mobs.clear();
+            discard_mobs(g, lp);
             let kind = g.res.mob_types().get("minecraft:guardian").unwrap().clone();
-            let mut guardian = Mob::new(41, kind, Vec3::new(10.5, 64.0, 0.5), 0.0);
+            let mut guardian = Mob::new(kind.clone(), 0.0);
             // Even a refused hit retaliates, before LivingEntity's guards.
             guardian.invulnerable_flag = true;
-            lp.common.lv.entities.mobs.push(guardian);
+            let base = EntityBase::new(
+                EntityId::new(41).unwrap(),
+                kind.type_key,
+                [0, 0, 0, 41],
+                Vec3::new(10.5, 64.0, 0.5),
+                DEFAULT_MAX_AIR,
+            );
+            let guardian_key = g.admit_new_mob(lp, base, ColdBase::new(), guardian);
             let before: Vec<_> = [11, 22]
                 .into_iter()
                 .map(|conn| guest_health(g, conn))
@@ -239,7 +258,7 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
             g.as_player(lp, 11, |g, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
                 assert!(
-                    !g.hurt_by_player(lp, 0, 2.0, Damage::player([9.5, 64.0, 0.5]))
+                    !g.hurt_by_player(lp, guardian_key, 2.0, Damage::player([9.5, 64.0, 0.5]))
                         .0
                 );
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
@@ -252,10 +271,10 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
             .unwrap();
             // The guardian changes targets, and the next player's turn drains the
             // real outbox. A deferred or redirected thorns hit must not reach 22.
-            lp.common.lv.entities.mobs[0].ai.target = Some(Who::Mob(202));
+            mob_mut(lp, 41).ai.target = Some(Who::Mob(202));
             g.as_player(lp, 22, |g, lp| {
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
-                let queued = std::mem::take(&mut lp.common.lv.entities.mobs[0].outbox);
+                let queued = std::mem::take(&mut mob_mut(lp, 41).outbox);
                 g.handle_mob_events(lp, queued).unwrap();
                 lp.common.pl.player.as_mut().unwrap().health.advance_clock();
             })
@@ -272,6 +291,26 @@ fn a_still_guardian_spikes_the_player_who_hit_it() {
 }
 
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+fn discard_mobs(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let ids: Vec<u32> = lp
+        .common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .collect();
+    for id in ids {
+        let entity = game.entity(lp, id).unwrap();
+        assert!(game.entity_discard(lp, entity));
+    }
+    game.native_removals_flush(lp);
+}
 
 fn guest_health(game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32) -> f32 {
     let key = game

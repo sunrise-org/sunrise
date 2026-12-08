@@ -16,8 +16,8 @@ fn rocket_impact_listener_can_save_the_advanced_rocket() {
                         .default_state("minecraft:stone")
                         .unwrap();
                     lp.common.lv.world.set(2, 64, 0, stone).unwrap();
-                    launch(game, lp, 100);
-                    game.tick_rockets(lp);
+                    let key = launch(game, lp, 100);
+                    game.tick_rocket_body(lp, key).unwrap();
 
                     let hits = observed.hits.lock().unwrap();
                     assert_eq!(hits.len(), 1);

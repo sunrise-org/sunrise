@@ -9,12 +9,16 @@ use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::ChunkPos;
 use sunrise_game_data::text::Text;
+use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::Hit;
 use sunrise_gameplay_common::game::Options;
 use sunrise_gameplay_common::game::Progress;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::entities::ItemEntity;
 use sunrise_sim::mobs::Who;
+use sunrise_sim::store::key::EntityKey;
 
 /// The cushion's position: `Vec3.atCenterOfWithY(4 199 4, 200.0)`.
 const AT: [f64; 3] = [4.5, 200.0, 4.5];
@@ -111,6 +115,58 @@ fn events() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
         .with(|events| events.borrow_mut().take().unwrap())
 }
 
+fn first_cushion(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> EntityKey {
+    lp.common.lv.bodies.cushions.iter().next().unwrap().0
+}
+
+fn live_dropped(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<&ItemEntity> {
+    let lv = &lp.common.lv;
+    lv.bodies
+        .items
+        .iter()
+        .filter(|(key, _)| lv.store.base(*key).is_some_and(|base| !base.is_removed()))
+        .map(|(_, item)| item)
+        .collect()
+}
+
+fn live_ids<'a, T: 'a>(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    bodies: impl Iterator<Item = (EntityKey, &'a T)>,
+) -> Vec<u32> {
+    bodies
+        .filter_map(|(key, _)| lp.common.lv.store.base(key))
+        .filter(|base| !base.is_removed())
+        .map(|base| base.id.get())
+        .collect()
+}
+
+fn discard_ids(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ids: Vec<u32>,
+) {
+    for id in ids {
+        let entity = game.entity(lp, id).unwrap();
+        assert!(game.entity_discard(lp, entity));
+    }
+}
+
+fn discard_cushions(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let ids = live_ids(lp, lp.common.lv.bodies.cushions.iter());
+    discard_ids(game, lp, ids);
+}
+
+fn discard_dropped(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let ids = live_ids(lp, lp.common.lv.bodies.items.iter());
+    discard_ids(game, lp, ids);
+}
+
 /// `CushionItem.useOn` builds the entity with `EntityType.createDefaultStackConfig`,
 /// whose `applyComponentsFromItemStack` copies `CUSTOM_NAME` onto the cushion.
 #[test]
@@ -121,18 +177,30 @@ fn a_placed_cushion_keeps_its_stacks_custom_name() {
     game.with_turn(|game, lp| {
         lp.common.pl.creative = true;
         assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
-        assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+        assert_eq!(lp.common.lv.bodies.cushions.iter().len(), 1);
+        let cushion = first_cushion(lp);
         assert_eq!(
-            lp.common.lv.entities.cushions[0].position,
+            lp.common.lv.store.base(cushion).unwrap().position(),
             Vec3::new(AT[0], AT[1], AT[2])
         );
         assert_eq!(
-            lp.common.lv.entities.cushions[0].custom_name,
+            lp.common
+                .lv
+                .bodies
+                .cushions
+                .get(cushion)
+                .unwrap()
+                .custom_name,
             Some(Tag::String("Seat".into())),
             "the placed cushion is named after its stack"
         );
         assert_eq!(
-            lp.common.lv.entities.cushions[0]
+            lp.common
+                .lv
+                .bodies
+                .cushions
+                .get(cushion)
+                .unwrap()
                 .item_stack_with_data()
                 .custom_name()
                 .as_deref(),
@@ -141,9 +209,18 @@ fn a_placed_cushion_keeps_its_stacks_custom_name() {
         );
         // An unnamed stack names nothing.
         let plain = ItemStack::new("minecraft:white_cushion", 1);
-        lp.common.lv.entities.cushions.clear();
+        discard_cushions(game, lp);
         assert!(game.place_cushion(lp, &top_hit(), &plain));
-        assert_eq!(lp.common.lv.entities.cushions[0].custom_name, None);
+        assert_eq!(
+            lp.common
+                .lv
+                .bodies
+                .cushions
+                .get(first_cushion(lp))
+                .unwrap()
+                .custom_name,
+            None
+        );
     });
 }
 
@@ -171,8 +248,8 @@ fn a_creative_blast_leaves_no_cushion_item() {
             (true, true, Some(7), 0),
         ] {
             lp.common.pl.creative = creative;
-            lp.common.lv.entities.cushions.clear();
-            lp.common.lv.entities.dropped.clear();
+            discard_cushions(game, lp);
+            discard_dropped(game, lp);
             assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
             // `Explosion.getIndirectSourceEntity` of a player's TNT is the player.
             lp.pl.combat.0 = Default::default();
@@ -193,22 +270,20 @@ fn a_creative_blast_leaves_no_cushion_item() {
             )
             .unwrap();
             game.server.players.forged_actor().conn = None;
-            assert!(
-                lp.common.lv.entities.cushions.is_empty(),
+            assert_eq!(
+                lp.common.lv.bodies.cushions.iter().len(),
+                0,
                 "the blast breaks the cushion"
             );
             assert_eq!(
-                lp.common.lv.entities.dropped.len(),
+                live_dropped(lp).len(),
                 dropped,
                 "creative={creative} owner_player={owner_player} guest={guest:?}: \
              the blast's cause decides the drop"
             );
             if dropped == 1 {
                 assert_eq!(
-                    lp.common.lv.entities.dropped[0]
-                        .stack
-                        .custom_name()
-                        .as_deref(),
+                    live_dropped(lp)[0].stack.custom_name().as_deref(),
                     Some("Seat"),
                     "a blast that drops the cushion drops it named"
                 );
@@ -229,38 +304,39 @@ fn a_cushion_that_loses_its_support_is_discarded_silently() {
         lp.common.pl.creative = true;
         assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
         capture();
-        game.break_cushion(lp, 0, true);
+        game.break_cushion(lp, first_cushion(lp), true);
         assert_eq!(
             events(),
             vec![("minecraft:entity_die", AT, Some(Who::Player))],
             "a player's break kills the cushion"
         );
         assert!(
-            lp.common.lv.entities.dropped.is_empty(),
+            live_dropped(lp).is_empty(),
             "a creative breaker gets no item"
         );
 
         assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
         assert!(game.run_command(lp, "setblock 4 199 4 air strict"));
         // The next check (100 ticks) finds the anchor gone.
-        lp.common.lv.entities.cushions[0].check_interval = 100;
+        let cushion = first_cushion(lp);
+        lp.common
+            .lv
+            .bodies
+            .cushions
+            .get_mut(cushion)
+            .unwrap()
+            .check_interval = 100;
         capture();
-        game.tick_cushions(lp);
-        assert!(
-            lp.common.lv.entities.cushions.is_empty(),
+        game.tick_cushion_body(lp, cushion).unwrap();
+        assert_eq!(
+            lp.common.lv.bodies.cushions.iter().len(),
+            0,
             "the cushion is gone"
         );
         assert_eq!(events(), [], "a discarded cushion posts no game event");
+        assert_eq!(live_dropped(lp).len(), 1, "it still drops its item");
         assert_eq!(
-            lp.common.lv.entities.dropped.len(),
-            1,
-            "it still drops its item"
-        );
-        assert_eq!(
-            lp.common.lv.entities.dropped[0]
-                .stack
-                .custom_name()
-                .as_deref(),
+            live_dropped(lp)[0].stack.custom_name().as_deref(),
             Some("Seat")
         );
     });
@@ -303,13 +379,14 @@ fn a_loaded_cushion_keeps_its_motion_and_pitch_through_tick_and_reload() {
     ]);
     game.with_turn(|game, lp| {
         game.load_cushion(lp, loaded, Some([1, 2, 3, 4]));
-        assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+        assert_eq!(lp.common.lv.bodies.cushions.iter().len(), 1);
         // The check at 100 ticks finds the stone under it.
+        let cushion = first_cushion(lp);
         for _ in 0..102 {
-            game.tick_cushions(lp);
+            game.tick_cushion_body(lp, cushion).unwrap();
         }
         assert_eq!(
-            lp.common.lv.entities.cushions.len(),
+            lp.common.lv.bodies.cushions.iter().len(),
             1,
             "a supported cushion stays"
         );
@@ -317,21 +394,30 @@ fn a_loaded_cushion_keeps_its_motion_and_pitch_through_tick_and_reload() {
         assert_eq!(saved.get("Motion"), Some(&doubles([0.5, 0.0, -0.25])));
         assert_eq!(saved.get("Rotation"), Some(&floats([90.0, 10.0])));
 
-        lp.common.lv.entities.cushions.clear();
+        discard_cushions(game, lp);
         game.load_cushion(lp, saved, Some([1, 2, 3, 4]));
-        assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+        assert_eq!(lp.common.lv.bodies.cushions.iter().len(), 1);
         let again = saved_cushion(game, lp);
         assert_eq!(again.get("Motion"), Some(&doubles([0.5, 0.0, -0.25])));
         assert_eq!(again.get("Rotation"), Some(&floats([90.0, 10.0])));
 
-        lp.common.lv.entities.cushions.clear();
+        discard_cushions(game, lp);
         lp.common.pl.creative = true;
         assert!(game.place_cushion(lp, &top_hit(), &named_stack()));
         let placed = saved_cushion(game, lp);
         assert_eq!(placed.get("Motion"), Some(&doubles([0.0, 0.0, 0.0])));
         assert_eq!(
             placed.get("Rotation"),
-            Some(&floats([lp.common.lv.entities.cushions[0].yaw, 0.0]))
+            Some(&floats([
+                lp.common
+                    .lv
+                    .bodies
+                    .cushions
+                    .get(first_cushion(lp))
+                    .unwrap()
+                    .yaw,
+                0.0
+            ]))
         );
     });
 }

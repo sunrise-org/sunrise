@@ -129,7 +129,9 @@ impl ValueEffect {
 
     fn process(&self, level: u32, random: &mut LegacyRandom, value: f32) -> f32 {
         match self {
-            Self::Builtin(effect) => apply_value_effect(effect, level, random, value),
+            Self::Builtin(effect) => {
+                enchant_values::eval_json_value_effect(effect, level, random, value)
+            }
             Self::AllOf(nodes) => nodes
                 .iter()
                 .fold(value, |value, node| node.process(level, random, value)),
@@ -771,7 +773,10 @@ impl Enchantments {
                 {
                     continue;
                 }
-                seconds = seconds.max(level_value(&e["duration"], *level));
+                seconds = seconds.max(enchant_values::eval_json_level_value(
+                    &e["duration"],
+                    *level,
+                ));
             }
         }
         seconds
@@ -1098,7 +1103,7 @@ impl Enchantments {
             .and_then(|nodes| nodes.get(index))
         {
             Some(node) => node.process(level, random, value),
-            None => apply_value_effect(effect, level, random, value),
+            None => enchant_values::eval_json_value_effect(effect, level, random, value),
         }
     }
 
@@ -1127,7 +1132,12 @@ impl Enchantments {
                     .get("requirements")
                     .is_none_or(|req| self.condition(req, *level, ctx, random))
                 {
-                    value = apply_value_effect(&entry["effect"], *level, random, value);
+                    value = enchant_values::eval_json_value_effect(
+                        &entry["effect"],
+                        *level,
+                        random,
+                        value,
+                    );
                 }
             }
         }
@@ -1215,7 +1225,7 @@ impl Enchantments {
                 out.push((
                     a["attribute"].as_str().unwrap_or("").to_owned(),
                     a["id"].as_str().unwrap_or("").to_owned(),
-                    f64::from(level_value(&a["amount"], *level)),
+                    f64::from(enchant_values::eval_json_level_value(&a["amount"], *level)),
                     a["operation"].as_str().unwrap_or("add_value").to_owned(),
                 ));
             }
@@ -1238,7 +1248,7 @@ impl Enchantments {
                     rows.push(crate::item_data::ModifierRow::new(
                         a["attribute"].as_str().unwrap_or(""),
                         a["id"].as_str().unwrap_or(""),
-                        f64::from(level_value(&a["amount"], *level)),
+                        f64::from(enchant_values::eval_json_level_value(&a["amount"], *level)),
                         a["operation"].as_str().unwrap_or("add_value"),
                         slot,
                     ));
@@ -1449,11 +1459,12 @@ impl Enchantments {
                         if o.get("type").and_then(Value::as_str)
                             == Some("minecraft:enchantment_level") =>
                     {
-                        level_value(&c["chance"]["amount"], level)
+                        enchant_values::eval_json_level_value(&c["chance"]["amount"], level)
                     }
-                    v => v
-                        .as_f64()
-                        .map_or_else(|| level_value(v, level), |f| f as f32),
+                    v => v.as_f64().map_or_else(
+                        || enchant_values::eval_json_level_value(v, level),
+                        |f| f as f32,
+                    ),
                 };
                 random.next_float() < chance
             }
@@ -1534,96 +1545,6 @@ fn movement_matches(predicate: &Value, state: Option<(f64, bool)>) -> bool {
 fn next_int<R: RandomSource>(random: &mut R, bound: i32) -> i32 {
     random.next_int_bound(bound.max(1)).unwrap_or(0)
 }
-/// `LevelBasedValue.calculate`.
-pub fn level_value(v: &Value, level: u32) -> f32 {
-    let l = level as f32;
-    match v {
-        Value::Number(n) => n.as_f64().unwrap_or(0.0) as f32,
-        Value::Object(o) => {
-            let f = |k: &str| o.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-            match o.get("type").and_then(Value::as_str).unwrap_or("") {
-                "minecraft:linear" => f("base") + f("per_level_above_first") * (l - 1.0),
-                "minecraft:levels_squared" => l * l + f("added"),
-                "minecraft:clamped" => level_value(&o["value"], level).clamp(f("min"), f("max")),
-                "minecraft:fraction" => {
-                    let d = level_value(&o["denominator"], level);
-                    if d == 0.0 {
-                        0.0
-                    } else {
-                        level_value(&o["numerator"], level) / d
-                    }
-                }
-                "minecraft:exponent" => {
-                    level_value(&o["base"], level).powf(level_value(&o["power"], level))
-                }
-                "minecraft:lookup" => {
-                    let values = o.get("values").and_then(Value::as_array);
-                    match values.and_then(|a| a.get(level as usize - 1)) {
-                        Some(v) => v.as_f64().unwrap_or(0.0) as f32,
-                        None => level_value(&o["fallback"], level),
-                    }
-                }
-                _ => f("value"),
-            }
-        }
-        _ => 0.0,
-    }
-}
-/// `EnchantmentValueEffect.process`.
-pub fn apply_value_effect(
-    effect: &Value,
-    level: u32,
-    random: &mut LegacyRandom,
-    value: f32,
-) -> f32 {
-    let kind = effect["type"].as_str().unwrap_or("");
-    match kind.strip_prefix("minecraft:").unwrap_or(kind) {
-        "add" => value + level_value(&effect["value"], level),
-        "multiply" => value * level_value(&effect["factor"], level),
-        "set" => level_value(&effect["value"], level),
-        "exponential" => {
-            (f64::from(value)
-                * sunrise_core::jmath::pow(
-                    f64::from(level_value(&effect["base"], level)),
-                    f64::from(level_value(&effect["exponent"], level)),
-                )) as f32
-        }
-        "remove_binomial" => {
-            let p = level_value(&effect["chance"], level);
-            let n = value;
-            let mean = n * p;
-            let other = 1.0 - p;
-            use std::cmp::Ordering::{Equal, Less};
-            let removed = if !matches!(n.partial_cmp(&128.0), Some(Less | Equal))
-                && mean.partial_cmp(&20.0) != Some(Less)
-                && (n * other).partial_cmp(&20.0) != Some(Less)
-            {
-                let mu = f64::from(mean).floor();
-                let sigma = f64::from(mean * other).sqrt();
-                (sunrise_core::jmath::round(mu + random.next_gaussian() * sigma) as i32)
-                    .clamp(0, n as i32)
-            } else {
-                let mut removed = 0_i32;
-                let mut draw = 0_i32;
-                while (draw as f32) < n {
-                    if random.next_float() < p {
-                        removed = removed.wrapping_add(1);
-                    }
-                    draw = draw.wrapping_add(1);
-                }
-                removed
-            };
-            n - removed as f32
-        }
-        "all_of" => effect["effects"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .fold(value, |v, e| apply_value_effect(e, level, random, v)),
-        _ => value,
-    }
-}
-
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     use super::*;
@@ -1681,16 +1602,19 @@ pub mod tests {
     fn binomial_draws_for_fractional_and_unordered_inputs() {
         let effect = json!({"type":"remove_binomial", "chance":0.0});
         let mut random = LegacyRandom::new(42);
-        assert_eq!(apply_value_effect(&effect, 1, &mut random, 0.5), 0.5);
+        assert_eq!(
+            enchant_values::eval_json_value_effect(&effect, 1, &mut random, 0.5),
+            0.5
+        );
         assert_eq!(random.next_int(), 234_785_527);
         let mut random = LegacyRandom::new(42);
         let mut gaussian = random.clone();
         gaussian.next_gaussian();
-        assert!(apply_value_effect(&effect, 1, &mut random, f32::NAN).is_nan());
+        assert!(enchant_values::eval_json_value_effect(&effect, 1, &mut random, f32::NAN).is_nan());
         assert_eq!(random.next_int(), gaussian.next_int());
         let effect = json!({"type":"exponential", "base":4, "exponent":0.5});
         assert_eq!(
-            apply_value_effect(&effect, 1, &mut random, 2_000.0),
+            enchant_values::eval_json_value_effect(&effect, 1, &mut random, 2_000.0),
             4_000.0
         );
     }
@@ -2168,10 +2092,21 @@ pub mod tests {
                     }]
                 }]}]});
                 let roll = || {
-                    items.inline_loot_table(&table, &mut sunrise_core::random::LegacyRandom::new(1))
-                        [0]
-                    .crafting_enchantments()
-                    .to_vec()
+                    let rows = crate::loot_predicate_tests::Rows::of([
+                        "minecraft:diamond_sword",
+                        "minecraft:enchanted_book",
+                    ]);
+                    crate::loot_predicate_tests::roll_inline(
+                        &items,
+                        &rows,
+                        &crate::loot_predicate_tests::StubReads::new(),
+                        &crate::loot_predicate_tests::blank_facts(),
+                        &table,
+                        &mut sunrise_core::random::LegacyRandom::new(1),
+                    )
+                    .expect("enchant_randomly rolls")[0]
+                        .crafting_enchantments()
+                        .to_vec()
                 };
                 let answers = items.enchantments.support_answers();
                 for answer in [None, Some(false), Some(true), None] {
@@ -2195,18 +2130,21 @@ pub mod tests {
     #[test]
     fn level_based_values() {
         assert_eq!(
-            level_value(
+            enchant_values::eval_json_level_value(
                 &json!({"type":"minecraft:linear","base":1.0,"per_level_above_first":0.5}),
                 5
             ),
             3.0
         );
         assert_eq!(
-            level_value(&json!({"type":"minecraft:levels_squared","added":1.0}), 3),
+            enchant_values::eval_json_level_value(
+                &json!({"type":"minecraft:levels_squared","added":1.0}),
+                3
+            ),
             10.0
         );
         assert_eq!(
-            level_value(
+            enchant_values::eval_json_level_value(
                 &json!({"type":"minecraft:fraction","numerator":{"type":"minecraft:linear","base":1.0,"per_level_above_first":1.0},"denominator":{"type":"minecraft:linear","base":2.0,"per_level_above_first":1.0}}),
                 3
             ),

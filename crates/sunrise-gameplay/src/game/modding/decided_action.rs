@@ -178,10 +178,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The player entity of the guest `conn`, as the decision names it.
-    pub(in crate::game) fn guest_actor(&self, conn: u32) -> Option<EntityRef> {
-        let epoch = self.common.native_lifecycle.epoch()?;
-        let entity = self.server.lan.as_ref()?.hub.guest(conn)?.entity_id;
-        Some(EntityRef::new(epoch, u32::try_from(entity).ok()?))
+    pub(in crate::game) fn guest_actor(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) -> Option<EntityRef> {
+        let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
+        Some(self.server_player_body_ref(lp, key)?.entity())
     }
 
     /// Keep guest `conn`'s inventory, armor, off hand, equipment and cursor (and their crafting

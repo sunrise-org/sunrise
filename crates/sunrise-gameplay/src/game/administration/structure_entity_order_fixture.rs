@@ -97,10 +97,10 @@ pub(in crate::game) fn run_live_structure_section_order() {
             let mut ids: Vec<_> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .armor_stands
                 .iter()
-                .map(|stand| stand.core.id)
+                .filter_map(|(key, _)| lp.common.lv.store.base(key).map(|base| base.id.get()))
                 .filter(|&id| id > before)
                 .collect();
             ids.sort_unstable();

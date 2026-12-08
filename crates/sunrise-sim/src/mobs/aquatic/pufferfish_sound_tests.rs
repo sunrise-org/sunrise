@@ -3,6 +3,7 @@
 //! is drawn before `Entity.playSound` looks at `isSilent`, so a silent fish
 //! plays nothing and still moves its random stream by those two draws.
 use super::*;
+use crate::mobs::TestMob;
 use crate::mobs::world::with_test_world;
 use std::sync::Arc;
 use sunrise_core::random::LegacyRandom;
@@ -16,10 +17,14 @@ fn pitch_then(before: &LegacyRandom) -> (f32, LegacyRandom) {
 }
 
 /// A fish at (0.5, 64, 0.5) whose own random starts from a fixed seed.
-fn fish(types: &crate::mobs::MobTypes, name: &str, silent: bool) -> Mob {
+fn fish(types: &crate::mobs::MobTypes, name: &str, silent: bool) -> TestMob {
     let at = Vec3::new(0.5, 64.0, 0.5);
     let kind = Arc::new(types.types[name].clone());
-    let mut m = Mob::with_random(1, kind, at, 0.0, LegacyRandom::new(424_242));
+    let mut m = TestMob::of(
+        Mob::with_random(kind, 0.0, LegacyRandom::new(424_242)),
+        1,
+        at,
+    );
     m.silent = silent;
     m.no_gravity = true;
     m.persistent = true;
@@ -54,7 +59,7 @@ fn a_pufferfish_puffs_with_its_voice_pitch_or_in_silence() {
                 (m.extra.size, m.extra.counter, m.extra.counter2) = (puff, counter, counter2);
                 let (pitch, mut after) = pitch_then(&m.random);
                 let mut events = Vec::new();
-                tick(&mut m, &mut events);
+                tick(&mut m.mob, &m.base, &mut events);
                 assert_eq!(m.extra.size, puffed, "the puff state still moves");
                 let played = sounds(&events);
                 let expected = if silent {
@@ -93,9 +98,15 @@ fn a_flopping_fish_plays_at_its_voice_pitch_or_in_silence() {
                 let (_, hop) = pitch_then(&m.random);
                 let mut events = Vec::new();
                 let mut test_level = crate::health::TestLevel::new(0);
-                ai_step(&mut m, w, &mut test_level.level(), &mut events);
+                ai_step(
+                    &mut m.mob,
+                    &mut m.base,
+                    w,
+                    &mut test_level.level(),
+                    &mut events,
+                );
                 assert!(
-                    !m.ground.on_ground && m.core.velocity.y > 0.0,
+                    !m.ground.on_ground && m.base.velocity.y > 0.0,
                     "{name} hops"
                 );
                 let played = sounds(&events);
@@ -137,7 +148,13 @@ fn the_fish_ai_never_plays_the_players_sting() {
             m.ai.no_action_time = no_action_time;
             let mut events = Vec::new();
             let mut test_level = crate::health::TestLevel::new(0);
-            ai_step(&mut m, &world, &mut test_level.level(), &mut events);
+            ai_step(
+                &mut m.mob,
+                &mut m.base,
+                &world,
+                &mut test_level.level(),
+                &mut events,
+            );
             assert!(
                 !events.iter().any(
                     |e| matches!(e, MobEvent::Sound(s, ..) if *s == "entity.puffer_fish.sting")

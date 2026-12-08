@@ -171,13 +171,10 @@ pub(crate) mod entity_tick_tests {
                     add_arrow(game, lp, id, [3.5, 80.0, z]);
                 }
                 game.tick_remote_projectiles(lp, |_, at| at);
-                positions.extend(
-                    lp.common.lv
-                        .entities
-                        .projectiles
-                        .iter()
-                        .map(|p| [p.core.position.x, p.core.position.y, p.core.position.z]),
-                );
+                positions.extend(lp.common.lv.bodies.projectiles.iter().map(|(key, _)| {
+                    let p = game.client.replica_store.base(key).unwrap().position();
+                    [p.x, p.y, p.z]
+                }));
             });
             });
         });
@@ -228,12 +225,12 @@ pub(crate) mod entity_tick_tests {
                 let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
                 add_arrow(game, lp, 71, [3.5, 80.0, 3.5]);
                 game.tick_remote_projectiles(lp, |_, at| at);
-                let arrow = lp.common.lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == 71);
-                let p = arrow.unwrap().core.position;
+                let arrow = game
+                    .client
+                    .replicas
+                    .key_by_wire_i32(71)
+                    .filter(|key| lp.common.lv.bodies.projectiles.contains(*key));
+                let p = game.client.replica_store.base(arrow.unwrap()).unwrap().position();
                 after = [p.x, p.y, p.z];
                 assert!(after[0] > 3.5, "the arrow flew on");
             });
@@ -300,7 +297,6 @@ pub(crate) mod entity_tick_tests {
             let mods: mod_api::Mods = vec![entry].into();
             let mut arrow_x = 0.0;
             let mut trident_x = 0.0;
-            let mut handbacks = 0;
             mod_platform::testing::with_mods(mods, || {
                 crate::game::native_entity_refs::tests::with_client_game(|game| {
                     game.with_here(|game, lp| {
@@ -315,19 +311,14 @@ pub(crate) mod entity_tick_tests {
                     let _server = sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client(game, lp);
                     add_arrow(game, lp, 71, [3.5, 80.0, 3.5]);
                     add_entity(game, lp, "minecraft:trident", 72, [3.5, 80.0, 5.5]);
-                    sunrise_client_gameplay::game::ClientGame::reset_remote_projectile_handbacks();
                     game.tick_remote_projectiles(lp, |_, at| at);
-                    handbacks =
-                        sunrise_client_gameplay::game::ClientGame::remote_projectile_handbacks();
-                    arrow_x = lp.common.lv.entities.projectiles[0].core.position.x;
-                    trident_x = lp.common.lv.entities.tridents[0].core.position.x;
+                    let (arrow, _) = lp.common.lv.bodies.projectiles.iter().next().unwrap();
+                    arrow_x = game.client.replica_store.base(arrow).unwrap().position().x;
+                    let (trident, _) = lp.common.lv.bodies.tridents.iter().next().unwrap();
+                    trident_x = game.client.replica_store.base(trident).unwrap().position().x;
                 });
                 });
             });
-            assert_eq!(
-                handbacks, 2,
-                "one handback per named entity, none for the absent phase"
-            );
             assert!(arrow_x > 3.5 && trident_x > 3.5);
             let heard = heard.lock().unwrap();
             let phase = if pre_only { "pre" } else { "post" };

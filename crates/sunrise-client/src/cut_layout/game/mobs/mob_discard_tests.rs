@@ -3,13 +3,54 @@ use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::game::commands_common as commands;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use {
     crate::game::*,
     sunrise_gameplay_common::game::{
-        Arc, HashMap, Instant, Options, PathBuf, PlayerMotion, Progress, Vec3, World,
-        execution_role,
+        Arc, Instant, Options, PathBuf, PlayerMotion, Progress, Vec3, World, execution_role,
     },
 };
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    pos: Vec3,
+    mob: Mob,
+) -> EntityKey {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        pos,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+
+fn entity_ref(epoch: mod_api::WorldEpoch, id: u32) -> mod_api::EntityRef {
+    mod_api::EntityRef::new(
+        epoch,
+        mod_api::EntityId::new(id).unwrap(),
+        mod_api::Incarnation::ENTITY,
+    )
+}
+
+/// The ids admitted by `admit_mob`, read back from each saved tag's `UUID` (`[0, 0, 0, id]`).
+fn saved_ids(saved: &[((i32, i32), Vec<Tag>)]) -> Vec<i32> {
+    saved
+        .iter()
+        .flat_map(|(_, tags)| tags)
+        .map(|tag| match tag.get("UUID") {
+            Some(Tag::IntArray(words)) => words[3],
+            _ => unreachable!("saved entity without a UUID"),
+        })
+        .collect()
+}
 
 #[test]
 #[ignore = "daily"]
@@ -61,18 +102,13 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     assert!(game.run_command(lp, "tick freeze"));
     assert!(game.clock.frozen());
     let kind = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-    lp.common.lv
-        .entities
-        .mobs
-        .push(Mob::new(42, kind.clone(), Vec3::new(0.5, 64.0, 2.5), 0.0));
-    lp.common.lv
-        .entities
-        .mobs
-        .push(Mob::new(43, kind, Vec3::new(1.5, 64.0, 2.5), 0.0));
+    let k42 = admit_mob(game, lp, 42, Vec3::new(0.5, 64.0, 2.5), Mob::new(kind.clone(), 0.0));
+    let k43 = admit_mob(game, lp, 43, Vec3::new(1.5, 64.0, 2.5), Mob::new(kind, 0.0));
     // The survivor is dying, but not removed. Keep existing selection semantics:
     // generic entity lookup/UUID still finds it; @e keeps its death_time filter.
-    lp.common.lv.entities.mobs[1].health = 0.0;
-    lp.common.lv.entities.mobs[1].death_time = 1;
+    let dying = lp.common.lv.bodies.mobs.get_mut(k43).unwrap();
+    dying.health = 0.0;
+    dying.death_time = 1;
     let removed_uuid = game.uuid_for(lp, 42);
     let dying_uuid = game.uuid_for(lp, 43);
     let selector = |game: &sunrise_gameplay::game::ServerGame<'_>, text: &str| {
@@ -93,38 +129,37 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
         Some(commands::Target::Mob(43))
     );
     let keys = [(0, 0)].into();
-    let mut saved = HashMap::new();
-    game.save_every_entity(lp, &keys, &mut saved, false);
+    let saved = game.entity_chunks(lp, &keys, false);
     // A dying but not removed entity still saves until its death animation
     // completes. Both roots are savable before the explicit discard.
-    assert_eq!(saved.values().map(Vec::len).sum::<usize>(), 2);
-    let before_save = saved.values().any(|tags| !tags.is_empty());
-    let health = lp.common.lv.entities.mobs[0].health;
+    assert_eq!(saved.iter().map(|(_, tags)| tags.len()).sum::<usize>(), 2);
+    let before_save = saved.iter().any(|(_, tags)| !tags.is_empty());
+    let health = lp.common.lv.bodies.mobs.get(k42).unwrap().health;
     let world_time = game.level_data.game_time;
-    assert!(!game.entity_discard(lp, mod_api::EntityRef::new(
-        mod_api::WorldEpoch::new(u64::MAX),
-        42
-    )));
-    assert!(game.entity_discard(lp, mod_api::EntityRef::new(
-        game.native_lifecycle.epoch().unwrap(),
-        42
-    )));
-    assert!(!game.entity_discard(lp, mod_api::EntityRef::new(
-        game.native_lifecycle.epoch().unwrap(),
-        42
-    )));
+    assert!(!game.entity_discard(
+        lp,
+        entity_ref(mod_api::WorldEpoch::new(u64::MAX), 42)
+    ));
+    assert!(game.entity_discard(
+        lp,
+        entity_ref(game.native_lifecycle.epoch().unwrap(), 42)
+    ));
+    assert!(!game.entity_discard(
+        lp,
+        entity_ref(game.native_lifecycle.epoch().unwrap(), 42)
+    ));
     assert_eq!(game.level_data.game_time, world_time);
     assert_eq!(
-        lp.common.lv.entities.mobs[0].health, health,
+        lp.common.lv.bodies.mobs.get(k42).unwrap().health, health,
         "discard is not lethal damage"
     );
-    assert_eq!(lp.common.lv.entities.mobs[0].death_time, 0);
+    assert_eq!(lp.common.lv.bodies.mobs.get(k42).unwrap().death_time, 0);
     assert!(
-        lp.common.lv.entities.dropped.is_empty(),
+        lp.common.lv.bodies.items.iter().len() == 0,
         "discard must not roll death loot"
     );
     assert!(
-        lp.common.lv.entities.orbs.is_empty(),
+        lp.common.lv.bodies.orbs.iter().len() == 0,
         "discard must not award death XP"
     );
     let after_enumeration = !game.select(lp, &all).is_empty();
@@ -151,14 +186,9 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
         game.score.storage.get("fixture:discard").get("uuid_gone"),
         Some(&Tag::Byte(1))
     );
-    saved.clear();
-    game.save_every_entity(lp, &keys, &mut saved, false);
+    let saved = game.entity_chunks(lp, &keys, false);
     assert_eq!(
-        saved
-            .values()
-            .flatten()
-            .map(|(id, _, _)| *id)
-            .collect::<Vec<_>>(),
+        saved_ids(&saved),
         [43],
         "discard removes only its target; the dying survivor still saves"
     );
@@ -167,26 +197,23 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
         "after_id": game.level_entity(lp, 42).is_some(),
         "after_uuid": game.target_with_uuid(lp, removed_uuid).is_some(),
         "after_enumeration": after_enumeration,
-        "after_save": saved.values().flatten().any(|(id, _, _)| *id == 42),
-        "removed": lp.common.lv.entities.mobs[0].removed,
+        "after_save": saved_ids(&saved).contains(&42),
+        "removed": lp.common.lv.bodies.mobs.get(k42).unwrap().removed,
     });
     if let Some(path) = std::env::var_os("SUNRISE_DISCARD_REPORT") {
         std::fs::write(path, serde_json::to_vec(&report).unwrap()).unwrap();
     }
     // Removing another mob during its death animation also hides UUID lookup
     // immediately. No dead/alive predicate was added to general lookup.
-    assert!(game.entity_discard(lp, mod_api::EntityRef::new(
-        game.native_lifecycle.epoch().unwrap(),
-        43
-    )));
+    assert!(game.entity_discard(
+        lp,
+        entity_ref(game.native_lifecycle.epoch().unwrap(), 43)
+    ));
     assert_eq!(game.target_with_uuid(lp, dying_uuid), None);
     // The old UUID entry can remain in EntityMemory until its normal sweep.
     // It must not shadow a newly joined entity with the same UUID.
     let kind = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-    lp.common.lv
-        .entities
-        .mobs
-        .push(Mob::new(44, kind, Vec3::new(0.5, 64.0, 2.5), 0.0));
+    admit_mob(game, lp, 44, Vec3::new(0.5, 64.0, 2.5), Mob::new(kind, 0.0));
     lp.common.lv.persist.uuids.insert(44, removed_uuid);
     assert_eq!(
         game.target_with_uuid(lp, removed_uuid),
@@ -195,30 +222,25 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     // Root save suppression alone is insufficient: a live but discarded
     // passenger must not reappear under an otherwise savable vehicle.
     let kind = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-    lp.common.lv
-        .entities
-        .mobs
-        .push(Mob::new(45, kind, Vec3::new(0.5, 65.0, 2.5), 0.0));
-    lp.common.lv.entities.mobs[3].extra.mount = Some(44);
-    saved.clear();
-    game.save_every_entity(lp, &keys, &mut saved, false);
-    let root = &saved[&(0, 0)][0].2;
+    let k45 = admit_mob(game, lp, 45, Vec3::new(0.5, 65.0, 2.5), Mob::new(kind, 0.0));
+    lp.common.lv.bodies.mobs.get_mut(k45).unwrap().extra.mount = Some(44);
+    let saved = game.entity_chunks(lp, &keys, false);
+    let root = &saved[0].1[0];
     assert!(matches!(root.get("Passengers"), Some(Tag::List(list)) if list.len() == 1));
-    assert!(game.entity_discard(lp, mod_api::EntityRef::new(
-        game.native_lifecycle.epoch().unwrap(),
-        45
-    )));
-    saved.clear();
-    game.save_every_entity(lp, &keys, &mut saved, false);
-    assert_eq!(saved[&(0, 0)].len(), 1);
-    assert!(saved[&(0, 0)][0].2.get("Passengers").is_none());
+    assert!(game.entity_discard(
+        lp,
+        entity_ref(game.native_lifecycle.epoch().unwrap(), 45)
+    ));
+    let saved = game.entity_chunks(lp, &keys, false);
+    assert_eq!(saved[0].1.len(), 1);
+    assert!(saved[0].1[0].get("Passengers").is_none());
     // EntitySelectorParser gives @e and @n `Entity::isAlive`: a nearer mob at
     // no health is skipped before its death timer starts (a /kill in the
     // same tick), though its UUID still resolves.
     let kind = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-    let mut killed = Mob::new(46, kind, Vec3::new(0.5, 64.0, 1.5), 0.0);
+    let mut killed = Mob::new(kind, 0.0);
     killed.health = 0.0;
-    lp.common.lv.entities.mobs.push(killed);
+    admit_mob(game, lp, 46, Vec3::new(0.5, 64.0, 1.5), killed);
     let killed_uuid = game.uuid_for(lp, 46);
     assert_eq!(game.select(lp, &all), [commands::Target::Mob(44)]);
     let nearest = selector(game, "@n[type=minecraft:blaze]");

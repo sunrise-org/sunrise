@@ -35,11 +35,11 @@ struct Halve(Arc<Mutex<Vec<(u32, Option<u32>, f64)>>>);
 #[mod_api::__subscriptions]
 impl mod_api::Hooks for Halve {
     fn living_visibility(&self, _: &dyn mod_api::Host, event: &mut mod_api::LivingVisibilityEvent) {
-        let looking = event.looking.map(|e| e.id());
+        let looking = event.looking.map(|e| e.id().get());
         self.0
             .lock()
             .unwrap()
-            .push((event.entity.entity().id(), looking, event.visibility));
+            .push((event.entity.entity().id().get(), looking, event.visibility));
         event.visibility *= 0.5;
     }
 }
@@ -138,7 +138,13 @@ fn a_mod_names_the_guest_whose_visibility_it_is_asked() {
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         game.scaled_visibility(
                             lp,
-                            |epoch| mod_api::EntityRef::new(epoch, 20),
+                            |epoch| {
+                                mod_api::EntityRef::new(
+                                    epoch,
+                                    mod_api::EntityId::new(20).unwrap(),
+                                    mod_api::Incarnation::ENTITY,
+                                )
+                            },
                             900,
                             1.0,
                         );

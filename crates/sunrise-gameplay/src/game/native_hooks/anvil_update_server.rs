@@ -16,8 +16,8 @@ impl crate::game::ServerGame<'_> {
         if anvil_update_dispatch_running() {
             return None;
         }
-        let entity =
-            sunrise_gameplay_common::game::entity_ids::wire_entity_id(player.entity().id());
+        let body = self.server_player_body(lp, player)?;
+        let entity = sunrise_gameplay_common::game::entity_ids::wire_entity_id(body.id().get());
         let mut answer = None;
         self.native_as_player_handle(lp, player, |game, lp| {
             answer = run_player_anvil_update(lp, game, player, entity, pos, inputs);

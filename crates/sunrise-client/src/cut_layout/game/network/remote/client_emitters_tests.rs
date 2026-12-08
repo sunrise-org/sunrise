@@ -71,6 +71,14 @@ pub(in crate::game) fn animate(
     deliver(game, lp, C::Animate(play::Animate { id, action }));
 }
 
+fn move_body(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, id: i32, to: [f64; 3]) {
+    let key = game.client.replicas.key_by_wire_i32(id).unwrap();
+    let _ = game.client.replica_store.edit().set_position(
+        sunrise_sim::store::occupant::ClientOccupant(key),
+        sunrise_core::geometry::Vec3::new(to[0], to[1], to[2]),
+    );
+}
+
 #[allow(unused_imports)]
 pub(in crate::game) use crate::game::client_side::remote_client::tests::client_emitters_tests::capture_requests;
 
@@ -109,26 +117,14 @@ fn hit_emitters_follow_vehicles_and_finish_at_the_removed_body() {
                     animate(game, lp, cart, 2);
                     assert_bursts(game, &mut random, &[boat_body(4.0), cart_body(24.0)]);
 
-                    lp.common
-                        .lv
-                        .entities
-                        .boats
-                        .update(0, |body| body.core.position.x = 8.0);
-                    lp.common
-                        .lv
-                        .entities
-                        .carts
-                        .update(0, |body| body.core.position.x = 28.0);
+                    move_body(game, boat, [8.0, 65.0, 0.0]);
+                    move_body(game, cart, [28.0, 65.0, 0.0]);
                     game.tick_particle_engine(lp);
                     assert_bursts(game, &mut random, &[boat_body(8.0), cart_body(28.0)]);
 
                     // Move the boat after the last emitter tick. Keep that final body,
                     // not its previous sample and not the replacement with its id.
-                    lp.common
-                        .lv
-                        .entities
-                        .boats
-                        .update(0, |body| body.core.position.x = 12.0);
+                    move_body(game, boat, [12.0, 65.0, 0.0]);
                     deliver(
                         game,
                         lp,
@@ -202,11 +198,12 @@ fn hit_emitters_use_cloud_radius_and_the_live_thrown_potion() {
                         })
                     };
                     deliver(game, lp, radius(1.25));
-                    game.step_remote_thrown(lp);
+                    game.tick_remote_projectiles(lp, |_, at| at);
                     // Read the independently ticked projectile, not its packet position
                     // or the resolver under test. Gravity moves it even at zero motion.
                     let position = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
-                        let at = game.potions.thrown_entities()[0].1;
+                        let key = game.client.replicas.key_by_wire_i32(potion).unwrap();
+                        let at = game.client.replica_store.base(key).unwrap().position();
                         [at.x, at.y, at.z]
                     };
                     let first = position(game);
@@ -223,7 +220,7 @@ fn hit_emitters_use_cloud_radius_and_the_live_thrown_potion() {
                     );
 
                     deliver(game, lp, radius(2.0));
-                    game.step_remote_thrown(lp);
+                    game.tick_remote_projectiles(lp, |_, at| at);
                     let second = position(game);
                     assert_ne!(first, second);
                     game.tick_particle_engine(lp);
@@ -237,7 +234,7 @@ fn hit_emitters_use_cloud_radius_and_the_live_thrown_potion() {
                     );
 
                     deliver(game, lp, radius(2.75));
-                    game.step_remote_thrown(lp);
+                    game.tick_remote_projectiles(lp, |_, at| at);
                     let last = position(game);
                     assert_ne!(second, last);
                     deliver(

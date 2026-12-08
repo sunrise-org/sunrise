@@ -9,13 +9,13 @@ impl ClientGame<'_> {
         let Some(remote) = self.client.remote.as_ref() else {
             return;
         };
-        let foreign_player = match message.holder {
+        match message.holder {
             Holder::Entity(id) => {
                 let id_i32 = id as i32;
                 let known = id_i32 == remote.entity_id
                     || remote.tracked(id_i32).is_some()
                     || remote.tracked_entity(id_i32).is_some()
-                    || lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
+                    || lp.common.lv.bodies.dragons.iter().any(|(_, d)| {
                         sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, id)
                             .is_some()
                     });
@@ -23,18 +23,15 @@ impl ClientGame<'_> {
                     log::warn!("Sunrise: received attachment sync for unknown entity {id}");
                     return;
                 }
-                None
             }
             Holder::Player(uuid) if uuid != remote.profile() => {
-                let Some(id) = remote.player_entity(uuid) else {
+                if remote.player_entity(uuid).is_none() {
                     log::warn!("Sunrise: received attachment sync for unknown player {uuid:032x}");
                     return;
-                };
-                Some(id)
+                }
             }
-            // The recipient's own initial sync does not come from an entity pairing.
-            _ => None,
-        };
+            _ => {}
+        }
         let codec_context =
             sunrise_gameplay_common::game::side_ops::modapi::ModapiSideGameExt::side_attachment_codec_context(
                 self, lp,
@@ -52,7 +49,7 @@ impl ClientGame<'_> {
                 .general
                 .attachments_arrived(id as i32, map, codec_context);
         }
-        self.bind_remote_attachment_with_player(lp, message.holder, foreign_player);
+        self.bind_remote_attachment(lp, message.holder);
     }
 
     /// Publish a synced copy once its scoped client holder can be named.
@@ -61,16 +58,7 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         holder: Holder,
     ) {
-        self.bind_remote_attachment_with_player(lp, holder, None);
-    }
-
-    fn bind_remote_attachment_with_player(
-        &mut self,
-        lp: &mut crate::game::ClientTurn,
-        holder: Holder,
-        player: Option<u32>,
-    ) {
-        use mod_api::{AttachmentHolder as H, ChunkRef, EntityRef};
+        use mod_api::{AttachmentHolder as H, ChunkRef};
         let Some(remote) = &self.client.remote else {
             return;
         };
@@ -78,18 +66,17 @@ impl ClientGame<'_> {
             return;
         };
         let scoped = match holder {
-            Holder::Entity(id) => H::Entity(EntityRef::new(level.epoch(), id)),
-            Holder::Player(uuid) => {
-                let id = if uuid == remote.profile() {
-                    u32::try_from(remote.entity_id).ok()
-                } else {
-                    player.or_else(|| remote.player_entity(uuid))
+            Holder::Entity(id) => {
+                let Some(entity) = self.client_entity_ref_by_wire(id) else {
+                    return;
                 };
-                let Some(id) = id else { return };
-                H::Player(mod_api::__private::game::player_ref(
-                    EntityRef::new(level.epoch(), id),
-                    uuid,
-                ))
+                H::Entity(entity)
+            }
+            Holder::Player(uuid) => {
+                let Some(player) = self.client_player_ref(uuid) else {
+                    return;
+                };
+                H::Player(player)
             }
             Holder::Chunk(pos) => H::Chunk(ChunkRef::new(level, pos)),
             Holder::BlockEntity(pos) => {

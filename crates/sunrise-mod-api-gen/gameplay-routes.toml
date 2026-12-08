@@ -2539,6 +2539,11 @@ borrow = "shared"
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1<'_>"
 
+[host.client."EntitiesBackend::player_body"]
+borrow = "shared"
+kind = "shared_trait"
+owner = "::sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1<'_>"
+
 [host.client."ItemsHost::enchantment_min_cost"]
 borrow = "shared"
 kind = "shared_trait"
@@ -2580,6 +2585,11 @@ kind = "common"
 owner = "::sunrise_gameplay_common::game::CommonGame"
 
 [host.server."EntitiesBackend::entity_residency"]
+borrow = "shared"
+kind = "shared_trait"
+owner = "::sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1<'_>"
+
+[host.server."EntitiesBackend::player_body"]
 borrow = "shared"
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1<'_>"

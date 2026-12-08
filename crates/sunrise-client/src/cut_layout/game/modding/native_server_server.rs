@@ -16,6 +16,17 @@ pub(crate) mod tests {
     use super::*;
     use crate::game::native_server::tests::with_command_sources;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn self_deop_sends_the_tree_for_the_permission_the_listener_reads() {
@@ -798,10 +809,11 @@ pub(crate) mod tests {
                             );
                             assert_eq!(source.permission(), Permission::Gamemasters);
                             assert!(game.perform_cart_command(lp, 99));
-                            assert_eq!(lp.common.lv.entities.carts[0].command.success_count, 1);
-                            assert!(lp.common.lv.entities.carts[0].command.last_output.is_some());
+                            let cart = entity_key(lp, 99).unwrap();
+                            assert_eq!(lp.common.lv.bodies.carts.get(cart).unwrap().command.success_count, 1);
+                            assert!(lp.common.lv.bodies.carts.get(cart).unwrap().command.last_output.is_some());
                             assert!(
-                                matches!(heard.lock().unwrap().last().unwrap(), CommandSource::CommandBlockMinecart { entity, .. } if entity.id() == 99)
+                                matches!(heard.lock().unwrap().last().unwrap(), CommandSource::CommandBlockMinecart { entity, .. } if entity.id().get() == 99)
                             );
                             game.server.chat_capture = Some(Vec::new());
                             let mut function = Function {
@@ -927,9 +939,9 @@ pub(crate) mod tests {
                                 ] {
                                     assert_eq!(game.perform_native_command(lp, 12, 4, line, false), Some(false), "{line}");
                                 }
-                                let random = lp.common.lv.world.random.state();
+                                let random = lp.common.lv.world.random.get().state();
                                 assert_eq!(game.perform_native_command(lp, 12, 0, "protected @r", false), None);
-                                assert_eq!(lp.common.lv.world.random.state(), random, "denied selectors must not resolve");
+                                assert_eq!(lp.common.lv.world.random.get().state(), random, "denied selectors must not resolve");
                                 assert!(heard.lock().unwrap().is_empty(), "failed input must not reach listeners");
                                 for line in [
                                     "typed give guest13 37 hello typed world",
@@ -1520,7 +1532,7 @@ pub(crate) mod fake_action_tests {
                     .unwrap();
                 assert_eq!(rod.outcome, ActionOutcome::Consumed, "the rod casts");
                 assert!(
-                    lp.common.pl.hook.is_none(),
+                    lp.common.lv.bodies.hooks.iter().next().is_none(),
                     "no hook is left for nobody to reel in"
                 );
             });

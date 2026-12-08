@@ -39,18 +39,8 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let stack = ItemStack::new("minecraft:apple", 1);
                 let item = game
-                    .level_spawn_item(lp, level, 1.5, 70.0, 1.5, stack, 10)
+                    .level_spawn_item_with_motion(lp, level, 1.5, 70.0, 1.5, stack, [0.0; 3], 10)
                     .unwrap();
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter_mut()
-                    .find(|i| i.core.id == item.id())
-                {
-                    i.core.velocity = sunrise_core::geometry::Vec3::ZERO;
-                }
                 // The part's write destroys the stone after the batch; it is put back at once,
                 // so the item rests on it again and must not be heard landing twice.
                 let mut destructions = 0;
@@ -60,7 +50,7 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
                         sunrise_sim::parallel::TickThread::mint(),
                         Some(lp.common.lv.dim().id()),
                         || {
-                            game.tick_items(lp);
+                            game.tick_entities_walk(lp, true).unwrap();
                         },
                     );
                     if lp.common.lv.world.block(1, 64, 1) == air {
@@ -74,7 +64,7 @@ fn a_dropped_item_lands_on_a_fall_on_part() {
                 let heard = heard.0.lock().unwrap().clone();
                 assert_eq!(heard.len(), 1, "one landing: {heard:?}");
                 let (entity, kind, pos, distance, damage) = &heard[0];
-                assert_eq!(*entity, item.id() as i32);
+                assert_eq!(*entity, item.wire_id());
                 assert_eq!(kind, "minecraft:item");
                 assert_eq!(*pos, BlockPos::new(1, 64, 1));
                 // From rest at y 70 onto the stone's top at 65.
@@ -124,7 +114,8 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     let pos = BlockPos::new(1, 64, 1);
                     lp.common.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
-                    *lp.common.lv.world.random = sunrise_core::random::LegacyRandom::new(12345);
+                    **lp.common.lv.world.random.get_mut() =
+                        sunrise_core::random::LegacyRandom::new(12345);
                     LOAN_VALUE
                         .set(
                             &mut lp.common.lv.world.attachments,
@@ -157,7 +148,7 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
                     land(game, lp);
                     assert!(mod_api::__private::take_hook_panics().is_empty());
                     assert_eq!(
-                        lp.common.lv.world.random.next_int(),
+                        lp.common.lv.world.random.get_mut().next_int(),
                         -2090749135,
                         "the progressed stream is returned and the disabled Part draws no more"
                     );

@@ -9,6 +9,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
 use sunrise_gameplay_common::game::creatures::SpawnSite;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_items::items::ItemStack, sunrise_sim::first_person_sim::Hand,
     sunrise_sim::first_person_sim::SwingAnimation, sunrise_sim::motion::PlayerMotion,
@@ -139,19 +140,21 @@ fn hold(game: &mut sunrise_gameplay::game::ServerGame<'_>, item: &str) {
     common.inventory[common.selected] = Some(ItemStack::new(item, 1));
 }
 
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 fn health(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> f32 {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .health
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get(key).unwrap().health
 }
 
 /// A guest's blow on a mob goes `guest_attack` → `attack_entity` → the held item's Part: a
@@ -215,14 +218,8 @@ fn a_part_cancels_the_blow_before_it_lands() {
                 // The Part lets the blow through: the hit lands, `hurt_enemy` hears it
                 // and the sword wears.
                 probe.0.lock().unwrap().cancel_attack = false;
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == zombie)
-                    .unwrap();
+                let key = entity_key(lp, zombie).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 Arc::make_mut(&mut mob.kind).id = "attack_probe:sparring_mob".into();
                 hold(game, "minecraft:iron_sword");
                 assert!(game.guest_attack(lp, 12, gi, zombie as i32).unwrap());

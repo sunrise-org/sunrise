@@ -1,17 +1,34 @@
-//! The block phases of a level's tick (`ServerLevel.tick`): scheduled ticks, random ticks in the
-//! chunks the tickets simulate, block events and moving pistons (`tick_blocks`).
+//! The block phases of a level's tick (`ServerLevel.tick`): `tick_blocks` runs scheduled and random ticks, `tick_block_events` the block events.
 use super::*;
+use sunrise_gameplay_common::game::entity::Entity;
+use sunrise_sim::store::{
+    classes_generated::kind_spec, column::SlotColumn, entity_store::EntityStore, family::Family,
+    occupant::ServerOccupant,
+};
+
+/// Touches the box of every entity in `column` that triggers blocks, sweeps them and ticks in a chunk `entity_ticking` accepts.
+fn touch_triggering<E: Entity>(
+    store: &EntityStore<ServerOccupant>,
+    column: &SlotColumn<E>,
+    entity_ticking: &impl Fn(i32, i32) -> bool,
+    touch: &mut impl FnMut(Aabb),
+) {
+    for (key, entity) in column.iter() {
+        let Some(base) = store.base(key) else {
+            continue;
+        };
+        if entity.triggers_blocks(base) && entity.sweeps_blocks_inside() {
+            let at = base.position();
+            if entity_ticking(at.x.floor() as i32, at.z.floor() as i32) {
+                touch(entity.bounds(base));
+            }
+        }
+    }
+}
 
 impl crate::game::ServerGame<'_> {
-    /// ServerLevel.tick block phases: scheduled ticks, random ticks in the
-    /// chunks the tickets simulate, block events and moving pistons.
-    /// The length the block log had after the changed blocks went out
-    /// (`ServerChunkCache.tick`'s broadcast), before the block events and the
-    /// block entities ran.
-    pub fn tick_blocks(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Result<Option<usize>> {
+    /// `ServerLevel.tick` up to `ServerChunkCache.tick`'s broadcast and save: scheduled ticks, random ticks in the chunks the tickets simulate.
+    pub fn tick_blocks(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         let mut scratch = std::mem::take(&mut self.server.tick_scratch);
         let result = self.tick_blocks_with_scratch(lp, &mut scratch);
         self.server.tick_scratch = scratch;
@@ -21,7 +38,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         scratch: &mut TickScratch,
-    ) -> Result<Option<usize>> {
+    ) -> Result<()> {
         let mut laps = sunrise_level::spans::laps();
         // ServerChunkCache.tick: the tickets that time out.
         let world = &lp.common.lv.world;
@@ -32,13 +49,14 @@ impl crate::game::ServerGame<'_> {
         self.sync_tick_chunks(lp);
         self.start_ticking_chunks(lp);
         laps.lap("tb_tickets");
-        // Entity.checkInsideBlocks for the plates, tripwires, detector rails and
-        // buttons under the players (the host and the LAN guests), the minecarts
-        // and the arrows (the mobs and other entities are added in `with_level`
-        // below).
+        // Entity.checkInsideBlocks for the players, minecarts and arrows; `with_level` below adds the mobs and other entities.
         scratch.inside.clear();
         scratch.guest_boxes.clear();
         self.lan_block_trigger_boxes_into(lp, &mut scratch.guest_boxes);
+        let store = lp.common.lv.store.view();
+        let is_family = |base: &sunrise_sim::store::base::EntityBase, family: Family| {
+            kind_spec(base.kind).is_some_and(|spec| spec.family == family)
+        };
         let boxes = lp
             .common
             .pl
@@ -53,13 +71,18 @@ impl crate::game::ServerGame<'_> {
                     [p.position.x + w, p.position.y + h, p.position.z + w],
                 )
             })
-            .chain(lp.common.lv.entities.carts.iter().map(|c| {
-                let p = c.core.position;
-                (
-                    [p.x - 0.49, p.y, p.z - 0.49],
-                    [p.x + 0.49, p.y + 0.7, p.z + 0.49],
-                )
-            }))
+            .chain(
+                store
+                    .iter_bases()
+                    .filter(|(_, base)| is_family(base, Family::Cart))
+                    .map(|(_, base)| {
+                        let p = base.position();
+                        (
+                            [p.x - 0.49, p.y, p.z - 0.49],
+                            [p.x + 0.49, p.y + 0.7, p.z + 0.49],
+                        )
+                    }),
+            )
             .chain(scratch.guest_boxes.iter().copied());
         for (lo, hi) in boxes {
             for x in (lo[0] + 1e-7).floor() as i32..=(hi[0] - 1e-7).floor() as i32 {
@@ -70,30 +93,36 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        // AbstractArrow.applyEffectsFromBlocks: the blocks every arrow passed
-        // through this tick (a wooden button is pressed by one inside it), and
-        // the ones a thrown trident is in.
-        for p in lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .filter(|p| p.arrow.is_some())
+        // AbstractArrow.applyEffectsFromBlocks: the blocks every arrow passed through this tick, and the ones a trident is in.
+        for (key, base) in store
+            .iter_bases()
+            .filter(|(_, base)| is_family(base, Family::Projectile))
+        {
+            if let Some(p) = lp
+                .common
+                .lv
+                .bodies
+                .projectiles
+                .get(key)
+                .filter(|p| p.arrow.is_some())
+            {
+                scratch
+                    .inside
+                    .extend(sunrise_sim::entities::arrows::blocks_inside(
+                        p.previous,
+                        base.position(),
+                    ));
+            }
+        }
+        for (_, base) in store
+            .iter_bases()
+            .filter(|(_, base)| is_family(base, Family::Trident))
         {
             scratch
                 .inside
                 .extend(sunrise_sim::entities::arrows::blocks_inside(
-                    p.previous,
-                    p.core.position,
-                ));
-        }
-        for t in &lp.common.lv.entities.tridents {
-            scratch
-                .inside
-                .extend(sunrise_sim::entities::arrows::blocks_inside(
-                    t.core.position,
-                    t.core.position,
+                    base.position(),
+                    base.position(),
                 ));
         }
         // BigDripleafBlock.entityInside also asks whether the player stands on
@@ -154,7 +183,6 @@ impl crate::game::ServerGame<'_> {
             }
             // The mobs and the other entities (items, orbs, projectiles...) too.
             scratch.touched.clear();
-            use entity::{Entity as _, for_each_entity};
             let mut touch = |bounds: Aabb| {
                 let (lo, hi) = (bounds.min_position(), bounds.max_position());
                 for x in (lo.x + 1e-7).floor() as i32..=(hi.x - 1e-7).floor() as i32 {
@@ -165,16 +193,23 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             };
-            for_each_entity!(level.entities(), entity => {
-                if entity.triggers_blocks() && entity.sweeps_blocks_inside() {
-                    let at = entity.position();
-                    if entity_ticking(at.x.floor() as i32, at.z.floor() as i32) {
-                        touch(entity.bounds());
-                    }
+            let (store, bodies) = (level.store, &*level.bodies);
+            touch_triggering(store, &bodies.mobs, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.items, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.boats, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.carts, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.armor_stands, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.tnts, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.falling, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.orbs, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.projectiles, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.rockets, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.tridents, &entity_ticking, &mut touch);
+            touch_triggering(store, &bodies.general, &entity_ticking, &mut touch);
+            for (key, _) in bodies.crystals.iter() {
+                if let Some(bounds) = store.bounds(key) {
+                    touch(bounds);
                 }
-            });
-            for crystal in level.crystals {
-                touch(crystal.bounds());
             }
             for &(bounds, applies) in level.trigger_hooks {
                 if applies {
@@ -268,9 +303,18 @@ impl crate::game::ServerGame<'_> {
         });
         sunrise_threads::work::clear_work();
         laps = sunrise_level::spans::laps();
-        let sent = self.lan_broadcast_changes(lp);
+        self.lan_broadcast_changes(lp);
         laps.lap("tb_broadcast");
         self.save_chunks_eagerly(lp);
+        Ok(())
+    }
+
+    /// `ServerLevel.runBlockEvents` after the chunk map's tick, then the level events and moving pistons it raised.
+    pub(in crate::game) fn tick_block_events(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
+        let mut laps = sunrise_level::spans::laps();
         self.with_level(lp, |b, level, ticks| {
             b.run_block_events(level, ticks);
         });
@@ -279,7 +323,7 @@ impl crate::game::ServerGame<'_> {
         laps.lap("tb_level_events");
         self.sync_moving_pistons(lp);
         laps.lap("tb_pistons");
-        Ok(sent)
+        Ok(())
     }
 
     /// Chunks that random-tick this tick in vanilla simulation-tracker fastutil order.
@@ -646,7 +690,9 @@ mod tests {
                     Err(TickError::NotCollecting)
                 );
                 assert!(game.server.spill.0.orbs.is_empty());
-                assert!(!lp.common.lv.entities.orbs.is_empty());
+                assert!(lp.common.lv.store.view().iter_bases().any(|(_, base)| {
+                    kind_spec(base.kind).is_some_and(|spec| spec.family == Family::Orb)
+                }));
 
                 // Warmed finish path with an active collecting cycle and no spills allocates zero.
                 lp.common

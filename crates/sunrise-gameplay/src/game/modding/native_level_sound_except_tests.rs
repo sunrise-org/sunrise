@@ -85,10 +85,8 @@ fn a_level_sound_leaves_out_the_player_asked() {
             );
             assert_eq!(queued(game), before + 2);
             let gone = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(
-                    mod_api::WorldEpoch::new(player.entity().epoch().get() + 1),
-                    player.entity().id(),
-                ),
+                mod_api::WorldEpoch::new(player.epoch().get() + 1),
+                player.record(),
                 player.uuid(),
             );
             assert!(!play(game, lp, Some(gone)), "a stale player queues nothing");
@@ -123,10 +121,8 @@ fn a_level_sound_inside_a_transaction_waits_for_commit_and_discards_on_rollback(
                     let bell = "minecraft:block.bell.use";
                     let anvil = "minecraft:block.anvil.use";
                     let gone = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(
-                            mod_api::WorldEpoch::new(player13.entity().epoch().get() + 1),
-                            player13.entity().id(),
-                        ),
+                        mod_api::WorldEpoch::new(player13.epoch().get() + 1),
+                        player13.record(),
                         player13.uuid(),
                     );
                     let bell_id = game
@@ -327,8 +323,8 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     });
                     let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let player13 = game.player(lp, 13).unwrap();
-                    let entity13 = player13.entity();
-                    let entity13_id = i32::try_from(entity13.id()).unwrap();
+                    let entity13 = game.player_body(lp, player13).unwrap().entity();
+                    let entity13_id = entity13.wire_id();
                     let at = [3.0, 64.0, 5.0];
                     let pos = [3, 64, 5];
                     let burp = "minecraft:entity.player.burp";
@@ -454,11 +450,11 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                     let max_damage = game.items().stack_max_damage(&helmet);
                     assert!(max_damage > 0, "iron helmet has durability");
                     helmet.damage = max_damage - 1;
+                    let zombie_key = game.mob_key_by_id(lp, zombie_id).unwrap();
                     lp.common.lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == zombie_id)
+                        .get_mut(zombie_key)
                         .unwrap()
                         .set_equipment_stack(EquipmentSlot::Head as usize, Some(helmet));
                     let zombie_living = LivingRef::new(game.entity(lp, zombie_id).unwrap());
@@ -964,7 +960,8 @@ fn always_producing_sound_listener_stops_at_one_nested_sound_in_and_out_of_trans
                             g.sender = PlayerSender::new(tx12, Arc::default());
                         });
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
-                        let entity13 = game.player(lp, 13).unwrap().entity();
+                        let player13 = game.player(lp, 13).unwrap();
+                        let entity13 = game.player_body(lp, player13).unwrap().entity();
                         let at = [3.0, 64.0, 5.0];
                         let bell = "minecraft:block.bell.use";
                         let anvil = "minecraft:block.anvil.use";
@@ -1562,9 +1559,12 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         .unwrap();
                         let stack = sunrise_items::items::ItemStack::new("minecraft:stone", 1);
                         game.spawn_item(lp, stack, at, [0.0; 3], 10);
-                        let entity = game
-                            .entity(lp, lp.common.lv.entities.dropped.last().unwrap().core.id)
-                            .unwrap();
+                        let item_id = {
+                            let lv = &lp.common.lv;
+                            let (key, _) = lv.bodies.items.iter().last().unwrap();
+                            lv.store.base(key).unwrap().id.get()
+                        };
+                        let entity = game.entity(lp, item_id).unwrap();
                         let item = game.item_entity(lp, entity).unwrap();
                         let abandoned_abort = game.storage_transaction(lp, |game, lp, _| {
                             assert_eq!(
@@ -2366,7 +2366,8 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                         let ow_fake = game
                             .fake_player(lp, overworld, FAKE_UUID, "parked")
                             .unwrap();
-                        let ow_living = LivingRef::new(ow_fake.entity());
+                        let ow_entity = game.player_body(lp, ow_fake).unwrap().entity();
+                        let ow_living = LivingRef::new(ow_entity);
                         {
                             let mut host_at = game.at(lp);
                             let host: &mut dyn ServerHost = &mut host_at;
@@ -2391,7 +2392,8 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                         let nether_fake =
                             game.fake_player(lp, nether, FAKE_UUID, "parked").unwrap();
                         assert_ne!(ow_fake, nether_fake);
-                        let nether_living = LivingRef::new(nether_fake.entity());
+                        let nether_entity = game.player_body(lp, nether_fake).unwrap().entity();
+                        let nether_living = LivingRef::new(nether_entity);
                         {
                             let mut host_at = game.at(lp);
                             let host: &mut dyn ServerHost = &mut host_at;
@@ -2412,7 +2414,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                             .hub
                             .guests
                             .iter()
-                            .find(|g| g.entity_id as u32 == ow_fake.entity().id())
+                            .find(|g| g.entity_id as u32 == ow_entity.id().get())
                             .unwrap()
                             .conn;
                         let nether_conn = game
@@ -2423,7 +2425,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                             .hub
                             .guests
                             .iter()
-                            .find(|g| g.entity_id as u32 == nether_fake.entity().id())
+                            .find(|g| g.entity_id as u32 == nether_entity.id().get())
                             .unwrap()
                             .conn;
                         assert_ne!(ow_conn, nether_conn);

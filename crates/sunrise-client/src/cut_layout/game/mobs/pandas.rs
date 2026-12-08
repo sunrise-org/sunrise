@@ -1,28 +1,6 @@
 #![cfg(test)]
 use sunrise_core::geometry::Vec3;
 #[cfg(test)]
-pub(crate) mod nested_spawn_tests {
-    use crate::game::server_side::entity_server::taken_pass_tests;
-
-    #[test]
-    #[ignore = "daily"]
-    fn lifted_mob_callback_keeps_nested_spawns_until_the_next_pass() {
-        taken_pass_tests::in_both_dimensions(|game, lp, balance| {
-            let kind = game.res.mob_types().get("minecraft:panda").unwrap().clone();
-            lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                99,
-                kind,
-                sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
-                0.0,
-            ));
-            taken_pass_tests::assert_mob_spawn_survives(game, lp, balance, |game, lp| {
-                game.panda_sneezed(lp, 99);
-            });
-        });
-    }
-}
-
-#[cfg(test)]
 pub(crate) mod pickup_tests {
     use super::*;
     use sunrise_gameplay::game::game_tests::tests::server_game;
@@ -103,10 +81,10 @@ pub(crate) mod pickup_tests {
         }
         let id = game.mob_by_uuid(lp, [9, 9, 9, 9]).unwrap();
         let holding = |_g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-            lp.common.lv.entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == id && m.extra.main_hand_id() == Some("minecraft:bamboo"))
+            lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
+                lp.common.lv.store.base(key).is_some_and(|b| b.id.get() == id)
+                    && m.extra.main_hand_id() == Some("minecraft:bamboo")
+            })
         };
         for _ in 0..20 {
             if holding(&*game, lp) {

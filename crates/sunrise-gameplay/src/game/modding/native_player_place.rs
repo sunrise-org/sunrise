@@ -5,7 +5,8 @@ use mod_api::{
 };
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::{
-    api_values::block_state::block_listens, native_world_read_common::block_face_direction,
+    api_values::block_state::block_listens, irrevocable_gate::SharedResources,
+    native_world_read_common::block_face_direction, transactions::LevelKey,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
@@ -109,9 +110,13 @@ impl crate::game::ServerGame<'_> {
                     let (at, placed) = writes[0];
                     let [dx, dy, dz] = block_face_direction(face).opposite().normal();
                     let against = lp.common.lv.world.block(x + dx, y + dy, z + dz);
+                    let placer = game
+                        .server_player_body(lp, player)
+                        .ok_or(Refusal::Stale)?
+                        .entity();
                     if game.placement_canceled(
                         lp,
-                        Some(player.entity()),
+                        Some(placer),
                         at,
                         placed,
                         against,
@@ -204,7 +209,7 @@ impl crate::game::ServerGame<'_> {
         use sunrise_world::level::ticks::PlacementOperation;
         let [x, y, z] = pos;
         let (operations, random) = self.capture_placed_by(lp, BlockPos::new(x, y, z), state);
-        if <(u64, Option<f64>)>::from(&random) != (&*lp.common.lv.world.random).into() {
+        if <(u64, Option<f64>)>::from(&random) != (&**lp.common.lv.world.random.get()).into() {
             self.journal_set_level_random(lp, random);
         }
         for operation in operations {
@@ -294,11 +299,16 @@ impl crate::game::ServerGame<'_> {
                 return Ok(false);
             }
         }
-        if !self.common.transactions.frames.is_empty()
-            && self.wither_spawn_pattern(lp, pos, state).is_some()
+        if self.wither_spawn_pattern(lp, pos, state).is_some()
+            && self
+                .admit_irrevocable_strict(
+                    lp,
+                    Some(LevelKey::of(&lp.common.lv)),
+                    SharedResources::RAND_SEQUENCES.union(SharedResources::SNAPSHOT_JOURNALS),
+                )
+                .is_err()
         {
-            // The pattern's flag-2 writes, destroy events and neighbour pass are not journalled.
-            return Err(LevelWriteError::InTransaction);
+            return Err(LevelWriteError::Unsettled);
         }
         Ok(true)
     }
@@ -371,7 +381,15 @@ impl crate::game::ServerGame<'_> {
             && block_listens(HookId::SetPlacedBy, placed)
             && let Some(level) = self.level(lp, lp.common.lv.dim().id())
         {
-            self.native_set_placed_by(lp, level, pos, placed, placer.map(PlayerRef::entity), stack);
+            let placer = match placer {
+                Some(player) => Some(
+                    self.server_player_body(lp, player)
+                        .ok_or("placer has no body")?
+                        .entity(),
+                ),
+                None => None,
+            };
+            self.native_set_placed_by(lp, level, pos, placed, placer, stack);
         }
         Ok(())
     }
@@ -383,4 +401,4 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 
-use sunrise_gameplay_common::game::transactions::{LevelKey, TransactionsGameExt as _};
+use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;

@@ -29,35 +29,30 @@ fn the_hand_swap_event_keeps_whole_stacks() {
             sword.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("Biter".into()));
             let mut shield = ItemStack::new("minecraft:shield", 1);
             shield.damage = 12;
-            let mut mob = Mob::new(31, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+            let at = Vec3::new(0.5, 64.0, 0.5);
+            let mut mob = Mob::new(kind, 0.0);
             mob.extra.set_slot_stack(MAINHAND, Some(sword.clone()));
             mob.extra.set_slot_stack(OFFHAND, Some(shield.clone()));
-            lp.common.lv.entities.mobs.push(mob);
+            let key = game.admit_object_replica(
+                lp,
+                31,
+                mob.kind.type_key,
+                at,
+                [0.0, 0.0],
+                mob.bounds_at(at),
+            );
+            lp.common.lv.bodies.mobs.insert(key, mob);
             let swap = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                         lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                 game.handle_packet(lp, C::EntityEvent(EntityEvent { id: 31, event: 55 }))
                     .unwrap();
             };
             swap(game, lp);
-            let m = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 31)
-                .unwrap();
+            let m = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(m.extra.slot_stack(MAINHAND), Some(&shield));
             assert_eq!(m.extra.slot_stack(OFFHAND), Some(&sword));
             swap(game, lp);
-            let m = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 31)
-                .unwrap();
+            let m = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(m.extra.slot_stack(MAINHAND), Some(&sword));
             assert_eq!(m.extra.slot_stack(OFFHAND), Some(&shield));
         });

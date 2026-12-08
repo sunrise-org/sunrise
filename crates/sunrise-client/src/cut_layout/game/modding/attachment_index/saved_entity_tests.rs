@@ -81,7 +81,7 @@ fn saved_spit_and_bullet_query_before_access_and_round_trip() {
                     projectile_key
                         .set(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            Holder::Entity(entity.id()),
+                            Holder::Entity(entity.id().get()),
                             59,
                         )
                         .unwrap();
@@ -96,7 +96,7 @@ fn saved_spit_and_bullet_query_before_access_and_round_trip() {
                     game.native_removals_flush(lp);
                     assert!(index.lock().unwrap().snapshot(&key).is_empty());
                     // Reload from the serialized data, not a retained in-memory map.
-                    game.entity_attachments.remove(&entity.id());
+                    game.entity_attachments.remove(&entity.id().get());
                     lp.common
                         .lv
                         .world
@@ -238,11 +238,15 @@ fn saved_entity_loaders_publish_and_retire_the_authoritative_owner() {
                         "experience_orb" => game.load_orb(lp, tag, Some(uuid)),
                         "armor_stand" => game.load_armor_stand(lp, tag, Some(uuid)),
                         "item_frame" => game.load_item_frame(lp, tag, Some(uuid)),
-                        "oak_boat" => game.load_boat(lp, tag, Some(uuid), "minecraft:oak_boat"),
-                        "minecart" => game.load_cart(lp, tag, Some(uuid), "minecraft:minecart"),
-                        "arrow" => game.load_arrow(lp, tag, Some(uuid), None),
-                        "small_fireball" => game.load_fireball(lp, tag, Some(uuid), None),
-                        "snowball" => game.load_throwable(lp, tag, Some(uuid), None),
+                        "oak_boat" => {
+                            game.load_boat(lp, tag, Some(uuid), "minecraft:oak_boat");
+                        }
+                        "minecart" => {
+                            game.load_cart(lp, tag, Some(uuid), "minecraft:minecart");
+                        }
+                        "arrow" => game.load_arrow(lp, kind, tag, Some(uuid), None),
+                        "small_fireball" => game.load_fireball(lp, kind, tag, Some(uuid), None),
+                        "snowball" => game.load_throwable(lp, kind, tag, Some(uuid), None),
                         _ => unreachable!(),
                     }
                     let key = ("saved_entity".into(), "value".into());
@@ -252,11 +256,11 @@ fn saved_entity_loaders_publish_and_retire_the_authoritative_owner() {
                     let AttachmentHolder::Entity(entity) = saved[0].holder else {
                         panic!("not entity");
                     };
-                    assert_ne!(entity.id(), 0, "{kind}");
+                    assert_ne!(entity.id().get(), 0, "{kind}");
                     value_key
                         .set(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            Holder::Entity(entity.id()),
+                            Holder::Entity(entity.id().get()),
                             19,
                         )
                         .unwrap();
@@ -268,16 +272,40 @@ fn saved_entity_loaders_publish_and_retire_the_authoritative_owner() {
                     // Exercise the clone-replay boundary used by vehicle/projectile ticks.
                     match kind {
                         "oak_boat" => {
-                            let copy = lp.common.lv.entities.boats[0].clone();
-                            assert!(lp.common.lv.entities.boats.store_back(0, copy));
+                            let (key, copy) = lp
+                                .common
+                                .lv
+                                .bodies
+                                .boats
+                                .iter()
+                                .next()
+                                .map(|(k, b)| (k, b.clone()))
+                                .unwrap();
+                            assert!(lp.common.lv.bodies.boats.insert(key, copy).is_some());
                         }
                         "minecart" => {
-                            let copy = lp.common.lv.entities.carts[0].clone();
-                            assert!(lp.common.lv.entities.carts.store_back(0, copy));
+                            let (key, copy) = lp
+                                .common
+                                .lv
+                                .bodies
+                                .carts
+                                .iter()
+                                .next()
+                                .map(|(k, c)| (k, c.clone()))
+                                .unwrap();
+                            assert!(lp.common.lv.bodies.carts.insert(key, copy).is_some());
                         }
                         "arrow" | "small_fireball" | "snowball" => {
-                            let copy = lp.common.lv.entities.projectiles[0].clone();
-                            assert!(lp.common.lv.entities.projectiles.store_back(0, copy));
+                            let (key, copy) = lp
+                                .common
+                                .lv
+                                .bodies
+                                .projectiles
+                                .iter()
+                                .next()
+                                .map(|(k, p)| (k, p.clone()))
+                                .unwrap();
+                            assert!(lp.common.lv.bodies.projectiles.insert(key, copy).is_some());
                         }
                         _ => (),
                     }
@@ -289,7 +317,7 @@ fn saved_entity_loaders_publish_and_retire_the_authoritative_owner() {
                     assert_eq!(
                         value_key.get(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            Holder::Entity(entity.id()),
+                            Holder::Entity(entity.id().get()),
                             Clone::clone
                         ),
                         Ok(19),
@@ -347,11 +375,11 @@ fn saved_binding_family_first_stores_publish_to_queries() {
             let index = game.attachment_indexes[&Dim::Overworld].clone();
             let key = ("saved_entity".into(), "value".into());
             macro_rules! family {
-            ($kind:literal, $nbt:literal, $($field:ident).+ $(; $core:ident)?) => {{
+            ($kind:literal, $nbt:literal, $($field:ident).+) => {{
                 game.summon_with_nbt(lp, concat!("minecraft:", $kind), [0.5, 70.0, 0.5], $nbt)
                     .unwrap();
-                game.lan_assign_ids(lp);
-                let id = lp.common$(.$field)+.last().unwrap().$($core .)?id;
+                let (body_key, _) = lp.common$(.$field)+.iter().last().unwrap();
+                let id = lp.common.lv.store.base(body_key).unwrap().id.get();
                 let holder = Holder::Entity(id);
                 let entity = game.entity(lp, id).unwrap();
                 assert!(
@@ -383,19 +411,19 @@ fn saved_binding_family_first_stores_publish_to_queries() {
             family!(
                 "item",
                 r#"{Item:{id:"minecraft:stone",count:1}}"#,
-                lv.entities.dropped; core
+                lv.bodies.items
             );
-            family!("experience_orb", "{Value:1s}", lv.entities.orbs; core);
-            family!("arrow", "{}", lv.entities.projectiles; core);
-            family!("armor_stand", "{}", lv.entities.armor_stands; core);
-            family!("item_frame", "{Facing:3b}", lv.entities.item_frames);
-            family!("oak_boat", "{}", lv.entities.boats; core);
-            family!("minecart", "{}", lv.entities.carts; core);
+            family!("experience_orb", "{Value:1s}", lv.bodies.orbs);
+            family!("arrow", "{}", lv.bodies.projectiles);
+            family!("armor_stand", "{}", lv.bodies.armor_stands);
+            family!("item_frame", "{Facing:3b}", lv.bodies.item_frames);
+            family!("oak_boat", "{}", lv.bodies.boats);
+            family!("minecart", "{}", lv.bodies.carts);
             // The gate stays narrow: a family without saved binding stores without publishing.
             game.summon_with_nbt(lp, "minecraft:tnt", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
-            game.lan_assign_ids(lp);
-            let id = lp.common.lv.entities.tnts[0].core.id;
+            let (key, _) = lp.common.lv.bodies.tnts.iter().next().unwrap();
+            let id = lp.common.lv.store.base(key).unwrap().id.get();
             value_key.set(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, Holder::Entity(id), 9).unwrap();
             assert!(
                 sunrise_gameplay::game::server_side::ServerAt { g: game, lp }.query(value_key)

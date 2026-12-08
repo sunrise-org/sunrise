@@ -17,6 +17,7 @@ use sunrise_sim::{
     lan::{GuestRead, PlayerBodies as _},
     mobs::Who,
     projectiles::{Hit, Projectile, ProjectileKind},
+    store::key::EntityKey,
 };
 
 /// The player projectiles that meet other players: arrows (their hurt), and
@@ -346,6 +347,7 @@ impl crate::game::ServerGame<'_> {
     pub fn projectile_hits_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
         p: &Projectile,
         hit: Hit,
         victim: Victim,
@@ -354,7 +356,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         };
         if self.server.lan.is_none() {
-            return self.projectile_hit(lp, p, hit);
+            return self.projectile_hit(lp, key, p, hit);
         }
         let refused = match victim {
             Victim::Guest(conn) => !self.guest_may_harm(lp, p.guest, conn),
@@ -380,6 +382,7 @@ impl crate::game::ServerGame<'_> {
             });
             let result = g.projectile_hit_deferring_player_arrow(
                 lp,
+                key,
                 p,
                 on_player,
                 displaced.then_some(&mut landed_arrow),
@@ -401,12 +404,19 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn arrow_hit_sound_to_shooter(
         &self,
         lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
         p: &Projectile,
     ) {
         let (Some(host), Some(shooter)) = (self.server.lan.as_ref(), p.guest) else {
             return;
         };
-        if self.server.players.actor_conn() == Some(shooter) || self.entity_silent(lp, p.core.id) {
+        let silent = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .is_some_and(|base| base.synced().silent());
+        if self.server.players.actor_conn() == Some(shooter) || silent {
             return;
         }
         host.hub.send_to(

@@ -206,7 +206,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemStack,
-        map: &sunrise_world::loot::ExplorationMap,
+        map: &sunrise_sim::merchant::ExplorationMap,
         origin: [f64; 3],
     ) -> bool {
         let names = self.structure_tag(&map.destination);
@@ -421,12 +421,13 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn remove_framed_map(
         &mut self,
         frame: &sunrise_sim::entities::ItemFrame,
+        frame_id: u32,
     ) {
         let Some(id) = frame.item.as_ref().and_then(map_id) else {
             return;
         };
         if let Some(m) = self.map(id) {
-            m.removed_from_frame(frame.pos, frame.id as i32);
+            m.removed_from_frame(frame.pos, frame_id as i32);
         }
     }
     /// `MapItem.useOn`: a map used on a banner toggles that banner's marker
@@ -631,12 +632,12 @@ impl ServerGame<'_> {
             let framed: Vec<(i32, Framed, bool)> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .item_frames
                 .iter()
                 // ServerEntity.sendChanges: only a framed MapItem (a filled
                 // map), not any stack that carries a map id.
-                .filter_map(|f| {
+                .filter_map(|(key, f)| {
                     let item = f.item.as_ref()?;
                     if &*item.item != "minecraft:filled_map" {
                         return None;
@@ -644,7 +645,7 @@ impl ServerGame<'_> {
                     let frame = Framed {
                         pos: f.pos,
                         facing: f.facing,
-                        id: f.id as i32,
+                        id: lp.common.lv.store.base(key)?.id.get() as i32,
                     };
                     let id = map_id(item)?;
                     let carries = carried_maps

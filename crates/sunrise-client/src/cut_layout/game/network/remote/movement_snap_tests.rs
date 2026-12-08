@@ -3,6 +3,14 @@ use {
     sunrise_gameplay_common::game::remote::snap_target,
 };
 
+fn replica_position(
+    game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    wire: i32,
+) -> sunrise_core::geometry::Vec3 {
+    let key = game.client.replicas.key_by_wire_i32(wire).unwrap();
+    game.client.replica_store.base(key).unwrap().position()
+}
+
 /// The packet riding graph must retain invisible intermediary entities. A custom
 /// sit plugin can use an area-effect cloud, whose server position stops updating
 /// while it rides a player, with a player or marker stand as its own passenger.
@@ -14,7 +22,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
     use sunrise_client_lib::audio::Audio;
     use sunrise_core::geometry::Vec3;
     use sunrise_protocol::packets::play::{self, Clientbound as C};
-    use sunrise_sim::{motion::PlayerMotion, sprint::Keys};
+    use sunrise_sim::motion::PlayerMotion;
     use {
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
         sunrise_gameplay_common::game::execution_role::ExecutionRole,
@@ -87,27 +95,9 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
                 "position {at:?}, expected [{x}, {y}, {z}]"
             );
         };
-        assert!(game.remote_ride(lp, Keys::default()));
-        close(
-            lp.common.pl.player.as_ref().unwrap().position,
-            2.0,
-            65.7,
-            3.0,
-        );
-        close(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 41)
-                .unwrap()
-                .core
-                .position,
-            2.0,
-            65.7,
-            3.0,
-        );
+        assert!(game.remote_riding());
+        game.client_position_riders(lp);
+        close(replica_position(game, 41), 2.0, 65.7, 3.0);
         game.handle_packet(
             lp,
             C::EntityPositionSync(play::EntityPositionSync {
@@ -121,28 +111,9 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
         .unwrap();
         for _ in 0..4 {
             game.tick_remote_entities(lp, true);
-            game.remote_ride(lp, Keys::default());
+            game.client_position_riders(lp);
         }
-        close(
-            lp.common.pl.player.as_ref().unwrap().position,
-            12.0,
-            68.7,
-            -4.0,
-        );
-        close(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 41)
-                .unwrap()
-                .core
-                .position,
-            12.0,
-            68.7,
-            -4.0,
-        );
+        close(replica_position(game, 41), 12.0, 68.7, -4.0);
         // The intermediary's packet position must remain unchanged for relative decoding.
         assert_eq!(
             game.client.remote.as_ref().unwrap().tracked(42).unwrap().1,
@@ -152,57 +123,19 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
         set(game, lp, 42, vec![41]);
         set(game, lp, 7, vec![42]);
         lp.common.pl.player.as_mut().unwrap().position = Vec3::new(20.0, 70.0, 25.0);
-        game.position_riders(lp);
-        close(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 41)
-                .unwrap()
-                .core
-                .position,
-            20.0,
-            71.7,
-            25.0,
-        );
+        game.client_position_riders(lp);
+        close(replica_position(game, 41), 20.0, 71.7, 25.0);
         // A direct stack has no intermediary's 0.5-height offset.
         set(game, lp, 40, vec![7, 41]);
-        game.remote_ride(lp, Keys::default());
-        close(
-            lp.common.pl.player.as_ref().unwrap().position,
-            12.0,
-            68.2,
-            -4.0,
-        );
-        close(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 41)
-                .unwrap()
-                .core
-                .position,
-            12.0,
-            68.2,
-            -4.0,
-        );
+        game.client_position_riders(lp);
+        close(replica_position(game, 41), 12.0, 68.2, -4.0);
         // Removing the carrier detaches passengers even without a final empty packet.
         game.remove_entity(lp, 40);
         assert_eq!(lp.common.pl.riding, None);
         assert_eq!(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == 41)
-                .unwrap()
-                .extra
-                .mount,
+            game.client
+                .riding
+                .vehicle_of(game.client.replicas.key_by_wire_i32(41).unwrap()),
             None
         );
     });
@@ -264,16 +197,14 @@ fn a_stand_position_snap_keeps_the_first_draws_body_yaw() {
                 }),
             )
             .unwrap();
-            let stand = lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == 40)
-                .unwrap();
-            assert_eq!(stand.render_position(0.25), Vec3::new(80.5, 64.0, 0.5));
-            assert_eq!([stand.previous_yaw, stand.yaw], [135.0; 2]);
+            let stand_key = game.client.replicas.key_by_wire_i32(40).unwrap();
+            let stand = lp.common.lv.bodies.armor_stands.get(stand_key).unwrap();
+            assert_eq!(
+                stand.render_position(replica_position(game, 40), 0.25),
+                Vec3::new(80.5, 64.0, 0.5)
+            );
+            let yaw = game.client.replica_store.base(stand_key).unwrap().yaw;
+            assert_eq!([stand.previous_yaw, yaw], [135.0; 2]);
             assert_eq!([stand.render_yaw(0.0), stand.render_yaw(1.0)], [90.0; 2]);
             assert_eq!([stand.previous_head_yaw, stand.head_yaw], [90.0; 2]);
         });
@@ -423,13 +354,24 @@ fn client_entity_move_fires_for_simulated_bodies_and_not_observed() {
             player.velocity = Vec3::new(0.2, 0.0, 0.0);
             lp.common.pl.player.set_live(player);
             // Client-simulated dropped item (`SERVER_AND_CLIENT`).
-            lp.common.lv.entities.dropped.push(ItemEntity::new(
+            let item_at = Vec3::new(5.0, 64.0, 5.0);
+            let item = ItemEntity::new(ItemStack::new("minecraft:stone", 1), item_at, 0.0);
+            let item_key = game.admit_object_replica(
+                lp,
                 20,
-                ItemStack::new("minecraft:stone", 1),
-                Vec3::new(5.0, 64.0, 5.0),
-                Vec3::new(0.1, 0.0, 0.0),
-                0.0,
-            ));
+                mod_api::__private::entity_types::ITEM,
+                item_at,
+                [0.0; 2],
+                item.bounds_at(item_at),
+            );
+            lp.common.lv.bodies.items.insert(item_key, item);
+            {
+                let mut edit = game.client.replica_store.edit();
+                if let Some((mut live, _)) = edit.turn_view(item_key) {
+                    live.set_velocity(Vec3::new(0.1, 0.0, 0.0));
+                }
+                edit.commit();
+            }
             // Observed remote zombie (server-authoritative, not simulated on client).
             game.spawn_entity(lp, 30, "minecraft:zombie", [8.0, 64.0, 8.0], [0.0; 3]);
 
@@ -484,7 +426,7 @@ fn client_entity_move_fires_for_simulated_bodies_and_not_observed() {
 #[ignore = "daily"]
 fn entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies() {
     use crate::game::native_entity_refs::tests::with_game_role_client;
-    use mod_api::{ClientHost, EntityRef, WorldEpoch};
+    use mod_api::{ClientHost, EntityId, EntityRef, Incarnation, WorldEpoch};
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::execution_role::ExecutionRole;
     use sunrise_gameplay_common::game::test_fixtures::fixture_root;
@@ -536,7 +478,11 @@ fn entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies() {
 
             let player_ref = game.entity(lp, 7).unwrap();
             let boat_ref = game.entity(lp, 50).unwrap();
-            let stale_ref = EntityRef::new(WorldEpoch::new(0), 50);
+            let stale_ref = EntityRef::new(
+                WorldEpoch::new(0),
+                EntityId::new(50).unwrap(),
+                Incarnation::ENTITY,
+            );
 
             {
                 let host: &mut dyn ClientHost =
@@ -553,14 +499,11 @@ fn entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies() {
                 // Accepted for observed boat: eases over 3 ticks.
                 assert!(boat_ref.interpolate_to(host, [13.0, 64.0, 5.0], Some([90.0, 0.0])));
             }
-            assert_eq!(
-                lp.common.lv.entities.boats[0].core.position,
-                Vec3::new(10.0, 64.0, 5.0)
-            );
+            assert_eq!(replica_position(game, 50), Vec3::new(10.0, 64.0, 5.0));
             for _ in 0..3 {
                 game.tick_remote_entities(lp, true);
             }
-            let at = lp.common.lv.entities.boats[0].core.position;
+            let at = replica_position(game, 50);
             assert!(
                 (at.x - 13.0).abs() < 1e-6
                     && (at.y - 64.0).abs() < 1e-6
@@ -577,16 +520,15 @@ fn entity_interpolate_to_steps_observed_boat_and_refuses_simulated_bodies() {
                 }),
             )
             .unwrap();
-            let before = lp.common.lv.entities.boats[0].core.position;
+            let before = replica_position(game, 50);
             {
                 let host: &mut dyn ClientHost =
                     &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp };
                 assert!(!boat_ref.interpolate_to(host, [20.0, 64.0, 5.0], None));
             }
-            assert_eq!(lp.common.lv.entities.boats[0].core.position, before);
+            assert_eq!(replica_position(game, 50), before);
         });
     });
 }
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;

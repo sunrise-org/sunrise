@@ -1,20 +1,49 @@
-use mod_api::{ActiveEffect, AttributeOperation, EntityReadError, EntityRef, LivingRef, MobRef};
+use mod_api::{
+    ActiveEffect, AttributeOperation, EntityId, EntityReadError, EntityRef, Incarnation, LivingRef,
+    MobRef,
+};
 use std::ops::ControlFlow;
+use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::{fixture_resident_column, with_game};
 use sunrise_gameplay::game::native_goal_ticks::GoalCx;
 use sunrise_sim::mobs;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobType};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 
-struct OneMob<'a>(&'a Mob);
+struct OneMob<'a>(&'a Mob, &'a EntityBase);
 impl mobs::LiveMobs for OneMob<'_> {
-    fn find(&self, id: u32) -> Option<&Mob> {
-        (self.0.core.id == id).then_some(self.0)
+    fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
+        (self.1.id.get() == id).then_some((self.0, self.1))
     }
 
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob)) {
-        visitor(self.0);
+    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
+        visitor(self.0, self.1);
     }
+}
+
+/// A mob and its base, built for admission or for a loose read outside the store.
+fn loose_mob(kind: Arc<MobType>, id: u32, pos: Vec3, yaw: f32) -> (Mob, EntityBase) {
+    let mob = Mob::new(kind, yaw);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        pos,
+        DEFAULT_MAX_AIR,
+    );
+    (mob, base)
+}
+
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
 }
 
 /// Run the public target getter with the actor and the other mob outside `Game`.
@@ -31,41 +60,32 @@ pub(crate) fn read_borrowed_target(
         .find(|(conn, _)| *conn == tick_conn)
         .unwrap();
     let identity = game.guest_identity(tick_conn).unwrap();
-    let mut loan = lp.common.lv.entities.mobs.lift();
-    let index = loan
-        .iter()
-        .position(|mob| mob.core.id == warden.entity().id())
-        .unwrap();
-    let result = loan
-        .with_one_and_rest(index, |actor, before, after| {
-            let live = OneMob(
-                before
-                    .iter()
-                    .chain(after)
-                    .find(|mob| mob.core.id == other)
-                    .unwrap(),
-            );
-            let at = sunrise_gameplay::game::server_side::ServerAtRef {
-                g: &*game,
-                lp: &*lp,
-            };
-            let mut world = at.mob_world_base(&[]);
-            world.goal_host = Some(&at);
-            world.live_mobs = Some(&live);
-            world.player = Some(view);
-            world.player_identity = Some(identity);
-            warden.target(&GoalCx {
-                m: actor,
-                w: &world,
-                host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
-            })
+    let actor_key = entity_key(lp, warden.entity().id().get()).unwrap();
+    let other_key = entity_key(lp, other).unwrap();
+    let mut actor_base = *lp.common.lv.store.base(actor_key).unwrap();
+    let mut actor = lp.common.lv.bodies.mobs.remove(actor_key).unwrap();
+    let result = {
+        let live = OneMob(
+            lp.common.lv.bodies.mobs.get(other_key).unwrap(),
+            lp.common.lv.store.base(other_key).unwrap(),
+        );
+        let at = sunrise_gameplay::game::server_side::ServerAtRef {
+            g: &*game,
+            lp: &*lp,
+        };
+        let mut world = at.mob_world_base(&[]);
+        world.goal_host = Some(&at);
+        world.live_mobs = Some(&live);
+        world.player = Some(view);
+        world.player_identity = Some(identity);
+        warden.target(&GoalCx {
+            m: &mut actor,
+            base: &mut actor_base,
+            w: &world,
+            host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
         })
-        .unwrap();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .restore(loan, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+    };
+    lp.common.lv.bodies.mobs.insert(actor_key, actor);
     result
 }
 
@@ -80,17 +100,19 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut actor = Mob::new(9001, kind.clone(), Vec3::ZERO, 0.0);
-            let mut other = Mob::new(9002, kind.clone(), Vec3::ZERO, 0.0);
-            let stale = Mob::new(9003, kind, Vec3::ZERO, 0.0);
+            let (mut actor, mut actor_base) = loose_mob(kind.clone(), 9001, Vec3::ZERO, 0.0);
+            let (mut other, other_base) = loose_mob(kind.clone(), 9002, Vec3::ZERO, 0.0);
+            let (stale, stale_base) = loose_mob(kind, 9003, Vec3::ZERO, 0.0);
             let snapshot = [
                 sunrise_gameplay_common::game::creatures::seen(
                     &other,
+                    &other_base,
                     game.level.player_uuid,
                     game.items(),
                 ),
                 sunrise_gameplay_common::game::creatures::seen(
                     &stale,
+                    &stale_base,
                     game.level.player_uuid,
                     game.items(),
                 ),
@@ -106,7 +128,7 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                 0.25,
                 sunrise_sim::mobs::finalize::Op::AddMultipliedTotal,
             );
-            let live = OneMob(&other);
+            let live = OneMob(&other, &other_base);
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -115,10 +137,11 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
             world.goal_host = Some(&at);
             world.live_mobs = Some(&live);
             let epoch = game.native_lifecycle.epoch().unwrap();
-            let entity = EntityRef::new(epoch, other.core.id);
-            let own = LivingRef::new(EntityRef::new(epoch, actor.core.id));
+            let entity = EntityRef::new(epoch, other_base.id, Incarnation::ENTITY);
+            let own = LivingRef::new(EntityRef::new(epoch, actor_base.id, Incarnation::ENTITY));
             let context = GoalCx {
                 m: &mut actor,
+                base: &mut actor_base,
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
@@ -170,13 +193,14 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                     AttributeOperation::AddMultipliedTotal
                 )]
             );
-            let stale_living = LivingRef::new(EntityRef::new(epoch, stale.core.id));
+            let stale_living =
+                LivingRef::new(EntityRef::new(epoch, stale_base.id, Incarnation::ENTITY));
             assert_eq!(
                 stale_living.visit_effects(&context, &mut |_| panic!("unloaned effects visited")),
                 Err(EntityReadError::Stale)
             );
-            assert!(context.lookup_entity(other.core.id).is_some());
-            assert!(context.lookup_entity(stale.core.id).is_none());
+            assert!(context.lookup_entity(other_base.id.get()).is_some());
+            assert!(context.lookup_entity(stale_base.id.get()).is_none());
             assert!(context.lookup_entity(9999).is_none());
         });
     });
@@ -266,17 +290,17 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut actor = Mob::new(9001, kind.clone(), Vec3::ZERO, 0.0);
+            let (mut actor, mut actor_base) = loose_mob(kind.clone(), 9001, Vec3::ZERO, 0.0);
             actor.extra.mount = Some(9002);
             actor.extra.vehicle_order = 0;
-            let vehicle = Mob::new(9002, kind.clone(), Vec3::ZERO, 0.0);
-            let live = OneMob(&vehicle);
+            let (vehicle, vehicle_base) = loose_mob(kind.clone(), 9002, Vec3::ZERO, 0.0);
+            let live = OneMob(&vehicle, &vehicle_base);
             // The player's child remains in Game, so backtracking must cross from Game
             // to the player and then the loaned vehicle before visiting the actor.
-            let mut carried = Mob::new(9003, kind, Vec3::ZERO, 0.0);
+            let (mut carried, carried_base) = loose_mob(kind, 9003, Vec3::ZERO, 0.0);
             carried.extra.mount = Some(13);
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-            lp.common.lv.entities.mobs.push(carried);
+            game.admit_new_mob(lp, carried_base, ColdBase::new(), carried);
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -289,13 +313,18 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
             world.player_identity = Some(([0, 0, 0, 12], 12));
             let context = GoalCx {
                 m: &mut actor,
+                base: &mut actor_base,
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
             let player = context.lookup_player(13).expect("other guest is online");
-            assert_eq!(player.entity().id(), 13);
-            assert_eq!(context.lookup_entity(13), Some(player.entity()));
-            let living = context.lookup_living(player.entity()).unwrap();
+            let player_entity = player
+                .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                .unwrap()
+                .entity();
+            assert_eq!(player_entity.id().get(), 13);
+            assert_eq!(context.lookup_entity(13), Some(player_entity));
+            let living = context.lookup_living(player_entity).unwrap();
             let mut modifiers = Vec::new();
             assert_eq!(
                 living.visit_attribute_modifiers(&context, "minecraft:max_health", &mut |m| {
@@ -313,32 +342,42 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                 )]
             );
             assert_eq!(
-                player.entity().position(&context),
-                player
-                    .entity()
-                    .position(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    })
+                player_entity.position(&context),
+                player_entity.position(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                })
             );
             assert!(context.lookup_player(999).is_none());
 
-            let vehicle = EntityRef::new(player.entity().epoch(), 9002);
-            let active = EntityRef::new(vehicle.epoch(), 9001);
-            let carried = EntityRef::new(vehicle.epoch(), 9003);
+            let vehicle = EntityRef::new(
+                player_entity.epoch(),
+                EntityId::new(9002).unwrap(),
+                Incarnation::ENTITY,
+            );
+            let active = EntityRef::new(
+                vehicle.epoch(),
+                EntityId::new(9001).unwrap(),
+                Incarnation::ENTITY,
+            );
+            let carried = EntityRef::new(
+                vehicle.epoch(),
+                EntityId::new(9003).unwrap(),
+                Incarnation::ENTITY,
+            );
             assert_eq!(
                 collect_entity_visit(|visit| vehicle.visit_passengers(&context, visit)),
-                Ok(vec![player.entity(), active]),
+                Ok(vec![player_entity, active]),
                 "player seats precede loaned mobs at equal boarding places"
             );
             assert_eq!(
                 collect_entity_visit(|visit| vehicle.visit_indirect_passengers(&context, visit)),
-                Ok(vec![player.entity(), carried, active]),
+                Ok(vec![player_entity, carried, active]),
                 "a player lends Game's riders before the loaned vehicle's next seat"
             );
 
             // A temporarily hidden player still owns its seat and the link back to the root.
-            game.server.held_out.push(player.entity().id());
+            game.server.held_out.push(player_entity.id().get());
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -348,6 +387,7 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
             world.live_mobs = Some(&live);
             let context = GoalCx {
                 m: &mut actor,
+                base: &mut actor_base,
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
@@ -355,7 +395,7 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                 collect_entity_visit(|visit| vehicle.visit_indirect_passengers(&context, visit)),
                 Ok(vec![carried, active])
             );
-            assert_eq!(game.server.held_out.pop(), Some(player.entity().id()));
+            assert_eq!(game.server.held_out.pop(), Some(player_entity.id().get()));
         });
     });
 }
@@ -384,9 +424,9 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut mob = Mob::new(40, kind.clone(), Vec3::ZERO, 5.0);
+            let (mut mob, base) = loose_mob(kind.clone(), 40, Vec3::ZERO, 5.0);
             mob.head_yaw = 45.0;
-            lp.common.lv.entities.mobs.push(mob);
+            game.admit_new_mob(lp, base, ColdBase::new(), mob);
             let entity = game.entity(lp, 40).expect("the mob's handle");
             assert_eq!(
                 entity.set_body_yaw(
@@ -416,16 +456,20 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 }),
                 Some([5.0, 0.0])
             );
-            assert_eq!(lp.common.lv.entities.mobs[0].previous_body_yaw, 5.0);
-            assert!(!lp.common.lv.entities.mobs[0].needs_sync);
+            let body = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(entity_key(lp, 40).unwrap())
+                .unwrap();
+            assert_eq!(body.previous_body_yaw, 5.0);
+            assert!(!body.needs_sync);
 
             for (id, name) in [(48, "minecraft:silverfish"), (49, "minecraft:endermite")] {
                 let kind = game.res.mob_types().get(name).unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, kind, Vec3::ZERO, 5.0));
+                let (mob, base) = loose_mob(kind, id, Vec3::ZERO, 5.0);
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let insect = game.entity(lp, id).unwrap();
                 assert_eq!(
                     insect.set_body_yaw(
@@ -473,13 +517,22 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 );
             }
             use sunrise_sim::entity_nbt::{armor_stand_from_nbt, armor_stand_to_nbt};
-            let stand = sunrise_sim::entities::ArmorStand::new(50, Vec3::ZERO, 12.0);
-            let saved = armor_stand_to_nbt(&stand, [0; 4], None, game.items());
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .push(armor_stand_from_nbt(&saved, 50).unwrap());
+            let stand = sunrise_sim::entities::ArmorStand::new(Vec3::ZERO, 12.0);
+            let mut base = EntityBase::new(
+                mod_api::EntityId::new(50).unwrap(),
+                mod_api::__private::entity_types::ARMOR_STAND,
+                [0, 0, 0, 50],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            base.yaw = 12.0;
+            let saved = armor_stand_to_nbt(&stand, &base, None, game.items());
+            game.admit_new_armor_stand(
+                lp,
+                base,
+                ColdBase::new(),
+                armor_stand_from_nbt(&saved).unwrap().0,
+            );
             let stand = game.entity(lp, 50).unwrap();
             assert_eq!(
                 stand.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -495,7 +548,16 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 }),
                 Some(12.0)
             );
-            assert_eq!(lp.common.lv.entities.armor_stands[0].previous_yaw, 12.0);
+            assert_eq!(
+                lp.common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .get(entity_key(lp, 50).unwrap())
+                    .unwrap()
+                    .previous_yaw,
+                12.0
+            );
             assert_eq!(
                 stand.set_body_yaw(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -524,17 +586,25 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 }),
                 Some(-405.5)
             );
-            assert_eq!(lp.common.lv.entities.armor_stands[0].previous_yaw, -405.5);
-            assert_eq!(
-                lp.common.lv.entities.armor_stands[0].previous_body_yaw,
-                -405.5
-            );
-            assert_eq!(
-                lp.common.lv.entities.armor_stands[0].previous_head_yaw,
-                -405.5
-            );
+            let stand_body = lp
+                .common
+                .lv
+                .bodies
+                .armor_stands
+                .get(entity_key(lp, 50).unwrap())
+                .unwrap();
+            assert_eq!(stand_body.previous_yaw, -405.5);
+            assert_eq!(stand_body.previous_body_yaw, -405.5);
+            assert_eq!(stand_body.previous_head_yaw, -405.5);
             // EntityDataAccessor reloads the existing body rather than resetting it.
-            lp.common.lv.entities.armor_stands[0].body_yaw = 50.0;
+            let stand_key = entity_key(lp, 50).unwrap();
+            lp.common
+                .lv
+                .bodies
+                .armor_stands
+                .get_mut(stand_key)
+                .unwrap()
+                .body_yaw = 50.0;
             game.apply_entity_nbt(
                 lp,
                 sunrise_gameplay_common::game::commands_common::Target::Stand(50),
@@ -559,6 +629,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
             let stale = EntityRef::new(
                 mod_api::WorldEpoch::new(entity.epoch().get() + 1),
                 entity.id(),
+                Incarnation::ENTITY,
             );
             assert_eq!(
                 stale.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -575,7 +646,10 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 Ok(false)
             );
 
-            let [guest, other_guest] = [12, 13].map(|conn| game.player(lp, conn).unwrap().entity());
+            let [guest, other_guest] = [12, 13].map(|conn| {
+                let host = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+                game.player(lp, conn).unwrap().body(&host).unwrap().entity()
+            });
             assert_eq!(
                 guest.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -639,14 +713,21 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 }),
                 Some(50.0)
             );
-            lp.common.lv.entities.boats.push(
+            let (boat, boat_base) = (
                 sunrise_gameplay_common::game::boats_common::Boat::new(
-                    51,
                     "oak".into(),
                     Vec3::ZERO,
                     385.0,
                 ),
+                EntityBase::new(
+                    EntityId::new(51).unwrap(),
+                    sunrise_sim::lan::track::settings::kind_by_name("minecraft:oak_boat").unwrap(),
+                    [0, 0, 0, 51],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                ),
             );
+            game.admit_new_boat(lp, boat_base, ColdBase::new(), boat);
             let key = game
                 .server
                 .lan
@@ -672,22 +753,40 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 Some(385.0)
             );
 
-            lp.lv.others.0.push(
-                sunrise_gameplay_common::game::commands_common::OtherEntity {
-                    size_answer: None,
-                    attachment_lifetime: Default::default(),
-                    knot_check: None,
-                    eye: None,
-                    join: Default::default(),
-                    display: None,
-                    interaction: None,
-                    id: 41,
-                    kind: "minecraft:marker".into(),
-                    position: Vec3::ZERO,
-                    yaw: 30.0,
-                    pitch: 0.0,
+            let marker_type =
+                mod_api::__private::resolved_entity_type_key("minecraft:marker").unwrap();
+            let marker_row = sunrise_gameplay_common::game::commands_common::OtherEntity {
+                size_answer: None,
+                attachment_lifetime: Default::default(),
+                knot_check: None,
+                eye: None,
+                interaction: None,
+                id: 41,
+                kind: "minecraft:marker".into(),
+                position: Vec3::ZERO,
+                yaw: 30.0,
+                pitch: 0.0,
+            };
+            sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+                game,
+                lp,
+                EntityBase::new(
+                    EntityId::new(41).unwrap(),
+                    marker_type,
+                    [0, 0, 0, 41],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                ),
+                ColdBase::new(),
+                sunrise_core::geometry::Aabb::new(Vec3::ZERO, Vec3::ZERO),
+                sunrise_sim::store::entity_store::FamilyBody::for_kind(marker_type),
+                &[],
+                true,
+                move |bodies, key| {
+                    bodies.others.insert(key, marker_row);
                 },
-            );
+            )
+            .unwrap();
             let marker = game.entity(lp, 41).expect("the marker's handle");
             assert_eq!(
                 marker.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -707,7 +806,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 540.75, 0);
             dragon.id = 100;
-            lp.common.lv.entities.dragon.replace(dragon);
+            game.admit_dragon(lp, dragon, None);
             let dragon = game.entity(lp, 100).expect("the dragon's handle");
             assert!(game.mob(lp, dragon).is_some());
             assert_eq!(
@@ -724,8 +823,12 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 ),
                 Ok(true)
             );
-            assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().yaw, 540.75);
-            let stale_dragon = EntityRef::new(stale.epoch(), dragon.id());
+            let dragon_key = entity_key(lp, 100).unwrap();
+            assert_eq!(
+                lp.common.lv.bodies.dragons.get(dragon_key).unwrap().yaw,
+                540.75
+            );
+            let stale_dragon = EntityRef::new(stale.epoch(), dragon.id(), Incarnation::ENTITY);
             assert_eq!(
                 stale_dragon.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -742,23 +845,25 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 None
             );
 
+            let other_key = entity_key(lp, 40).expect("the mob row");
             let other = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter()
-                .find(|mob| mob.core.id == 40)
+                .get(other_key)
                 .expect("the mob row");
+            let other_base = lp.common.lv.store.base(other_key).unwrap();
             let snapshot = [sunrise_gameplay_common::game::creatures::seen(
                 other,
+                other_base,
                 game.level.player_uuid,
                 game.items(),
             )];
-            let live = OneMob(other);
-            let mut actor = Mob::new(9001, kind, Vec3::ZERO, 0.0);
+            let live = OneMob(other, other_base);
+            let (mut actor, mut actor_base) = loose_mob(kind, 9001, Vec3::ZERO, 0.0);
             actor.body_yaw = 815.25;
-            let own = EntityRef::new(entity.epoch(), actor.core.id);
+            let own = EntityRef::new(entity.epoch(), actor_base.id, Incarnation::ENTITY);
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -768,6 +873,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
             world.live_mobs = Some(&live);
             let context = GoalCx {
                 m: &mut actor,
+                base: &mut actor_base,
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
@@ -804,10 +910,9 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
 
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter_mut()
-                .find(|mob| mob.core.id == 40)
+                .get_mut(entity_key(lp, 40).unwrap())
                 .unwrap()
                 .removed = true;
             assert_eq!(
@@ -817,7 +922,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 }),
                 None
             );
-            lp.common.lv.entities.dragon.discard();
+            lp.common.lv.bodies.dragons.remove(dragon_key);
             assert_eq!(
                 dragon.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -870,11 +975,8 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(72, kind, Vec3::new(3.0, 80.0, 0.5), 0.0));
+            let (zombie_mob, zombie_base) = loose_mob(kind, 72, Vec3::new(3.0, 80.0, 0.5), 0.0);
+            game.admit_new_mob(lp, zombie_base, ColdBase::new(), zombie_mob);
             lp.common.pl.player.as_mut().unwrap().health.last_hurt_mob = Some((72, 39));
             let player = game.living(lp, game.entity(lp, 20).unwrap()).unwrap();
             let zombie = game.entity(lp, 72).unwrap();
@@ -886,38 +988,31 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
                 Some((zombie, 39))
             );
 
-            let mut loan = lp.common.lv.entities.mobs.lift();
-            let index = loan.iter().position(|mob| mob.core.id == 72).unwrap();
-            let reads = loan
-                .with_one_and_rest(index, |actor, _, _| {
-                    let at = sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: &*game,
+            let zombie_key = entity_key(lp, 72).unwrap();
+            let mut actor_base = *lp.common.lv.store.base(zombie_key).unwrap();
+            let mut actor = lp.common.lv.bodies.mobs.remove(zombie_key).unwrap();
+            let reads = {
+                let at = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
+                let mut world = at.mob_world_base(&[]);
+                world.goal_host = Some(&at);
+                let context = GoalCx {
+                    m: &mut actor,
+                    base: &mut actor_base,
+                    w: &world,
+                    host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                };
+                (
+                    player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
                         lp: &*lp,
-                    };
-                    let mut world = at.mob_world_base(&[]);
-                    world.goal_host = Some(&at);
-                    let context = GoalCx {
-                        m: actor,
-                        w: &world,
-                        host: &sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp,
-                        },
-                    };
-                    (
-                        player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp,
-                        }),
-                        player.last_hurt_mob(&context),
-                    )
-                })
-                .unwrap();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .restore(loan, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                    }),
+                    player.last_hurt_mob(&context),
+                )
+            };
+            lp.common.lv.bodies.mobs.insert(zombie_key, actor);
             assert_eq!(reads, (None, Some((zombie, 39))));
         });
     });

@@ -7,6 +7,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases;
 use sunrise_sim::mobs::goals::{Cx, Goal, Panic};
 use sunrise_sim::mobs::{Mob, illager, villager};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 /// Whether this is the parent process, which ran test `name` in a child process
 /// (the content root freezes the process's block entity types).
@@ -118,13 +119,21 @@ fn the_panic_goal_looks_for_water_in_a_published_empty_shape() {
             let panic =
                 |game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                    let mut pig = Mob::new(60, kind.clone(), Vec3::new(2.5, 64.0, 2.5), 0.0);
+                    let mut pig = Mob::new(kind.clone(), 0.0);
                     pig.fire_ticks = 20;
+                    let mut base = EntityBase::new(
+                        EntityId::new(60).unwrap(),
+                        pig.kind.type_key,
+                        [0, 0, 0, 60],
+                        Vec3::new(2.5, 64.0, 2.5),
+                        DEFAULT_MAX_AIR,
+                    );
                     let mut goal = Panic::new(1.0);
                     let mut test_level = sunrise_sim::health::TestLevel::new(0);
                     let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
                     let w = at.mob_world_base(&[]);
                     let mut cx = Cx {
+                        base: &mut base,
                         w: &w,
                         level: &mut test_level.level(),
                         events: &mut Vec::new(),

@@ -16,8 +16,10 @@ mod tests {
     };
     use crate::store::tags::{BodyUndoTags, LiveTagsMut, MAX_ENTITY_TAGS, TagSet, TagUndoSlot};
     use mod_api::__private::entity_types as vt;
-    use mod_api::entity_handles::{EntityRef, PlayerBodyRef, PlayerRef};
-    use mod_api::{EntityId, Incarnation, PlayerRecord, ReplicaSerial, WorldEpoch};
+    use mod_api::{
+        EntityId, EntityRef, Incarnation, PlayerBodyRef, PlayerRecord, PlayerRef, ReplicaSerial,
+        WorldEpoch,
+    };
     use std::collections::HashSet;
     use std::num::NonZeroU32;
     use sunrise_core::LevelKey;

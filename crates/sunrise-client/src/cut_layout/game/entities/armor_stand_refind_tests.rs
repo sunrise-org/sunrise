@@ -5,6 +5,10 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::InteractTarget;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ArmorStand;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 const STAND: i32 = 21;
 
@@ -13,9 +17,18 @@ fn set_up(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    let mut stand = ArmorStand::new(STAND as u32, Vec3::new(0.5, 64.0, 0.5), 0.0);
+    let at = Vec3::new(0.5, 64.0, 0.5);
+    let kind = mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap();
+    let base = EntityBase::new(
+        mod_api::EntityId::new(STAND as u32).unwrap(),
+        kind,
+        [0, 0, 0, STAND],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    let mut stand = ArmorStand::new(at, 0.0);
     stand.show_arms = true;
-    lp.common.lv.entities.armor_stands.push(stand);
+    game.admit_new_armor_stand(lp, base, ColdBase::new(), stand);
     game.server.players.forged_actor().uuid = Some(7);
     game.server.players.forged_actor().name = Some("Alex".into());
     let selected = lp.common.pl.selected;
@@ -45,7 +58,7 @@ fn a_stand_the_listener_removed_spends_the_click() {
                 gate.arm();
                 assert!(game.interact_armor_stand(lp, click()));
                 assert!(gate.fired());
-                assert!(lp.common.lv.entities.armor_stands.is_empty());
+                assert!(lp.common.lv.bodies.armor_stands.iter().next().is_none());
                 assert_eq!(
                     game.held(&lp.common).map(|h| &*h.item),
                     Some("minecraft:iron_helmet"),
@@ -71,7 +84,15 @@ fn a_slot_the_listener_filled_spends_the_click() {
                 gate.arm();
                 assert!(game.interact_armor_stand(lp, click()));
                 assert!(gate.fired());
-                let worn = lp.common.lv.entities.armor_stands[0].equipment[5].as_ref();
+                let stand = lp
+                    .common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .iter()
+                    .next()
+                    .map(|(_, s)| s);
+                let worn = stand.expect("the stand stays").equipment[5].as_ref();
                 assert_eq!(worn.map(|w| &*w.item), Some("minecraft:diamond_helmet"));
                 assert_eq!(
                     game.held(&lp.common).map(|h| &*h.item),

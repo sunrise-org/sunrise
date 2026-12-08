@@ -214,7 +214,7 @@ fn an_inline_feature_draws_the_level_random_as_its_named_twin() {
             for z in [10, 12] {
                 assert!(game.run_command(lp, &format!("setblock {x} 99 {z} grass_block")));
             }
-            lp.common.lv.world.random.set_seed(seed);
+            lp.common.lv.world.random.get_mut().set_seed(seed);
             let named_at = format!("{x} 100 10");
             assert!(
                 run(
@@ -225,13 +225,13 @@ fn an_inline_feature_draws_the_level_random_as_its_named_twin() {
                 .0
             );
             let named = flower(game, lp, &named_at);
-            let named_next = lp.common.lv.world.random.clone().next_long();
-            lp.common.lv.world.random.set_seed(seed);
+            let named_next = lp.common.lv.world.random.get().clone().next_long();
+            lp.common.lv.world.random.get_mut().set_seed(seed);
             let inline_at = format!("{x} 100 12");
             assert!(run(game, lp, &format!("place feature {inline} {inline_at}")).0);
             assert_eq!(flower(game, lp, &inline_at), named, "seed {seed}");
             assert_eq!(
-                lp.common.lv.world.random.clone().next_long(),
+                lp.common.lv.world.random.get().clone().next_long(),
                 named_next,
                 "seed {seed}"
             );

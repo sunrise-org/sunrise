@@ -45,8 +45,8 @@ impl crate::game::ServerGame<'_> {
         // (no pickup delay).
         let (dx, dz) = (f64::from(dx), f64::from(dz));
         let table = "minecraft:carve/pumpkin";
-        let actor = self.interacting_loot_entity(lp);
-        let mut drops = self.interact_loot_at(lp, table, pos, state, Some(actor), Some(shears));
+        let actor = self.acting_loot_facts(lp);
+        let mut drops = self.interact_loot_at(lp, table, pos, state, actor, Some(shears));
         let origin = pos.map(|c| f64::from(c) + 0.5);
         let player = Some(self.native_acting_id(lp));
         self.native_use_drops(
@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
                 f64::from(pos[1]) + 0.1,
                 f64::from(pos[2]) + 0.5 + dz * 0.65,
             ];
-            let r = &mut lp.common.lv.world.random;
+            let r = lp.common.lv.world.random.get_mut();
             let vx = 0.05 * dx + r.next_double() * 0.02;
             let vz = 0.05 * dz + r.next_double() * 0.02;
             self.spawn_item(lp, seeds, at, [vx, 0.05, vz], 0);

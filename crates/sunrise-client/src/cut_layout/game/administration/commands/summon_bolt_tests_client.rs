@@ -3,6 +3,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{classes_generated::EntityC, occupant::ClientOccupant};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
@@ -102,9 +103,24 @@ fn silent_bolt_suppresses_sound_and_posts_strike_event_on_first_tick() {
     // Client bolt tick plays thunder + impact once for audible bolts and suppresses both for Silent:1b.
     crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
         game.with_here(|game, lp| {
-            lp.common.lv.entities.bolts.clear();
+            lp.common.lv.bodies.bolts = Default::default();
             game.spawn_remote_bolt(lp, 1, [4.5, 210.0, 4.5]);
-            lp.common.lv.entities.bolts.update(0, |b| b.silent = true);
+            let silent_bolt = lp
+                .common
+                .lv
+                .bodies
+                .bolts
+                .iter()
+                .next()
+                .map(|(key, _)| key)
+                .unwrap();
+            let mut edit = game.client.replica_store.edit();
+            if let Some(mut synced) = edit.synced(ClientOccupant(silent_bolt))
+                && let Some(mut view) = synced.view::<EntityC>()
+            {
+                let _ = view.set(EntityC::DATA_SILENT, true);
+            }
+            edit.commit();
             game.client.audio.0.capture = Some(Vec::new());
             game.client_tick_bolts(lp);
             assert!(
@@ -122,7 +138,7 @@ fn silent_bolt_suppresses_sound_and_posts_strike_event_on_first_tick() {
                 "Silent:1b bolt must suppress thunder and impact sounds on client"
             );
 
-            lp.common.lv.entities.bolts.clear();
+            lp.common.lv.bodies.bolts = Default::default();
             game.spawn_remote_bolt(lp, 2, [8.5, 210.0, 4.5]);
             game.client.audio.0.capture = Some(Vec::new());
             game.client_tick_bolts(lp);

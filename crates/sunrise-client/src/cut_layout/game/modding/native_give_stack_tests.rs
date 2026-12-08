@@ -22,6 +22,24 @@ fn api_item(
     host.item_from_snbt(snbt)
 }
 
+fn dropped_count(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> usize {
+    lp.common.lv.bodies.items.iter().len()
+}
+
+fn newest_dropped(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> &sunrise_sim::entities::ItemEntity {
+    let (_, item) = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .max_by_key(|(key, _)| lp.common.lv.store.base(*key).map(|base| base.id.get()))
+        .unwrap();
+    item
+}
+
 /// What a mod reads from SNBT and writes back is the compound `ItemStack.CODEC` started
 /// from, through the API's own stack and back.
 #[test]
@@ -227,15 +245,15 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
                     ..engine.clone()
                 });
             }
-            let before = lp.common.lv.entities.dropped.len();
+            let before = dropped_count(lp);
             assert_eq!(
                 b.give_stack(&mut ServerAt { g: game, lp }, named.clone()),
                 Ok(None)
             );
             let common = &game.server.players.get(key).unwrap().common;
             assert_eq!(common.inventory[5].as_ref().map(|s| s.count), Some(64));
-            assert_eq!(lp.common.lv.entities.dropped.len(), before + 1);
-            let dropped = lp.common.lv.entities.dropped.last().unwrap();
+            assert_eq!(dropped_count(lp), before + 1);
+            let dropped = newest_dropped(lp);
             assert_eq!(dropped.stack.count, 6);
             assert_eq!(dropped.stack.extra, engine.extra);
             assert_eq!(dropped.pickup_delay, 0, "no pickup delay");
@@ -248,8 +266,8 @@ fn a_given_stack_fills_the_inventory_then_drops_for_its_player() {
             assert_eq!(b.give_stack(&mut ServerAt { g: game, lp }, named), Ok(None));
             let common = &game.server.players.get(key).unwrap().common;
             assert_eq!(common.inventory[7].as_ref(), Some(&engine));
-            assert_eq!(lp.common.lv.entities.dropped.len(), before + 2);
-            let fake = lp.common.lv.entities.dropped.last().unwrap();
+            assert_eq!(dropped_count(lp), before + 2);
+            let fake = newest_dropped(lp);
             assert_eq!(
                 fake.stack,
                 sunrise_items::items::ItemStack { count: 1, ..engine }
@@ -294,7 +312,7 @@ fn a_dead_player_is_given_nothing() {
                 .body_parts()
                 .death
                 .dead = true;
-            let before = lp.common.lv.entities.dropped.len();
+            let before = dropped_count(lp);
             assert_eq!(
                 b.give_stack(&mut ServerAt { g: game, lp }, rock),
                 Err(PlayerDataRefusal::Dead)
@@ -309,7 +327,7 @@ fn a_dead_player_is_given_nothing() {
                 ),
                 Some(true)
             );
-            assert_eq!(lp.common.lv.entities.dropped.len(), before);
+            assert_eq!(dropped_count(lp), before);
         });
     });
 }

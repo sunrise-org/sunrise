@@ -6,45 +6,91 @@ use sunrise_game_data::sound_source::BLOCKS;
 use sunrise_gameplay_common::game::minecarts::{
     CART_KEY_Y, CartKind, Minecart, TNT_PRIME_EVENT, cart_is_destroyed,
 };
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
+use sunrise_gameplay_common::game::transactions::SaveGateLease;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
+use sunrise_sim::store::{entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant};
+
+/// `MinecartCommandBlock.onSyncedDataUpdated` for `DATA_ID_LAST_OUTPUT`: the synched output becomes the block's last output.
+pub(in crate::game) fn command_cart_sync_last_output(
+    store: &mut EntityStore<ServerOccupant>,
+    bodies: &mut LevelBodies,
+    at: ServerOccupant,
+) {
+    if let Some(cart) = command_cart_mut(store, bodies, at) {
+        cart.command.last_output = cart.synced_output.as_ref().map(|tag| {
+            sunrise_game_data::scoreboard::comp_text(&sunrise_game_data::scoreboard::tag_to_json(
+                tag,
+            ))
+        });
+    }
+}
+
+/// `MinecartCommandBlock.onSyncedDataUpdated` for `DATA_ID_COMMAND_NAME`: the synched command becomes the block's command.
+pub(in crate::game) fn command_cart_sync_command(
+    store: &mut EntityStore<ServerOccupant>,
+    bodies: &mut LevelBodies,
+    at: ServerOccupant,
+) {
+    if let Some(cart) = command_cart_mut(store, bodies, at) {
+        let command = cart.synced_command.clone();
+        cart.command.set_command(&command);
+    }
+}
+
+fn command_cart_mut<'b>(
+    store: &EntityStore<ServerOccupant>,
+    bodies: &'b mut LevelBodies,
+    at: ServerOccupant,
+) -> Option<&'b mut Minecart> {
+    let key = at.entity_key()?;
+    store.base(key)?;
+    bodies
+        .carts
+        .get_mut(key)
+        .filter(|cart| cart.kind == CartKind::CommandBlock)
+}
 
 impl ServerGame<'_> {
+    /// Runs `work` on a copy of the cart `key`'s body and stores the copy back, as the tick does.
     #[inline(always)]
-    fn with_extracted_cart_global_lease<R>(
+    fn with_cart_body<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Minecart) -> R,
-    ) -> R {
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let mut cart = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .extract(lp.common.lv.entities.carts[index].core.join)
-            .unwrap();
+    ) -> Option<R> {
+        let _save_lease = SaveGateLease::enter();
+        let mut cart = lp.common.lv.bodies.carts.get(key)?.clone();
         let result = work(self, lp, &mut cart);
-        lp.common.lv.entities.carts.put_back(index, cart);
-        result
+        self.common.store_cart_back(&mut lp.common, key, cart);
+        Some(result)
     }
     /// `getDismountLocationForPassenger`: beside the cart's motion direction,
     /// else on top.
     pub(in crate::game) fn dismount_cart(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
     ) {
-        let id = lp.common.lv.entities.carts[i].core.id;
+        let Some((id, position)) = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(|base| (base.id.get(), base.position()))
+        else {
+            return;
+        };
         if lp.common.pl.riding == Some(id) && !self.native_may_leave(lp, id) {
             return;
         }
         lp.common.pl.riding = None;
-        if self.dismount_in_portal(lp, lp.common.lv.entities.carts[i].core.position) {
+        if self.dismount_in_portal(lp, position) {
             return;
         }
-        let target = self.cart_player_dismount_target(lp, i);
+        let target = self.cart_player_dismount_target(lp, key);
         let from = lp.common.pl.player.as_ref().map(|player| player.position);
         if let Some(p) = lp.common.pl.player.as_mut() {
             p.position = target;
@@ -67,13 +113,13 @@ impl ServerGame<'_> {
         id: u32,
         edit: impl FnOnce(&mut Vec<Option<ItemStack>>) -> R,
     ) -> Option<R> {
-        let i = lp
+        let key = lp
             .common
             .lv
-            .entities
-            .carts
-            .iter()
-            .position(|c| c.core.id == id)?;
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+            .filter(|&key| lp.common.lv.bodies.carts.contains(key))?;
         self.unpack_loot(
             lp,
             sunrise_gameplay_common::game::container_loot_level::LootTarget::Cart(id),
@@ -87,13 +133,13 @@ impl ServerGame<'_> {
             .get_mut(&(i32::MAX - 15, CART_KEY_Y, id as i32))
         {
             Some(BlockEntity::Chest(open)) => Some(edit(open)),
-            _ => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .update(i, |c| edit(&mut c.items)),
-            ),
+            _ => lp
+                .common
+                .lv
+                .bodies
+                .carts
+                .get_mut(key)
+                .map(|c| edit(&mut c.items)),
         }
     }
 
@@ -112,7 +158,7 @@ impl ServerGame<'_> {
         for stack in items {
             let count = stack.as_ref().map_or(0, |s| s.count);
             let pieces = sunrise_world::level::removal::drop_item_stack_at(
-                &mut lp.common.lv.world.random,
+                lp.common.lv.world.random.get_mut(),
                 at,
                 count,
             );
@@ -135,6 +181,7 @@ impl ServerGame<'_> {
     pub(in crate::game) fn prime_cart(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
         c: &mut Minecart,
     ) {
         if !self
@@ -145,11 +192,19 @@ impl ServerGame<'_> {
         {
             return;
         }
+        let Some((id, position)) = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(|base| (base.id.get(), base.position()))
+        else {
+            return;
+        };
         c.fuse = 80;
-        let at = [c.core.position.x, c.core.position.y, c.core.position.z];
-        let id = c.core.id as i32;
-        self.lan_entity_event(lp, id, TNT_PRIME_EVENT, at);
-        if !self.entity_silent(lp, c.core.id) {
+        let at = [position.x, position.y, position.z];
+        self.lan_entity_event(lp, id as i32, TNT_PRIME_EVENT, at);
+        if !self.entity_silent(lp, id) {
             self.server_play_sound_on(BLOCKS, "minecraft:entity.tnt.primed", at, 1.0, 1.0);
         }
     }
@@ -160,13 +215,13 @@ impl ServerGame<'_> {
     pub fn hurt_cart(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
         damage: f32,
         creative: bool,
         fire: bool,
         hit: CartHit,
     ) {
-        self.hurt_cart_result(lp, i, damage, creative, fire, hit);
+        self.hurt_cart_result(lp, key, damage, creative, fire, hit);
     }
 
     /// `VehicleEntity.destroy(level, dropItem)`: the cart's item, carrying the
@@ -209,14 +264,15 @@ impl ServerGame<'_> {
     pub fn hurt_cart_result(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
         mut damage: f32,
         creative: bool,
         fire: bool,
         hit: CartHit,
     ) -> bool {
-        let id = lp.common.lv.entities.carts[i].core.id;
-        let join = lp.common.lv.entities.carts[i].core.join;
+        let Some(id) = lp.common.lv.store.base(key).map(|base| base.id.get()) else {
+            return false;
+        };
         let target = crate::game::commands::Target::Cart(id);
         if lp.common.lv.persist.destroying_vehicles.contains(&target)
             || lp
@@ -228,74 +284,74 @@ impl ServerGame<'_> {
         {
             return false;
         }
-        let kind = lp.common.lv.entities.carts[i].kind.id();
+        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.kind) else {
+            return false;
+        };
         let mut cancel = false;
-        self.native_vehicle_damage(lp, kind, &mut damage, &mut cancel);
+        self.native_vehicle_damage(lp, kind.id(), &mut damage, &mut cancel);
         if cancel {
             return false;
         }
-        let Some(i) = lp.common.lv.entities.carts.iter().position(|c| {
-            c.core.id == id
-                && c.core.join == join
-                && !lp
-                    .common
-                    .lv
-                    .persist
-                    .removals
-                    .contains(&crate::game::commands::Target::Cart(id))
-        }) else {
+        if !lp.common.lv.bodies.carts.contains(key)
+            || lp.common.lv.persist.removals.contains(&target)
+        {
             return true;
-        };
-        let destroyed = lp.common.lv.entities.carts.update(i, |c| {
+        }
+        let destroyed = lp.common.lv.bodies.carts.get_mut(key).map(|c| {
             c.hurt_dir = -c.hurt_dir;
             c.hurt_time = 10;
             c.damage += damage * 10.0;
-            // MinecartTNT.shouldSourceDestroy: fire and explosions destroy
-            // (so ignite) a TNT cart whatever damage it has taken.
+            // MinecartTNT.shouldSourceDestroy: fire and explosions ignite a TNT cart at any damage.
             cart_is_destroyed(creative, c.damage, fire && c.kind == CartKind::Tnt)
         });
+        let Some(destroyed) = destroyed else {
+            return true;
+        };
         // VehicleEntity.hurtServer: `gameEvent(ENTITY_DAMAGE, source.getEntity())`.
-        let hurt_at = lp.common.lv.entities.carts[i].core.position.components();
+        let Some(hurt_at) = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(|base| base.position().components())
+        else {
+            return true;
+        };
         self.entity_event_by(lp, "minecraft:entity_damage", hurt_at, hit.by);
         if destroyed {
-            let speed = lp.common.lv.entities.carts[i].core.velocity.x
-                * lp.common.lv.entities.carts[i].core.velocity.x
-                + lp.common.lv.entities.carts[i].core.velocity.z
-                    * lp.common.lv.entities.carts[i].core.velocity.z;
-            let tnt_prime = lp.common.lv.entities.carts[i].kind == CartKind::Tnt
-                && (fire || speed >= f64::from(0.01f32));
+            let Some((at, velocity)) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map(|base| (base.position().components(), base.velocity))
+            else {
+                return true;
+            };
+            let speed = velocity.x * velocity.x + velocity.z * velocity.z;
+            let tnt_prime = kind == CartKind::Tnt && (fire || speed >= f64::from(0.01f32));
             if tnt_prime {
-                self.with_extracted_cart_global_lease(lp, i, |game, lp, c| {
+                self.with_cart_body(lp, key, |game, lp, c| {
                     // MinecartTNT.destroy: prime instead of breaking.
                     if c.fuse < 0 {
-                        game.prime_cart(lp, c);
-                        c.fuse = c.random.next_int_bound(20).unwrap_or(0)
-                            + c.random.next_int_bound(20).unwrap_or(0);
+                        game.prime_cart(lp, key, c);
+                        c.fuse = lp.common.lv.store.random_mut(key).map_or(0, |random| {
+                            random.next_int_bound(20).unwrap_or(0)
+                                + random.next_int_bound(20).unwrap_or(0)
+                        });
                     }
                 });
             } else {
-                let join = lp.common.lv.entities.carts[i].core.join;
-                let at = lp.common.lv.entities.carts[i].core.position.components();
-                self.native_vehicle_destroy(lp, lp.common.lv.entities.carts[i].kind.id(), at);
-                if !lp.common.lv.entities.carts.iter().any(|c| {
-                    c.core.id == id
-                        && c.core.join == join
-                        && !lp.common.lv.persist.removals.contains(&target)
-                }) {
+                self.native_vehicle_destroy(lp, kind.id(), at);
+                if !lp.common.lv.bodies.carts.contains(key)
+                    || lp.common.lv.persist.removals.contains(&target)
+                {
                     return true;
                 }
-                let Some(cart) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id && c.core.join == join)
-                else {
+                let Some(slots) = lp.common.lv.bodies.carts.get(key).map(|c| c.items.len()) else {
                     return true;
                 };
-                let (kind, slots) = (cart.kind, cart.items.len());
-                let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
+                let _save_lease = SaveGateLease::enter();
                 if self.kill_vehicle_object(lp, target) && !creative {
                     self.entity_killed_event(lp, at, false);
                     if self

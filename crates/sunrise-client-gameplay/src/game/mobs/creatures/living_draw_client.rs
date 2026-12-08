@@ -76,10 +76,18 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn living_geometry<const PRECHECK: bool>(
         &self,
         lp: &crate::game::ClientTurn,
+        key: EntityKey,
+        pose: &OwnedPose,
         mob: &Mob,
         frame: &LivingFrame<'_>,
         out: &mut Vec<Vertex>,
     ) {
+        let Some(wire) = self.client.replicas.wire_of_key(key).map(|id| id.get()) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.base(key) else {
+            return;
+        };
         let LivingFrame {
             camera,
             alpha,
@@ -93,26 +101,15 @@ impl crate::game::ClientGame<'_> {
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
         // LevelRenderer: the entity the view looks out of is not drawn
         // in first person.
-        if self.hides_as_camera(lp, mob.core.id) {
+        if self.hides_as_camera(lp, wire) {
             return;
         }
-        if !self.entity_section_visible(
-            lp,
-            glam::DVec3::new(
-                mob.core.position.x,
-                mob.core.position.y,
-                mob.core.position.z,
-            ),
-            now,
-        ) {
+        let at = glam::DVec3::new(pose.pos.x, pose.pos.y, pose.pos.z);
+        if !self.entity_section_visible(lp, at, now) {
             return;
         }
         let is_player = &*mob.kind.id == "minecraft:player";
-        let d = glam::DVec3::new(
-            mob.core.position.x,
-            mob.core.position.y,
-            mob.core.position.z,
-        ) - camera;
+        let d = at - camera;
         // Entity.shouldRenderAtSqrDistance: 64 times the bounding box's
         // mean edge, scaled by the view scale. RemotePlayer's box counts
         // ten times.
@@ -128,7 +125,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(view) = &self.client.view_frustum
             && beam.is_none()
         {
-            let (lo, hi) = super::super::entity_culling::cull_box(mob, alpha);
+            let (lo, hi) = super::super::entity_culling::cull_box(mob, base, alpha);
             let (lo, hi) = (
                 (lo - camera - glam::DVec3::splat(0.5)).as_vec3(),
                 (hi - camera + glam::DVec3::splat(0.5)).as_vec3(),
@@ -137,7 +134,7 @@ impl crate::game::ClientGame<'_> {
                 return;
             }
         }
-        let outline = self.mob_outline(lp, mob);
+        let outline = self.mob_outline(lp, key, mob);
         // Entity.DATA_SHARED_FLAGS_ID invisible (the flag the invisibility
         // effect sets): only the name tag draws (and the outline of a
         // glowing mob, LivingEntityRenderer.getRenderType). A player keeps
@@ -148,12 +145,14 @@ impl crate::game::ClientGame<'_> {
         // Entity.isInvisibleTo(viewer): a spectator sees it anyway, the
         // body forced translucent (`LivingEntityRenderer.submit`).
         let seen_invisible = invisible
-            && !sunrise_game_data::scoreboard::invisible_to(
-                self.client_mob_team_of(lp, mob),
-                viewer,
-                self.own_player_is_spectator(lp),
-                true,
-            );
+            && !self.with_client_mob_team(lp, wire, |team| {
+                sunrise_game_data::scoreboard::invisible_to(
+                    team,
+                    viewer,
+                    self.own_player_is_spectator(lp),
+                    true,
+                )
+            });
         let vis = LivingVisibility::of(mob, is_player, outline, seen_invisible);
         if vis.skips(outline) {
             return;
@@ -165,39 +164,48 @@ impl crate::game::ClientGame<'_> {
             && (0..6).all(|slot| mob.extra.slot_stack(slot).is_none())
             && beam.is_none()
         {
+            let at = Vec3::new(
+                pose.old_pos.x + (pose.pos.x - pose.old_pos.x) * alpha,
+                pose.old_pos.y + (pose.pos.y - pose.old_pos.y) * alpha,
+                pose.old_pos.z + (pose.pos.z - pose.old_pos.z) * alpha,
+            );
             let Some(bounds) = super::super::entity_client::mob_render_bounds(
                 mob,
                 self.client_res().client_mob_models(),
-                alpha,
+                at,
             ) else {
                 return;
             };
-            self.entity_cull_decision_in_bounds(lp, mob, bounds)
+            self.entity_cull_decision_in_bounds(lp, key, bounds)
         } else {
             EntityCullDecision::CheckVertices
         };
         if culling.hides_entity() {
             return;
         }
+        let Some(packed) = self.mob_packed_light(lp, key, mob, alpha) else {
+            return;
+        };
         let entity_start = out.len();
-        self.mark_motion(entity_start, (1 << 32) | u64::from(mob.core.id));
+        self.mark_motion(entity_start, (1 << 32) | u64::from(wire));
         self.mark_entity(entity_start, &mob.kind.id);
         self.client
             .rendered_mobs
             .set(self.client.rendered_mobs.get() + 1);
-        let packed = self.mob_packed_light(lp, mob, alpha);
         // The mods' pre hooks (a player's `render_player_pre`, then `render_living_pre`),
         // before any of the vanilla model's parts (a sulfur cube's swallowed block) are
         // drawn. A cancel skips the rest of the entity's drawing and its post hooks; the
         // frame's later name tag and leash passes leave it out too, its flames and shadow stay.
         let who = is_player
-            .then(|| self.remote_player_name(mob.core.id))
+            .then(|| self.remote_player_name(wire))
             .flatten()
             .map(|name| PlayerRender { name, local: false });
         let mut frame_draw = FrameDraw::default();
         if !self.mod_render_pre(
             lp,
             mob,
+            wire,
+            pose,
             who,
             listened,
             alpha as f32,
@@ -219,14 +227,14 @@ impl crate::game::ClientGame<'_> {
         let extracted = (super::super::native_entity_renderers::living_renderer(mob).is_some()
             || added.is_some()
             || super::super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
-        .then(|| {
-            self.extract_living_render_state(lp, mob, mob.core.id, alpha as f32, camera, true)
-        });
+        .then(|| self.extract_living_render_state(lp, mob, wire, pose, alpha as f32, camera, true));
         // A mod's renderer for the type (`register_entity_renderers`) draws in place of its
         // model and vanilla layers; the mods' layers and post hooks still follow.
         let modded = self.mod_living_renderer_geometry_with_state(
             lp,
             mob,
+            wire,
+            pose,
             alpha as f32,
             camera,
             None,
@@ -244,7 +252,7 @@ impl crate::game::ClientGame<'_> {
             self.sulfur_cube_body_geometry(
                 mob,
                 alpha as f32,
-                sunrise_client::mobs::render::base_transform(mob, alpha as f32, camera),
+                sunrise_client::mobs::render::base_transform(mob, base, alpha as f32, camera),
                 packed,
                 out,
             );
@@ -275,6 +283,7 @@ impl crate::game::ClientGame<'_> {
             let mut skin = sunrise_client::mobs::skin::Skin::new(&mut models, &mut frame);
             sunrise_client::mobs::render::render_skinned(
                 mob,
+                base,
                 alpha as f32,
                 camera,
                 &lookup,
@@ -289,6 +298,7 @@ impl crate::game::ClientGame<'_> {
             if vis.seen_invisible {
                 sunrise_client::mobs::render::render_seen_invisible(
                     mob,
+                    base,
                     alpha as f32,
                     camera,
                     &lookup,
@@ -301,6 +311,7 @@ impl crate::game::ClientGame<'_> {
             } else if vis.layers_only {
                 sunrise_client::mobs::render::render_layers(
                     mob,
+                    base,
                     alpha as f32,
                     camera,
                     &lookup,
@@ -313,6 +324,7 @@ impl crate::game::ClientGame<'_> {
             } else {
                 sunrise_client::mobs::render::render_with_frame(
                     mob,
+                    base,
                     alpha as f32,
                     camera,
                     &lookup,
@@ -343,29 +355,38 @@ impl crate::game::ClientGame<'_> {
             let chest = mob.extra.slot_id(sunrise_items::equipment::CHEST);
             // `CapeLayer` and `Deadmau5EarsLayer`: `!state.isInvisible`, whoever sees the body.
             if !invisible && !hidden.contains(mod_api::StockLayer::Cape) {
-                self.player_cape_geometry(lp, mob, chest, camera, alpha as f32, packed, out);
+                self.player_cape_geometry(lp, mob, base, chest, camera, alpha as f32, packed, out);
             }
             if !invisible
                 && !hidden.contains(mod_api::StockLayer::Deadmau5Ears)
                 && let Some(who) = who
             {
-                self.player_ears_geometry(lp, mob, who.name, camera, alpha as f32, packed, out);
+                self.player_ears_geometry(
+                    lp,
+                    mob,
+                    base,
+                    who.name,
+                    camera,
+                    alpha as f32,
+                    packed,
+                    out,
+                );
             }
             if !hidden.contains(mod_api::StockLayer::Wings) {
-                self.player_elytra_geometry(mob, chest, camera, alpha as f32, packed, out);
+                self.player_elytra_geometry(mob, base, chest, camera, alpha as f32, packed, out);
             }
             if !hidden.contains(mod_api::StockLayer::ParrotOnShoulder) {
-                self.shoulder_parrots_geometry(mob, camera, alpha as f32, packed, out);
+                self.shoulder_parrots_geometry(mob, base, camera, alpha as f32, packed, out);
             }
             if !hidden.contains(mod_api::StockLayer::SpinAttackEffect) {
-                self.spin_attack_geometry(mob, camera, alpha as f32, packed, out);
+                self.spin_attack_geometry(mob, base, camera, alpha as f32, packed, out);
             }
             let view = MobView {
                 camera,
                 alpha,
                 light: packed,
             };
-            self.stuck_in_body_geometry(lp, mob, mob.core.id as i32, view, hidden, out);
+            self.stuck_in_body_geometry(lp, mob, base, wire as i32, view, hidden, out);
         }
         // CustomHeadLayer (a pumpkin, skull or head item) included.
         if layers {
@@ -377,7 +398,7 @@ impl crate::game::ClientGame<'_> {
                     alpha,
                     light: packed,
                 };
-                self.mob_block_geometry(lp, mob, view, hidden, skin, out);
+                self.mob_block_geometry(lp, wire, pose, mob, base, view, hidden, skin, out);
             }
             let stock_ctx = super::super::native_entity_layers::StockLayerContext {
                 is_player,
@@ -398,6 +419,8 @@ impl crate::game::ClientGame<'_> {
             self.mod_layer_geometry_with_state(
                 lp,
                 mob,
+                wire,
+                pose,
                 who,
                 model,
                 added,
@@ -410,7 +433,18 @@ impl crate::game::ClientGame<'_> {
                 out,
             );
         }
-        self.mod_render_post(lp, mob, who, model, alpha as f32, camera, packed, out);
+        self.mod_render_post(
+            lp,
+            mob,
+            wire,
+            pose,
+            who,
+            model,
+            alpha as f32,
+            camera,
+            packed,
+            out,
+        );
         if let Some(rgb) = outline {
             self.mark_outline(&out[entity_start..], rgb);
             if let Some(((first, _, _), _)) = skinned {
@@ -439,9 +473,9 @@ impl crate::game::ClientGame<'_> {
         {
             let a = alpha;
             let eye = glam::DVec3::new(
-                mob.previous.x + (mob.core.position.x - mob.previous.x) * a,
-                mob.previous.y + (mob.core.position.y - mob.previous.y) * a + mob.eye_height(),
-                mob.previous.z + (mob.core.position.z - mob.previous.z) * a,
+                pose.old_pos.x + (pose.pos.x - pose.old_pos.x) * a,
+                pose.old_pos.y + (pose.pos.y - pose.old_pos.y) * a + f64::from(pose.eye_height),
+                pose.old_pos.z + (pose.pos.z - pose.old_pos.z) * a,
             ) - camera;
             sunrise_client::mobs_render::guardian_beam_geometry(
                 eye.as_vec3(),
@@ -467,7 +501,7 @@ mod tests {
     };
     use sunrise_sim::mobs::{Anim, Brain, Flags, MobType, illusioner};
 
-    fn synthetic_mob(id: u32, kind: &str, species: Species, anim: Anim) -> Mob {
+    fn synthetic_mob(kind: &str, species: Species, anim: Anim) -> Mob {
         let mob_type = Arc::new(MobType {
             type_key: mod_api::__private::entity_types::vanilla_key(kind)
                 .unwrap_or(mod_api::__private::entity_types::MARKER),
@@ -511,7 +545,7 @@ mod tests {
             tempt: Default::default(),
             passenger_attachments: Vec::new(),
         });
-        let mut mob = Mob::new(id, mob_type, Vec3::new(4.0, 64.0, -2.0), 0.0);
+        let mut mob = Mob::new(mob_type, 0.0);
         mob.random = sunrise_core::random::LegacyRandom::new(7);
         mob
     }
@@ -572,15 +606,9 @@ mod tests {
 
     #[test]
     fn living_visibility_routes_invisible_illusioners_without_affecting_ordinary_mobs() {
-        let mut ill = synthetic_mob(
-            1,
-            "minecraft:illusioner",
-            Species::Illusioner,
-            Anim::Illager,
-        );
-        let mut zombie = synthetic_mob(2, "minecraft:zombie", Species::Zombie, Anim::Zombie);
+        let mut ill = synthetic_mob("minecraft:illusioner", Species::Illusioner, Anim::Illager);
+        let mut zombie = synthetic_mob("minecraft:zombie", Species::Zombie, Anim::Zombie);
         let mut player = synthetic_mob(
-            3,
             "minecraft:player",
             Species::Zombie,
             Anim::Humanoid { zombie_arms: false },
@@ -634,12 +662,19 @@ mod tests {
         let camera = glam::DVec3::new(0.0, 64.0, 6.0);
 
         for scale in [1.0_f32, 0.0625_f32] {
-            let mut mob = synthetic_mob(
-                6,
-                "minecraft:illusioner",
-                Species::Illusioner,
-                Anim::Illager,
-            );
+            let mut mob = synthetic_mob("minecraft:illusioner", Species::Illusioner, Anim::Illager);
+            let pose = OwnedPose {
+                pos: Vec3::new(4.0, 64.0, -2.0),
+                old_pos: Vec3::new(4.0, 64.0, -2.0),
+                yaw: 0.0,
+                old_yaw: 0.0,
+                pitch: 0.0,
+                old_pitch: 0.0,
+                head_yaw: 0.0,
+                old_head_yaw: 0.0,
+                eye_height: 1.62,
+                kind: mob.kind.type_key,
+            };
             mob.invisible = true;
             mob.age = 0;
             mob.extra.model_scale = scale;
@@ -647,10 +682,18 @@ mod tests {
                 ticks: 0,
                 offsets: [max_offsets, max_offsets],
             });
+            let base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(7).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 7],
+                pose.pos,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
             let mut out = Vec::new();
             let mut frame_draw = FrameDraw::default();
             sunrise_client::mobs::render::render_with_frame(
                 &mob,
+                &base,
                 0.0,
                 camera,
                 &lookup,
@@ -661,19 +704,20 @@ mod tests {
                 &mut out,
             );
             assert!(!out.is_empty());
-            let bounds = crate::game::entity_client::mob_render_bounds(&mob, &models, 0.0).unwrap();
+            let bounds =
+                crate::game::entity_client::mob_render_bounds(&mob, &models, pose.pos).unwrap();
             let lo = bounds.min_position();
             let hi = bounds.max_position();
             let (_, height, _) = mob.awake_dims();
             let base_vertical = height * 3.0 + 0.5;
             assert_eq!(
                 lo.y,
-                mob.core.position.y - (base_vertical + illusioner::VERTICAL_WOBBLE),
+                pose.pos.y - (base_vertical + illusioner::VERTICAL_WOBBLE),
                 "scale={scale}: downward bound must only add vertical wobble, not upward scatter"
             );
             assert_eq!(
                 hi.y,
-                mob.core.position.y
+                pose.pos.y
                     + (base_vertical
                         + illusioner::MAX_VERTICAL_SCATTER
                         + illusioner::VERTICAL_WOBBLE),
@@ -687,8 +731,8 @@ mod tests {
                     f64::from(vertex.pos[1]) + camera.y,
                     f64::from(vertex.pos[2]) + camera.z,
                 ];
-                max_dx = max_dx.max((world[0] - mob.core.position.x).abs());
-                max_dy = max_dy.max(world[1] - mob.core.position.y);
+                max_dx = max_dx.max((world[0] - pose.pos.x).abs());
+                max_dy = max_dy.max(world[1] - pose.pos.y);
                 assert!(
                     world[0] >= lo.x
                         && world[0] <= hi.x

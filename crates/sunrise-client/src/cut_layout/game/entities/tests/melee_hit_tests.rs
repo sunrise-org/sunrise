@@ -10,6 +10,7 @@ use sunrise_gameplay_common::game::Progress;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 
 /// A world with one player standing at (0.5, 64, 0.5) and nothing else.
 fn game<'a>(
@@ -95,7 +96,23 @@ fn summon_pig(
     assert!(game.run_command(lp, &format!(
         "summon minecraft:pig 0.5 64.0 2.5 {{NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b{extra}}}"
     )));
-    assert_eq!(lp.common.lv.entities.mobs.len(), 1, "the pig was summoned");
+    assert_eq!(
+        lp.common.lv.bodies.mobs.iter().len(),
+        1,
+        "the pig was summoned"
+    );
+}
+
+/// The key of the one mob in this level.
+fn mob_key(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> EntityKey {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .map(|(key, _)| key)
+        .next()
+        .unwrap()
 }
 
 /// Look at the center of the first mob, as the attack fixture does.
@@ -103,9 +120,17 @@ fn aim_at_mob(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    let center = lp.common.lv.entities.mobs[0].center();
+    let key = mob_key(lp);
+    let center = lp
+        .common
+        .lv
+        .bodies
+        .mobs
+        .get(key)
+        .unwrap()
+        .center(lp.common.lv.store.base(key).unwrap());
     let eye = game.eye_position(&lp.common).expect("player");
-    let (dx, dy, dz) = (center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]);
+    let (dx, dy, dz) = (center.x - eye[0], center.y - eye[1], center.z - eye[2]);
     lp.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
     lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
 }
@@ -129,10 +154,12 @@ fn a_hit_that_deals_no_damage_has_no_knockback_anger_or_exhaustion() {
         );
         aim_at_mob(game, lp);
         assert!(game.attack(lp), "the attack reached the pig");
-        let pig = &lp.common.lv.entities.mobs[0];
+        let key = mob_key(lp);
+        let pig = lp.common.lv.bodies.mobs.get(key).unwrap();
+        let velocity = lp.common.lv.store.base(key).unwrap().velocity;
         assert_eq!(pig.health, 10.0, "the pig took no damage");
         assert_eq!(
-            (pig.core.velocity.x, pig.core.velocity.z),
+            (velocity.x, velocity.z),
             (0.0, 0.0),
             "the pig was knocked back by a hit that deals no damage"
         );
@@ -179,7 +206,7 @@ fn the_melee_knockback_scales_with_the_attackers_attack_knockback() {
         aim_at_mob(game, lp);
         // A fully charged hit at 0 ATTACK_KNOCKBACK: only the hit's own 0.4 knockback.
         assert!(game.attack(lp), "the attack reached the pig");
-        let plain = lp.common.lv.entities.mobs[0].core.velocity.z;
+        let plain = lp.common.lv.store.base(mob_key(lp)).unwrap().velocity.z;
         assert!(
             (plain - 0.4).abs() < 1e-6,
             "a plain hit's knockback: {plain}, expected 0.4"
@@ -191,12 +218,16 @@ fn the_melee_knockback_scales_with_the_attackers_attack_knockback() {
             "minecraft:attack_knockback",
             5.0,
         );
-        lp.common.lv.entities.mobs[0].core.velocity = Vec3::ZERO;
-        lp.common.lv.entities.mobs[0].invulnerable = 0;
-        lp.common.lv.entities.mobs[0].last_hurt = 0.0;
+        let key = mob_key(lp);
+        let mut base = *lp.common.lv.store.base(key).unwrap();
+        base.velocity = Vec3::ZERO;
+        game.commit_base(lp, key, &base);
+        let pig = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+        pig.invulnerable = 0;
+        pig.last_hurt = 0.0;
         lp.pl.attack_ticks = 20;
         assert!(game.attack(lp), "the second attack reached the pig");
-        let boosted = lp.common.lv.entities.mobs[0].core.velocity.z;
+        let boosted = lp.common.lv.store.base(mob_key(lp)).unwrap().velocity.z;
         assert!(
             (boosted - 2.7).abs() < 1e-6,
             "the knockback of ATTACK_KNOCKBACK 5: {boosted}, expected 2.7"
@@ -213,14 +244,16 @@ fn a_creative_player_hurts_an_invulnerable_mob() {
     let mut game = game(&mut resources, false);
     game.with_turn(|game, lp| {
         summon_pig(game, lp, ",Invulnerable:1b");
+        let key = mob_key(lp);
         assert!(
-            lp.common.lv.entities.mobs[0].invulnerable_flag,
+            lp.common.lv.bodies.mobs.get(key).unwrap().invulnerable_flag,
             "the pig is Invulnerable"
         );
         aim_at_mob(game, lp);
         assert!(game.attack(lp), "the attack reached the pig");
         assert_eq!(
-            lp.common.lv.entities.mobs[0].health, 10.0,
+            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+            10.0,
             "a survival player's hit on an Invulnerable pig"
         );
         // The same hit from a creative player: `source.isCreativePlayer()`.
@@ -229,7 +262,8 @@ fn a_creative_player_hurts_an_invulnerable_mob() {
         lp.pl.attack_ticks = 20;
         assert!(game.attack(lp), "the second attack reached the pig");
         assert_eq!(
-            lp.common.lv.entities.mobs[0].health, 9.0,
+            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+            9.0,
             "a creative player's hit on an Invulnerable pig"
         );
     });

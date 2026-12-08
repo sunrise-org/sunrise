@@ -9,7 +9,9 @@ use super::{
     native_projectile_launch::thrown_projectile_kind,
     natural_spawning,
 };
-use mod_api::{EntityRef, EntitySpawn, LevelRef, SpawnBody, SpawnFlags, SpawnLimits};
+use mod_api::{
+    EntityId, EntityRef, EntitySpawn, Incarnation, LevelRef, SpawnBody, SpawnFlags, SpawnLimits,
+};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::creatures::SpawnSite;
 use sunrise_items::items::ItemStack;
@@ -41,36 +43,6 @@ impl CheckingSpawnRules {
 impl Drop for CheckingSpawnRules {
     fn drop(&mut self) {
         CHECKING_SPAWN_RULES.with(|running| running.set(false));
-    }
-}
-
-thread_local! {
-    /// How many engine passes on this thread hold the level random out of `world.random`.
-    static LEVEL_RANDOM_LENT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-/// Marks the level random as lent out of `world.random` until it is dropped, unwinding
-/// included. Natural spawning, a spawner block's or minecart's tick, a trial spawner's, a
-/// vault's, a raid's and zombie reinforcements move the live stream out of the field and leave
-/// a seed-zero placeholder there while their mod callbacks run; `level_check_spawn_rules`
-/// refuses while one is held instead of copying the placeholder.
-pub(in crate::game) struct LevelRandomLent(());
-
-impl LevelRandomLent {
-    /// Starts a lend; held ones nest.
-    pub(in crate::game) fn start() -> Self {
-        LEVEL_RANDOM_LENT.with(|lent| lent.set(lent.get() + 1));
-        Self(())
-    }
-    /// Whether a lend is held on this thread.
-    fn held() -> bool {
-        LEVEL_RANDOM_LENT.with(|lent| lent.get() > 0)
-    }
-}
-
-impl Drop for LevelRandomLent {
-    fn drop(&mut self) {
-        LEVEL_RANDOM_LENT.with(|lent| lent.set(lent.get().saturating_sub(1)));
     }
 }
 
@@ -161,7 +133,11 @@ impl crate::game::ServerGame<'_> {
             }
             _ => return None,
         };
-        Some(EntityRef::new(level.epoch(), id))
+        Some(EntityRef::new(
+            level.epoch(),
+            EntityId::new(id)?,
+            Incarnation::ENTITY,
+        ))
     }
     /// `LevelRef::spawn_mob`: [`level_spawn_entity`](Self::level_spawn_entity)'s
     /// living route for a mob at rest, with no owner.
@@ -219,17 +195,24 @@ impl crate::game::ServerGame<'_> {
         let ((who, uuid, guest), vehicle) =
             self.native_projectile_owner_fields(lp, owner.map(|(owner, _)| owner))?;
         let mut shot = Projectile::new(kind, Vec3::new(pos[0], pos[1], pos[2]), who);
-        (shot.owner_uuid, shot.guest, shot.owner_vehicle) = (uuid, guest, vehicle);
-        shot.core.velocity = velocity;
+        (shot.owner_ref, shot.guest, shot.owner_vehicle) = (uuid, guest, vehicle);
         match rotation {
             Some([yaw, pitch]) => {
                 (shot.yaw, shot.pitch) = (yaw, pitch);
                 (shot.previous_yaw, shot.previous_pitch) = (yaw, pitch);
             }
-            None => shot.update_rotation(),
+            None => shot.update_rotation(velocity),
         }
         shot.item = Some(carried);
-        self.spawn_owned_projectile(lp, owner.map(|(_, target)| target), shot, stack)
+        let random = sunrise_level::random_source::fresh_entity_random();
+        self.spawn_owned_projectile(
+            lp,
+            owner.map(|(_, target)| target),
+            shot,
+            velocity,
+            random,
+            stack,
+        )
     }
     /// A new row of the general type `kind` at `pos`: a fresh UUID, the type's
     /// declared payload version and no payload bytes, through the insertion
@@ -275,7 +258,7 @@ impl crate::game::ServerGame<'_> {
         // `entities_load` (nothing was read from a save), then the join as a
         // fresh spawn's: told now, or at the root commit inside a transaction.
         let tag = record.to_tag();
-        let id = self.admit_general_record(lp, record, &tag, None).ok()??;
+        let id = self.admit_general_record(lp, record, &tag).ok()??;
         self.native_joins_flush(lp, false, id).then_some(id)
     }
     /// The level's natural spawning limits. None for a stale handle or on a client.
@@ -335,8 +318,7 @@ impl crate::game::ServerGame<'_> {
     /// `SpawnPlacements.checkSpawnRules` and the `mob_spawn_placement_check` hook with the light
     /// reads `light` names: see `LevelSpawningBackend::level_check_spawn_rules`. A call made
     /// while another runs on this thread (a listener asking again) is refused before it reads
-    /// anything, so a listener cannot recurse. A call made while the engine holds the level random
-    /// out of `world.random` (`LevelRandomLent`) is refused too: the field holds a placeholder.
+    /// anything, so a listener cannot recurse. A call made while a loan holds the level random is refused too.
     #[inline(always)]
     pub fn level_check_spawn_rules(
         &self,
@@ -364,7 +346,7 @@ impl crate::game::ServerGame<'_> {
             // A variant this build does not know is refused, not read as another.
             _ => return Err(LevelReadError::Unavailable),
         };
-        if LevelRandomLent::held() {
+        if lp.common.lv.world.random.is_lent() {
             return Err(LevelReadError::Unavailable);
         }
         let Some(_checking) = CheckingSpawnRules::enter() else {

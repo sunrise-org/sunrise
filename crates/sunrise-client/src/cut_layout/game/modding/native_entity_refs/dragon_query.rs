@@ -14,8 +14,16 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::EntityId;
+    use sunrise_core::geometry::Aabb;
     use sunrise_core::position::ChunkPos;
-    use sunrise_sim::{join_seq::Joined, mobs::Mob};
+    use sunrise_gameplay::game::ServerGame;
+    use sunrise_gameplay::game::server_side::ServerTurn;
+    use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
+    use sunrise_sim::entities::ItemFrame;
+    use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+    use sunrise_sim::store::cold::ColdBase;
     use {
         sunrise_gameplay::game::native_entity_refs::tests::collect_entities_in,
         sunrise_gameplay::game::native_entity_refs::tests::collect_game_all_entities,
@@ -24,6 +32,52 @@ mod tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_resident_game,
         sunrise_gameplay_common::game::dragon_common::Dragon,
     };
+
+    fn admit_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, id: u32, mob: Mob, at: Vec3) {
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    }
+
+    fn admit_item_frame(game: &mut ServerGame<'_>, lp: &mut ServerTurn, id: u32, frame: ItemFrame) {
+        let (lo, hi) = frame.bounds();
+        let at = Vec3::new(
+            (lo[0] + hi[0]) / 2.0,
+            (lo[1] + hi[1]) / 2.0,
+            (lo[2] + hi[2]) / 2.0,
+        );
+        let bounds = Aabb::new(
+            Vec3::new(lo[0], lo[1], lo[2]),
+            Vec3::new(hi[0], hi[1], hi[2]),
+        );
+        let kind = mod_api::__private::entity_types::ITEM_FRAME;
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            bounds,
+            sunrise_sim::store::entity_store::FamilyBody::for_kind(kind),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.item_frames.insert(key, frame);
+            },
+        )
+        .unwrap();
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -48,7 +102,7 @@ mod tests {
                     .lv
                     .persist
                     .uuids
-                    .insert(part.id(), uuid_ints(part_uuid));
+                    .insert(part.id().get(), uuid_ints(part_uuid));
 
                 let level = game.native_current_level(lp).unwrap();
                 let host: &dyn ServerHost =
@@ -90,62 +144,18 @@ mod tests {
                 let distant_x = 1_000_000;
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(distant_x >> 4, 0));
                 let distant_position = Vec3::new(f64::from(distant_x), 64.0, 0.0);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(90, kind.clone(), distant_position, 0.0));
+                admit_mob(game, lp, 90, Mob::new(kind.clone(), 0.0), distant_position);
                 let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
                 dragon.id = 20;
-                lp.common.lv.entities.dragon.replace(dragon);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(3, kind, Vec3::ZERO, 0.0));
+                game.replace_resident_dragon(lp, dragon);
+                admit_mob(game, lp, 3, Mob::new(kind, 0.0), Vec3::ZERO);
                 let ids: Vec<_> = collect_game_all_entities(game, lp, level)
                     .unwrap()
                     .into_iter()
-                    .map(|e| e.id())
+                    .map(|e| e.id().get())
                     .filter(|id| [90, 20, 3].contains(id) || (21..=28).contains(id))
                     .collect();
                 assert_eq!(ids, vec![90, 20, 3]);
-
-                // Extracting an early member skips it cleanly and visits remaining members in order.
-                let first_join = lp.common.lv.entities.mobs[0].join_seq();
-                let first = lp.common.lv.entities.mobs.extract(first_join).unwrap();
-                let remaining: Vec<_> = collect_game_all_entities(game, lp, level)
-                    .unwrap()
-                    .into_iter()
-                    .map(|e| e.id())
-                    .filter(|id| [90, 20, 3].contains(id) || (21..=28).contains(id))
-                    .collect();
-                assert_eq!(remaining, vec![20, 3]);
-                lp.common.lv.entities.mobs.put_back(0, first);
-
-                // Extracting a later member does not block a lazy Break(()) or the earlier members.
-                let join = lp.common.lv.entities.mobs[1].join_seq();
-                let extracted = lp.common.lv.entities.mobs.extract(join).unwrap();
-                let mut visited = Vec::new();
-                assert_eq!(
-                    level.visit_all_entities(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
-                        &mut |entity| {
-                            visited.push(entity.id());
-                            ControlFlow::Break(())
-                        }
-                    ),
-                    Ok(ControlFlow::Break(()))
-                );
-                assert_eq!(visited, vec![90]);
-                let remaining: Vec<_> = collect_game_all_entities(game, lp, level)
-                    .unwrap()
-                    .into_iter()
-                    .map(|e| e.id())
-                    .filter(|id| [90, 20, 3].contains(id) || (21..=28).contains(id))
-                    .collect();
-                assert_eq!(remaining, vec![90, 20]);
-                lp.common.lv.entities.mobs.put_back(1, extracted);
 
                 let mut visits = 0;
                 let host: &dyn mod_api::Host =
@@ -153,7 +163,7 @@ mod tests {
                 assert_eq!(
                     level.visit_all_entities(host, &mut |entity| {
                         visits += 1;
-                        assert_eq!(entity.id(), 90);
+                        assert_eq!(entity.id().get(), 90);
                         // This read consults residency again, which must not still be borrowed.
                         assert_eq!(
                             entity.position(host),
@@ -200,14 +210,10 @@ mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 12, Mob::new(kind, 0.0), Vec3::ZERO);
                 let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
                 dragon.id = 20;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.replace_resident_dragon(lp, dragon);
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 // Parts start at the origin, away from the dragon's own body.
                 let ids = collect_game_entities_in(
@@ -219,7 +225,7 @@ mod tests {
                 )
                 .unwrap()
                 .into_iter()
-                .map(|e| e.id())
+                .map(|e| e.id().get())
                 .collect::<Vec<_>>();
                 assert_eq!(ids.first(), Some(&12));
                 // This test pins only the ordinary/parts boundary, not part order.
@@ -236,19 +242,13 @@ mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .item_frames
-                    .push(sunrise_sim::entities::ItemFrame {
+                admit_mob(game, lp, 12, Mob::new(kind, 0.0), Vec3::ZERO);
+                admit_item_frame(
+                    game,
+                    lp,
+                    13,
+                    ItemFrame {
                         attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id: 13,
                         pos: [0, 0, 0],
                         facing: 3,
                         glow: false,
@@ -258,13 +258,13 @@ mod tests {
                         fixed: false,
                         invisible: false,
                         custom_name: None,
-                        random: sunrise_core::random::LegacyRandom::new(0),
                         check_interval: 0,
                         ticks: 0,
-                    });
+                    },
+                );
                 let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
                 dragon.id = 20;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.replace_resident_dragon(lp, dragon);
 
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let host: &dyn mod_api::Host =
@@ -275,7 +275,7 @@ mod tests {
                 assert_eq!(
                     level.visit_entities_in(host, min, max, &mut |entity| {
                         calls += 1;
-                        assert_eq!(entity.id(), 12);
+                        assert_eq!(entity.id().get(), 12);
                         assert_eq!(entity.position(host), Some([0.0; 3]));
                         ControlFlow::Break(())
                     }),
@@ -285,7 +285,7 @@ mod tests {
                 let ids: Vec<_> = collect_entities_in(host, level, min, max)
                     .unwrap()
                     .into_iter()
-                    .map(|entity| entity.id())
+                    .map(|entity| entity.id().get())
                     .collect();
                 assert_eq!(ids, [12, 13, 25, 27, 28, 24, 26, 23, 22, 21]);
                 assert_eq!(
@@ -315,12 +315,13 @@ mod tests {
                     (10, 1.5),
                     (30, 0.0),
                 ] {
-                    lp.common.lv.entities.mobs.push(Mob::new(
+                    admit_mob(
+                        game,
+                        lp,
                         id,
-                        kind.clone(),
+                        Mob::new(kind.clone(), 0.0),
                         Vec3::new(x, 64.0, 0.0),
-                        0.0,
-                    ));
+                    );
                 }
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let exclude = Some(game.entity(lp, 10).unwrap());
@@ -332,17 +333,17 @@ mod tests {
                 let nearest = level
                     .ray_trace_nearest_entity(host, from, to, 0.25, exclude, &mut |entity| {
                         assert!(entity.position(host).is_some());
-                        seen.push(entity.id());
-                        entity.id() != 60
+                        seen.push(entity.id().get());
+                        entity.id().get() != 60
                     })
                     .unwrap();
                 assert_eq!(seen, [90, 60, 40, 20, 30]);
-                assert_eq!(nearest.map(|hit| hit.entity.id()), Some(40));
+                assert_eq!(nearest.map(|hit| hit.entity.id().get()), Some(40));
 
                 let hits = level
                     .ray_trace_entities(host, from, to, 0.25, exclude)
                     .unwrap();
-                let ordered: Vec<_> = hits.into_iter().map(|hit| hit.entity.id()).collect();
+                let ordered: Vec<_> = hits.into_iter().map(|hit| hit.entity.id().get()).collect();
                 assert_eq!(ordered, [60, 40, 20, 90]);
 
                 assert_eq!(
@@ -365,7 +366,7 @@ mod tests {
                             &mut |_| true,
                         )
                         .unwrap()
-                        .map(|hit| hit.entity.id()),
+                        .map(|hit| hit.entity.id().get()),
                     Some(60),
                 );
                 assert_eq!(
@@ -407,7 +408,7 @@ mod tests {
                             &mut |_| { true },
                         )
                         .unwrap()
-                        .map(|hit| hit.entity.id()),
+                        .map(|hit| hit.entity.id().get()),
                     Some(60),
                 );
 
@@ -452,11 +453,7 @@ mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(12, kind, Vec3::new(5.0, 64.0, 5.0), 0.0));
+                admit_mob(game, lp, 12, Mob::new(kind, 0.0), Vec3::new(5.0, 64.0, 5.0));
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let query = |game: &sunrise_gameplay::game::ServerGame<'_>,
                              lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -465,7 +462,7 @@ mod tests {
                     collect_game_entities_in(game, lp, level, lo, hi)
                         .unwrap()
                         .into_iter()
-                        .map(|e| e.id())
+                        .map(|e| e.id().get())
                         .collect::<Vec<_>>()
                 };
                 assert_eq!(
@@ -474,7 +471,7 @@ mod tests {
                 );
                 let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
                 dragon.id = 20;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.replace_resident_dragon(lp, dragon);
                 assert_eq!(
                     query(game, lp, [-10.0, 60.0, -10.0], [10.0, 100.0, 10.0]),
                     vec![12, 20]
@@ -531,18 +528,25 @@ mod tests {
                 lp.common.pl.player.set_live(local);
                 game.spawn_entity(lp, 15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
                 game.pick_section_sync_id(lp, 15);
-                game.bind_local_player_residency(lp);
+                game.pick_section_sync_id(lp, 7);
                 // The server tracks the dragon alone; the client places its parts around it.
                 game.spawn_entity(lp, 20, "minecraft:ender_dragon", [0.0, 80.0, 0.0], [0.0; 3]);
                 // The dragon's own box moves to y 200 (a move whose part placement has not run
                 // yet), so a box near y 80 holds only parts.
-                lp.common.lv.entities.dragon.as_mut().unwrap().position =
-                    Vec3::new(0.0, 200.0, 0.0);
+                lp.common
+                    .lv
+                    .bodies
+                    .dragons
+                    .iter_mut()
+                    .next()
+                    .unwrap()
+                    .1
+                    .position = Vec3::new(0.0, 200.0, 0.0);
                 game.pick_section_sync_id(lp, 20);
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 let ids = |host: &dyn Host, min, max| {
                     collect_entities_in(host, level, min, max)
-                        .map(|found| found.into_iter().map(|e| e.id()).collect::<Vec<_>>())
+                        .map(|found| found.into_iter().map(|e| e.id().get()).collect::<Vec<_>>())
                 };
                 // Order: the pig and the local player in the same section, the dragon in
                 // its higher section, then the eight parts in the parts table's order.

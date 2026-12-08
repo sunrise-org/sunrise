@@ -1,22 +1,13 @@
 #[cfg(test)]
 use super::*;
-use mod_api::AttachmentHolder;
 use mod_api::prelude::ModStateHost as _;
 use mod_api::{AttachmentDescriptor, AttachmentKey, AttachmentQueries, AttachmentQueriesMut};
 use std::sync::{Arc, Mutex};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::Dim;
-use sunrise_mod_runtime::attachments::{AttachmentType, Holder};
-
-static VALUE: AttachmentType<i32> = AttachmentType {
-    namespace: "test",
-    name: "mana",
-    default: || 0,
-    codec: None,
-    copy_on_death: false,
-    sync_codec: None,
-};
+use sunrise_mod_runtime::attachments::Holder;
+use sunrise_sim::store::key::EntityKey;
 
 struct ManaMod(Arc<Mutex<Option<AttachmentKey<i32>>>>);
 #[mod_api::__subscriptions]
@@ -48,6 +39,14 @@ fn with_mana_game(
             test(game, &key);
         });
     });
+}
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
 }
 
 fn mob(uuid: [i32; 4]) -> Tag {
@@ -88,6 +87,7 @@ fn saved_mob_binding_survives_store_back_and_retires_at_sweep() {
             game.native_level_opened(lp, Dim::Overworld);
             let uuid = [17, 18, 19, 20];
             let id = game.load_mob(lp, mob(uuid), None).unwrap();
+            let mob_key = entity_key(lp, id).unwrap();
             // Check residency before a typed read decodes the saved entry.
             let index = game.attachment_indexes[&Dim::Overworld].clone();
             let key = ("test".into(), "mana".into());
@@ -104,9 +104,18 @@ fn saved_mob_binding_survives_store_back_and_retires_at_sweep() {
                 .unwrap();
             let row = old.iter().try_next().unwrap().unwrap();
             let work = index.lock().unwrap().work_count();
-            let replacement = lp.common.lv.entities.mobs[0].clone();
-            sunrise_sim::join_seq::store_back(&mut lp.common.lv.entities.mobs[0], replacement);
-            assert!(lp.common.lv.entities.mobs[0].attachment_lifetime.is_bound());
+            let replacement = *lp.common.lv.store.base(mob_key).unwrap();
+            game.commit_base(lp, mob_key, &replacement);
+            assert!(
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(mob_key)
+                    .unwrap()
+                    .attachment_lifetime
+                    .is_bound()
+            );
             let after = index.lock().unwrap().work_count();
             assert_eq!(after, work);
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
@@ -135,7 +144,7 @@ fn saved_mob_binding_survives_store_back_and_retires_at_sweep() {
             game.native_removals_flush(lp);
             lp.lv.chunk_ticking.tickets.update(None);
             game.tick_creature_entities(lp).unwrap();
-            assert!(lp.common.lv.entities.mobs.is_empty());
+            assert!(lp.common.lv.bodies.mobs.iter().len() == 0);
             assert!(index.lock().unwrap().snapshot(&key).is_empty());
             assert_eq!(
                 row.set(
@@ -189,13 +198,14 @@ fn saved_mob_binding_tracks_serialized_transfer_and_parked_levels() {
             );
             // Serialized portals discard the source owner before destination load.
             let state = game.take_transferred_entity_state(lp, id);
-            lp.common.lv.entities.mobs.retain(|m| m.core.id != id);
+            let source_entity = game.entity(lp, id).unwrap();
+            game.entity_discard(lp, source_entity);
+            game.native_removals_flush(lp);
             game.detach_entity(lp, id);
             assert!(source.lock().unwrap().snapshot(&key).is_empty());
             game.set_root_dim(lp, Dim::Nether).unwrap();
-            let moved = game
-                .load_mob_transferred(lp, mob(uuid), None, Some(state))
-                .unwrap();
+            let moved = game.load_mob(lp, mob(uuid), None).unwrap();
+            game.adopt_transferred_entity_state(lp, moved, state);
             assert_ne!(moved, id); // This route allocates; retained-id vehicles have their own arrival seam.
             assert_eq!(
                 game.attachment_indexes[&Dim::Nether]
@@ -225,71 +235,9 @@ fn saved_mob_binding_tracks_serialized_transfer_and_parked_levels() {
                     .unwrap(),
                 11
             );
-            lp.common.lv.entities.mobs.clear();
-            assert!(
-                game.attachment_indexes[&Dim::Nether]
-                    .lock()
-                    .unwrap()
-                    .snapshot(&key)
-                    .is_empty()
-            );
-        });
-    });
-}
-
-#[test]
-#[ignore = "daily"]
-fn saved_mob_binding_rebinds_retained_id_with_a_new_generation() {
-    use sunrise_core::position::ChunkPos;
-    use sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
-
-    with_mana_game(|game, value_key| {
-        game.with_turn(|game, lp| {
-            prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
-            game.options.dedicated = Some(Vec::new());
-            game.native_level_opened(lp, Dim::Overworld);
-            let id = game.load_mob(lp, mob([25, 26, 27, 28]), None).unwrap();
-            value_key
-                .set(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                    Holder::Entity(id),
-                    13,
-                )
-                .unwrap();
-            let batch = sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
-                .query_mut(value_key)
-                .unwrap();
-            let row = batch.iter().try_next().unwrap().unwrap();
-            let holder = game.entity(lp, id).unwrap();
-            let source = game.attachment_indexes[&Dim::Overworld].clone();
-            let key = ("test".into(), "mana".into());
-            // The retained-owner route retires before carrying the value to arrival.
-            let mut owner = lp.common.lv.entities.mobs.remove(0);
-            owner.attachment_lifetime.retire();
-            assert!(source.lock().unwrap().snapshot(&key).is_empty());
-            game.set_root_dim(lp, Dim::Nether).unwrap();
-            game.rebind_transferred_entity(lp, id, &mut owner);
-            lp.common.lv.entities.mobs.push(owner);
-            let current = game.attachment_indexes[&Dim::Nether]
-                .lock()
-                .unwrap()
-                .snapshot(&key);
-            assert_eq!(current.len(), 1);
-            assert_eq!(current[0].holder, AttachmentHolder::Entity(holder));
-            assert_eq!(current[0].entry.read(&VALUE), Ok(&13));
-            assert_eq!(
-                row.set(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                    14
-                ),
-                Err(mod_api::AttachmentRowError::StaleHolder)
-            );
-            assert_eq!(
-                row.with_value(game.attachment_frame_borrow(), |value| *value)
-                    .unwrap(),
-                13
-            );
-            lp.common.lv.entities.mobs.clear();
+            let moved_entity = game.entity(lp, moved).unwrap();
+            game.entity_discard(lp, moved_entity);
+            game.native_removals_flush(lp);
             assert!(
                 game.attachment_indexes[&Dim::Nether]
                     .lock()
@@ -316,6 +264,7 @@ fn mob_first_store_binds_and_nested_rollback_retires_authority() {
             tag.remove(&sunrise_mod_runtime::attachments::ATTACHMENTS_KEY.into());
             let id = game.load_mob(lp, Tag::Compound(tag), None).unwrap();
             let holder = Holder::Entity(id);
+            let mob_key = entity_key(lp, id).unwrap();
             assert_eq!(
                 value_key.get_existing(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -324,7 +273,16 @@ fn mob_first_store_binds_and_nested_rollback_retires_authority() {
                 ),
                 Ok(None)
             );
-            assert!(!lp.common.lv.entities.mobs[0].attachment_lifetime.is_bound());
+            assert!(
+                !lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(mob_key)
+                    .unwrap()
+                    .attachment_lifetime
+                    .is_bound()
+            );
             let result: Result<(), AttachmentError> =
                 game.storage_transaction(lp, |host, lp, _| {
                     value_key.set(
@@ -372,7 +330,16 @@ fn mob_first_store_binds_and_nested_rollback_retires_authority() {
                     Err(AttachmentError::MissingHolder)
                 });
             assert!(result.is_err());
-            assert!(!lp.common.lv.entities.mobs[0].attachment_lifetime.is_bound());
+            assert!(
+                !lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(mob_key)
+                    .unwrap()
+                    .attachment_lifetime
+                    .is_bound()
+            );
             assert!(!game.entity_attachments[&id].has_index_binding());
             let index = game.attachment_indexes[&Dim::Overworld].clone();
             assert!(
@@ -389,7 +356,16 @@ fn mob_first_store_binds_and_nested_rollback_retires_authority() {
                     11,
                 )
                 .unwrap();
-            assert!(lp.common.lv.entities.mobs[0].attachment_lifetime.is_bound());
+            assert!(
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(mob_key)
+                    .unwrap()
+                    .attachment_lifetime
+                    .is_bound()
+            );
             assert_eq!(
                 sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                     .query(value_key)
@@ -419,7 +395,8 @@ fn mob_taken_store_refuses_without_writing_and_missing_store_refuses() {
             };
             tag.remove(&sunrise_mod_runtime::attachments::ATTACHMENTS_KEY.into());
             let id = game.load_mob(lp, Tag::Compound(tag), None).unwrap();
-            let taken = lp.common.lv.entities.mobs.lift();
+            let mob_key = entity_key(lp, id).unwrap();
+            let taken = lp.common.lv.bodies.mobs.remove(mob_key).unwrap();
             assert_eq!(
                 value_key.set(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -434,11 +411,7 @@ fn mob_taken_store_refuses_without_writing_and_missing_store_refuses() {
                     .get(&id)
                     .is_some_and(|map| map.has_index_binding())
             );
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+            lp.common.lv.bodies.mobs.insert(mob_key, taken);
             assert_eq!(
                 value_key.get_existing(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -470,8 +443,16 @@ fn tnt_with_real_lifetime_accepts_first_store() {
             game.native_level_opened(lp, Dim::Overworld);
             game.summon_with_nbt(lp, "minecraft:tnt", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
-            game.lan_assign_ids(lp);
-            let id = lp.common.lv.entities.tnts[0].core.id;
+            let tnt_key = lp
+                .common
+                .lv
+                .bodies
+                .tnts
+                .iter()
+                .next()
+                .map(|(key, _)| key)
+                .unwrap();
+            let id = lp.common.lv.store.base(tnt_key).unwrap().id.get();
             assert_eq!(
                 value_key.set(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -499,6 +480,7 @@ fn mob_inner_first_binding_commit_outer_abort_invalidates_retained_row() {
             tag.remove(&sunrise_mod_runtime::attachments::ATTACHMENTS_KEY.into());
             let id = game.load_mob(lp, Tag::Compound(tag), None).unwrap();
             let holder = Holder::Entity(id);
+            let mob_key = entity_key(lp, id).unwrap();
             let mut retained = None;
             let result: Result<(), AttachmentError> =
                 game.storage_transaction(lp, |host, lp, _| {
@@ -543,7 +525,16 @@ fn mob_inner_first_binding_commit_outer_abort_invalidates_retained_row() {
                     Err(AttachmentError::MissingHolder)
                 });
             assert!(result.is_err());
-            assert!(!lp.common.lv.entities.mobs[0].attachment_lifetime.is_bound());
+            assert!(
+                !lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(mob_key)
+                    .unwrap()
+                    .attachment_lifetime
+                    .is_bound()
+            );
             let batch = retained.unwrap();
             assert!(matches!(
                 batch.iter().try_next(),

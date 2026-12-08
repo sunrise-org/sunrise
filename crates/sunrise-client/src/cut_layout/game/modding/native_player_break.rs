@@ -10,6 +10,8 @@ mod tests {
     };
     use sunrise_command::args::GameMode;
     use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::SideGame as _;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_items::items::ItemStack;
     use sunrise_sim::{first_person_sim::Hand, motion::PlayerMotion};
 
@@ -74,12 +76,31 @@ mod tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         item: &str,
     ) -> bool {
-        lp.common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .any(|e| &*e.stack.item == item)
+        live_items(lp).any(|(_, e)| &*e.stack.item == item)
+    }
+    fn live_items(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> impl Iterator<
+        Item = (
+            &sunrise_sim::store::base::EntityBase,
+            &sunrise_sim::entities::ItemEntity,
+        ),
+    > {
+        let lv = &lp.common.lv;
+        lv.bodies.items.iter().filter_map(move |(key, item)| {
+            let base = lv.store.base(key).filter(|base| !base.is_removed())?;
+            Some((base, item))
+        })
+    }
+    fn discard_items(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) {
+        let ids: Vec<u32> = live_items(lp).map(|(base, _)| base.id.get()).collect();
+        for id in ids {
+            let entity = game.entity(lp, id).unwrap();
+            assert!(game.entity_discard(lp, entity));
+        }
     }
 
     /// Stone broken with a diamond pickaxe drops cobblestone, wears the
@@ -136,7 +157,7 @@ mod tests {
                     popped(game, lp, "minecraft:iron_block"),
                     "selected pickaxe harvests"
                 );
-                lp.common.lv.entities.dropped.clear();
+                discard_items(game, lp);
                 lp.common.pl.inventory[lp.common.pl.selected] = None;
                 lp.common.pl.offhand = Some(pickaxe.clone());
                 game.hand = sunrise_sim::first_person_sim::Hand::Off;
@@ -191,7 +212,7 @@ mod tests {
                 );
                 assert!(popped(game, lp, "minecraft:iron_door"));
 
-                lp.common.lv.entities.dropped.clear();
+                discard_items(game, lp);
                 lp.common.pl.inventory[lp.common.pl.selected] = None;
                 lp.common.pl.offhand = Some(pickaxe);
                 game.hand = sunrise_sim::first_person_sim::Hand::Off;
@@ -236,7 +257,7 @@ mod tests {
                 assert!(game.player_destroy_block(lp, player, ore, true));
                 assert_eq!(carried(game, lp, "minecraft:diamond"), 1);
                 assert!(
-                    !lp.common.lv.entities.orbs.is_empty(),
+                    lp.common.lv.bodies.orbs.iter().len() != 0,
                     "the ore's experience"
                 );
             });
@@ -261,8 +282,11 @@ mod tests {
                 assert!(!game.player_destroy_block(lp, player, air, false));
                 assert!(!game.player_destroy_block(lp, player, [16, 64, 4], false));
                 let epoch = game.native_lifecycle.epoch().unwrap();
-                let stranger =
-                    mod_api::__private::game::player_ref(mod_api::EntityRef::new(epoch, 21), 124);
+                let stranger = mod_api::__private::game::player_ref(
+                    epoch,
+                    mod_api::PlayerRecord::new(21).unwrap(),
+                    124,
+                );
                 assert!(!game.player_destroy_block(lp, stranger, stone, false));
                 game.set_mode(lp, GameMode::Adventure);
                 assert!(!game.player_destroy_block(lp, player, stone, false));
@@ -280,7 +304,7 @@ mod tests {
                     Some(ItemStack::new("minecraft:diamond_sword", 1));
                 assert!(!game.player_destroy_block(lp, player, stone, false));
                 assert_eq!(block(game, lp, stone), "minecraft:stone");
-                assert!(lp.common.lv.entities.dropped.is_empty());
+                assert!(live_items(lp).next().is_none());
             });
         });
     }
@@ -431,12 +455,8 @@ mod tests {
                         (0..3).all(|i| (at[i] - (f64::from(origin[i]) + 0.5)).abs() <= by)
                     };
                     let mut stacks: Vec<(String, u32)> = Vec::new();
-                    for item in lp.common.lv.entities.dropped.iter() {
-                        let at = [
-                            item.core.position.x,
-                            item.core.position.y,
-                            item.core.position.z,
-                        ];
+                    for (base, item) in live_items(lp) {
+                        let at = [base.position().x, base.position().y, base.position().z];
                         assert!(near(at, 0.5), "every drop pops at the origin: {at:?}");
                         stacks.push((item.stack.item.to_string(), item.stack.count));
                     }
@@ -450,13 +470,20 @@ mod tests {
                         ]
                     );
                     // Each diamond ore gives 3 to 7 points, all of them awarded at the origin.
-                    let points: u32 = lp.common.lv.entities.orbs.iter().map(|o| o.points()).sum();
+                    let points: u32 = lp
+                        .common
+                        .lv
+                        .bodies
+                        .orbs
+                        .iter()
+                        .map(|(_, o)| o.points())
+                        .sum();
                     assert!(
                         (3 * ores as u32..=7 * ores as u32).contains(&points),
                         "{points}"
                     );
-                    assert!(lp.common.lv.entities.orbs.iter().all(|o| {
-                        let p = o.core.position;
+                    assert!(lp.common.lv.bodies.orbs.iter().all(|(key, _)| {
+                        let p = lp.common.lv.store.base(key).unwrap().position();
                         near([p.x, p.y, p.z], 0.01)
                     }));
                 });
@@ -519,13 +546,9 @@ mod tests {
                     assert_eq!(game.held(&lp.common).unwrap().damage, 10);
                     assert_eq!(carried(game, lp, "minecraft:cobblestone"), 1);
                     assert_eq!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .filter(|item| &*item.stack.item == "minecraft:cobblestone")
-                            .map(|item| item.stack.count)
+                        live_items(lp)
+                            .filter(|(_, item)| &*item.stack.item == "minecraft:cobblestone")
+                            .map(|(_, item)| item.stack.count)
                             .sum::<u32>(),
                         9
                     );
@@ -989,7 +1012,8 @@ mod tests {
                     assert_eq!(game.player_break_canceled(lp, player, [100, 64, 100]), None);
                     let epoch = game.native_lifecycle.epoch().unwrap();
                     let stranger = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(epoch, 21),
+                        epoch,
+                        mod_api::PlayerRecord::new(21).unwrap(),
                         124,
                     );
                     assert_eq!(game.player_break_canceled(lp, stranger, stone), None);
@@ -1010,7 +1034,8 @@ mod tests {
                     assert_eq!(block(game, lp, above), "minecraft:air");
                     let heard = WARDEN_HEARD.lock().unwrap().clone();
                     let at = mod_api::BlockPos::new(6, 65, 4);
-                    assert_eq!(heard, [(at, Some(player.entity()), true); 2]);
+                    let actor = player.body(&game.at_ref(lp)).unwrap().entity();
+                    assert_eq!(heard, [(at, Some(actor), true); 2]);
                     assert_eq!(
                         game.player_place_canceled(lp, stranger, above, up, dirt),
                         None

@@ -4,10 +4,9 @@ use mod_api::WorldEpoch;
 impl ClientGame<'_> {
     pub(in crate::game) fn client_lifecycle_open_at(
         &mut self,
-        lp: &mut crate::game::ClientTurn,
+        _lp: &mut crate::game::ClientTurn,
         epoch: WorldEpoch,
     ) {
-        self.client_reset_entity_residency(lp);
         self.common.entity_initialization = Default::default();
         if let Some(remote) = &mut self.client.remote {
             remote.clear_attachments();

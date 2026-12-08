@@ -7,6 +7,8 @@ use super::mob_blocks::MobView;
 #[cfg(feature = "client")]
 use super::native_mob_draw::PlayerRender;
 use super::stock_layer_mask::StockLayerMask;
+#[cfg(feature = "client")]
+use crate::game::client_side::replicas::OwnedPose;
 use mod_api::Hand;
 use std::{
     path::{Path, PathBuf},
@@ -21,6 +23,7 @@ use sunrise_sim::{
     entities::nameplate::NameplateDistances,
     mobs::{Anim, Brain, Mob, MobType},
     pose::Pose,
+    store::base::EntityBase,
 };
 use sunrise_world::{
     collision_context::{CollisionContext, CollisionEntity, CollisionItem},
@@ -210,7 +213,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<CameraAlignment> {
         let subject = self.camera_subject(lp)?;
         let mut entity = subject.camera;
-        let minecart_position = self.remote_minecart_camera_position(lp, &subject, partial);
+        let minecart_position = self.remote_minecart_camera_position(&subject, partial);
         if let Some(position) = minecart_position {
             // Already evaluated at partial: do not linearly interpolate
             // between tick endpoints across a corner a second time.
@@ -423,31 +426,31 @@ impl crate::game::ClientGame<'_> {
                 _ => None,
             })
         });
-        let mount = lp
+        let vehicle = lp
             .common
             .pl
             .riding
-            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
+            .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32));
+        let mount = vehicle
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
             .map(Mob::camera_scale_and_distance);
         // AbstractBoat.positionRider turns a passenger by the boat's
         // deltaRotation after its yRotO was saved, and LocalPlayer.getViewYRot
         // interpolates a passenger's yaw: the boat's turn is spread over the
         // frames of a tick.
-        let ride_turn = lp
-            .common
-            .pl
-            .riding
-            .and_then(|id| lp.common.lv.entities.boats.iter().find(|b| b.core.id == id))
-            .map_or_else(
+        let ride_turn = vehicle.map_or(0.0, |key| {
+            lp.common.lv.bodies.boats.get(key).map_or_else(
                 || {
                     lp.common
-                        .pl
-                        .riding
-                        .and_then(|id| lp.common.lv.entities.carts.iter().find(|c| c.core.id == id))
+                        .lv
+                        .bodies
+                        .carts
+                        .get(key)
                         .map_or(0.0, |c| c.passenger_yaw_delta)
                 },
                 |b| b.delta_rotation,
-            );
+            )
+        });
         let entity = CameraEntity {
             position: [p.position.x, p.position.y, p.position.z],
             previous: [
@@ -476,12 +479,12 @@ impl crate::game::ClientGame<'_> {
     /// Build the avatar for a newly installed local body, before any frame can read it.
     pub(in crate::game) fn ensure_player_model(&mut self, lp: &mut crate::game::ClientTurn) {
         if self.client.player_model.is_none()
-            && let (Some(p), Some(kind)) = (
+            && let (Some(_), Some(kind)) = (
                 lp.common.pl.player.as_ref(),
                 self.client_res().player_type().clone(),
             )
         {
-            let mut model = Mob::new(0, kind, p.position, lp.common.pl.yaw);
+            let mut model = Mob::new(kind, lp.common.pl.yaw);
             // The first position packet sets the look, not LivingEntity.yBodyRot.
             model.body_yaw = 0.0;
             model.previous_body_yaw = 0.0;
@@ -521,6 +524,12 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         self.ensure_player_model(lp);
+        let Some((key, _)) = self.client.replicas.local() else {
+            return;
+        };
+        let Some(old_velocity) = self.client.replica_store.base(key).map(|b| b.velocity) else {
+            return;
+        };
         let p = lp.common.pl.player.as_ref().unwrap();
         let pose = p.pose;
         let crouching = pose == Pose::Crouching;
@@ -584,15 +593,13 @@ impl crate::game::ClientGame<'_> {
             .sleeping
             .map_or(0, |head| self.common.bed_facing(&lp.common, head));
         let spectator = self.own_player_is_spectator(lp);
-        let boat_yaw = lp.common.pl.riding.and_then(|id| {
-            lp.common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-                .map(|b| b.yaw)
-        });
+        let boat_yaw = lp
+            .common
+            .pl
+            .riding
+            .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
+            .and_then(|key| lp.common.lv.bodies.boats.get(key))
+            .map(|b| b.yaw);
         let blocking = boat_yaw.is_none()
             && lp.common.pl.using.is_some_and(|(slot, ticks)| {
                 self.common
@@ -618,7 +625,6 @@ impl crate::game::ClientGame<'_> {
         let (from, at) =
             player_model_positions(previous_position, position, m.extra.crouching, crouching);
         m.previous = from;
-        m.core.position = at;
         // The rider's own tick turns its body before the vehicle positions it
         // (Entity.rideTick). Seat displacement only updates the drawn position.
         let turn_movement = if riding {
@@ -681,8 +687,12 @@ impl crate::game::ClientGame<'_> {
         // `LivingEntityRenderer.isShaking` (#11217).
         m.ticks_frozen = ticks_frozen;
         m.extra.passenger = riding;
-        m.extra.previous_velocity = m.core.velocity;
-        m.core.velocity = velocity;
+        m.extra.previous_velocity = old_velocity;
+        let mut edit = self.client.replica_store.edit();
+        if let Some((mut live, _)) = edit.turn_view(key) {
+            live.set_velocity(velocity);
+        }
+        edit.commit();
         m.extra.fall_flying = fall_flying;
         m.extra.fall_fly_ticks = fly_ticks;
         m.extra.auto_spin_attack = spinning;
@@ -803,7 +813,8 @@ impl crate::game::ClientGame<'_> {
             .common
             .pl
             .riding
-            .and_then(|id| lp.common.lv.entities.boats.iter().find(|b| b.core.id == id))
+            .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
+            .and_then(|key| lp.common.lv.bodies.boats.get(key))
         {
             let (yaw, clamped) =
                 sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, b.yaw);
@@ -885,20 +896,16 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let vehicle_body = lp.common.pl.riding.and_then(|id| {
-            if let Some(mob) = self
-                .common
-                .mob_object(&lp.common, id)
-                .filter(|mob| !mob.removed)
-            {
+            let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+            let present = self
+                .client
+                .replica_store
+                .base(key)
+                .is_some_and(|b| !b.is_removed());
+            if let Some(mob) = lp.common.lv.bodies.mobs.get(key).filter(|_| present) {
                 return Some((id, mob.previous_body_yaw, mob.body_yaw));
             }
-            let stand = lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|stand| stand.core.id == id)?;
+            let stand = lp.common.lv.bodies.armor_stands.get(key)?;
             Some((id, stand.previous_body_yaw, stand.body_yaw))
         });
         if let Some(model) = self.client.player_model.as_mut() {
@@ -927,6 +934,13 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
+    /// The local replica's wire id, render pose and base for the window's player model `m`.
+    fn own_model_pose(&self, m: &Mob) -> Option<(u32, OwnedPose, EntityBase)> {
+        let wire = self.client.replicas.local_id()?.wire.get();
+        let (key, _) = self.client.replicas.local()?;
+        let base = *self.client.replica_store.base(key)?;
+        Some((wire, self.replica_owned_pose(key, m)?, base))
+    }
     /// The player's model for the entity pass in third person.
     pub fn player_model_geometry(
         &self,
@@ -941,13 +955,20 @@ impl crate::game::ClientGame<'_> {
         let Some(m) = self.client.player_model.as_ref() else {
             return;
         };
+        let Some((wire, pose, base)) = self.own_model_pose(m) else {
+            return;
+        };
         let eye = lp
             .common
             .pl
             .player
             .as_ref()
             .map_or_else(|| m.eye_height(), |p| f64::from(p.dimensions.eye_height));
-        let probe = entity_light_block(m.core.position, m.extra.crouching, eye);
+        let probe = entity_light_block(
+            crouch_drop(pose.pos, m.extra.crouching),
+            m.extra.crouching,
+            eye,
+        );
         let light = lp.common.lv.world.light(probe[0], probe[1], probe[2]);
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
         let atlas = &self.client.gui.atlas;
@@ -967,6 +988,8 @@ impl crate::game::ClientGame<'_> {
         if !self.mod_render_pre(
             lp,
             m,
+            wire,
+            &pose,
             Some(who),
             listened,
             alpha as f32,
@@ -989,7 +1012,7 @@ impl crate::game::ClientGame<'_> {
             || super::native_render_state_modifiers::has_living_render_state_modifiers(m))
         .then(|| {
             let id = u32::try_from(self.own_entity_id(lp)).unwrap_or(0);
-            self.extract_living_render_state(lp, m, id, alpha as f32, camera, true)
+            self.extract_living_render_state(lp, m, id, &pose, alpha as f32, camera, true)
         });
         // A spectator still draws its own model in third person: the poses'
         // visibility (set by player_model_visibility) hides body parts, and
@@ -998,6 +1021,7 @@ impl crate::game::ClientGame<'_> {
         if body || self.own_player_is_spectator(lp) {
             sunrise_client::mobs::render::render_with_frame(
                 m,
+                &base,
                 alpha as f32,
                 camera,
                 &lookup,
@@ -1010,6 +1034,7 @@ impl crate::game::ClientGame<'_> {
         } else {
             sunrise_client::mobs::render::render_layers(
                 m,
+                &base,
                 alpha as f32,
                 camera,
                 &lookup,
@@ -1026,30 +1051,32 @@ impl crate::game::ClientGame<'_> {
             let invisible = self.own_invisible(lp);
             // CapeLayer and Deadmau5EarsLayer: `!state.isInvisible`, whoever sees the body.
             if !invisible && !hidden.contains(mod_api::StockLayer::Cape) {
-                self.player_cape_geometry(lp, m, chest, camera, alpha as f32, packed, out);
+                self.player_cape_geometry(lp, m, &base, chest, camera, alpha as f32, packed, out);
             }
             if !invisible && !hidden.contains(mod_api::StockLayer::Deadmau5Ears) {
-                self.player_ears_geometry(lp, m, &name, camera, alpha as f32, packed, out);
+                self.player_ears_geometry(lp, m, &base, &name, camera, alpha as f32, packed, out);
             }
             if !hidden.contains(mod_api::StockLayer::Wings) {
-                self.player_elytra_geometry(m, chest, camera, alpha as f32, packed, out);
+                self.player_elytra_geometry(m, &base, chest, camera, alpha as f32, packed, out);
             }
             if !hidden.contains(mod_api::StockLayer::SpinAttackEffect) {
-                self.spin_attack_geometry(m, camera, alpha as f32, packed, out);
+                self.spin_attack_geometry(m, &base, camera, alpha as f32, packed, out);
             }
             if !hidden.contains(mod_api::StockLayer::ParrotOnShoulder) {
-                self.shoulder_parrots_geometry(m, camera, alpha as f32, packed, out);
+                self.shoulder_parrots_geometry(m, &base, camera, alpha as f32, packed, out);
             }
             let view = MobView {
                 camera,
                 alpha,
                 light: packed,
             };
-            self.stuck_in_body_geometry(lp, m, self.own_entity_id(lp), view, hidden, out);
-            self.held_item_geometry(lp, m, view, true, hidden, None, out);
+            self.stuck_in_body_geometry(lp, m, &base, self.own_entity_id(lp), view, hidden, out);
+            self.held_item_geometry(lp, wire, &pose, m, &base, view, true, hidden, None, out);
             // CustomHeadLayer: a pumpkin, skull or other head item.
             if !hidden.contains(mod_api::StockLayer::CustomHead) {
-                self.head_item_geometry(lp, m, camera, alpha, packed, true, out);
+                self.head_item_geometry(
+                    lp, wire, &pose, m, &base, camera, alpha, packed, true, out,
+                );
             }
             // Mods' layers (`register_entity_layers`), over vanilla's.
             let stock_ctx = super::native_entity_layers::StockLayerContext {
@@ -1067,6 +1094,8 @@ impl crate::game::ClientGame<'_> {
             self.mod_layer_geometry_with_state(
                 lp,
                 m,
+                wire,
+                &pose,
                 Some(who),
                 model,
                 layers,
@@ -1080,7 +1109,18 @@ impl crate::game::ClientGame<'_> {
             );
         }
         // The post hooks, whether or not the layers drew (a spectator draws none).
-        self.mod_render_post(lp, m, Some(who), model, alpha as f32, camera, packed, out);
+        self.mod_render_post(
+            lp,
+            m,
+            wire,
+            &pose,
+            Some(who),
+            model,
+            alpha as f32,
+            camera,
+            packed,
+            out,
+        );
         // LivingEntity.isCurrentlyGlowing: the Glowing effect.
         let vanilla = lp
             .common
@@ -1096,6 +1136,7 @@ impl crate::game::ClientGame<'_> {
                 let mut silhouette = Vec::new();
                 sunrise_client::mobs::render::render(
                     m,
+                    &base,
                     alpha as f32,
                     camera,
                     &lookup,
@@ -1143,16 +1184,18 @@ impl crate::game::ClientGame<'_> {
         // preview is the same size whatever the player's scale.
         m.extra.model_scale = 0.0;
         // The render state: still, facing out, the head toward the cursor.
-        m.previous = m.core.position;
         m.body_yaw = 180.0 + x_angle * 20.0;
         m.previous_body_yaw = m.body_yaw;
         m.head_yaw = m.body_yaw + x_angle * 20.0;
         m.previous_head_yaw = m.head_yaw;
         m.head_pitch = -y_angle * 20.0;
         m.previous_head_pitch = m.head_pitch;
-        m.core.position.y += 0.125 * f64::from(u8::from(m.extra.crouching));
-        m.previous = m.core.position;
-        let camera = glam::DVec3::new(m.core.position.x, m.core.position.y, m.core.position.z);
+        let Some((wire, mut pose, base)) = self.own_model_pose(&m) else {
+            return;
+        };
+        pose.old_pos = pose.pos;
+        m.previous = pose.pos;
+        let camera = glam::DVec3::new(pose.pos.x, pose.pos.y, pose.pos.z);
         let atlas = &self.client.gui.atlas;
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
         let mut verts = Vec::new();
@@ -1174,6 +1217,7 @@ impl crate::game::ClientGame<'_> {
             if body {
                 sunrise_client::mobs::render::render_with_frame(
                     &m,
+                    &base,
                     1.0,
                     camera,
                     &lookup,
@@ -1186,6 +1230,7 @@ impl crate::game::ClientGame<'_> {
             } else {
                 sunrise_client::mobs::render::render_layers(
                     &m,
+                    &base,
                     1.0,
                     camera,
                     &lookup,
@@ -1201,30 +1246,34 @@ impl crate::game::ClientGame<'_> {
         let invisible = self.own_invisible(lp);
         let name = self.own_profile_name(lp);
         if !invisible && !hidden.contains(mod_api::StockLayer::Cape) {
-            self.player_cape_geometry(lp, &m, chest, camera, 1.0, light, &mut verts);
+            self.player_cape_geometry(lp, &m, &base, chest, camera, 1.0, light, &mut verts);
         }
         if !invisible && !hidden.contains(mod_api::StockLayer::Deadmau5Ears) {
-            self.player_ears_geometry(lp, &m, &name, camera, 1.0, light, &mut verts);
+            self.player_ears_geometry(lp, &m, &base, &name, camera, 1.0, light, &mut verts);
         }
         // `WingsLayer` draws through `RenderTypes.armorCutoutNoCull`: the
         // wings' faces show from both sides (the elytra texture is empty on
         // the face that looks at the body).
         let wings_start = verts.len();
         if !hidden.contains(mod_api::StockLayer::Wings) {
-            self.player_elytra_geometry(&m, chest, camera, 1.0, light, &mut verts);
+            self.player_elytra_geometry(&m, &base, chest, camera, 1.0, light, &mut verts);
         }
         let mut wings = wings_start..verts.len();
         if !hidden.contains(mod_api::StockLayer::ParrotOnShoulder) {
-            self.shoulder_parrots_geometry(&m, camera, 1.0, light, &mut verts);
+            self.shoulder_parrots_geometry(&m, &base, camera, 1.0, light, &mut verts);
         }
         let view = MobView {
             camera,
             alpha: 1.0,
             light,
         };
-        self.held_item_geometry(lp, &m, view, false, hidden, None, &mut verts);
+        self.held_item_geometry(
+            lp, wire, &pose, &m, &base, view, false, hidden, None, &mut verts,
+        );
         if !hidden.contains(mod_api::StockLayer::CustomHead) {
-            self.head_item_geometry(lp, &m, camera, 1.0, light, false, &mut verts);
+            self.head_item_geometry(
+                lp, wire, &pose, &m, &base, camera, 1.0, light, false, &mut verts,
+            );
         }
         let who = PlayerRender {
             name: &name,
@@ -1245,6 +1294,8 @@ impl crate::game::ClientGame<'_> {
         if let Some(redrawn_wings) = self.mod_layer_geometry(
             lp,
             &m,
+            wire,
+            &pose,
             Some(who),
             frame_draw.model(),
             layers,
@@ -1304,6 +1355,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn player_elytra_geometry(
         &self,
         m: &Mob,
+        base: &EntityBase,
         chest: Option<&str>,
         camera: glam::DVec3,
         partial: f32,
@@ -1319,7 +1371,7 @@ impl crate::game::ClientGame<'_> {
             stack,
             m.cape.as_deref(),
             false,
-            sunrise_client::mobs::render::base_transform(m, partial, camera),
+            sunrise_client::mobs::render::base_transform(m, base, partial, camera),
             m.extra.elytra.angles(partial),
             m.extra.crouching,
             light,
@@ -1452,6 +1504,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         m: &Mob,
+        base: &EntityBase,
         chest: Option<&str>,
         camera: glam::DVec3,
         partial: f32,
@@ -1485,14 +1538,15 @@ impl crate::game::ClientGame<'_> {
         if layers.is_some_and(|k| k.contains_key("wings")) {
             return;
         }
-        let mut base = sunrise_client::mobs::render::base_transform(m, partial, camera);
+        let mut root = sunrise_client::mobs::render::base_transform(m, base, partial, camera);
         if layers.is_some_and(|k| k.contains_key("humanoid")) {
-            base *= glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.053125, 0.06875));
+            root *= glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.053125, 0.06875));
         }
         sunrise_client::mobs::render::cape(
             m,
-            partial,
             base,
+            partial,
+            root,
             [rect.u0, rect.v0, rect.u1, rect.v1],
             light,
             &crate::game::client_side::ClientAtRef { g: self, lp },
@@ -1505,6 +1559,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         m: &Mob,
+        base: &EntityBase,
         name: &str,
         camera: glam::DVec3,
         partial: f32,
@@ -1526,8 +1581,9 @@ impl crate::game::ClientGame<'_> {
         };
         sunrise_client::mobs::render::ears(
             m,
+            base,
             partial,
-            sunrise_client::mobs::render::base_transform(m, partial, camera),
+            sunrise_client::mobs::render::base_transform(m, base, partial, camera),
             [rect.u0, rect.v0, rect.u1, rect.v1],
             light,
             &crate::game::client_side::ClientAtRef { g: self, lp },
@@ -1617,6 +1673,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         m: &Mob,
+        base: &EntityBase,
         id: i32,
         view: MobView,
         hidden_layers: StockLayerMask,
@@ -1654,6 +1711,7 @@ impl crate::game::ClientGame<'_> {
             };
             sunrise_client::mobs::render::stuck_in_body(
                 m,
+                base,
                 id,
                 partial,
                 camera,
@@ -1672,6 +1730,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn shoulder_parrots_geometry(
         &self,
         m: &Mob,
+        base: &EntityBase,
         camera: glam::DVec3,
         partial: f32,
         light: u32,
@@ -1686,11 +1745,11 @@ impl crate::game::ClientGame<'_> {
         };
         let atlas = &self.client.gui.atlas;
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
-        let base = sunrise_client::mobs::render::base_transform(m, partial, camera);
+        let root = sunrise_client::mobs::render::base_transform(m, base, partial, camera);
         for left in [true, false] {
             if let Some(variant) = m.extra.shoulder_parrots[usize::from(!left)] {
                 sunrise_client::mobs::render::shoulder_parrot(
-                    m, parrot, variant, left, partial, base, &lookup, light, out,
+                    m, parrot, variant, left, partial, root, &lookup, light, out,
                 );
             }
         }
@@ -1700,6 +1759,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn spin_attack_geometry(
         &self,
         m: &Mob,
+        base: &EntityBase,
         camera: glam::DVec3,
         partial: f32,
         light: u32,
@@ -1721,7 +1781,7 @@ impl crate::game::ClientGame<'_> {
         let age = m.age as f32 + partial;
         sunrise_client::mobs_render::render_model(
             model,
-            sunrise_client::mobs::render::base_transform(m, partial, camera),
+            sunrise_client::mobs::render::base_transform(m, base, partial, camera),
             &|part| {
                 let mut p = part.pose;
                 if let Some(i) = part
@@ -1985,12 +2045,15 @@ pub(in crate::game::client_side) fn player_model_positions(
     was_crouching: bool,
     crouching: bool,
 ) -> (Vec3, Vec3) {
-    let drop =
-        |p: Vec3, crouching: bool| Vec3::new(p.x, p.y - if crouching { 0.125 } else { 0.0 }, p.z);
     (
-        drop(previous_position, was_crouching),
-        drop(position, crouching),
+        crouch_drop(previous_position, was_crouching),
+        crouch_drop(position, crouching),
     )
+}
+
+/// `AvatarRenderer.getRenderOffset`: the model stands 0.125 lower while crouching.
+fn crouch_drop(p: Vec3, crouching: bool) -> Vec3 {
+    Vec3::new(p.x, p.y - if crouching { 0.125 } else { 0.0 }, p.z)
 }
 
 /// The distance `LivingEntity.calculateEntityAnimation` walks the player's
@@ -2026,6 +2089,17 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 #[cfg(test)]
 pub(in crate::game) mod preview_tests {
     use super::*;
+
+    fn test_base(mob: &Mob) -> EntityBase {
+        let id = mod_api::EntityId::new(1).expect("a non-zero id");
+        EntityBase::new(
+            id,
+            mob.kind.type_key,
+            Default::default(),
+            Vec3::ZERO,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        )
+    }
 
     #[test]
     fn finite_turn_delta_keeps_finite_values_and_reverts_non_finite_ones() {
@@ -2296,11 +2370,16 @@ pub(in crate::game) mod preview_tests {
         let root = std::path::PathBuf::from(
             std::env::var_os("SUNRISE_TEST_RESOURCES").expect("SUNRISE_TEST_RESOURCES"),
         );
-        let mut m = Mob::new(1, player_type(&root).unwrap(), Vec3::ZERO, 0.0);
+        let mut m = Mob::new(player_type(&root).unwrap(), 0.0);
         for (id, expected) in [("minecraft:player", 0.9375), ("minecraft:zombie", 1.0)] {
             Arc::make_mut(&mut m.kind).id = id.into();
-            let transform =
-                sunrise_client::mobs::render::base_transform_at(&m, 1.0, glam::Mat4::IDENTITY);
+            let base = test_base(&m);
+            let transform = sunrise_client::mobs::render::base_transform_at(
+                &m,
+                &base,
+                1.0,
+                glam::Mat4::IDENTITY,
+            );
             for axis in [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z] {
                 assert!((transform.transform_vector3(axis).length() - expected).abs() < 1e-6);
             }
@@ -2353,7 +2432,8 @@ pub(in crate::game) mod preview_tests {
         let Some(kind) = player_type(&root) else {
             return;
         };
-        let m = Mob::new(1, kind.clone(), Vec3::ZERO, 0.0);
+        let m = Mob::new(kind.clone(), 0.0);
+        let base = test_base(&m);
         let models = sunrise_client::mobs_render::ClientMobModels::load(&root).unwrap();
         let armour = [(
             sunrise_client::mobs::render::WornModel::Vanilla(
@@ -2375,11 +2455,12 @@ pub(in crate::game) mod preview_tests {
             let at = glam::DVec3::ZERO;
             if body {
                 sunrise_client::mobs::render::render_with(
-                    &m, 1.0, at, &atlas, 0xF0F0, &source, &armour, &mut out,
+                    &m, &base, 1.0, at, &atlas, 0xF0F0, &source, &armour, &mut out,
                 );
             } else {
                 sunrise_client::mobs::render::render_layers(
                     &m,
+                    &base,
                     1.0,
                     at,
                     &atlas,
@@ -2406,6 +2487,7 @@ pub(in crate::game) mod preview_tests {
         for (armour, out) in [(&armour[..], &mut with_armour), (&[][..], &mut without)] {
             sunrise_client::mobs::render::render_layers(
                 &ghost,
+                &base,
                 1.0,
                 glam::DVec3::ZERO,
                 &atlas,

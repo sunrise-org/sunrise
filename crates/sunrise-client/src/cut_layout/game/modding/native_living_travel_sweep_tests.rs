@@ -6,6 +6,15 @@ use mod_api::{EntityMoveEvent, Flow, Hooks, LivingTravelEvent, LoopContext, Trav
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 
+fn mob_xs(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<f64> {
+    let lv = &lp.common.lv;
+    lv.bodies
+        .mobs
+        .iter()
+        .filter_map(|(key, _)| Some(lv.store.base(key)?.position().x))
+        .collect()
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
     Travel(u32, TravelMode),
@@ -49,7 +58,6 @@ fn one_travel_fires_once_and_its_move_beside_and_noai_fires_nobody() {
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                 game.build_registries();
-                game.reset_entity_residency(lp);
                 game.set_allow_commands(true);
                 let registry = &game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
@@ -71,16 +79,15 @@ fn one_travel_fires_once_and_its_move_beside_and_noai_fires_nobody() {
                     "{Motion:[0.5d,0.0d,0.0d]}",
                 )
                 .unwrap_or_else(|e| panic!("summon zombie: {e:?}"));
-                let zombie = lp
+                let (zombie_key, _) = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
                     .next()
-                    .expect("normal zombie spawned")
-                    .core
-                    .id;
+                    .expect("normal zombie spawned");
+                let zombie = lp.common.lv.store.base(zombie_key).unwrap().id.get();
                 game.summon_with_nbt(
                     lp,
                     "minecraft:zombie",
@@ -123,7 +130,6 @@ fn a_replaced_travel_velocity_steer_its_tick() {
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                 game.build_registries();
-                game.reset_entity_residency(lp);
                 game.set_allow_commands(true);
                 let registry = &game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
@@ -145,24 +151,10 @@ fn a_replaced_travel_velocity_steer_its_tick() {
                     "{Motion:[0.5d,0.0d,0.0d]}",
                 )
                 .unwrap_or_else(|e| panic!("summon zombie: {e:?}"));
-                let before: Vec<f64> = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|m| m.core.position.x)
-                    .collect();
+                let before = mob_xs(lp);
                 let _ = game.tick_creatures(lp);
                 let _ = game.tick_creatures(lp);
-                let after: Vec<f64> = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|m| m.core.position.x)
-                    .collect();
+                let after = mob_xs(lp);
                 assert!(
                     after[0] < before[0],
                     "the westward replacement steered the tick, not the eastbound motion"
@@ -213,7 +205,6 @@ fn a_move_veto_still_holds_a_travel_that_ran() {
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                 game.build_registries();
-                game.reset_entity_residency(lp);
                 game.set_allow_commands(true);
                 let registry = &game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
@@ -235,23 +226,9 @@ fn a_move_veto_still_holds_a_travel_that_ran() {
                     "{Motion:[0.5d,0.0d,0.0d]}",
                 )
                 .unwrap_or_else(|e| panic!("summon zombie: {e:?}"));
-                let x_before: Vec<f64> = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|m| m.core.position.x)
-                    .collect();
+                let x_before = mob_xs(lp);
                 let _ = game.tick_creatures(lp);
-                let x_after: Vec<f64> = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|m| m.core.position.x)
-                    .collect();
+                let x_after = mob_xs(lp);
                 assert_eq!(*travels.lock().unwrap(), 1, "the travel ran");
                 assert_eq!(*vetoes.lock().unwrap(), 1, "its move was vetoed");
                 assert_eq!(

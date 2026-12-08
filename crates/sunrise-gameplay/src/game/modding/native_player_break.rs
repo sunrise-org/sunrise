@@ -134,9 +134,12 @@ impl ServerGame<'_> {
             {
                 let placed_against = lp.common.lv.world.block(against[0], against[1], against[2]);
                 let mut placing = false;
+                let placer = game
+                    .server_player_body(lp, player)
+                    .map(|body| body.entity());
                 game.native_entity_place(
                     lp,
-                    Some(player.entity()),
+                    placer,
                     BlockPos::new(pos[0], pos[1], pos[2]),
                     state,
                     placed_against,

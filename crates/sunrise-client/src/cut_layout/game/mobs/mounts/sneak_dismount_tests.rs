@@ -52,15 +52,16 @@ pub(crate) fn with_horse(
         let horse = game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             assert!(game.run_command(lp, "summon horse 8.5 100 8.5 {NoAI:1b,Silent:1b,Tame:1b}"));
-            lp.common
+            let key = lp
+                .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| &*m.kind.id == "minecraft:horse")
+                .find(|(_, m)| &*m.kind.id == "minecraft:horse")
                 .unwrap()
-                .core
-                .id
+                .0;
+            lp.common.lv.store.base(key).unwrap().id.get()
         });
         test(&mut game, horse, &keep, &leaves);
     });
@@ -71,7 +72,18 @@ fn rider(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     horse: u32,
 ) -> Option<equine::Rider> {
-    game.mob_object(&lp.common, horse).unwrap().rider
+    game.mob_object(lp, horse).unwrap().rider
+}
+
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
 }
 
 #[test]
@@ -110,8 +122,8 @@ fn a_dead_mount_never_receives_input_even_when_dismount_is_cancelled() {
     with_horse(|game, horse, keep, leaves| {
         game.with_turn(|game, lp| {
             lp.common.pl.riding = Some(horse);
-            let i = game.mount_index(&lp.common).unwrap();
-            lp.common.lv.entities.mobs[i].health = 0.0;
+            let key = entity_key(lp, horse).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 0.0;
             for cancelled in [true, false] {
                 keep.store(cancelled, Ordering::SeqCst);
                 assert!(game.tick_mount_riding(

@@ -130,29 +130,9 @@ impl ServerGame<'_> {
         Value::Array(levels)
     }
 
-    /// The entities of the level in place: mobs, items, orbs, projectiles, vehicles, falling blocks,
-    /// hangings, armor stands, cushions, tridents, rockets and primed TNT.
+    /// The live entities of the level in place.
     fn entity_count(&self, lp: &crate::game::server_side::ServerTurn) -> usize {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| !m.removed)
-            .count()
-            + lp.common.lv.entities.dropped.len()
-            + lp.common.lv.entities.orbs.len()
-            + lp.common.lv.entities.projectiles.len()
-            + lp.common.lv.entities.carts.len()
-            + lp.common.lv.entities.boats.len()
-            + lp.common.lv.entities.falling.len()
-            + lp.common.lv.entities.paintings.len()
-            + lp.common.lv.entities.item_frames.len()
-            + lp.common.lv.entities.armor_stands.len()
-            + lp.common.lv.entities.cushions.len()
-            + lp.common.lv.entities.tridents.len()
-            + lp.common.lv.entities.rockets.len()
-            + lp.common.lv.entities.tnts.len()
+        lp.common.lv.store.live_count()
     }
 
     fn server_status(

@@ -70,13 +70,13 @@ fn fuse(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> i32 {
-    let cube = lp
+    let (_, cube) = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .find(|m| m.species() == sunrise_sim::mobs::Species::SulfurCube)
+        .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::SulfurCube)
         .expect("the cube");
     sunrise_sim::mobs::sulfur_cube::fuse(cube)
 }

@@ -1,14 +1,18 @@
 //! The creaking heart block entity in the game: `mobs::creaking_heart`
 //! ticks each heart (spawning, letting go of and bleeding for its creaking)
 //! and this applies what it reports to the world, the mobs and the speakers.
-use crate::game::server_side::lan_entities::advance_entity_id_counter;
+use crate::game::server_side::lan_entities::commit_next_entity_id;
+use crate::game::server_side::{
+    creatures_server::borrowed_tick::LentMobs, natural_spawning::NewMob,
+};
 use std::sync::Arc;
 use sunrise_core::{
     geometry::Vec3,
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_gameplay_common::entity_uuids::EntityUuids;
-use sunrise_gameplay_common::game::creatures::seen;
+use sunrise_sim::mobs::MobRows as _;
+use sunrise_sim::store::base::EntityBase;
 use sunrise_world::registry::BlockStateId;
 use {
     sunrise_game_data::Result, sunrise_level::chunk_map::ChunkMap,
@@ -20,42 +24,40 @@ use {
 
 pub(in crate::game) type Pos = (i32, i32, i32);
 
-/// The game's mobs as a heart sees them, taken out of the game for the tick.
+/// The game's mobs as a heart sees them, taken out of the level for the tick.
 pub struct Host<'a> {
-    pub(in crate::game) mobs: &'a mut sunrise_sim::join_seq::JoinList<Mob>,
-    pub(in crate::game) added: Vec<Mob>,
+    pub(in crate::game) rows: &'a mut LentMobs<'static>,
+    pub(in crate::game) added: Vec<NewMob>,
     pub(in crate::game) uuids: &'a mut EntityUuids,
     pub(in crate::game) creaking: Option<Arc<MobType>>,
     pub(in crate::game) next_entity: &'a mut u32,
     pub(in crate::game) spawning: bool,
-    /// The game's index of `mobs` by id: a heart asks for its creaking a
-    /// few times a tick.
-    pub(in crate::game) index: std::cell::RefCell<super::mob_index::MobIndex>,
-}
-impl Host<'_> {
-    /// The slot of the live mob `id` in `mobs`, as a scan for the first
-    /// one with that id that is not removed (ids are unique in the list).
-    pub(in crate::game::server_side) fn slot(&self, id: u32) -> Option<usize> {
-        self.index
-            .borrow_mut()
-            .find(self.mobs, id)
-            .filter(|&i| !self.mobs[i].removed)
-    }
 }
 impl HeartHost for Host<'_> {
-    fn mob(&self, id: u32) -> Option<&Mob> {
-        match self.slot(id) {
-            Some(slot) => Some(&self.mobs[slot]),
-            None => self.added.iter().find(|m| m.core.id == id && !m.removed),
-        }
+    fn mob(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
+        self.rows
+            .key_of(id)
+            .and_then(|key| self.rows.row(key))
+            .filter(|(m, _)| !m.removed)
+            .or_else(|| {
+                self.added
+                    .iter()
+                    .find(|n| n.base.id.get() == id && !n.mob.removed)
+                    .map(|n| (&n.mob, &n.base))
+            })
     }
-    fn mob_mut(&mut self, id: u32) -> Option<&mut Mob> {
-        match self.slot(id) {
-            Some(slot) => Some(&mut self.mobs[slot]),
+    fn mob_mut(&mut self, id: u32) -> Option<(&mut Mob, &mut EntityBase)> {
+        let live = self
+            .rows
+            .key_of(id)
+            .filter(|&key| self.rows.row(key).is_some_and(|(m, _)| !m.removed));
+        match live {
+            Some(key) => self.rows.row_mut(key),
             None => self
                 .added
                 .iter_mut()
-                .find(|m| m.core.id == id && !m.removed),
+                .find(|n| n.base.id.get() == id && !n.mob.removed)
+                .map(|n| (&mut n.mob, &mut n.base)),
         }
     }
     fn mob_for_uuid(&self, uuid: [i32; 4]) -> Option<u32> {
@@ -71,13 +73,20 @@ impl HeartHost for Host<'_> {
     fn creaking_type(&self) -> Option<Arc<MobType>> {
         self.creaking.clone()
     }
-    fn create_mob(&mut self, kind: Arc<MobType>, at: Vec3) -> Mob {
-        advance_entity_id_counter(self.next_entity);
-        // A new entity's random is its own (Mob::new seeds it).
-        Mob::new(*self.next_entity, kind, at, 0.0)
+    fn create_mob(&mut self, kind: Arc<MobType>, _: Vec3) -> (u32, Mob) {
+        let id = commit_next_entity_id(self.next_entity);
+        // `LivingEntity.<init>`: the mob's own random draws its UUID first.
+        let (own, uuid) = sunrise_sim::mobs::living_random();
+        self.uuids.insert(id, uuid);
+        (id, Mob::with_random(kind, 0.0, own))
     }
-    fn add_mob(&mut self, m: Mob) {
-        self.added.push(m);
+    fn add_mob(&mut self, id: u32, at: Vec3, m: Mob) {
+        let uuid = self
+            .uuids
+            .get_or_insert_with(id, sunrise_sim::save::random_uuid);
+        if let Some(new_mob) = crate::game::ServerGame::unadmitted_mob(id, uuid, at, m) {
+            self.added.push(new_mob);
+        }
     }
     fn spawning_monsters(&self) -> bool {
         self.spawning
@@ -113,59 +122,47 @@ impl crate::game::ServerGame<'_> {
             &mut Vec<HeartEvent>,
         ),
     ) -> Result<()> {
-        let (uuids, next_entity, random, events, _snapshot) = self.with_lifted_mobs(
-            lp,
-            sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lp, mobs| {
-                #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                let mut uuids = std::mem::take(&mut lp.common.lv.persist.uuids);
-                let mut next_entity = game.server.next_entity;
-                let mut random = lp.common.lv.world.random.clone();
-                let spawning = game.spawning_monsters();
-                let creaking = game
-                    .common
-                    .res
-                    .mob_types()
-                    .get("minecraft:creaking")
-                    .cloned();
-                let player_uuid = game.common.level.player_uuid;
-                let snapshot: Vec<_> = if others {
-                    mobs.iter()
-                        .map(|m| seen(m, player_uuid, world_items!(game)))
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let mut events = Vec::new();
-                let index = std::cell::RefCell::new(std::mem::take(&mut game.common.mob_index));
-                let (added, index) = {
-                    let view = crate::game::server_side::ServerAtRef {
-                        g: &*game,
-                        lp: &*lp,
-                    };
-                    let w = others.then(|| view.mob_world_base(&snapshot));
-                    let mut host = Host {
-                        mobs,
-                        added: Vec::new(),
-                        uuids: &mut uuids,
-                        creaking,
-                        next_entity: &mut next_entity,
-                        spawning,
-                        index,
-                    };
-                    f(heart, w.as_ref(), &mut random, &mut host, &mut events);
-                    (host.added, host.index.into_inner())
-                };
-                // The heart's additions go after every slot the index holds.
-                game.common.mob_index = index;
-                mobs.extend(added);
-                (uuids, next_entity, random, events, snapshot)
-            },
-        );
+        let mut uuids = std::mem::take(&mut lp.common.lv.persist.uuids);
+        let mut next_entity = self.server.next_entity;
+        let mut random = lp.common.lv.world.random.get().clone();
+        let spawning = self.spawning_monsters();
+        let creaking = self
+            .common
+            .res
+            .mob_types()
+            .get("minecraft:creaking")
+            .cloned();
+        let player_uuid = self.common.level.player_uuid;
+        let mut events = Vec::new();
+        let added = self.with_lent_mobs(lp, |game, lp, rows| {
+            let mut snapshot = Vec::new();
+            if others {
+                rows.for_each(&mut |m, base| {
+                    snapshot.push(m.seen(base, player_uuid, world_items!(game)));
+                });
+            }
+            let view = crate::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            let w = others.then(|| view.mob_world_base(&snapshot));
+            let mut host = Host {
+                rows,
+                added: Vec::new(),
+                uuids: &mut uuids,
+                creaking,
+                next_entity: &mut next_entity,
+                spawning,
+            };
+            f(heart, w.as_ref(), &mut random, &mut host, &mut events);
+            host.added
+        });
         lp.common.lv.persist.uuids = uuids;
         self.server.next_entity = next_entity;
-        lp.common.lv.world.random = random;
+        *lp.common.lv.world.random.get_mut() = random;
+        for new_mob in added {
+            self.admit_new_mob(lp, new_mob.base, new_mob.cold, new_mob.mob);
+        }
         let mut mob_events = Vec::new();
         for e in events {
             match e {
@@ -206,7 +203,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         by_player: bool,
     ) {
-        let Some(join) = self.common.mob_object(&lp.common, id).map(|m| m.core.join) else {
+        let Some(mob_key) = self.mob_key_by_id(lp, id) else {
             return;
         };
         let [x, y, z] = home;
@@ -244,16 +241,17 @@ impl crate::game::ServerGame<'_> {
         if protects
             && restored
             && live_heart(self, lp)
+            && let Some(base) = lp.common.lv.store.base(mob_key)
             && let Some(mob) = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id && m.core.join == join && !m.removed)
+                .get_mut(mob_key)
+                .filter(|m| !m.removed)
         {
             let mut events = Vec::new();
-            sunrise_sim::mobs::creaking::sway(mob, &mut events);
+            sunrise_sim::mobs::creaking::sway(mob, base, &mut events);
             let _ = self.handle_mob_events(lp, events);
         }
     }
@@ -304,7 +302,14 @@ impl crate::game::ServerGame<'_> {
             .and_then(|s| s.properties.get("natural").cloned())
             .is_some_and(|v| v == "true");
         if award && natural {
-            let xp = 20 + lp.common.lv.world.random.next_int_bound(5).unwrap_or(0) as u32;
+            let xp = 20
+                + lp.common
+                    .lv
+                    .world
+                    .random
+                    .get_mut()
+                    .next_int_bound(5)
+                    .unwrap_or(0) as u32;
             // Block.popExperience: the amount is drawn, then nothing pops
             // with `block_drops` off.
             if self
@@ -547,7 +552,7 @@ impl crate::game::ServerGame<'_> {
                 return;
             };
             for _ in 0..count {
-                let r = &mut lp.common.lv.world.random;
+                let r = lp.common.lv.world.random.get_mut();
                 let p = [
                     center[0] + r.next_gaussian() * spread[0],
                     center[1] + r.next_gaussian() * spread[1],

@@ -251,15 +251,19 @@ fn the_sneak_key_counts_while_riding() {
             game.with_here(|game, lp| {
                 let server = connect(game, lp);
                 reset_player(game, lp, 20);
+                game.spawn_entity(lp, 5, "minecraft:oak_boat", [8.0, 64.0, 8.0], [0.0; 3]);
+                let boat_key = game
+                    .client
+                    .replicas
+                    .key_by_wire_i32(5)
+                    .expect("the boat replica spawned above");
                 let boat = sunrise_gameplay_common::game::boats_common::Boat::new(
-                    5,
                     "oak".into(),
                     Vec3::new(8.0, 64.0, 8.0),
                     0.0,
                 );
-                lp.common.lv.entities.boats.push(boat);
+                lp.common.lv.bodies.boats.insert(boat_key, boat);
                 lp.common.pl.riding = Some(5);
-                game.client.remote.as_mut().unwrap().first_passenger = false;
                 game.insert_device_key(KeyCode::ShiftLeft);
                 tick(game, lp);
                 assert_eq!(lp.common.pl.riding, Some(5));

@@ -182,7 +182,7 @@ impl ServerGame<'_> {
         uuid: u128,
         cells: &[BlockPos],
     ) -> Result<(), TransferError> {
-        use sunrise_sim::join_seq::visibility::PassLease;
+        use sunrise_gameplay_common::game::transactions::SaveGateLease;
         use sunrise_sim::save::carrier::{CellImage, OpKind, encode_operation, envelope_preflight};
         use sunrise_sim::save::carrier::{Operation, OperationCell};
 
@@ -432,7 +432,7 @@ impl ServerGame<'_> {
 
             // From here the path runs forward to `committed`. The lift is
             // under #2488's obligation, fenced until the barrier confirms.
-            let _lease = PassLease::enter();
+            let _lease = SaveGateLease::enter();
             // The immutable carrier is published and verified by reading it
             // back BEFORE any intent exists: once `prepared` runs, the
             // cargo's only durable owner is this file, and recovery only
@@ -528,7 +528,7 @@ impl ServerGame<'_> {
         rotation: [f64; 4],
     ) -> Result<(), TransferError> {
         use sunrise_core::nbt::{self, Tag};
-        use sunrise_sim::join_seq::visibility::PassLease;
+        use sunrise_gameplay_common::game::transactions::SaveGateLease;
         use sunrise_sim::save::carrier::{
             CellImage, OpKind, Operation, OperationCell, cube_symmetry_rotation, envelope_preflight,
         };
@@ -717,7 +717,7 @@ impl ServerGame<'_> {
                 .map_err(|e| TransferError::Io(e.to_string()))?;
             self.revalidate_destinations(lp, &operation_cells)?;
 
-            let _lease = PassLease::enter();
+            let _lease = SaveGateLease::enter();
             store
                 .write_operation(op_id, &encoded)
                 .map_err(|e| TransferError::Store(e.to_string()))?;
@@ -1198,12 +1198,12 @@ mod tests {
     /// holding it refuses, releasing it admits again.
     #[test]
     fn the_save_obligation_gates_saves() {
-        use sunrise_sim::join_seq::visibility::{PassLease, passes_settled};
-        let _lease = PassLease::enter();
-        assert!(!passes_settled());
+        use sunrise_gameplay_common::game::transactions::{SaveGateLease, save_gate_settled};
+        let _lease = SaveGateLease::enter();
+        assert!(!save_gate_settled());
         assert!(sunrise_gameplay_common::game::CommonGame::admit_entity_save().is_err());
         drop(_lease);
-        assert!(passes_settled());
+        assert!(save_gate_settled());
         assert!(sunrise_gameplay_common::game::CommonGame::admit_entity_save().is_ok());
     }
 }

@@ -1159,9 +1159,10 @@ mod custom_bundle_integration_tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     game.spawn_item(lp, updated, [4.5, 64.0, 4.5], [0.0; 3], 0);
-                    let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    let key = lp.common.lv.bodies.items.iter().last().unwrap().0;
+                    let id = lp.common.lv.store.base(key).unwrap().id.get();
                     assert!(game.hurt_item_entity(
                         lp,
                         id,
@@ -1171,20 +1172,17 @@ mod custom_bundle_integration_tests {
                         None,
                         None
                     ));
-                    assert!(
+                    assert!(lp.common.lv.bodies.items.iter().all(|(key, _)| {
                         lp.common
                             .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .all(|e| e.core.id != id)
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:arrow"
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 20);
+                            .store
+                            .base(key)
+                            .is_none_or(|base| base.id.get() != id)
+                    }));
+                    assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
+                    let (_, arrow) = lp.common.lv.bodies.items.iter().next().unwrap();
+                    assert_eq!(&*arrow.stack.item, "minecraft:arrow");
+                    assert_eq!(arrow.stack.count, 20);
                 });
             });
         });

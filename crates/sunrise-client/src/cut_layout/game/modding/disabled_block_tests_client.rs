@@ -44,7 +44,7 @@ pub(crate) mod tests {
                             probe.dispenser_changes.load(Ordering::Relaxed),
                             notices + writes
                         );
-                        assert!(lp.common.lv.entities.dropped.is_empty());
+                        assert!(lp.common.lv.bodies.items.iter().len() == 0);
                         assert!(game.server.pending_sounds.is_empty());
                         assert_eq!(game.server.pending_particles.len(), particles);
                     }
@@ -90,7 +90,7 @@ pub(crate) mod tests {
                                 notices + writes
                             );
                             assert!(
-                                lp.common.lv.entities.dropped.is_empty(),
+                                lp.common.lv.bodies.items.iter().len() == 0,
                                 "vanilla must not run a second behaviour"
                             );
                             assert!(game.server.pending_sounds.is_empty());

@@ -81,7 +81,11 @@ fn current_dimension_capture_and_foreign_residency_validation() {
                 );
                 assert_eq!(rows[0].1, 7);
                 let epoch = game.native_lifecycle.epoch().unwrap();
-                let b = AttachmentHolder::Entity(mod_api::EntityRef::new(epoch, 313));
+                let b = AttachmentHolder::Entity(mod_api::EntityRef::new(
+                    epoch,
+                    mod_api::EntityId::new(313).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                ));
                 let mut local_map = sunrise_mod_runtime::attachments::Attachments::default();
                 VALUE.set(&mut local_map, Holder::Entity(313), 8).unwrap();
                 local_map.bind_index(&game.attachment_indexes[&lp.common.lv.dim()], b);

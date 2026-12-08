@@ -6,6 +6,7 @@ use super::{
     anim::{Poses, State},
     keyframes::Animation,
 };
+use crate::store::base::EntityBase;
 use mod_api::Pose;
 use std::collections::HashMap;
 use sunrise_core::{
@@ -31,8 +32,8 @@ pub fn register(m: &mut Mob) {
     m.set_malus(super::path::PathType::Fire, -1.0);
 }
 /// `Breeze.isInvulnerableTo`: another breeze (or itself).
-pub fn accepts_damage(m: &Mob, source: &Damage) -> bool {
-    !(source.attacker == Some(Who::Mob(m.core.id))
+pub fn accepts_damage(_m: &Mob, base: &EntityBase, source: &Damage) -> bool {
+    !(source.attacker == Some(Who::Mob(base.id.get()))
         || source.attacker_species == Some(crate::mobs::species::vanilla_id(Species::Breeze)))
 }
 pub fn pose(m: &Mob) -> u8 {
@@ -64,17 +65,14 @@ pub(super) fn set_pose_id(m: &mut Mob, id: u8) {
     );
 }
 /// `Breeze.getFiringYPosition`.
-pub fn firing_y(m: &Mob) -> f64 {
-    m.core.position.y + f64::from(m.height()) / 2.0 + f64::from(0.3_f32)
+pub fn firing_y(m: &Mob, base: &EntityBase) -> f64 {
+    base.position().y + f64::from(m.height()) / 2.0 + f64::from(0.3_f32)
 }
 /// `LongJump.canJumpFromCurrentPosition`: not on honey, and four blocks of
 /// air or water above.
-pub(super) fn can_jump_from_here(m: &Mob, w: &MobWorld) -> bool {
-    let (x, y, z) = (
-        m.core.position.x.floor() as i32,
-        m.core.position.y.floor() as i32,
-        m.core.position.z.floor() as i32,
-    );
+pub(super) fn can_jump_from_here(_m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+    let p = base.position();
+    let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
     if w.block_name(x, y, z) == "minecraft:honey_block" {
         return false;
     }
@@ -117,12 +115,13 @@ pub(super) fn dangerous_block(name: &str) -> bool {
 /// checked for collisions (`checkCollision`).
 pub(super) fn jump_vector(
     m: &Mob,
+    base: &EntityBase,
     target: Vec3,
     max_velocity: f32,
     angle: i32,
     collide: Option<&MobWorld>,
 ) -> Option<Vec3> {
-    let pos = m.core.position;
+    let pos = base.position();
     let plane = Vec3::new(target.x - pos.x, 0.0, target.z - pos.z)
         .normalize()
         .scale(0.5);
@@ -191,7 +190,7 @@ fn clear_transition(m: &Mob, w: &MobWorld, from: Vec3, to: Vec3) -> bool {
 }
 /// `LongJump.calculateOptimalJumpVector`: the allowed angles shuffled, the
 /// first that reaches the target.
-pub(super) fn optimal_jump_vector(m: &mut Mob, target: Vec3) -> Option<Vec3> {
+pub(super) fn optimal_jump_vector(m: &mut Mob, base: &EntityBase, target: Vec3) -> Option<Vec3> {
     let mut angles = ALLOWED_ANGLES;
     for i in (2..=angles.len()).rev() {
         let j = m.random.next_int_bound(i as i32).unwrap_or(0) as usize;
@@ -200,7 +199,7 @@ pub(super) fn optimal_jump_vector(m: &mut Mob, target: Vec3) -> Option<Vec3> {
     let max = 0.058_333_334_f32 * m.attrs.follow_range as f32;
     let v = angles
         .iter()
-        .find_map(|&a| jump_vector(m, target, max, a, None))?;
+        .find_map(|&a| jump_vector(m, base, target, max, a, None))?;
     if m.has_effect("minecraft:jump_boost") {
         let amp = m
             .extra
@@ -221,15 +220,15 @@ pub fn discards_friction(m: &Mob) -> bool {
 /// `Breeze.tick` before `super.tick()`: the ground particles the pose asks
 /// for, then the whirl sound clock (`playWhirlSound` is a local sound, heard on
 /// the client only).
-pub fn tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn tick(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     if let Some(count) = ground_particle_count(m) {
-        emit_ground_particles(m, w, count, events);
+        emit_ground_particles(m, base, w, count, events);
     }
-    whirl(m, events);
+    whirl(m, base, events);
 }
 /// `Breeze.tick`'s sound clock: `soundTick` counts down from a random 1 to 80
 /// and `playWhirlSound` (a local sound) plays when it reaches 0.
-fn whirl(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn whirl(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if m.extra.vector[2] == 0.0 {
         m.extra.vector[2] = f64::from(m.random.next_int_between_inclusive(1, 80).unwrap_or(1));
     } else {
@@ -240,9 +239,10 @@ fn whirl(m: &mut Mob, events: &mut Vec<MobEvent>) {
         let volume = 0.8 + 0.2 * m.random.next_float();
         // An entity-bound sound instance plays only while its entity isn't silent.
         if !m.silent {
+            let p = base.position();
             events.push(MobEvent::LocalSound(
                 "entity.breeze.whirl",
-                [m.core.position.x, m.core.position.y, m.core.position.z],
+                [p.x, p.y, p.z],
                 volume,
                 pitch,
             ));
@@ -263,16 +263,22 @@ pub fn ground_particle_count(m: &mut Mob) -> Option<u32> {
 /// `Breeze.emitGroundParticles(count)`: `count` crumbs of the block the breeze
 /// stands in (else the one it stands on), drawn at rest at the centre of its
 /// box and the height of its feet.
-pub fn emit_ground_particles(m: &Mob, w: &MobWorld, count: u32, events: &mut Vec<MobEvent>) {
+pub fn emit_ground_particles(
+    m: &Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    count: u32,
+    events: &mut Vec<MobEvent>,
+) {
     if m.extra.passenger {
         return;
     }
-    let p = m.core.position;
+    let p = base.position();
     // `getInBlockState`, else `getBlockStateOn`.
     let cell = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
     let in_block = w.world.block(cell[0], cell[1], cell[2]);
     let state = if w.facts.is_air(in_block) {
-        let on = m.block_on_legacy(w);
+        let on = m.block_on_legacy(base, w);
         w.world.block(on[0], on[1], on[2])
     } else {
         in_block
@@ -291,7 +297,7 @@ pub fn emit_ground_particles(m: &Mob, w: &MobWorld, count: u32, events: &mut Vec
 }
 /// The client's pose-driven animation states (`onSyncedDataUpdated` and
 /// `Breeze.tick`).
-pub fn ai_step(m: &mut Mob) {
+pub fn ai_step(m: &mut Mob, _base: &EntityBase) {
     let age = m.age as f32;
     let current = pose(m);
     if current != m.extra.variant {
@@ -321,8 +327,8 @@ pub fn ai_step(m: &mut Mob) {
 /// The sounds a client of a server makes for a breeze itself, since a
 /// server's `playLocalSound` does nothing: `Breeze.tick`'s whirl, then
 /// `Mob.baseTick`'s ambient clock and `Breeze.playAmbientSound`.
-pub fn client_sounds(m: &mut Mob, events: &mut Vec<MobEvent>) {
-    whirl(m, events);
+pub fn client_sounds(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+    whirl(m, base, events);
     if m.alive() {
         let roll = m.random.next_int_bound(1000).unwrap_or(999);
         let t = m.ambient_timer;
@@ -332,8 +338,8 @@ pub fn client_sounds(m: &mut Mob, events: &mut Vec<MobEvent>) {
             if let Some(s) = ambient(m)
                 && !m.silent
             {
-                let at = [m.core.position.x, m.core.position.y, m.core.position.z];
-                events.push(MobEvent::LocalSound(s, at, 1.0, 1.0));
+                let p = base.position();
+                events.push(MobEvent::LocalSound(s, [p.x, p.y, p.z], 1.0, 1.0));
             }
         }
     }
@@ -384,14 +390,15 @@ mod tests {
 #[cfg(test)]
 mod ground_particle_tests {
     use super::*;
+    use crate::mobs::TestMob;
     use crate::mobs::sensor_scan_tests::kind;
 
-    fn breeze(at: Vec3) -> Mob {
+    fn breeze(at: Vec3) -> TestMob {
         let mut kind = kind();
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:breeze".into();
         k.species = Species::Breeze;
-        Mob::new(1, kind, at, 0.0)
+        TestMob::new(1, kind, at, 0.0)
     }
 
     /// `Breeze.tick`'s pose arm: sliding asks for twenty crumbs and makes no
@@ -456,9 +463,9 @@ mod ground_particle_tests {
             },
             |w, _| {
                 let stone = w.registry.default_state("minecraft:stone").unwrap();
-                let dust = |m: &Mob| {
+                let dust = |b: &TestMob| {
                     let mut events = Vec::new();
-                    emit_ground_particles(m, w, 1, &mut events);
+                    emit_ground_particles(&b.mob, &b.base, w, 1, &mut events);
                     events
                         .into_iter()
                         .map(|e| match e {
@@ -487,7 +494,7 @@ mod ground_particle_tests {
                 set_pose(&mut sliding, SLIDING);
                 let mut events = Vec::new();
                 let count = ground_particle_count(&mut sliding).unwrap();
-                emit_ground_particles(&sliding, w, count, &mut events);
+                emit_ground_particles(&sliding.mob, &sliding.base, w, count, &mut events);
                 assert!(
                     matches!(
                         events.as_slice(),
@@ -519,14 +526,14 @@ mod ground_particle_tests {
 mod invulnerability_tests {
     use super::*;
     use crate::mobs::with_species;
-    use crate::mobs::{DamageKind, sensor_scan_tests::kind};
+    use crate::mobs::{DamageKind, TestMob, sensor_scan_tests::kind};
 
-    fn test_breeze(id: u32) -> Mob {
+    fn test_breeze(id: u32) -> TestMob {
         let mut kind = kind();
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:breeze".into();
         k.species = Species::Breeze;
-        Mob::new(id, kind, Vec3::ZERO, 0.0)
+        TestMob::new(id, kind, Vec3::ZERO, 0.0)
     }
 
     /// Scenario 1: Default/legacy behavior preserved:
@@ -600,8 +607,8 @@ mod invulnerability_tests {
         assert_eq!(b.health, initial_health, "health must remain intact");
 
         // Directly verify breeze::accepts_damage
-        assert!(!accepts_damage(&b, &other_breeze_mob));
-        assert!(!accepts_damage(&b, &other_breeze_proj));
+        assert!(!accepts_damage(&b.mob, &b.base, &other_breeze_mob));
+        assert!(!accepts_damage(&b.mob, &b.base, &other_breeze_proj));
     }
 
     /// Scenario 3: Successful execution when requirements are met:
@@ -616,7 +623,7 @@ mod invulnerability_tests {
         // Attack from Zombie
         let zombie_hit = with_species(Damage::mob(5, [0.0, 0.0, 0.0]), Species::Zombie);
         assert!(
-            accepts_damage(&b, &zombie_hit),
+            accepts_damage(&b.mob, &b.base, &zombie_hit),
             "breeze accepts damage from zombie"
         );
         assert!(
@@ -629,7 +636,7 @@ mod invulnerability_tests {
         b.invulnerable = 0;
         let skeleton_hit = with_species(Damage::mob(6, [0.0, 0.0, 0.0]), Species::Skeleton);
         assert!(
-            accepts_damage(&b, &skeleton_hit),
+            accepts_damage(&b.mob, &b.base, &skeleton_hit),
             "breeze accepts damage from skeleton"
         );
         assert!(
@@ -650,9 +657,9 @@ mod invulnerability_tests {
         let initial_health = b.health;
 
         // Self-inflicted damage with no species tag
-        let self_hit_no_species = Damage::mob(b.core.id, [0.0, 0.0, 0.0]);
+        let self_hit_no_species = Damage::mob(b.base.id.get(), [0.0, 0.0, 0.0]);
         assert!(
-            !accepts_damage(&b, &self_hit_no_species),
+            !accepts_damage(&b.mob, &b.base, &self_hit_no_species),
             "breeze rejects self-hit even without species"
         );
         assert!(
@@ -662,10 +669,12 @@ mod invulnerability_tests {
         assert_eq!(b.health, initial_health);
 
         // Self-inflicted damage with species tag
-        let self_hit_with_species =
-            with_species(Damage::mob(b.core.id, [0.0, 0.0, 0.0]), Species::Breeze);
+        let self_hit_with_species = with_species(
+            Damage::mob(b.base.id.get(), [0.0, 0.0, 0.0]),
+            Species::Breeze,
+        );
         assert!(
-            !accepts_damage(&b, &self_hit_with_species),
+            !accepts_damage(&b.mob, &b.base, &self_hit_with_species),
             "breeze rejects self-hit with species"
         );
         assert!(
@@ -697,7 +706,7 @@ mod invulnerability_tests {
         b.invulnerable = 0;
         let breeze_kill = with_species(Damage::of(DamageKind::GenericKill), Species::Breeze);
         assert!(
-            !accepts_damage(&b, &breeze_kill),
+            !accepts_damage(&b.mob, &b.base, &breeze_kill),
             "Breeze.isInvulnerableTo rejects breeze attacker even for GenericKill"
         );
         assert!(

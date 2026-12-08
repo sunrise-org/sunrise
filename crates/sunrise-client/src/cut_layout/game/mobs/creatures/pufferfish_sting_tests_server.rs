@@ -2,6 +2,8 @@ use sunrise_core::geometry::Vec3;
 use sunrise_protocol::packets::play::Clientbound;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 /// The game events the stung player's client was sent, as `(event, parameter)`.
 pub(crate) fn stings(
@@ -44,10 +46,17 @@ pub(crate) fn with_fish(
                 .get("minecraft:pufferfish")
                 .unwrap()
                 .clone();
-            let mut fish = Mob::new(9001, kind, Vec3::new(8.5, 66.0, 8.5), 0.0);
+            let mut fish = Mob::new(kind, 0.0);
             fish.extra.size = 2;
             fish.silent = silent;
-            lp.common.lv.entities.mobs.push(fish);
+            let base = EntityBase::new(
+                mod_api::EntityId::new(9001).unwrap(),
+                fish.kind.type_key,
+                [0, 0, 0, 9001],
+                Vec3::new(8.5, 66.0, 8.5),
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), fish);
         });
         test(game);
     });

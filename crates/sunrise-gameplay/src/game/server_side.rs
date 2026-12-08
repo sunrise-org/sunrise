@@ -158,9 +158,7 @@ pub(in crate::game) mod enchant_effects;
 #[path = "world/end.rs"]
 pub(in crate::game) mod end;
 #[path = "modding/entity_initialization.rs"]
-pub(in crate::game) mod entity_initialization;
-#[path = "entities/entity_residency.rs"]
-pub mod entity_residency;
+pub mod entity_initialization;
 #[path = "modding/entity_sizes.rs"]
 pub mod entity_sizes;
 #[path = "entities/explosion.rs"]
@@ -276,6 +274,8 @@ pub(in crate::game) mod lightning_server;
 pub mod living_attributes;
 #[path = "mobs/llamas.rs"]
 pub(in crate::game) mod llamas;
+#[path = "mobs/loot_facts.rs"]
+pub(in crate::game) mod loot_facts;
 #[path = "mobs/loot_rolls.rs"]
 pub(in crate::game) mod loot_rolls;
 #[path = "items/mace.rs"]
@@ -394,15 +394,11 @@ mod native_player_inventory_tests;
 #[allow(dead_code)]
 #[path = "world/orphaned_work.rs"]
 pub(in crate::game) mod orphaned_work;
-#[cfg(any(test, feature = "state-digest"))]
-#[path = "entities/resident_walk.rs"]
-pub mod resident_walk;
-#[cfg(test)]
-#[path = "entities/resident_walk_tests.rs"]
-mod resident_walk_tests;
 #[allow(dead_code)]
 #[path = "world/respawn_scope.rs"]
 pub(in crate::game) mod respawn_scope;
+#[path = "entities/ride_transitions.rs"]
+pub mod ride_transitions;
 
 #[path = "modding/native_hanging.rs"]
 pub(in crate::game) mod native_hanging;
@@ -557,6 +553,12 @@ pub mod passengers;
 pub(in crate::game) mod pending_births;
 #[cfg(feature = "test-support")]
 pub use self::pending_births::escaping_fault as pending_birth_fault;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "world/entity_io.rs"]
+pub mod entity_io;
+#[cfg(not(any(test, feature = "test-support")))]
+#[path = "world/entity_io.rs"]
+pub(in crate::game) mod entity_io;
 #[cfg(test)]
 #[path = "modding/native_knockback_server_tests.rs"]
 mod native_knockback_server_tests;
@@ -574,11 +576,6 @@ pub(in crate::game) mod piston_carry_state;
 pub(in crate::game) mod player_destroy;
 #[path = "items/player_hit_sources.rs"]
 pub(in crate::game) mod player_hit_sources;
-#[cfg(any(test, feature = "state-digest"))]
-#[path = "entities/player_membership.rs"]
-pub(in crate::game) mod player_membership;
-#[path = "entities/player_residency.rs"]
-pub(in crate::game) mod player_residency;
 #[path = "player_server.rs"]
 pub(in crate::game) mod player_server;
 #[path = "world/player_spawn.rs"]
@@ -720,7 +717,7 @@ pub mod zombie_villagers;
 
 #[allow(dead_code)]
 #[path = "world/actors.rs"]
-pub(in crate::game) mod actors;
+pub mod actors;
 #[allow(dead_code)]
 #[path = "world/admission.rs"]
 pub(in crate::game) mod admission;
@@ -834,7 +831,6 @@ pub mod players;
 #[allow(dead_code)]
 #[path = "entities/server_facts.rs"]
 pub(in crate::game) mod server_facts;
-#[allow(dead_code)]
 #[path = "entities/transfer.rs"]
 pub(in crate::game) mod transfer;
 pub use self::players::{PlayerRecord, Players, ServerPlayers, turn_parts, turn_view};
@@ -976,8 +972,6 @@ pub(in crate::game) mod storage_server;
 pub(in crate::game) mod test_blocks;
 #[path = "administration/test_entities_server.rs"]
 pub(in crate::game) mod test_entities_server;
-#[path = "entities/text_displays_server.rs"]
-pub(in crate::game) mod text_displays_server;
 #[path = "interface/titles_server.rs"]
 pub(in crate::game) mod titles_server;
 #[path = "items/totem_server.rs"]
@@ -1102,17 +1096,11 @@ impl LevelAccessScratch {
 pub struct ServerState {
     /// Wind bursts from a guest's turn, waiting for it to end (game/interface/wind.rs).
     pub(in crate::game::server_side) wind_bursts: Vec<crate::game::wind::Burst>,
-    /// The wind charge whose burst is being handled, by entity id: which
-    /// entities have already ticked in vanilla's spawn-ordered tick list
-    /// (game/interface/wind.rs).
-    pub(in crate::game::server_side) wind_source: Option<sunrise_sim::join_seq::JoinSeq>,
     /// Wind pushes held until the entity's own tick has run, by entity id
     /// (game/interface/wind.rs `apply_late_wind_pushes`).
     pub(in crate::game::server_side) late_wind_pushes:
         Vec<(u32, sunrise_gameplay_common::game::Vec3)>,
-    /// The players a fishing hook can catch, taken as the hooks tick, and
-    /// the pulls on them waiting for the hub (game/items/fishing.rs).
-    pub(in crate::game::server_side) hook_targets: Vec<crate::game::fishing::HookTarget>,
+    /// The pulls on fishing-hook targets waiting for the hub (game/items/fishing.rs).
     pub(in crate::game::server_side) hook_pulls: Vec<(u32, sunrise_core::geometry::Vec3)>,
     /// Mace smash knockback on the other players from a guest's turn, waiting
     /// for it to end (game/items/mace.rs).
@@ -1120,6 +1108,10 @@ pub struct ServerState {
     /// Sweep attacks from a guest's turn, waiting for it to end
     /// (game/network/lan_pvp.rs).
     pub(in crate::game::server_side) sweeps: Vec<crate::game::lan_pvp::Sweep>,
+    /// Per-occupant vehicle control facts fed into `ServerFacts`.
+    pub(in crate::game) control_table: server_facts::ServerControlTable,
+    /// Queued ride-transition notices from `ServerGameRideHost`.
+    pub(in crate::game) ride_notices: Vec<ride_transitions::RideNotice>,
     /// The wandering trader spawner's clock.
     pub(in crate::game::server_side) trader: sunrise_gameplay::wandering_trader::Spawner,
     /// The cat spawner (`CatSpawner`): its countdown.
@@ -1203,7 +1195,7 @@ pub struct ServerState {
     /// `MinecraftServer.ticksUntilAutosave`: the ticks left before the next
     /// autosave, counted down a tick at a time.
     pub ticks_until_autosave: i64,
-    pub ordered: ordered_tick::OrderedTicks,
+    pub ordered: ordered_tick::TickWalkState,
     /// Swings of uses whose client predicts them (`SwingSource.PREDICTED`):
     /// a server does not send these back to the player who swung.
     pub(in crate::game::server_side) predicted_swings: u32,
@@ -1237,12 +1229,8 @@ pub struct ServerState {
     pub(in crate::game) level_players_scratch: std::cell::Cell<Vec<natural_spawning::LevelPlayer>>,
     pub(in crate::game) mob_boxes: std::cell::Cell<natural_spawning::MobBoxes>,
     pub(in crate::game) mob_boxes_near: std::cell::Cell<Vec<u32>>,
-    pub(in crate::game) item_areas: sunrise_gameplay_common::item_areas::ItemAreas,
-    pub(in crate::game) item_scan_buf: Vec<usize>,
-    pub(in crate::game) item_pass_scratch: item_entities::ItemPassScratch,
     pub(in crate::game) cart_index: minecarts_server::CartIndex,
     pub(in crate::game) cart_push_scratch: minecarts_server::CartPushScratch,
-    pub(in crate::game) sync_riders_scratch: passengers::SyncRidersScratch,
     /// Negative staged-open identity counter, separate from live protocol IDs.
     pub(in crate::game) staged_menu_open: i32,
     /// Linked containers from a mod menu’s `menu_links`, deduplicated in first-seen order each tick.
@@ -1274,13 +1262,6 @@ pub struct ServerState {
         HashMap<(&'static str, (i32, i32, i32)), mod_container_openers::ModContainerOpeners>,
     /// Where item entities are, while the block entities tick (hoppers).
     pub item_columns: Option<sunrise_gameplay_common::hoppers::ItemColumns>,
-    /// The item columns for one pass of the players' pickups
-    /// (`tick_guests`), rebuilt after any write to the items (a pickup, a
-    /// command, an explosion): see `item_columns`.
-    pub(in crate::game::server_side) pickup_columns:
-        Option<sunrise_gameplay_common::hoppers::StampedItemColumns>,
-    /// Where the mobs are, while the block entities tick (potent sulfur gas).
-    pub pass_mobs: Option<potent_sulfur::PassMobs>,
     /// Entities whose copies are held out of storage; their handles refuse until stored back.
     pub held_out: Vec<u32>,
     /// What the boats' and minecarts' ticks know about the mobs: their box reach
@@ -1300,9 +1281,6 @@ pub struct ServerState {
     pub structure_templates: HashMap<String, Option<structure_blocks::TemplateEntry>>,
     pub(in crate::game::server_side) structure_spawns:
         sunrise_sim::mobs::spawn_selection::StructureSpawns,
-    /// `ServerChunkCache.lastSpawnState` of each level: its spawnable chunks
-    /// and each `MobCategory`'s count.
-    pub(in crate::game::server_side) spawn_counts: HashMap<Dim, (i32, [i32; 8])>,
     /// The natural spawning policy mods set on each level (`LevelRef::set_spawn_limits`,
     /// `set_spawn_flags`); a level with none spawns as vanilla. Kept while the world is open.
     pub(in crate::game::server_side) spawn_policies:
@@ -1617,9 +1595,7 @@ impl ServerState {
         ws: Box<super::WrappedServerInit>,
     ) -> (Box<Self>, Box<levels::ServerLevel>, Box<ServerPlayer>) {
         let wind_bursts = Default::default();
-        let wind_source = Default::default();
         let late_wind_pushes = Default::default();
-        let hook_targets = Default::default();
         let hook_pulls = Default::default();
         let smash_pushes = Default::default();
         let sweeps = Default::default();
@@ -1645,7 +1621,6 @@ impl ServerState {
         let tick_chunks = Default::default();
         let location_armor = Default::default();
         let fight = dragon::Fight::default();
-        let knot_state = Default::default();
         let ender_items = vec![None; 27];
         let creaking: creaking::CreakingState = Default::default();
         let creaking_level = Default::default();
@@ -1657,7 +1632,6 @@ impl ServerState {
         let missing_professions = Default::default();
         let level_shapes = Default::default();
         let structure_templates = HashMap::new();
-        let spawn_counts = HashMap::new();
         let spawn_policies = HashMap::new();
         let async_chunk_requests = Default::default();
         let saved_chunk_readers = Default::default();
@@ -1682,16 +1656,13 @@ impl ServerState {
         let server_loot = ws.server_loot;
         let levels = ws.levels;
         let chunk_ticking = ws.chunk_ticking;
-        let others = ServerShared::new(Default::default());
         let lv = Box::new(levels::ServerLevel {
             streaming,
             save,
             tick_chunks,
             chunk_ticking,
             portal_states,
-            others,
             hoppers,
-            knot_state,
             lectern_pulses: Vec::new(),
             lid_openers,
             lid_opener_entities,
@@ -1705,6 +1676,7 @@ impl ServerState {
             sculk: sculk_level,
             creaking: creaking_level,
             spawn_scratch,
+            spawn_counts: None,
             fight,
         });
         let pl = Box::new(ServerPlayer {
@@ -1767,12 +1739,12 @@ impl ServerState {
         });
         let server = Box::new(Self {
             wind_bursts,
-            wind_source,
             late_wind_pushes,
-            hook_targets,
             hook_pulls,
             smash_pushes,
             sweeps,
+            control_table: Default::default(),
+            ride_notices: Vec::new(),
             trader,
             cat,
             portals,
@@ -1829,12 +1801,8 @@ impl ServerState {
             level_players_scratch: std::cell::Cell::default(),
             mob_boxes: std::cell::Cell::default(),
             mob_boxes_near: std::cell::Cell::default(),
-            item_areas: sunrise_gameplay_common::item_areas::ItemAreas::default(),
-            item_scan_buf: Vec::new(),
-            item_pass_scratch: item_entities::ItemPassScratch::default(),
             cart_index: minecarts_server::CartIndex::default(),
             cart_push_scratch: minecarts_server::CartPushScratch::default(),
-            sync_riders_scratch: passengers::SyncRidersScratch::default(),
             staged_menu_open: 0,
             link_scratch,
             inside_visited_scratch,
@@ -1850,8 +1818,6 @@ impl ServerState {
             contents_changing: Vec::new(),
             mod_container_viewers,
             item_columns: None,
-            pickup_columns: None,
-            pass_mobs: None,
             held_out,
             vehicle_mobs,
             missing_professions,
@@ -1859,7 +1825,6 @@ impl ServerState {
             level_shapes,
             singleplayer_profile: None,
             structure_templates,
-            spawn_counts,
             spawn_policies,
             async_chunk_requests,
             saved_chunk_readers,
@@ -2129,6 +2094,25 @@ pub(in crate::game) struct ServerConstructEffects {
     pub(in crate::game) ui: chat_common::WorldCommandState,
 }
 
+impl ServerGame<'_> {
+    /// Opens a pinned server edit of the installed level's store, bound to the shared directory.
+    pub(in crate::game) fn edit_server<'e>(
+        &'e mut self,
+        lp: &'e mut ServerTurn,
+    ) -> sunrise_sim::store::entity_store::ServerEdit<'e> {
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .expect("installed level lifetime is open");
+        lp.common
+            .lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin)
+    }
+}
+
 impl<'a> ServerGame<'a> {
     /// A logical server game (dedicated server or integrated server thread).
     pub fn new(
@@ -2263,7 +2247,6 @@ impl<'a> ServerGame<'a> {
             pl,
         };
         game.server.levels.0.claim_turn(&turn);
-        game.reset_entity_residency(&mut turn);
         game.assert_at_rest(&turn);
         let _ = game.release_turn(turn);
         let _ = game.server.levels.0.assert_at_rest();

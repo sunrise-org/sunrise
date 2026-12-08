@@ -117,18 +117,6 @@ impl Hooks for Pair {
 #[cfg(test)]
 const CAMERA: glam::DVec3 = glam::DVec3::new(0.5, 64.0, -4.5);
 
-/// A mob of `kind` with id `id`, standing `x` blocks east of the camera's line.
-#[cfg(test)]
-fn mob(game: &crate::game::ClientGame<'_>, kind: &str, id: u32, x: f64) -> Mob {
-    let kind = if kind == "minecraft:player" {
-        game.client_res().player_type().clone().unwrap()
-    } else {
-        game.common.res.mob_types().get(kind).unwrap().clone()
-    };
-    let at = sunrise_core::geometry::Vec3::new(0.5 + x, 64.0, 0.5);
-    Mob::new(id, kind, at, 0.0)
-}
-
 /// How many of `out`'s vertices are 100 or more blocks up: the pre hooks' markers.
 #[cfg(test)]
 fn markers(out: &[Vertex]) -> usize {
@@ -162,10 +150,7 @@ fn with_pair(
     .into();
     mod_platform::testing::with_mods(mods, || {
         super::native_entity_refs::tests::with_client_game(|game| {
-            game.with_here(|game, lp| {
-                lp.common.lv.entities.mobs.clear();
-                check(game, lp);
-            })
+            game.with_here(|game, lp| check(game, lp))
         });
     });
 }
@@ -179,6 +164,77 @@ fn with_player_pair(
         game.init_remote_for_replay(lp).unwrap();
         check(game, lp);
     });
+}
+
+/// Spawns the replica `wire` of `kind` at `position` through the client's `AddEntity` packet path.
+#[cfg(any(test, feature = "test-support"))]
+pub(in crate::game) fn spawn_entity(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    kind: &str,
+    wire: i32,
+    position: [f64; 3],
+    data: i32,
+) {
+    use sunrise_protocol::packets::play::{self, Clientbound};
+    if game.client.remote.is_none() {
+        game.init_remote_for_replay(lp).unwrap();
+    }
+    let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+    let kind = builtin
+        .get("minecraft:entity_type")
+        .unwrap()
+        .id(kind)
+        .unwrap();
+    game.handle_packet(
+        lp,
+        Clientbound::AddEntity(play::AddEntity {
+            id: wire,
+            uuid: wire as u128,
+            kind,
+            position,
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data,
+        }),
+    )
+    .unwrap();
+}
+
+/// The mob body of the replica with wire id `wire`, if the level holds one.
+#[cfg(test)]
+pub(in crate::game) fn mob_body<'a>(
+    game: &crate::game::ClientGame<'_>,
+    lp: &'a crate::game::ClientTurn,
+    wire: u32,
+) -> Option<&'a Mob> {
+    let key = game
+        .client
+        .replicas
+        .key_by_wire(mod_api::EntityId::new(wire)?)?;
+    lp.common.lv.bodies.mobs.get(key)
+}
+
+/// The mob body of the replica with wire id `wire`, for a test to edit.
+#[cfg(test)]
+fn mob_mut<'a>(
+    game: &crate::game::ClientGame<'_>,
+    lp: &'a mut crate::game::ClientTurn,
+    wire: i32,
+) -> &'a mut Mob {
+    let key = game.client.replicas.key_by_wire_i32(wire).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
+/// Sets the fire ticks of the replica `wire` in the replica store.
+#[cfg(test)]
+fn set_fire_ticks(game: &mut crate::game::ClientGame<'_>, wire: i32, ticks: i32) {
+    let key = game.client.replicas.key_by_wire_i32(wire).unwrap();
+    let mut edit = game.client.replica_store.edit();
+    let (mut live, _query) = edit.turn_view(key).unwrap();
+    live.set_fire_ticks(ticks);
 }
 
 #[cfg(test)]
@@ -200,17 +256,9 @@ fn two_entities_are_asked_in_the_draw_queues_order() {
     let heard = Arc::default();
     with_player_pair(&heard, |game, lp| {
         game.client.pack_ids = Some(Default::default());
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(mob(game, "minecraft:zombie", 91, 0.0));
+        spawn_entity(game, lp, "minecraft:zombie", 91, [0.5, 64.0, 0.5], 0);
         admit_own_player(game, lp, false);
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(mob(game, "minecraft:cow", 92, 2.0));
+        spawn_entity(game, lp, "minecraft:cow", 92, [2.5, 64.0, 0.5], 0);
         let (out, ..) = game.entity_geometry(lp, CAMERA, 1.0, None, Vec::new(), &mut Vec::new());
         assert_eq!(
             events(&heard),
@@ -258,11 +306,7 @@ fn a_spectator_following_an_entity_submits_no_local_body() {
         game.connect_local(lp, pipe, "Steve").unwrap();
         admit_own_player(game, lp, true);
         lp.common.pl.mode = GameMode::Spectator;
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(mob(game, "minecraft:zombie", 91, 0.0));
+        spawn_entity(game, lp, "minecraft:zombie", 91, [0.5, 64.0, 0.5], 0);
         game.handle_packet(lp, Clientbound::SetCamera(SetCamera { camera_id: 91 }))
             .unwrap();
         assert!(!game.controls_camera());
@@ -368,6 +412,7 @@ pub(in crate::game::client_side) fn run_entity_draw_order_after_client_packets()
         item::Stack,
         packets::play::{self, Clientbound as C},
     };
+    use sunrise_sim::store::occupant::ClientOccupant;
 
     super::native_entity_refs::tests::with_client_game(|game| {
         game.with_here(|game, lp| {
@@ -425,25 +470,21 @@ pub(in crate::game::client_side) fn run_entity_draw_order_after_client_packets()
                         keep: 0,
                     }),
                     ["beams", crystal] => {
-                        let id: u32 = crystal.parse().unwrap();
-                        let index = lp
-                            .common
-                            .lv
-                            .entities
-                            .crystals
-                            .iter()
-                            .position(|c| c.id == id)
-                            .unwrap();
-                        lp.common
-                            .lv
-                            .entities
-                            .dragon
-                            .as_mut()
-                            .unwrap()
-                            .nearest_crystal = Some(index);
+                        let id: i32 = crystal.parse().unwrap();
+                        let crystal_key = game.client.replicas.key_by_wire_i32(id).unwrap();
+                        assert!(
+                            lp.common
+                                .lv
+                                .bodies
+                                .crystals
+                                .iter()
+                                .any(|(key, _)| key == crystal_key)
+                        );
+                        let (_, dragon) = lp.common.lv.bodies.dragons.iter_mut().next().unwrap();
+                        dragon.nearest_crystal = Some(crystal_key);
                         check_beams = true;
                         C::SetEntityData(play::SetEntityData {
-                            id: id as i32,
+                            id,
                             values: vec![(8, OPTIONAL_BLOCK_POS, Value::OptPos(Some([3, 325, 3])))],
                         })
                     }
@@ -473,7 +514,7 @@ pub(in crate::game::client_side) fn run_entity_draw_order_after_client_packets()
                         ids: ids.iter().map(|id| id.parse().unwrap()).collect(),
                     }),
                     ["passengers", vehicle, passengers @ ..] => {
-                        let vehicle = vehicle.parse().unwrap();
+                        let vehicle: i32 = vehicle.parse().unwrap();
                         let passengers: Vec<i32> =
                             passengers.iter().map(|id| id.parse().unwrap()).collect();
                         game.handle_packet(
@@ -484,13 +525,20 @@ pub(in crate::game::client_side) fn run_entity_draw_order_after_client_packets()
                             }),
                         )
                         .unwrap();
-                        let remote = game.client.remote.as_ref().unwrap();
+                        let vehicle_key = game.client.replicas.key_by_wire_i32(vehicle).unwrap();
+                        let riding = game.client.replica_store.view().riding();
                         assert_eq!(
-                            remote.passenger_seats(vehicle as u32).count(),
+                            riding.passengers_of(ClientOccupant(vehicle_key)).len(),
                             passengers.len()
                         );
                         for id in passengers {
-                            assert_eq!(remote.passenger_vehicle(id as u32), Some(vehicle as u32));
+                            let rider = game.client.replicas.key_by_wire_i32(id).unwrap();
+                            assert_eq!(
+                                riding
+                                    .vehicle_of(ClientOccupant(rider))
+                                    .map(|occupant| occupant.0),
+                                Some(vehicle_key)
+                            );
                         }
                         continue;
                     }
@@ -588,11 +636,7 @@ fn a_canceled_living_pre_skips_the_model_and_the_post_hook() {
     }
     let heard: Arc<Mutex<Heard>> = Arc::default();
     with_pair(&heard, |game, lp| {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(mob(game, "minecraft:zombie", 91, 0.0));
+        spawn_entity(game, lp, "minecraft:zombie", 91, [0.5, 64.0, 0.5], 0);
         let drawn = mob_frame(game, lp);
         assert!(drawn.len() > 4, "its model, beside the marker");
         events(&heard);
@@ -617,10 +661,10 @@ fn a_canceled_living_pre_skips_the_model_and_the_post_hook() {
 fn a_canceled_entity_draws_no_name_tag() {
     let heard: Arc<Mutex<Heard>> = Arc::default();
     with_pair(&heard, |game, lp| {
-        let mut named = mob(game, "minecraft:zombie", 91, 0.0);
+        spawn_entity(game, lp, "minecraft:zombie", 91, [0.5, 64.0, 0.5], 0);
+        let named = mob_mut(game, lp, 91);
         named.custom_name = Some("Bob".into());
         named.name_visible = true;
-        lp.common.lv.entities.mobs.push(named);
         let tag = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
             mob_frame(game, lp);
             let (mut out, mut see_through) = (Vec::new(), Vec::new());
@@ -671,10 +715,10 @@ fn zombie_frame(
     burning: bool,
     shadows: bool,
 ) -> usize {
-    let mut zombie = mob(game, "minecraft:zombie", 91, 0.0);
-    zombie.fire_ticks = if burning { 100 } else { 0 };
-    lp.common.lv.entities.mobs.clear();
-    lp.common.lv.entities.mobs.push(zombie);
+    if mob_body(game, lp, 91).is_none() {
+        spawn_entity(game, lp, "minecraft:zombie", 91, [0.5, 64.0, 0.5], 0);
+    }
+    set_fire_ticks(game, 91, if burning { 100 } else { 0 });
     game.client.settings.entity_shadows = shadows;
     entity_frame(game, lp)
 }
@@ -746,11 +790,7 @@ fn a_culled_entity_is_asked_neither_hook() {
     let heard: Arc<Mutex<Heard>> = Arc::default();
     with_pair(&heard, |game, lp| {
         // Far past any render distance.
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(mob(game, "minecraft:zombie", 91, 100_000.0));
+        spawn_entity(game, lp, "minecraft:zombie", 91, [100_000.5, 64.0, 0.5], 0);
         let out = mob_frame(game, lp);
         assert_eq!(events(&heard), Vec::<String>::new());
         assert_eq!(markers(&out), 0);
@@ -773,7 +813,6 @@ fn admit_own_player(
         remote.entity_id = 4321;
     }
     game.client.camera_type = sunrise_level::camera_math::CameraType::ThirdPersonBack;
-    game.common.resident_entities.local_player.renew();
     game.tick_player_model(lp);
     game.client.player_model.as_mut().unwrap().extra.spectator = spectator;
 }
@@ -851,9 +890,8 @@ fn a_spectator_draws_no_layers_but_gets_its_post_hooks() {
             ]
         );
         // A spectating mannequin in the level's draw.
-        let mut mannequin = mob(game, "minecraft:mannequin", 94, 0.0);
-        mannequin.extra.spectator = true;
-        lp.common.lv.entities.mobs.push(mannequin);
+        spawn_entity(game, lp, "minecraft:mannequin", 94, [0.5, 64.0, 0.5], 0);
+        mob_mut(game, lp, 94).extra.spectator = true;
         mob_frame(game, lp);
         assert_eq!(events(&heard), ["living_pre 94", "living_post 94"]);
     });

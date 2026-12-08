@@ -105,6 +105,25 @@ fn write(path: &std::path::Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+fn admit_stand(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    at: Vec3,
+    marker: bool,
+) {
+    let mut stand = sunrise_sim::entities::ArmorStand::new(at, 0.0);
+    stand.marker = marker;
+    let base = sunrise_sim::store::base::EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::ARMOR_STAND,
+        [0, 0, 0, id as i32],
+        at,
+        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+    );
+    game.admit_new_armor_stand(lp, base, sunrise_sim::store::cold::ColdBase::new(), stand);
+}
+
 struct HostileRng;
 impl RandomSource for HostileRng {
     fn next_int(&mut self) -> i32 {
@@ -619,19 +638,9 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 let unobstructed = unobstructed.unwrap();
                 assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [10, 65, 10]), Ok(true));
                 // Non-marker armor stand blocks building; marker armor stand does not.
-                lp.common.lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(
-                        9001,
-                        Vec3::new(10.5, 65.0, 10.5),
-                        0.0,
-                    ));
+                admit_stand(game, lp, 9001, Vec3::new(10.5, 65.0, 10.5), false);
                 assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [10, 65, 10]), Ok(false));
-                let mut marker =
-                    sunrise_sim::entities::ArmorStand::new(9002, Vec3::new(12.5, 65.0, 12.5), 0.0);
-                marker.marker = true;
-                lp.common.lv.entities.armor_stands.push(marker);
+                admit_stand(game, lp, 9002, Vec3::new(12.5, 65.0, 12.5), true);
                 assert_eq!(unobstructed.test(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, level, [12, 65, 12]), Ok(true));
                 // LAN guest blocks building even when self.player is None (dedicated server).
                 let saved_player = std::mem::take(&mut lp.common.pl.player);
@@ -668,14 +677,7 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                 // Parked server dimension entities are checked lazily too.
                 let back = lp.common.lv.dim();
                 game.set_root_dim(lp, Dim::Nether).unwrap();
-                lp.common.lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(
-                        9003,
-                        Vec3::new(16.5, 65.0, 16.5),
-                        0.0,
-                    ));
+                admit_stand(game, lp, 9003, Vec3::new(16.5, 65.0, 16.5), false);
                 game.set_root_dim(lp, back).unwrap();
                 let parked_nether = LevelRef::new(level.epoch(), Dim::Nether.key());
                 assert_eq!(

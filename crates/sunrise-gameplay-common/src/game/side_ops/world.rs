@@ -10,14 +10,23 @@ use sunrise_level::{
 };
 use sunrise_sim::crafting::Recipes;
 use sunrise_sim::{
-    join_seq::{JoinSeq, residency::table::EntityLookup},
     mobs::Mob,
+    store::{key::EntityKey, level_lifetime::LevelInstance, occupant::ServerOccupant},
 };
 use sunrise_world::dimension_type::DimensionFacts;
 use sunrise_world::{
     level::{Behaviours, Ticks},
     registry::BlockStateId,
 };
+
+/// An entity id resolved to the level instance holding it, the occupant and its command target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServerResident {
+    pub level: LevelInstance,
+    pub dim: Dim,
+    pub occupant: ServerOccupant,
+    pub target: Target,
+}
 
 pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     #[inline(always)]
@@ -35,7 +44,7 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
-    ) -> EntityLookup<Target> {
+    ) -> Option<ServerResident> {
         <Self::State as SideOps>::side_server_resident_entity(lp, self, id)
     }
 
@@ -119,11 +128,6 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_journal_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
-        <Self::State as SideOps>::side_journal_entity(lp, self, id)
-    }
-
-    #[inline(always)]
     fn side_active_level_ref(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
@@ -135,12 +139,6 @@ pub trait WorldSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     #[inline(always)]
     fn side_recipes(&self) -> &Recipes {
         <Self::State as SideOps>::side_recipes(self)
-    }
-
-    #[inline(always)]
-    #[allow(dead_code)]
-    fn side_reset_entity_residency(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        <Self::State as SideOps>::side_reset_entity_residency(lp, self)
     }
 
     #[inline(always)]
@@ -194,11 +192,13 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         &self,
         dimension: mod_api::DimensionKey,
     ) -> Option<(&World, &FxHashMap<[i32; 3], Shulker>)>;
-    fn side_parked_mob(
-        &self,
-        dimension: mod_api::DimensionKey,
-        join: JoinSeq,
-    ) -> Option<(Dim, &Mob)>;
+    fn side_parked_mob<'a>(
+        _game: &'a Self::Game<'_>,
+        _level: LevelInstance,
+        _key: EntityKey,
+    ) -> Option<(Dim, &'a Mob)> {
+        None
+    }
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool>;
     fn side_resident_target_id(
         _lp: &crate::game::Turn<Self::TurnSide>,
@@ -211,7 +211,7 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         lp: &crate::game::Turn<Self::TurnSide>,
         game: &Self::Game<'_>,
         id: u32,
-    ) -> EntityLookup<Target>;
+    ) -> Option<ServerResident>;
     fn side_remote_sea_level(&self) -> Option<i32>;
     fn side_remote_environment(&self) -> Option<&Environment>;
     fn side_remote_dimension_context(&self) -> Option<(&str, Option<&DimensionFacts>)>;
@@ -264,22 +264,12 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &mut Self::Game<'_>,
         points: i32,
     );
-    fn side_journal_entity(
-        lp: &mut crate::game::Turn<Self::TurnSide>,
-        game: &mut Self::Game<'_>,
-        id: u32,
-    );
     fn side_active_level_ref(
         lp: &crate::game::Turn<Self::TurnSide>,
         game: &Self::Game<'_>,
         epoch: mod_api::WorldEpoch,
     ) -> Option<mod_api::LevelRef>;
     fn side_recipes<'__side_g>(game: &'__side_g Self::Game<'_>) -> &'__side_g Recipes;
-    #[allow(dead_code)]
-    fn side_reset_entity_residency(
-        lp: &mut crate::game::Turn<Self::TurnSide>,
-        game: &mut Self::Game<'_>,
-    );
     fn side_game_side_meta<'a>(
         common: &crate::game::CommonTurn,
         pl: &'a <Self::TurnSide as crate::game::TurnSide>::Pl,

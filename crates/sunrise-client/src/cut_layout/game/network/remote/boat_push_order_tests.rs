@@ -14,14 +14,19 @@ fn a_boat_pushes_the_player_in_the_level_tick_order() {
             let mut player = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 3.7));
             player.client_side = true;
             lp.common.pl.player.set_live(player);
-            lp.common.lv.entities.mobs.clear();
-            let boat = sunrise_gameplay_common::game::boats_common::Boat::new(
+            lp.common.lv.bodies.mobs = Default::default();
+            let boat_at = Vec3::new(0.5, 64.0, 3.5);
+            let boat =
+                sunrise_gameplay_common::game::boats_common::Boat::new("oak".into(), boat_at, 0.0);
+            let boat_key = game.admit_object_replica(
+                lp,
                 9,
-                "oak".into(),
-                Vec3::new(0.5, 64.0, 3.5),
-                0.0,
+                boat.kind(),
+                boat_at,
+                [0.0, 0.0],
+                boat.bounds_at(boat_at),
             );
-            lp.common.lv.entities.boats.push(boat);
+            lp.common.lv.bodies.boats.insert(boat_key, boat);
             let after = game.remote_pushes(lp, false);
             assert_eq!(game.remote_pushes(lp, true), Vec3::ZERO);
             assert!(after.z > 0.0, "{after:?}");

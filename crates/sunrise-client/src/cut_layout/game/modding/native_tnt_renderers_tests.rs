@@ -17,6 +17,7 @@ use sunrise_client_gameplay::game::native_entity_renderers::{
 };
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::BlockPos;
+use sunrise_sim::store::key::EntityKey;
 
 /// One stone quad a block wide, `height` blocks above the entity.
 fn raised_quad(draw: &mut dyn BlockEntityDrawContext, height: f32) {
@@ -120,6 +121,7 @@ fn expected_cube(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &sunrise_client_gameplay::game::ClientTurn,
     tnt: &sunrise_gameplay_common::game::tnt_common::PrimedTnt,
+    at: Vec3,
     camera: glam::DVec3,
     alpha: f64,
 ) -> Vec<Vertex> {
@@ -158,15 +160,15 @@ fn expected_cube(
     let scale = cube_scale(remaining);
     let lit = cube_flashing(remaining);
     let base = glam::DVec3::new(
-        tnt.previous.x + (tnt.core.position.x - tnt.previous.x) * alpha,
-        tnt.previous.y + (tnt.core.position.y - tnt.previous.y) * alpha + 0.5,
-        tnt.previous.z + (tnt.core.position.z - tnt.previous.z) * alpha,
+        tnt.previous.x + (at.x - tnt.previous.x) * alpha,
+        tnt.previous.y + (at.y - tnt.previous.y) * alpha + 0.5,
+        tnt.previous.z + (at.z - tnt.previous.z) * alpha,
     ) - camera;
     let o = base.as_vec3();
     let light = lp.common.lv.world.light(
-        tnt.core.position.x.floor() as i32,
-        (tnt.core.position.y + 0.5).floor() as i32,
-        tnt.core.position.z.floor() as i32,
+        at.x.floor() as i32,
+        (at.y + 0.5).floor() as i32,
+        at.z.floor() as i32,
     );
     let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
     let v = |x: f32, y: f32, z: f32| o + glam::Vec3::new(x - 0.5, y - 0.5, z - 0.5) * scale;
@@ -219,18 +221,12 @@ fn expected_cube(
     out
 }
 
-fn primed(id: u32, fuse: i32) -> sunrise_gameplay_common::game::tnt_common::PrimedTnt {
+fn primed(fuse: i32) -> sunrise_gameplay_common::game::tnt_common::PrimedTnt {
     let at = Vec3::new(FEET[0], FEET[1], FEET[2]);
     sunrise_gameplay_common::game::tnt_common::PrimedTnt {
         size_answer: None,
         attachment_lifetime: Default::default(),
         rotation: [90.0, -10.0],
-        core: sunrise_sim::entity_core::EntityCore::new(
-            mod_api::__private::entity_types::TNT,
-            id,
-            at,
-            Vec3::ZERO,
-        ),
         previous: at,
         fuse,
         ticks: 0,
@@ -254,17 +250,20 @@ fn tnt_frame(
     id: u32,
     fuse: i32,
 ) -> Vec<Vertex> {
-    lp.common.lv.entities.tnts.clear();
-    lp.common.lv.entities.tnts.push(primed(id, fuse));
+    lp.common.lv.bodies.tnts = Default::default();
+    game.spawn_entity(lp, id as i32, "minecraft:tnt", FEET, [0.0; 3]);
+    let key = game.client.replicas.key_by_wire_i32(id as i32).unwrap();
+    lp.common.lv.bodies.tnts.insert(key, primed(fuse));
+    let run: Vec<EntityKey> = lp
+        .common
+        .lv
+        .bodies
+        .tnts
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
     let mut out = Vec::new();
-    game.tnt_geometry(
-        lp,
-        CAMERA,
-        ALPHA,
-        &mut out,
-        0..lp.common.lv.entities.tnts.len(),
-        game.tnt_face_sprites(),
-    );
+    game.tnt_geometry(lp, CAMERA, ALPHA, &mut out, &run, game.tnt_face_sprites());
     out
 }
 
@@ -389,21 +388,23 @@ fn a_registered_tnt_draws_its_renderer_in_place_of_the_cube() {
         |game, heard, _| {
             game.with_here(|game, lp| {
                 // Previous and current differ so the pose is the interpolated position, not the feet.
-                let mut tnt = primed(91, FUSE);
+                let mut tnt = primed(FUSE);
                 tnt.previous = Vec3::new(0.5, 64.0, 0.5);
-                tnt.core.position = Vec3::new(1.5, 65.0, 2.5);
                 tnt.ticks = 6;
-                lp.common.lv.entities.tnts.clear();
-                lp.common.lv.entities.tnts.push(tnt);
+                lp.common.lv.bodies.tnts = Default::default();
+                game.spawn_entity(lp, 91, "minecraft:tnt", [1.5, 65.0, 2.5], [0.0; 3]);
+                let key = game.client.replicas.key_by_wire_i32(91).unwrap();
+                lp.common.lv.bodies.tnts.insert(key, tnt);
+                let run: Vec<EntityKey> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .tnts
+                    .iter()
+                    .map(|(key, _)| key)
+                    .collect();
                 let mut drawn = Vec::new();
-                game.tnt_geometry(
-                    lp,
-                    CAMERA,
-                    ALPHA,
-                    &mut drawn,
-                    0..lp.common.lv.entities.tnts.len(),
-                    game.tnt_face_sprites(),
-                );
+                game.tnt_geometry(lp, CAMERA, ALPHA, &mut drawn, &run, game.tnt_face_sprites());
                 assert_eq!(drawn.len(), 4, "one quad and no cube: {drawn:?}");
                 // Interpolated position [1.0, 64.5, 1.5] minus CAMERA [0.5, 64.0, -4.5] is
                 // [0.5, 0.5, 6.0]; the raised quad sits 100..101 above that origin, 0..1 in x, at z.
@@ -470,7 +471,7 @@ fn an_unregistered_tnt_is_byte_identical_to_the_vanilla_route() {
                 (80, "flashing", true, false),
                 (2, "late-fuse scale", true, true),
             ] {
-                let tnt = primed(92, fuse);
+                let tnt = primed(fuse);
                 let drawn = tnt_frame(game, lp, 92, fuse);
                 assert!(!drawn.is_empty(), "{label}: its vanilla cube");
                 assert!(
@@ -484,7 +485,14 @@ fn an_unregistered_tnt_is_byte_identical_to_the_vanilla_route() {
                 assert_eq!(cube_scale(remaining) > 1.0, late, "{label}: scale");
                 assert_eq!(
                     verts(&drawn),
-                    verts(&expected_cube(game, lp, &tnt, CAMERA, ALPHA)),
+                    verts(&expected_cube(
+                        game,
+                        lp,
+                        &tnt,
+                        Vec3::new(FEET[0], FEET[1], FEET[2]),
+                        CAMERA,
+                        ALPHA,
+                    )),
                     "{label}: matches the independent cube baseline"
                 );
             }

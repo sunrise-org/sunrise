@@ -44,8 +44,20 @@ mod tests {
                     .get("minecraft:villager")
                     .unwrap()
                     .clone();
-                let villager = Mob::new(500, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-                lp.common.lv.entities.mobs.push(villager.clone());
+                let villager = Mob::new(kind, 0.0);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(500).unwrap(),
+                    villager.kind.type_key,
+                    [0, 0, 0, 500],
+                    Vec3::new(0.5, 64.0, 0.5),
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                let villager_key = game.admit_new_mob(
+                    lp,
+                    base,
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    villager.clone(),
+                );
                 MARK.set(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Holder::Entity(500),
@@ -66,6 +78,7 @@ mod tests {
                 let witch = game
                     .convert_to(
                         lp,
+                        villager_key,
                         &villager,
                         "minecraft:witch",
                         params,

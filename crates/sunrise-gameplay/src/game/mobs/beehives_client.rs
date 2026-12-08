@@ -4,11 +4,15 @@ use sunrise_core::random::LegacyRandom;
 use sunrise_sim::{
     beehive::HiveHost,
     mobs::{Mob, bee},
+    store::{
+        base::{EntityBase, RemovalReason},
+        cold::ColdBase,
+    },
 };
 
 impl HiveHost for GameHive<'_, '_> {
     fn random(&mut self) -> &mut LegacyRandom {
-        &mut self.lp.common.lv.world.random
+        self.lp.common.lv.world.random.get_mut()
     }
     fn bees_stay_in_hive(&self, _at: [i32; 3]) -> bool {
         if let Some(stay) = self.stay.get() {
@@ -38,7 +42,7 @@ impl HiveHost for GameHive<'_, '_> {
             let _ = self.game.level_set(&mut *self.lp, at, state);
         }
     }
-    fn load(&mut self, tag: &Tag) -> Option<Mob> {
+    fn load(&mut self, tag: &Tag) -> Option<(EntityBase, Mob)> {
         let kind = sunrise_sim::entity_nbt::kind(tag)?;
         if !self.game.items().entity_type_tags.has_flag(
             &kind,
@@ -47,18 +51,17 @@ impl HiveHost for GameHive<'_, '_> {
             return None;
         }
         let id = self.game.load_mob(&mut *self.lp, tag.clone(), None)?;
-        let i = self
-            .lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)?;
-        Some(self.lp.common.lv.entities.mobs.remove(i))
+        let key = self.game.mob_key_by_id(&*self.lp, id)?;
+        let base = *self.lp.common.lv.store.base(key)?;
+        self.game
+            .edit_server(&mut *self.lp)
+            .remove(key, RemovalReason::Discarded);
+        let mob = self.lp.common.lv.bodies.mobs.remove(key)?;
+        Some((base, mob))
     }
-    fn add(&mut self, m: Mob) -> bool {
-        self.lp.common.lv.entities.mobs.push(m);
+    fn add(&mut self, base: EntityBase, m: Mob) -> bool {
+        self.game
+            .admit_new_mob(&mut *self.lp, base, ColdBase::new(), m);
         true
     }
     fn sound(&mut self, name: &'static str, at: [f64; 3]) {

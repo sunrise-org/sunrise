@@ -1,9 +1,15 @@
-use sunrise_core::{geometry::Vec3, position::SectionPos};
+use std::ops::RangeInclusive;
+
+use sunrise_core::{
+    geometry::{Aabb, Vec3},
+    position::SectionPos,
+};
 
 use super::{
     barrier::{BarrierActive, StoreBarrier},
     column::{OccupantKey, SlotColumn},
     key::Occupant,
+    query::QueryControl,
 };
 use crate::fast_hash::{FxHashMap, FxHashSet};
 
@@ -29,6 +35,46 @@ pub fn section_for_position(pos: Vec3) -> u64 {
     let sy = (pos.y.floor() as i32) >> 4;
     let sz = (pos.z.floor() as i32) >> 4;
     pack_section(SectionPos::new(sx, sy, sz))
+}
+
+/// How far an entity's box may reach past its section (vanilla `EntitySectionStorage`'s 2.0 query margin).
+pub const MAX_ENTITY_RADIUS: f64 = 2.0;
+
+#[inline]
+fn section_coord(v: f64) -> i32 {
+    (v.floor() as i32) >> 4
+}
+
+/// The section corners covering `bounds`, by the rule `section_for_position` uses.
+pub fn section_bounds_for_aabb(bounds: Aabb) -> (SectionPos, SectionPos) {
+    section_bounds_for_aabb_inflated(bounds, 0.0)
+}
+
+/// The section corners covering `bounds` grown by `radius` on every side.
+pub fn section_bounds_for_aabb_inflated(bounds: Aabb, radius: f64) -> (SectionPos, SectionPos) {
+    let min = bounds.min_position();
+    let max = bounds.max_position();
+    (
+        SectionPos::new(
+            section_coord(min.x - radius),
+            section_coord(min.y - radius),
+            section_coord(min.z - radius),
+        ),
+        SectionPos::new(
+            section_coord(max.x + radius),
+            section_coord(max.y + radius),
+            section_coord(max.z + radius),
+        ),
+    )
+}
+
+/// `lo..=hi` in vanilla's packed-key order: non-negative coordinates first, then negative ones.
+fn unsigned_order(lo: i32, hi: i32) -> [RangeInclusive<i32>; 2] {
+    if lo >= 0 || hi < 0 {
+        [lo..=hi, 1..=0]
+    } else {
+        [0..=hi, lo..=-1]
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -121,6 +167,46 @@ impl<O: Occupant> SectionIndex<O> {
             }
         }
         out
+    }
+
+    /// Visits every occupant of the sections in the box in vanilla `forEachAccessibleNonEmptySection` order: x, then z and y by packed key.
+    pub fn visit_sections_in_box(
+        &self,
+        min: SectionPos,
+        max: SectionPos,
+        mut visit: impl FnMut(O) -> QueryControl,
+    ) -> QueryControl {
+        if self.live == 0 {
+            return QueryControl::Continue;
+        }
+        for sx in min.x..=max.x {
+            for sz in unsigned_order(min.z, max.z).into_iter().flatten() {
+                for sy in unsigned_order(min.y, max.y).into_iter().flatten() {
+                    let Some(bucket) = self
+                        .sections
+                        .get(&pack_section(SectionPos::new(sx, sy, sz)))
+                    else {
+                        continue;
+                    };
+                    for o in bucket.entries.iter().copied().flatten() {
+                        if visit(o) == QueryControl::Stop {
+                            return QueryControl::Stop;
+                        }
+                    }
+                }
+            }
+        }
+        QueryControl::Continue
+    }
+
+    /// Visits the occupants of every section an entity touching `bounds` can live in.
+    pub fn visit_sections_in_aabb(
+        &self,
+        bounds: Aabb,
+        visit: impl FnMut(O) -> QueryControl,
+    ) -> QueryControl {
+        let (min, max) = section_bounds_for_aabb_inflated(bounds, MAX_ENTITY_RADIUS);
+        self.visit_sections_in_box(min, max, visit)
     }
 }
 

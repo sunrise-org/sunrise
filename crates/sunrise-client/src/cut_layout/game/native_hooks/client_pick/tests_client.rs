@@ -148,8 +148,9 @@ fn frame_pick_is_shared_ordered_and_refuses_stale_or_invalid_output() {
                 assert_eq!(game.crosshair_target(lp), Some(entity_hit));
                 assert!(game.entity_targeted(lp));
                 assert_eq!(
-                    game.mob_hit(lp)
-                        .map(|(i, _, _)| lp.common.lv.entities.mobs[i].core.id),
+                    game.mob_hit(lp).map(|(key, _, _)| {
+                        game.client.replicas.wire_of_key(key).unwrap().get()
+                    }),
                     Some(31)
                 );
                 game.native_lifecycle.begin_open(None);
@@ -284,14 +285,14 @@ fn rider_pick_rejects_shared_passengers_unless_their_part_allows_them() {
                     game.refresh_client_pick(lp, 1.0);
                     assert_eq!(
                         matches!(game.crosshair_target(lp),
-                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id() == 31),
+                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id().get() == 31),
                         subscribed
                     );
                     assert_eq!(*calls.lock().unwrap(), usize::from(subscribed));
                     // The brush uses the margin-overload ray, not the mounted
                     // crosshair's root-vehicle exclusion or rider part.
                     let (mob, _, _) = game.mob_hit_within(lp, lp.common.pl.block_reach).unwrap();
-                    assert_eq!(lp.common.lv.entities.mobs[mob].core.id, 31);
+                    assert_eq!(game.client.replicas.wire_of_key(mob).unwrap().get(), 31);
                     assert_eq!(*calls.lock().unwrap(), usize::from(subscribed));
                     if !subscribed {
                         assert_eq!(game.client.client_pick.rider_candidates.capacity(), 0);
@@ -306,7 +307,7 @@ fn rider_pick_rejects_shared_passengers_unless_their_part_allows_them() {
                     game.remote_set_passengers(lp, 32, vec![]);
                     game.refresh_client_pick(lp, 1.0);
                     assert!(matches!(game.crosshair_target(lp),
-                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id() == 31));
+                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id().get() == 31));
                     assert_eq!(*calls.lock().unwrap(), 2 * usize::from(subscribed));
                     game.remote_set_passengers(lp, 32, vec![7, 31]);
 
@@ -315,24 +316,25 @@ fn rider_pick_rejects_shared_passengers_unless_their_part_allows_them() {
                     lp.common.pl.inventory[selected] = Some(ranged_stack());
                     game.refresh_client_pick(lp, 1.0);
                     assert!(matches!(game.crosshair_target(lp),
-                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id() == 31));
+                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id().get() == 31));
                     assert_eq!(*calls.lock().unwrap(), 2 * usize::from(subscribed));
                     let selected = lp.common.pl.selected;
                     lp.common.pl.inventory[selected] = None;
 
                     // Put the root vehicle's box around the camera. Inside hits are
                     // pickable without asking any part; remove the later passenger.
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .update(0, |mob| mob.removed = true);
-                    lp.common.lv.entities.boats.update(0, |boat| {
-                        boat.core.position = sunrise_core::geometry::Vec3::new(0.5, 2.5, 0.5);
-                    });
+                    let mob = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+                    lp.common.lv.bodies.mobs.get_mut(mob).unwrap().removed = true;
+                    let boat = game.client.replicas.key_by_wire_i32(32).unwrap();
+                    let mut edit = game.client.replica_store.edit();
+                    let _ = edit.set_position(
+                        sunrise_sim::store::occupant::ClientOccupant(boat),
+                        sunrise_core::geometry::Vec3::new(0.5, 2.5, 0.5),
+                    );
+                    edit.commit();
                     game.refresh_client_pick(lp, 1.0);
                     assert!(matches!(game.crosshair_target(lp),
-                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id() == 32));
+                    Some(CrosshairTarget::Entity { entity, .. }) if entity.id().get() == 32));
                     assert_eq!(*calls.lock().unwrap(), 2 * usize::from(subscribed));
                 });
             });

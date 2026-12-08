@@ -411,7 +411,8 @@ impl ServerGame<'_> {
                 }
                 "mob_damage_state" => {
                     if let Some(seed) = op["level_seed"].as_i64() {
-                        *lp.common.lv.world.random = sunrise_core::random::LegacyRandom::new(seed);
+                        **lp.common.lv.world.random.get_mut() =
+                            sunrise_core::random::LegacyRandom::new(seed);
                     }
                     let uuid = u128::from_str_radix(
                         &op["uuid"]
@@ -431,17 +432,33 @@ impl ServerGame<'_> {
                             .native_lifecycle
                             .epoch()
                             .ok_or("sleep fixture: no level")?;
-                        let mob = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, id));
+                        let entity_id =
+                            mod_api::EntityId::new(id).ok_or("sleep fixture: bad entity id")?;
+                        let mob = mod_api::LivingRef::new(mod_api::EntityRef::new(
+                            epoch,
+                            entity_id,
+                            mod_api::Incarnation::ENTITY,
+                        ));
                         if !self.living_start_sleeping(lp, mob, bed) {
                             return Err("sleep fixture: villager did not start sleeping".into());
                         }
                     }
-                    let index = self
-                        .common
-                        .mob_index
-                        .find(&lp.common.lv.entities.mobs, id)
+                    let key = entity_key_of(&lp.common.lv.store, id)
                         .ok_or("mob damage state: missing row")?;
-                    let mob = &mut lp.common.lv.entities.mobs[index];
+                    let position = lp
+                        .common
+                        .lv
+                        .store
+                        .base(key)
+                        .ok_or("mob damage state: missing row")?
+                        .position();
+                    let mob = lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(key)
+                        .ok_or("mob damage state: missing row")?;
                     if let Some(seed) = op["no_action_time"].as_i64() {
                         mob.ai.no_action_time = i32::try_from(seed)?;
                     }
@@ -451,7 +468,7 @@ impl ServerGame<'_> {
                         "hurt_time": mob.hurt_time,
                         "health": format!("{:08x}", mob.health.to_bits()),
                         "sleeping": mob.pose() == mod_api::Pose::Sleeping,
-                        "position": mob.core.position.components().map(|v| format!("{:016x}", v.to_bits())),
+                        "position": position.components().map(|v| format!("{:016x}", v.to_bits())),
                         "rotation": ([mob.yaw, mob.head_pitch].map(|v| format!("{:08x}", v.to_bits()))),
                     });
                     out.push_str(&json!({"cmd": op["label"], "state": state}).to_string());
@@ -466,22 +483,53 @@ impl ServerGame<'_> {
                         16,
                     )?;
                     let state = self.harness_owner(lp, |g, lp| {
-                        let Some(super::commands::Target::Projectile(id)) = g.target_by_uuid(lp, uuid) else {
+                        let Some(super::commands::Target::Projectile(id)) =
+                            g.target_by_uuid(lp, uuid)
+                        else {
                             return Err("projectile type: missing loaded projectile".into());
                         };
-                        let actual = *lp.common.lv.persist.uuids.get(&id).ok_or("projectile type: missing actual UUID")?;
+                        let actual = *lp
+                            .common
+                            .lv
+                            .persist
+                            .uuids
+                            .get(&id)
+                            .ok_or("projectile type: missing actual UUID")?;
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("projectile type: UUID mismatch".into());
                         }
-                        let p = lp.common.lv.entities.projectiles.iter().find(|p| p.core.id == id)
+                        let key = entity_key_of(&lp.common.lv.store, id)
+                            .ok_or("projectile type: missing model")?;
+                        let base = lp
+                            .common
+                            .lv
+                            .store
+                            .base(key)
+                            .ok_or("projectile type: missing model")?;
+                        let pos = base.position();
+                        let p = lp
+                            .common
+                            .lv
+                            .bodies
+                            .projectiles
+                            .get(key)
                             .ok_or("projectile type: missing model")?;
                         // Read the live save adapter's type, not the generic selector alias.
                         // No Duration value is supplied by this admission observation.
-                        let saved = sunrise_sim::entity_nbt::arrow_to_nbt(p, actual, None, None, None, g.res.items())
-                            .ok_or("projectile type: not an actual arrow")?;
-                        Ok(json!({"uuid":actual,"kind":sunrise_sim::entity_nbt::kind(&saved)
+                        let saved = sunrise_sim::entity_nbt::arrow_to_nbt(
+                            p,
+                            base,
+                            None,
+                            None,
+                            None,
+                            g.res.items(),
+                        )
+                        .ok_or("projectile type: not an actual arrow")?;
+                        Ok(
+                            json!({"uuid":actual,"kind":sunrise_sim::entity_nbt::kind(&saved)
                             .ok_or("projectile type: missing saved type")?,
-                            "pos":[p.core.position.x,p.core.position.y,p.core.position.z],"no_gravity":p.no_gravity}))
+                            "pos":[pos.x,pos.y,pos.z],"no_gravity":p.no_gravity}),
+                        )
                     })?;
                     out.push_str(&json!({"cmd":format!("#projectile_saved_type {}",op["label"].as_str().unwrap_or("")),
                         "messages":[],"results":[],"state":state}).to_string());
@@ -495,7 +543,7 @@ impl ServerGame<'_> {
                     out.push('\n');
                 }
                 "mob_anger" => {
-                    // Metadata-state equality through the production writer, not packet delivery.
+                    // Synced-slot equality read from the entity store, not packet delivery.
                     let uuid = u128::from_str_radix(
                         &op["uuid"]
                             .as_str()
@@ -520,46 +568,31 @@ impl ServerGame<'_> {
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("anger state: UUID mismatch".into());
                         }
-                        let m = lp
-                            .common
-                            .lv
-                            .entities
+                        let lv = &lp.common.lv;
+                        let key = entity_key_of(&lv.store, id)
+                            .filter(|&key| lv.store.base(key).is_some_and(|b| !b.is_removed()))
+                            .ok_or("anger state: missing live actor")?;
+                        let m = lv
+                            .bodies
                             .mobs
-                            .iter()
-                            .find(|m| m.core.id == id && m.alive() && !m.removed)
+                            .get(key)
+                            .filter(|m| m.alive())
                             .ok_or("anger state: missing live actor")?;
                         if Some(m.kind.id.as_str()) != op["kind"].as_str() {
                             return Err("anger state: wrong actor type".into());
                         }
-                        let hub = &g
-                            .server
-                            .lan
-                            .as_ref()
-                            .ok_or("anger state: no connected hub")?
-                            .hub;
-                        let mut state = sunrise_sim::lan::entity::EntityState::default();
-                        sunrise_gameplay_common::game::lan_mob_metadata::mob_meta(
-                            m,
-                            hub,
-                            None,
-                            g.level_data.game_time,
-                            &mut state,
-                        );
-                        let entry = state
-                            .meta
-                            .iter()
-                            .find(|e| e.0 == index)
-                            .cloned()
-                            .or_else(|| state.find_default_by_index(index))
-                            .ok_or("anger state: metadata entry/default absent")?;
-                        if entry.1 != sunrise_protocol::entity_data::serializer::LONG {
-                            return Err("anger state: metadata serializer is not LONG".into());
-                        }
-                        let sunrise_protocol::entity_data::Value::Long(value) = &entry.2 else {
-                            return Err("anger state: metadata value is not long".into());
+                        let entry = sunrise_sim::store::synced::write::SyncedHost::read_plain(
+                            &lv.store,
+                            sunrise_sim::store::occupant::ServerOccupant::from(key),
+                            index,
+                        )
+                        .ok_or("anger state: synced slot absent")?;
+                        let sunrise_protocol::entity_data::Value::Long(value) = entry else {
+                            return Err("anger state: synced value is not long".into());
                         };
                         Ok(json!({"uuid":actual,"kind":m.kind.id,"index":index,
-                            "serializer":entry.1,"value":value,"game_time":g.level_data.game_time}))
+                            "serializer":sunrise_protocol::entity_data::serializer::LONG,
+                            "value":value,"game_time":g.level_data.game_time}))
                     })?;
                     out.push_str(
                         &json!({"cmd":format!("#mob_anger {}",op["label"].as_str().unwrap_or("")),
@@ -952,13 +985,12 @@ impl ServerGame<'_> {
                     self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
                         let id = g
                             .mob_by_uuid(lp, sunrise_sim::lan::playerdata::uuid_ints(uuid))
-                            .filter(|id| {
-                                lp.common
-                                    .lv
-                                    .entities
-                                    .mobs
-                                    .iter()
-                                    .any(|m| m.core.id == *id && !m.removed)
+                            .filter(|&id| {
+                                let lv = &lp.common.lv;
+                                entity_key_of(&lv.store, id).is_some_and(|key| {
+                                    lv.bodies.mobs.contains(key)
+                                        && lv.store.base(key).is_some_and(|b| !b.is_removed())
+                                })
                             })
                             .ok_or("mob click: missing live mob")?;
                         let owner = g
@@ -1083,7 +1115,7 @@ impl ServerGame<'_> {
                             return Err("frame map: UUID is not a live frame".into());
                         };
                         let actual = *lp.common.lv.persist.uuids.get(&id).ok_or("frame map: no UUID")?;
-                        let frame = lp.common.lv.entities.item_frames.iter().find(|f| f.id == id)
+                        let frame = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, id)
                             .ok_or("frame map: missing frame")?.clone();
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("frame map: UUID mismatch".into());
@@ -1515,7 +1547,7 @@ impl ServerGame<'_> {
                         }
                         g.server.next_entity = u32::try_from(entity_id)?;
                         sunrise_core::random::RandomSource::set_seed(
-                            &mut lp.common.lv.world.random,
+                            lp.common.lv.world.random.get_mut(),
                             level_seed,
                         );
                         #[cfg(feature = "state-digest")]
@@ -1569,27 +1601,33 @@ impl ServerGame<'_> {
                         .map_err(|e| {
                             format!("command harness: could not enter {dimension}: {e}")
                         })?;
-                    let dim = level.key.dim;
-                    let facts = self.common.res.facts();
-                    let matches = |f: &super::FallingBlock| {
-                        &*facts.get(f.state).name == block && f.no_gravity == no_gravity
-                    };
-                    let parts = self
-                        .server
-                        .levels
-                        .0
-                        .parts_mut(lp, dim)
-                        .ok_or("command harness: the level is not open")?;
-                    let count = parts
-                        .common
-                        .entities
-                        .falling
-                        .iter()
-                        .filter(|f| matches(f))
-                        .count();
-                    if op["discard"].as_bool() == Some(true) {
-                        parts.common.entities.falling.retain(|f| !matches(f));
-                    }
+                    let discard = op["discard"].as_bool() == Some(true);
+                    let count = self
+                        .run_in_level(lp, level, |g, lp| {
+                            let facts = g.common.res.facts();
+                            let found: Vec<_> = lp
+                                .common
+                                .lv
+                                .bodies
+                                .falling
+                                .iter()
+                                .filter(|(_, f)| {
+                                    &*facts.get(f.state).name == block && f.no_gravity == no_gravity
+                                })
+                                .map(|(key, _)| key)
+                                .collect();
+                            if discard {
+                                let mut edit = g.edit_server(lp);
+                                for &key in &found {
+                                    edit.remove(
+                                        key,
+                                        sunrise_sim::store::base::RemovalReason::Discarded,
+                                    );
+                                }
+                            }
+                            found.len()
+                        })
+                        .map_err(|e| format!("command harness: the level is not open: {e}"))?;
                     let record = json!({
                         "cmd": format!("#falling {dimension} {block} {no_gravity}"),
                         "messages": [],
@@ -1613,5 +1651,6 @@ impl ServerGame<'_> {
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+use sunrise_gameplay_common::game::commands_common::{body_by_id, entity_key_of};
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;

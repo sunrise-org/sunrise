@@ -26,56 +26,66 @@ impl crate::game::ServerGame<'_> {
         let helmet = lp.common.pl.armor[0]
             .as_ref()
             .is_some_and(|s| s.count > 0 && &*s.item != "minecraft:air");
-        let mut hit = lp.common.pl
-            .player
-            .as_mut()
-            .ok_or("missing damage target")?
-            .start_hurt(
-                crate::game::server_side::entity_server::damage_level_of!(lp;
-                    self,
-                    attack,
-                    no_push,
-                    crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision),
-                    acting_equipment!(lp.common.pl)
-                ),
-                &self.common.health_resources,
-                rules,
-                source,
-                amount,
-                blocking,
-                living_cause,
-                causing,
-                creative_source,
-                helmet,
-                !lp.pl.combat.0.refuse_player_hit,
-                armor_weapon,
-            )?;
+        let mut hit = {
+            crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision => lend);
+            lp.common
+                .pl
+                .player
+                .as_mut()
+                .ok_or("missing damage target")?
+                .start_hurt(
+                    crate::game::server_side::entity_server::damage_level_of!(lp;
+                        self,
+                        attack,
+                        no_push,
+                        lend,
+                        acting_equipment!(lp.common.pl)
+                    ),
+                    &self.common.health_resources,
+                    rules,
+                    source,
+                    amount,
+                    blocking,
+                    living_cause,
+                    causing,
+                    creative_source,
+                    helmet,
+                    !lp.pl.combat.0.refuse_player_hit,
+                    armor_weapon,
+                )?
+        };
         if let Some(damage) = hit.helmet_damage() {
             let hit_source = hit.source(attack);
             self.hurt_helmet(lp, &hit_source, damage);
             self.refresh_armor_protection(lp);
         }
-        let armor_damage = lp.common.pl
-            .player
-            .as_mut()
-            .ok_or("missing damage target")?
-            .select_equipment_hurt(
-                crate::game::server_side::entity_server::damage_level_of!(lp;
-                    self,
-                    attack,
-                    no_push,
-                    crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision)
-                ),
-                &self.common.health_resources,
-                rules,
-                &mut hit,
-            )?;
+        let armor_damage = {
+            crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision => lend);
+            lp.common
+                .pl
+                .player
+                .as_mut()
+                .ok_or("missing damage target")?
+                .select_equipment_hurt(
+                    crate::game::server_side::entity_server::damage_level_of!(lp;
+                        self,
+                        attack,
+                        no_push,
+                        lend
+                    ),
+                    &self.common.health_resources,
+                    rules,
+                    &mut hit,
+                )?
+        };
         if let Some(damage) = armor_damage {
             let hit_source = hit.source(attack);
             self.hurt_armor(lp, &hit_source, damage);
             self.refresh_armor_protection(lp);
         }
-        lp.common.pl
+        crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision => lend);
+        lp.common
+            .pl
             .player
             .as_mut()
             .ok_or("missing damage target")?
@@ -84,7 +94,7 @@ impl crate::game::ServerGame<'_> {
                     self,
                     attack,
                     no_push,
-                    crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision),
+                    lend,
                     acting_equipment!(lp.common.pl)
                 ),
                 &self.common.health_resources,

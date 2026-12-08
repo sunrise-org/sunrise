@@ -117,7 +117,6 @@ pub fn bind_local_player(
         .expect("fixture player body")
         .entity_id = i32::try_from(id).expect("fixture entity ID fits the protocol");
     game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(uuid));
-    game.bind_local_player_residency(lp);
     game.server.players.forged_actor().entity = Some(id);
     game.server.players.forged_actor().uuid = Some(uuid);
 }
@@ -206,7 +205,6 @@ pub fn bind_acting_guest(
         .seed([at.x, at.y, at.z]);
     let lan = game.server.lan.as_mut().unwrap();
     lan.hub.guests.push(guest, &mut game.server.players);
-    game.reset_entity_residency(lp);
 }
 
 pub fn with_game(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
@@ -301,7 +299,6 @@ fn with_fixture_game(
         crate::game::ServerGame::new(&resources, pack, options, settings, None, offline_profiles)
             .unwrap();
     game.with_turn(|game, lp| {
-        game.reset_entity_residency(lp);
         game.native_lifecycle.begin_open(role.native_authority());
 
         // A game that opened its world resolves its parts; the harness stops

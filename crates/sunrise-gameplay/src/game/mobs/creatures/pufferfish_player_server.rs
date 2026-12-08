@@ -1,4 +1,4 @@
-use super::super::entity::{Entity, with_entity};
+use crate::game::server_side::acting_state::entity_key_of;
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::scoreboard::teams_allow_damage;
 use sunrise_gameplay_common::game::creatures::{KnownCause, pufferfish_player::PUFFER_FISH_STING};
@@ -21,38 +21,40 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let mut fish = lp
-            .common
-            .lv
-            .entities
+        let lv = &lp.common.lv;
+        let mut fish = lv
+            .bodies
             .mobs
             .iter()
-            .filter(|m| m.species() == Species::Pufferfish && m.alive() && m.extra.size > 0)
+            .filter(|(_, m)| m.species() == Species::Pufferfish && m.alive() && m.extra.size > 0)
+            .filter_map(|(key, m)| Some((m, lv.store.base(key)?)))
             .peekable();
         if fish.peek().is_none() {
             return;
         }
         let own = player.bounds();
         let vehicle = lp.common.pl.riding.and_then(|id| {
-            self.entity_handles(&lp.common).find_map(
-                |h| with_entity!(lp.common,h,e => (e.id()==id && !e.is_removed()).then(||e.bounds())),
-            )
+            let key = entity_key_of(lp, id)?;
+            lv.store
+                .base(key)
+                .filter(|base| !base.is_removed())
+                .and_then(|_| lv.store.bounds(key))
         });
         let query = vehicle.map_or_else(
             || own.inflate(Vec3::new(1.0, 0.5, 1.0)),
             |b| own.union_bounds(b).inflate(Vec3::new(1.0, 0.0, 1.0)),
         );
         let touching: Vec<_> = fish
-            .filter(|m| {
-                query.intersects(m.bounds())
-                    && teams_allow_damage(self.mob_team_of(lp, m), self.player_team(lp))
+            .filter(|(m, base)| {
+                query.intersects(m.bounds(base))
+                    && teams_allow_damage(self.mob_team_of(lp, m, base), self.player_team(lp))
             })
-            .map(|m| {
+            .map(|(m, base)| {
                 (
-                    m.core.id,
+                    base.id.get(),
                     m.extra.size,
-                    [m.core.position.x, m.core.position.y, m.core.position.z],
-                    self.mob_entity(lp, m),
+                    base.position().components(),
+                    self.mob_entity(lp, m, base),
                     m.silent,
                 )
             })

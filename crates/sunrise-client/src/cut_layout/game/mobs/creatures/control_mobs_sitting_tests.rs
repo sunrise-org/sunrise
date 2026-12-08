@@ -16,15 +16,29 @@ fn the_mobs_command_reports_the_sitting_pose() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             let kind = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
-            let mut wolf = sunrise_sim::mobs::Mob::new(5, kind, Vec3::new(8.0, 65.0, 8.0), 0.0);
+            let mut wolf = sunrise_sim::mobs::Mob::new(kind, 0.0);
             // A guest's copy: the pose bit came in the metadata; the order never does.
             wolf.extra.sitting = false;
             wolf.extra.sitting_pose = true;
-            lp.common.lv.entities.mobs.push(wolf);
+            let base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(5).unwrap(),
+                wolf.kind.type_key,
+                [0, 0, 0, 5],
+                Vec3::new(8.0, 65.0, 8.0),
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            let key = game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), wolf);
             assert_eq!(reported_sitting(game, lp), serde_json::json!(true));
             // Ordered to sit but not in the pose yet (in water, in the air): not drawn sitting.
-            lp.common.lv.entities.mobs[0].extra.sitting = true;
-            lp.common.lv.entities.mobs[0].extra.sitting_pose = false;
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.sitting = true;
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
+                .extra
+                .sitting_pose = false;
             assert_eq!(reported_sitting(game, lp), serde_json::json!(false));
         });
     });

@@ -60,6 +60,41 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<&'a PlayerMotion> {
         game.native_player_body(lp, target)
     }
+    fn side_entity_key(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        entity: EntityRef,
+    ) -> Option<EntityKey> {
+        game.server_entity_key(lp, entity)
+    }
+    fn side_mint_entity(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        wire: u32,
+    ) -> Option<EntityRef> {
+        game.server_mint_entity(lp, wire)
+    }
+    fn side_entity_ref(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<EntityRef> {
+        game.server_entity_ref(lp, key)
+    }
+    fn side_entity_base<'a>(
+        lp: &'a crate::game::server_side::ServerTurn,
+        game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<&'a EntityBase> {
+        lp.common.lv.store.base(key)
+    }
+    fn side_player_body(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        player: PlayerRef,
+    ) -> Option<PlayerBodyRef> {
+        game.server_player_body(lp, player)
+    }
     fn side_native_client_tracked<'g>(
         game: &'g Self::Game<'_>,
         entity: EntityRef,
@@ -577,9 +612,9 @@ impl SideOps for crate::game::server_side::ServerState {
         at: BlockSide,
         entity_removed: bool,
     ) -> Option<BlockCapabilitySite> {
-        let mobs = game.signal_level_mobs(lp, level)?;
+        let parts = game.handle_parts(lp, level).ok()?;
         let [x, y, z] = at.pos;
-        game.level_containers(world, mobs)
+        game.level_containers(world, &parts.common.store, &parts.common.bodies)
             .capability_site(at, world.block(x, y, z), entity_removed)
     }
     fn side_signal_capability_site(
@@ -651,6 +686,7 @@ use mod_api::LevelRef;
 use mod_api::LivingRef;
 use mod_api::MainHand;
 use mod_api::MenuRef;
+use mod_api::PlayerBodyRef;
 use mod_api::PlayerRef;
 use mod_api::SupportType;
 use mod_api::WorldEpoch;
@@ -670,6 +706,8 @@ use sunrise_level::world::World;
 use sunrise_sim::lan::PlayerSender;
 use sunrise_sim::mobs::finalize::EquipmentRead;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::BlockStateId;
 

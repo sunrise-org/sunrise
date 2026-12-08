@@ -71,11 +71,11 @@ fn a_withers_nether_star_lives_12000_ticks() {
             let wither_at = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.species() == Species::Wither)
-                .map(|m| m.core.position)
+                .find(|(_, m)| m.species() == Species::Wither)
+                .map(|(key, _)| lp.common.lv.store.base(key).unwrap().position())
                 .expect("the wither mob");
             // `Entity.kill` through `/kill`: the hit runs LivingEntity.die now.
             game.kill_target(lp, wither);
@@ -84,11 +84,11 @@ fn a_withers_nether_star_lives_12000_ticks() {
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .find(|i| &*i.stack.item == "minecraft:nether_star")
-                        .map(|i| (i.age, i.core.position))
+                        .find(|(_, i)| &*i.stack.item == "minecraft:nether_star")
+                        .map(|(key, i)| (i.age, lp.common.lv.store.base(key).unwrap().position()))
                 };
             let (age, position) = star(game, lp).expect("the wither drops its nether star");
             assert_eq!(age, -6000, "ItemEntity.setExtendedLifetime");
@@ -102,10 +102,10 @@ fn a_withers_nether_star_lives_12000_ticks() {
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .any(|i| &*i.stack.item == "minecraft:stone")
+                        .any(|(_, i)| &*i.stack.item == "minecraft:stone")
                 };
             assert!(ordinary(game, lp), "the ordinary drop is in the world");
             // Both drops joined after the last tick's entity pass: they tick from now.
@@ -114,7 +114,7 @@ fn a_withers_nether_star_lives_12000_ticks() {
                         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                         n: u32| {
                 for _ in 0..n {
-                    game.tick_items(lp);
+                    game.tick_entities_walk(lp, true).unwrap();
                 }
             };
             // At 5999 ticks both are still there; the ordinary one is discarded on its 6000th.
@@ -144,17 +144,23 @@ fn a_withers_nether_star_lives_12000_ticks() {
 #[test]
 fn a_stars_negative_age_survives_item_nbt() {
     let mut star = ItemEntity::new(
-        7,
         ItemStack::new("minecraft:nether_star", 1),
         Vec3::new(4.5, 200.0, 4.5),
-        Vec3::ZERO,
         0.0,
     );
     star.age = -6000;
-    let tag =
-        sunrise_sim::entity_nbt::item_entity_to_nbt(&star, [1, 2, 3, 4], None, &Default::default());
+    let base = sunrise_sim::store::base::EntityBase::new(
+        mod_api::EntityId::new(7).unwrap(),
+        mod_api::__private::entity_types::ITEM,
+        [1, 2, 3, 4],
+        Vec3::new(4.5, 200.0, 4.5),
+        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+    );
+    let tag = sunrise_sim::entity_nbt::item_entity_to_nbt(&star, &base, None, &Default::default());
     assert_eq!(tag.get("Age"), Some(&Tag::Short(-6000)));
-    let loaded = sunrise_sim::entity_nbt::item_entity_from_nbt(&tag, 7, 0.0).unwrap();
+    let loaded =
+        sunrise_sim::entity_nbt::item_entity_from_nbt(&tag, Vec3::new(4.5, 200.0, 4.5), 0.0)
+            .unwrap();
     assert_eq!(loaded.age, -6000);
     assert_eq!(&*loaded.stack.item, "minecraft:nether_star");
 }
@@ -261,10 +267,10 @@ fn loot_stack_edits_leave_custom_drop_age_attached() {
                 let spawned: Vec<_> = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .map(|drop| (&*drop.stack.item, drop.age))
+                    .map(|(_, drop)| (&*drop.stack.item, drop.age))
                     .collect();
                 assert_eq!(
                     spawned, expected,

@@ -1,6 +1,5 @@
 //! Server text displays: metadata, interpolation, billboard transforms and world text.
 use crate::game::ClientGame;
-use std::sync::Arc;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::{
     gfx::{
@@ -10,13 +9,15 @@ use sunrise_client::{
     mesher::Vertex,
     text_display::{self, CachedQuads, TextDisplayData},
 };
+use sunrise_core::nbt::{Tag, clone_tag};
 use sunrise_game_data::text::Text;
-use sunrise_items::items::ItemStack;
-use sunrise_protocol::entity_data::Value;
-use sunrise_sim::text_display_data::resident::{
-    DisplayComponent, DisplayContents, DisplayState, DisplayText,
+use sunrise_items::items::{ItemStack, Items};
+use sunrise_sim::store::{
+    base::EntityBase,
+    cold::ColdBase,
+    entity_store::{DisplayBody, FamilyBody},
 };
-use sunrise_world::registry::BlockStateId;
+use sunrise_world::registry::{BlockRegistry, BlockStateId};
 
 /// What a display shows besides its transformation: its text (in `data`),
 /// a block state (`BlockDisplay`) or an item and how it is displayed
@@ -50,9 +51,6 @@ impl Shows {
 
 pub struct RemoteTextDisplay {
     pub data: TextDisplayData,
-    /// The synced text component in its saved representation, before render projection.
-    saved_text: Option<Arc<DisplayComponent>>,
-    pub(in crate::game) join: sunrise_sim::join_seq::JoinSeq,
     pub(in crate::game) shows: Shows,
     /// Pending synced sub-state fields (`BlockDisplay` id 23, `ItemDisplay` ids 23-24).
     pub(in crate::game) pending_block: Option<BlockStateId>,
@@ -97,6 +95,7 @@ pub struct RemoteTextDisplay {
     pub(in crate::game) shared_flags: u8,
     /// `Entity.DATA_CUSTOM_NAME` (id 2) and `DATA_CUSTOM_NAME_VISIBLE` (id 3).
     pub(in crate::game) custom_name: Option<Text>,
+    custom_name_tag: Option<Tag>,
     pub(in crate::game) custom_name_visible: bool,
     /// Local text geometry from the last visited frame; world poses do not
     /// invalidate `TextDisplay.clientDisplayCache` or the glyph vertices.
@@ -201,22 +200,6 @@ impl TranslucentDisplayCollector {
     }
 }
 
-/// `Display.RENDER_STATE_IDS` and each subclass's render-state synced data IDs (not view range,
-/// width, height, or glow colour).
-pub(in crate::game::client_side) fn renders(shows: Shows, id: u8) -> bool {
-    let shared = match id {
-        11..=16 | 18 | 19 => true,
-        23..=27 => shows == Shows::Text,
-        _ => false,
-    };
-    shared
-        || match shows {
-            Shows::Block => id == 23,
-            Shows::Item => matches!(id, 23 | 24),
-            Shows::Text => false,
-        }
-}
-
 /// `Mth.lerp(double, double, double)` applied per axis (`Vec3.lerp`), avoiding `glam::DVec3::lerp`'s
 /// `a * (1 - t) + b * t` 1-ULP drift.
 pub(in crate::game::client_side) fn lerp_dvec3(
@@ -279,8 +262,6 @@ impl RemoteTextDisplay {
         let pos = glam::DVec3::from(position);
         let mut display = Self {
             data: Default::default(),
-            saved_text: None,
-            join: sunrise_sim::join_seq::JoinSeq::next(),
             shows,
             pending_block: None,
             pending_item: None,
@@ -315,6 +296,7 @@ impl RemoteTextDisplay {
             last_progress: 0.0,
             shared_flags: 0,
             custom_name: None,
+            custom_name_tag: None,
             custom_name_visible: false,
             lines: None,
             vehicle: None,
@@ -532,111 +514,134 @@ impl RemoteTextDisplay {
             d.shadow_strength,
         ))
     }
-    /// The entries after `Display`'s: a block state, or an item with its
-    /// display context (the stack comes converted by the caller). Changes defer to `tick()`.
-    pub fn show(&mut self, values: &[(u8, i32, Value)], item: Option<Option<ItemStack>>) {
-        for (id, _, value) in values {
-            match (self.shows, id, value) {
-                (Shows::Block, 23, Value::Id(state)) => {
-                    self.pending_block = Some(BlockStateId(u32::try_from(*state).unwrap_or(0)));
-                    self.dirty = true;
-                }
-                (Shows::Item, 24, Value::Byte(context)) => {
-                    self.pending_item_display = *context as u8;
-                    self.dirty = true;
-                }
-                _ => {}
-            }
+    /// Loads the replica's synced values the next tick commits: shared flags, name, teleport length and render fields.
+    pub(in crate::game::client_side) fn read_store(
+        &mut self,
+        base: &EntityBase,
+        cold: &ColdBase,
+        body: &DisplayBody,
+    ) {
+        let synced = base.synced();
+        self.shared_flags = synced.shared_flags;
+        self.custom_name_visible = synced.custom_name_visible();
+        let name = cold.custom_name();
+        if name != self.custom_name_tag.as_ref() {
+            self.custom_name = name.map(sunrise_sim::entity_nbt::name_text);
+            self.custom_name_tag = name.cloned();
         }
-        if let Some(item) = item
-            && self.shows == Shows::Item
-        {
-            self.pending_item = item;
-            self.dirty = true;
+        self.interp_length = body.display().data_pos_rot_interpolation_duration_id;
+        if self.dirty || self.start_dirty || self.duration_dirty {
+            self.data = TextDisplayData::from_slots(body.display(), body.text());
+            self.update_culling();
         }
     }
-    /// Project the current synced values, not the display's interpolated render state.
-    pub(in crate::game) fn save_state(&self) -> DisplayState {
-        let d = &self.data;
-        let contents = match self.shows {
-            Shows::Block => DisplayContents::Block(
-                self.pending_block
-                    .unwrap_or(sunrise_world::registry::BlockStateId(0)),
+    /// `Display.addAdditionalSaveData` of the synced values, not the display's interpolated render state.
+    pub(in crate::game) fn write_nbt(
+        &self,
+        tag: &mut Tag,
+        body: &DisplayBody,
+        registry: &BlockRegistry,
+        items: &Items,
+    ) {
+        let Tag::Compound(fields) = tag else { return };
+        let d = body.display();
+        let real = |v: f32| Tag::Float(if v == 0.0 { 0 } else { v.to_bits() });
+        let floats = |parts: &[f32]| Tag::List(parts.iter().copied().map(real).collect());
+        let transform = Tag::compound([
+            ("translation", floats(&d.data_translation_id)),
+            ("left_rotation", floats(&d.data_left_rotation_id)),
+            ("scale", floats(&d.data_scale_id)),
+            ("right_rotation", floats(&d.data_right_rotation_id)),
+        ]);
+        let billboard = mod_api::Billboard::ALL
+            .get(usize::from(d.data_billboard_render_constraints_id as u8))
+            .copied()
+            .unwrap_or(mod_api::Billboard::Fixed);
+        for (key, value) in [
+            ("transformation", transform),
+            ("billboard", Tag::String(billboard.name().into())),
+            (
+                "interpolation_duration",
+                Tag::Int(d.data_transformation_interpolation_duration_id),
             ),
-            Shows::Item => DisplayContents::Item {
-                stack: self.pending_item.clone().map(Arc::new),
-                context: mod_api::ItemDisplayContext::ALL
+            (
+                "teleport_duration",
+                Tag::Int(d.data_pos_rot_interpolation_duration_id),
+            ),
+            ("view_range", real(d.data_view_range_id)),
+            ("shadow_radius", real(d.data_shadow_radius_id)),
+            ("shadow_strength", real(d.data_shadow_strength_id)),
+            ("width", real(d.data_width_id)),
+            ("height", real(d.data_height_id)),
+            (
+                "glow_color_override",
+                Tag::Int(d.data_glow_color_override_id),
+            ),
+        ] {
+            fields.insert(key.into(), value);
+        }
+        fields.remove(&"start_interpolation".into());
+        let light = d.data_brightness_override_id;
+        if light == -1 {
+            fields.remove(&"brightness".into());
+        } else {
+            fields.insert(
+                "brightness".into(),
+                Tag::compound([
+                    ("block", Tag::Int((light >> 4) & 15)),
+                    ("sky", Tag::Int((light >> 20) & 15)),
+                ]),
+            );
+        }
+        match self.shows {
+            Shows::Block => {
+                let state = self.pending_block.unwrap_or(BlockStateId(0));
+                fields.insert(
+                    "block_state".into(),
+                    sunrise_sim::entity_nbt::state_to_nbt(registry, state),
+                );
+            }
+            Shows::Item => {
+                let context = mod_api::ItemDisplayContext::ALL
                     .get(usize::from(self.pending_item_display))
                     .copied()
-                    .unwrap_or(mod_api::ItemDisplayContext::None),
-            },
-            Shows::Text => DisplayContents::Text(DisplayText {
-                component: self.saved_text.clone().unwrap_or_default(),
-                line_width: d.line_width,
-                background: d.background,
-                opacity: d.opacity,
-                shadow: d.flags & 1 != 0,
-                see_through: d.flags & 2 != 0,
-                default_background: d.flags & 4 != 0,
-                alignment: match d.align() {
-                    sunrise_client::text_display::Align::Left => mod_api::TextAlignment::Left,
-                    sunrise_client::text_display::Align::Right => mod_api::TextAlignment::Right,
-                    sunrise_client::text_display::Align::Center => mod_api::TextAlignment::Center,
-                },
-            }),
-        };
-        DisplayState {
-            transformation: mod_api::Transformation {
-                translation: d.translation,
-                left_rotation: d.left_rotation,
-                scale: d.scale,
-                right_rotation: d.right_rotation,
-            },
-            billboard: mod_api::Billboard::ALL
-                .get(usize::from(d.billboard))
-                .copied()
-                .unwrap_or(mod_api::Billboard::Fixed),
-            brightness: (d.brightness != -1).then_some((
-                ((d.brightness >> 4) & 15) as u8,
-                ((d.brightness >> 20) & 15) as u8,
-            )),
-            view_range: d.view_range,
-            shadow_radius: d.shadow_radius,
-            shadow_strength: d.shadow_strength,
-            width: d.width,
-            height: d.height,
-            glow_color_override: d.glow_color,
-            interpolation_duration: d.interpolation_duration,
-            start_interpolation: d.interpolation_delay,
-            teleport_duration: self.interp_length,
-            contents,
-        }
-    }
-    pub fn metadata(&mut self, values: &[(u8, i32, Value)]) {
-        let mut culling_dirty = false;
-        for (id, _, value) in values {
-            match (id, value) {
-                (0, Value::Byte(v)) => self.shared_flags = *v as u8,
-                (2, Value::OptText(Some(tag))) | (2, Value::Text(tag)) => {
-                    self.custom_name = Some(sunrise_sim::entity_nbt::name_text(tag));
+                    .unwrap_or(mod_api::ItemDisplayContext::None);
+                fields.insert("item_display".into(), Tag::String(context.name().into()));
+                match &self.pending_item {
+                    Some(stack) => {
+                        fields.insert(
+                            "item".into(),
+                            sunrise_items::item_nbt::item_to_nbt(stack, items),
+                        );
+                    }
+                    None => {
+                        fields.remove(&"item".into());
+                    }
                 }
-                (2, Value::OptText(None)) => self.custom_name = None,
-                (3, Value::Bool(v)) => self.custom_name_visible = *v,
-                (8, _) => self.start_dirty = true,
-                (9, _) => self.duration_dirty = true,
-                (10, Value::Int(v)) => self.interp_length = *v,
-                (20 | 21, _) => culling_dirty = true,
-                (23, Value::Text(tag)) if self.shows == Shows::Text => {
-                    self.saved_text = DisplayComponent::from_nbt(tag).map(Arc::new);
-                    self.dirty = true;
-                }
-                (id, _) if renders(self.shows, *id) => self.dirty = true,
-                _ => {}
             }
-        }
-        self.data.apply(values);
-        if culling_dirty {
-            self.update_culling();
+            Shows::Text => {
+                let Some(text) = body.text() else { return };
+                let flags = text.data_style_flags_id;
+                let alignment = if flags & 8 != 0 {
+                    mod_api::TextAlignment::Left
+                } else if flags & 16 != 0 {
+                    mod_api::TextAlignment::Right
+                } else {
+                    mod_api::TextAlignment::Center
+                };
+                for (key, value) in [
+                    ("text", clone_tag(&text.data_text_id.0)),
+                    ("line_width", Tag::Int(text.data_line_width_id)),
+                    ("background", Tag::Int(text.data_background_color_id)),
+                    ("text_opacity", Tag::Byte(text.data_text_opacity_id)),
+                    ("shadow", Tag::Byte(i8::from(flags & 1 != 0))),
+                    ("see_through", Tag::Byte(i8::from(flags & 2 != 0))),
+                    ("default_background", Tag::Byte(i8::from(flags & 4 != 0))),
+                    ("alignment", Tag::String(alignment.name().into())),
+                ] {
+                    fields.insert(key.into(), value);
+                }
+            }
         }
     }
     pub fn tick(&mut self) {
@@ -892,10 +897,10 @@ impl ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
-        self.position_riders(lp);
+        self.client_position_riders(lp);
         if let Some(id) = lp.common.pl.riding {
             let index = std::collections::HashMap::new();
-            if let Some(at) = self.passenger_riding_position(lp, id, None, None, &index)
+            if let Some(at) = self.client_passenger_riding_position(lp, id, None, None, &index)
                 && let Some(p) = lp.common.pl.player.as_mut()
             {
                 let scale =
@@ -923,10 +928,12 @@ impl ClientGame<'_> {
         lp.common.lv.world.chunks.contains_key(&(cx, cz))
     }
     pub(in crate::game::client_side) fn client_entity_vehicle(&self, id: u32) -> Option<u32> {
+        let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+        let vehicle = self.client.riding.vehicle_of(key)?;
         self.client
-            .remote
-            .as_ref()
-            .and_then(|r| r.passenger_vehicle(id))
+            .replicas
+            .wire_of_key(vehicle)
+            .map(|wire| wire.get())
     }
     pub(in crate::game::client_side) fn entity_has_ancestor(
         &self,
@@ -972,45 +979,16 @@ impl ClientGame<'_> {
         if let Some(d) = self.client.text_displays.0.get(&(id as i32)) {
             return Some(d.position);
         }
-        if let Some(i) = self
-            .common
-            .mob_index
-            .find_ref(&lp.common.lv.entities.mobs, id)
+        let bodies = &lp.common.lv.bodies;
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id as i32)
+            && (bodies.mobs.contains(key)
+                || bodies.boats.contains(key)
+                || bodies.carts.contains(key)
+                || bodies.armor_stands.contains(key))
+            && let Some(base) = self.client.replica_store.base(key)
         {
-            let m = &lp.common.lv.entities.mobs[i];
-            return Some(glam::DVec3::new(
-                m.core.position.x,
-                m.core.position.y,
-                m.core.position.z,
-            ));
-        }
-        if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
-            return Some(glam::DVec3::new(
-                b.core.position.x,
-                b.core.position.y,
-                b.core.position.z,
-            ));
-        }
-        if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
-            return Some(glam::DVec3::new(
-                c.core.position.x,
-                c.core.position.y,
-                c.core.position.z,
-            ));
-        }
-        if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == id)
-        {
-            return Some(glam::DVec3::new(
-                a.core.position.x,
-                a.core.position.y,
-                a.core.position.z,
-            ));
+            let p = base.position();
+            return Some(glam::DVec3::new(p.x, p.y, p.z));
         }
         if let Some(i) = self.client.interactions.get(&(id as i32)) {
             return Some(glam::DVec3::new(i.position.x, i.position.y, i.position.z));
@@ -1120,13 +1098,23 @@ impl ClientGame<'_> {
     /// EntityTickEvent: once for the family, or each alone of a type a mod named, right before
     /// and right after its own tick; a canceled one keeps its state.
     pub(in crate::game::client_side) fn tick_and_file_display(&mut self, id: i32) {
-        if let Some(display) = self.client.text_displays.0.get_mut(&id) {
-            let from = display.position();
-            display.tick();
-            let at = display.position();
-            if at != from {
-                self.pick_section_move(id as u32, at.to_array());
-            }
+        let client = &mut self.client;
+        let store = &client.replica_store;
+        let Some(display) = client.text_displays.0.get_mut(&id) else {
+            return;
+        };
+        if let Some(key) = client.replicas.key_by_wire_i32(id)
+            && let Some(base) = store.base(key)
+            && let Some(cold) = store.cold(key)
+            && let Some(body) = store.body(key).and_then(FamilyBody::display_body)
+        {
+            display.read_store(base, cold, body);
+        }
+        let from = display.position();
+        display.tick();
+        let at = display.position();
+        if at != from {
+            self.pick_section_move(id as u32, at.to_array());
         }
     }
 
@@ -1617,8 +1605,6 @@ pub(in crate::game::client_side) fn has_special_model(block: &str) -> bool {
 
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
 
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;
-
 #[cfg(feature = "client")]
 #[cfg(test)]
 pub(in crate::game) mod tests {
@@ -1720,17 +1706,23 @@ pub(in crate::game) mod tests {
         assert!(!visible(pose(0.0, 5.0, 1.0)));
     }
 
+    fn latch(d: &mut RemoteTextDisplay, start: bool, duration: bool, render: bool) {
+        d.start_dirty |= start;
+        d.duration_dirty |= duration;
+        d.dirty |= render;
+    }
+
     #[test]
     fn metadata_and_position_interpolation_keep_their_separate_clocks() {
         let mut d = RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0);
-        d.metadata(&[(11, 0, Value::Floats(vec![0.0, 0.0, 0.0]))]);
+        d.data.translation = [0.0; 3];
+        latch(&mut d, false, false, true);
         d.tick();
-        d.metadata(&[
-            (8, 1, Value::Int(0)),
-            (9, 1, Value::Int(4)),
-            (10, 1, Value::Int(2)),
-            (11, 0, Value::Floats(vec![4.0, 0.0, 0.0])),
-        ]);
+        d.data.interpolation_delay = 0;
+        d.data.interpolation_duration = 4;
+        d.interp_length = 2;
+        d.data.translation = [4.0, 0.0, 0.0];
+        latch(&mut d, true, true, true);
         d.tick();
         assert_eq!(d.shown.blend(&d.from, d.progress(0.5)).translation[0], 0.5);
         d.move_to([2.0, 0.0, 0.0], Some((90.0, 0.0)));
@@ -1747,7 +1739,7 @@ pub(in crate::game) mod tests {
     #[test]
     fn a_ridden_display_moves_from_seat_to_seat() {
         let mut d = RemoteTextDisplay::new(Shows::Text, [0.0, 64.0, 0.0], 0.0);
-        d.metadata(&[(10, 1, Value::Int(3))]);
+        d.interp_length = 3;
         d.move_to([9.0, 64.0, 9.0], Some((90.0, 0.0)));
         let seat = glam::DVec3::new(0.0, 65.8, 0.0);
         d.ride(seat);
@@ -1771,7 +1763,7 @@ pub(in crate::game) mod tests {
 
         // PositionSync from x=0 to x=65 (> 64 blocks) snaps even with a 10-tick duration.
         let mut d = RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0);
-        d.metadata(&[(10, 1, Value::Int(10))]);
+        d.interp_length = 10;
         assert!(!d.apply_position_sync([65.0, 0.0, 0.0], Some((20.0, 10.0)), true));
         assert_eq!(d.position.x, 65.0);
         assert_eq!(d.previous.x, 65.0);
@@ -1783,7 +1775,7 @@ pub(in crate::game) mod tests {
 
         // Teleport with relative +15° yaw against an active 30° target queues 45°.
         let mut dt = RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0);
-        dt.metadata(&[(10, 1, Value::Int(10))]);
+        dt.interp_length = 10;
         dt.move_to([10.0, 0.0, 0.0], Some((30.0, 0.0)));
         let flags = rel::X | rel::Y | rel::Z | rel::Y_ROT;
         assert!(
@@ -1813,7 +1805,7 @@ pub(in crate::game) mod tests {
     #[test]
     fn rotation_arithmetic_snap_nonfinite_and_partial_endpoints() {
         let mut d = RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0);
-        d.metadata(&[(10, 1, Value::Int(3))]);
+        d.interp_length = 3;
         d.move_to([0.0; 3], Some((0.0, 7.0)));
         d.tick();
         // Double-precision linear interpolation step: (0.0 + (7.0 - 0.0) / 3.0) as f32.
@@ -1838,43 +1830,38 @@ pub(in crate::game) mod tests {
     fn partial_moves_negative_duration_repeat_age_wrap_and_nan_range() {
         // Duration=0 rotation-only packet completes active X target.
         let mut d = RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0);
-        d.metadata(&[(10, 1, Value::Int(4))]);
+        d.interp_length = 4;
         d.move_to([10.0, 0.0, 0.0], Some((0.0, 0.0)));
         d.tick();
-        d.metadata(&[(10, 1, Value::Int(0))]);
+        d.interp_length = 0;
         d.move_to_opt(None, Some((45.0, 0.0)));
         assert_eq!(d.position.x, 10.0);
         assert_eq!(d.rotation[0], 45.0);
 
         // Repeating identical target after setting negative duration preserves active ease.
         let mut dn = RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0);
-        dn.metadata(&[(10, 1, Value::Int(4))]);
+        dn.interp_length = 4;
         dn.move_to([4.0, 0.0, 0.0], Some((0.0, 0.0)));
         dn.tick();
-        dn.metadata(&[(10, 1, Value::Int(-2))]);
+        dn.interp_length = -2;
         dn.move_to([4.0, 0.0, 0.0], Some((0.0, 0.0)));
         dn.tick();
         assert_eq!(dn.position.x, 2.0);
 
         // Age + start_delta wraps in i32 before widening to i64 (age becomes 2 on tick 2).
         let mut dw = RemoteTextDisplay::new(Shows::Text, [0.0; 3], 0.0);
-        dw.metadata(&[(
-            23,
-            0,
-            Value::Text(sunrise_core::nbt::Tag::String("W".into())),
-        )]);
+        latch(&mut dw, false, false, true);
         dw.tick(); // age = 1
-        dw.metadata(&[
-            (8, 1, Value::Int(i32::MAX)),
-            (9, 1, Value::Int(4)),
-            (11, 0, Value::Floats(vec![4.0, 0.0, 0.0])),
-        ]);
+        dw.data.interpolation_delay = i32::MAX;
+        dw.data.interpolation_duration = 4;
+        dw.data.translation = [4.0, 0.0, 0.0];
+        latch(&mut dw, true, true, true);
         dw.tick(); // age = 2 -> 2i32.wrapping_add(i32::MAX) == i32::MIN + 1
         assert_eq!(dw.start, i64::from(i32::MIN + 1));
         assert_eq!(dw.progress(0.0), 1.0);
 
         // NaN view_range is rejected by strict range check.
-        dw.metadata(&[(17, 2, Value::Float(f32::NAN))]);
+        dw.data.view_range = f32::NAN;
         assert!(!dw.in_range(glam::DVec3::ZERO, 1.0));
     }
 

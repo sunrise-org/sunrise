@@ -7,6 +7,7 @@ use super::{
     control::{MoveKind, Operation, rotlerp},
     goals::{Cx, Goal, JUMP, LOOK, MOVE, NearestTarget, Prey, goal_clone, reduced},
 };
+use crate::store::base::EntityBase;
 use sunrise_core::{
     geometry::{Vec3, trig},
     random::RandomSource,
@@ -41,9 +42,9 @@ pub fn register(m: &mut Mob) {
         1,
         NearestTarget::new(Prey::Player, true)
             .interval(10)
-            .when(|m, w| {
+            .when(|_, base, w| {
                 w.selected_player()
-                    .is_some_and(|p| (p.position.y - m.core.position.y).abs() <= 4.0)
+                    .is_some_and(|p| (p.position.y - base.position().y).abs() <= 4.0)
             }),
     );
     m.ai.targets
@@ -84,20 +85,27 @@ pub fn split_count(m: &mut Mob) -> u32 {
 }
 
 /// `ConversionType.SPLIT_ON_DEATH` and `setUpSplitCube` for one child.
-pub fn split_child(parent: &mut Mob, child: &mut Mob, index: u32) {
-    super::conversion::common(parent, child, false);
+pub fn split_child(
+    parent: &mut Mob,
+    parent_base: &EntityBase,
+    child: &mut Mob,
+    child_base: &mut EntityBase,
+    index: u32,
+) {
+    super::conversion::common(parent, child, child_base, false);
     let offset = parent.width() / 2.0;
     let xd = (index % 2) as f32 - 0.5;
     let zd = (index / 2) as f32 - 0.5;
-    child.core.position = Vec3::new(
-        parent.core.position.x + f64::from(xd * offset),
-        parent.core.position.y + 0.5,
-        parent.core.position.z + f64::from(zd * offset),
+    let at = Vec3::new(
+        parent_base.position().x + f64::from(xd * offset),
+        parent_base.position().y + 0.5,
+        parent_base.position().z + f64::from(zd * offset),
     );
-    child.previous = child.core.position;
+    super::set_base_position(child_base, at);
+    child.previous = at;
     if parent.species() == Species::SulfurCube {
         super::sulfur_cube::set_size(child, parent.extra.size / 2, true);
-        super::finalize::set_baby(child, true);
+        super::finalize::set_baby(child, child_base, true);
     } else {
         set_size(child, parent.extra.size / 2);
     }
@@ -140,7 +148,7 @@ fn sound_pitch(m: &mut Mob) -> f32 {
     ((m.random.next_float() - m.random.next_float()) * 0.2 + 1.0) * adjust
 }
 /// CubeMobMoveControl.tick
-pub fn move_control(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn move_control(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     // SulfurCubeMobMoveControl: still while holding a block.
     if m.species() == Species::SulfurCube && super::sulfur_cube::has_body(m) {
         return;
@@ -173,7 +181,12 @@ pub fn move_control(m: &mut Mob, events: &mut Vec<MobEvent>) {
             };
             let pitch = sound_pitch(m);
             let vol = super::ai::sound_volume(m);
-            events.push(MobEvent::Sound(jump, m.center(), vol, pitch));
+            events.push(MobEvent::Sound(
+                jump,
+                m.center(base).components(),
+                vol,
+                pitch,
+            ));
         } else {
             m.ai.xxa = 0.0;
             m.ai.zza = 0.0;
@@ -206,17 +219,17 @@ pub fn steer(m: &mut Mob, y_rot: f32, aggressive: bool, speed: f64) -> bool {
     true
 }
 /// AbstractCubeMob.jumpFromGround (and MagmaCube's size boost).
-pub fn jump(m: &mut Mob, w: &MobWorld) {
+pub fn jump(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
     let boost = if m.species() == Species::MagmaCube {
         m.extra.size as f32 * 0.1
     } else {
         0.0
     };
-    m.core.velocity.y = f64::from(m.jump_power(w) + boost);
+    base.velocity.y = f64::from(m.jump_power(base, w) + boost);
 }
 /// `AbstractCubeMob.tick`'s landing splash: crumbs of goo (or flames) around
 /// the cube's feet, drawn by the side that ticks the mob.
-fn landing_splash(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn landing_splash(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     let size = m.width() * 2.0;
     let radius = size / 2.0;
     let kind = match m.species() {
@@ -233,9 +246,9 @@ fn landing_splash(m: &mut Mob, events: &mut Vec<MobEvent>) {
         events.push(MobEvent::Particles {
             kind,
             at: [
-                m.core.position.x + f64::from(xd),
-                m.core.position.y,
-                m.core.position.z + f64::from(zd),
+                base.position().x + f64::from(xd),
+                base.position().y,
+                base.position().z + f64::from(zd),
             ],
             count: 0,
         });
@@ -246,7 +259,7 @@ fn landing_splash(m: &mut Mob, events: &mut Vec<MobEvent>) {
 /// the step toward `targetSquish`, the land and takeoff targets, then
 /// `decreaseSquish`) and the landing splash follow the on-ground flag the
 /// server sends. The squish sound stays the server's broadcast.
-pub fn client_tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn client_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if m.species() == Species::SulfurCube {
         super::sulfur_cube::client_tick(m);
     }
@@ -255,7 +268,7 @@ pub fn client_tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
     m.anim.v[SQUISH] += (m.anim.v[TARGET_SQUISH] - m.anim.v[SQUISH]) * 0.5;
     let was = m.extra.flag2;
     if m.ground.on_ground && !was {
-        landing_splash(m, events);
+        landing_splash(m, base, events);
         m.anim.v[TARGET_SQUISH] = -0.5;
     } else if !m.ground.on_ground && was {
         m.anim.v[TARGET_SQUISH] = 1.0;
@@ -269,12 +282,12 @@ pub fn client_tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
     };
 }
 /// AbstractCubeMob.tick squish and landing sounds, plus contact damage.
-pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     let v = &mut m.anim.v;
     v[SQUISH] += (v[TARGET_SQUISH] - v[SQUISH]) * 0.5;
     let was = m.extra.flag2;
     if m.ground.on_ground && !was {
-        landing_splash(m, events);
+        landing_splash(m, base, events);
         let squish = match (m.species(), tiny(m)) {
             (Species::SulfurCube, _) => super::sulfur_cube::squish_sound(m),
             (Species::MagmaCube, true) => "entity.magma_cube.squish_small",
@@ -284,7 +297,12 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         };
         let pitch = ((m.random.next_float() - m.random.next_float()) * 0.2 + 1.0) / 0.8;
         let vol = super::ai::sound_volume(m);
-        events.push(MobEvent::Sound(squish, m.center(), vol, pitch));
+        events.push(MobEvent::Sound(
+            squish,
+            m.center(base).components(),
+            vol,
+            pitch,
+        ));
         m.anim.v[TARGET_SQUISH] = -0.5;
     } else if !m.ground.on_ground && was {
         m.anim.v[TARGET_SQUISH] = 1.0;
@@ -303,35 +321,35 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         && p.alive
         && !p.creative
         && crate::scoreboard::teams_allow_damage(
-            w.teams.of(Who::Mob(m.core.id)),
+            w.teams.of(Who::Mob(base.id.get())),
             w.teams.of(Who::Player),
         )
         // Player.touch: entities within the player's box grown by (1, 0.5, 1).
-        && m.bounds().intersects(p.bounds.inflate(Vec3::new(1.0, 0.5, 1.0)))
+        && m.bounds(base).intersects(p.bounds.inflate(Vec3::new(1.0, 0.5, 1.0)))
     {
         // isWithinMeleeAttackRange, with what the cube holds.
         if w.target_info(Who::Player)
-            .is_some_and(|t| m.melee_reaches(w, t.hitbox))
-            && m.sees(w, Who::Player)
+            .is_some_and(|t| m.melee_reaches(base, w, t.hitbox))
+            && m.sees(base, w, Who::Player)
         {
             events.push(w.route_player_event(MobEvent::CubeHurtPlayer {
-                cube: m.core.id,
+                cube: base.id.get(),
                 amount: attack_damage(m),
-                from: [m.core.position.x, m.core.position.y, m.core.position.z],
+                from: base.position().components(),
             }));
         }
     }
-    hurt_touching_golems(m, w, events);
+    hurt_touching_golems(m, base, w, events);
 }
 /// `AbstractCubeMob.tick` runs without AI too (only `serverAiStep` is
 /// skipped): the squish, the landing splash and `wasOnGround`. Contact damage
 /// inside `ai_step` is already gated on NoAI.
-pub fn no_ai_tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn no_ai_tick(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     if matches!(
         m.species(),
         Species::Slime | Species::MagmaCube | Species::SulfurCube
     ) {
-        ai_step(m, w, events);
+        ai_step(m, base, w, events);
     }
 }
 /// `AbstractCubeMob.getAttackDamage`: the attack damage attribute, plus 2 for
@@ -350,36 +368,36 @@ fn attack_damage(m: &Mob) -> f32 {
 /// (true for overlapping boxes unless a held spear's minimum range refuses
 /// them) and `hasLineOfSight`, then a
 /// `mobAttack` hit for `getAttackDamage`.
-fn hurt_touching_golems(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+fn hurt_touching_golems(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     // canDealDamage also needs Mob.isEffectiveAi: a NoAI cube never hurts.
     if !can_deal_damage(m) || m.no_ai || !m.alive() {
         return;
     }
-    let bounds = m.bounds();
-    let own = w.teams.of(Who::Mob(m.core.id));
+    let bounds = m.bounds(base);
+    let own = w.teams.of(Who::Mob(base.id.get()));
     let pushable = m.pushable();
     let golems: Vec<u32> = w
         .others_near(bounds)
         .filter(|o| {
             let theirs = w.teams.of(Who::Mob(o.id));
-            o.id != m.core.id
+            o.id != base.id.get()
                 && o.species == Species::IronGolem
                 && o.alive
                 && o.bounds.intersects(bounds)
-                && m.melee_reaches(w, o.hitbox)
+                && m.melee_reaches(base, w, o.hitbox)
                 && crate::scoreboard::pushable_by(theirs, own, pushable)
                 && crate::scoreboard::teams_allow_damage(own, theirs)
         })
         .map(|o| o.id)
         .collect();
-    let from = [m.core.position.x, m.core.position.y, m.core.position.z];
+    let from = base.position().components();
     for golem in golems {
-        if m.sees(w, Who::Mob(golem)) {
+        if m.sees(base, w, Who::Mob(golem)) {
             events.push(MobEvent::CubeHurtMob {
-                cube: m.core.id,
+                cube: base.id.get(),
                 target: golem,
                 amount: attack_damage(m),
-                source: Damage::mob(m.core.id, from),
+                source: Damage::mob(base.id.get(), from),
             });
         }
     }
@@ -468,7 +486,7 @@ impl Goal for CubeAttack {
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(t) = m.target_info(cx.w) {
-            m.turn_to([t.position.x, t.eye_y, t.position.z], 10.0, 10.0);
+            m.turn_to(cx.base, [t.position.x, t.eye_y, t.position.z], 10.0, 10.0);
         }
         let (yaw, aggressive) = (m.yaw, can_deal_damage(m));
         set_direction(m, yaw, aggressive);
@@ -524,6 +542,7 @@ impl Goal for CubeKeepJumping {
 #[cfg(test)]
 mod golem_touch_tests {
     use super::*;
+    use crate::mobs::TestMob;
     use crate::mobs::world::with_test_world;
     use std::sync::Arc;
 
@@ -534,16 +553,23 @@ mod golem_touch_tests {
             with_test_world(&[], |_, types| {
                 for kind in ["minecraft:slime", "minecraft:magma_cube"] {
                     let ty = Arc::new(types.types[kind].clone());
-                    let mut parent = Mob::new(1, ty.clone(), Vec3::new(10.0, 64.0, 20.0), 0.0);
+                    let mut parent = TestMob::new(1, ty.clone(), Vec3::new(10.0, 64.0, 20.0), 0.0);
                     set_size(&mut parent, 4);
                     parent.random = sunrise_core::random::LegacyRandom::new(0);
                     assert_eq!(split_count(&mut parent), 2);
                     for (i, bits) in [(0, 13_949_265), (1, 4_035_531)] {
-                        let mut child = Mob::new(i + 2, ty.clone(), parent.core.position, 0.0);
-                        split_child(&mut parent, &mut child, i);
+                        let mut child =
+                            TestMob::new(i + 2, ty.clone(), parent.base.position(), 0.0);
+                        split_child(
+                            &mut parent.mob,
+                            &parent.base,
+                            &mut child.mob,
+                            &mut child.base,
+                            i,
+                        );
                         let x = if i == 0 { -0.52_f32 } else { 0.52_f32 };
                         assert_eq!(
-                            child.core.position,
+                            child.base.position(),
                             Vec3::new(10.0 + f64::from(x), 64.5, 20.0 - f64::from(0.52_f32))
                         );
                         assert_eq!(child.yaw, (bits as f32 / 16_777_216.0) * 360.0);
@@ -562,13 +588,19 @@ mod golem_touch_tests {
         assert!(
             with_test_world(&[], |_, types| {
                 let ty = Arc::new(types.types["minecraft:sulfur_cube"].clone());
-                let mut parent = Mob::new(1, ty.clone(), Vec3::ZERO, 0.0);
+                let mut parent = TestMob::new(1, ty.clone(), Vec3::ZERO, 0.0);
                 super::super::sulfur_cube::set_size(&mut parent, 2, true);
                 parent.random = sunrise_core::random::LegacyRandom::new(0);
                 assert_eq!(split_count(&mut parent), 2);
                 assert_eq!(parent.random.state(), 25_214_903_917);
-                let mut child = Mob::new(2, ty, parent.core.position, 0.0);
-                split_child(&mut parent, &mut child, 0);
+                let mut child = TestMob::new(2, ty, parent.base.position(), 0.0);
+                split_child(
+                    &mut parent.mob,
+                    &parent.base,
+                    &mut child.mob,
+                    &mut child.base,
+                    0,
+                );
                 assert_eq!(child.yaw, (12_263_604_f32 / 16_777_216.0) * 360.0);
                 assert_eq!(parent.random.state(), 205_749_139_540_596);
                 assert_eq!(child.extra.size, 1);
@@ -587,7 +619,7 @@ mod golem_touch_tests {
         let mut out = None;
         with_test_world(&[], |_, types| {
             let mob = |id: u32, name: &str, at: Vec3| {
-                Mob::new(id, Arc::new(types.types[name].clone()), at, 0.0)
+                TestMob::new(id, Arc::new(types.types[name].clone()), at, 0.0)
             };
             let golem = mob(2, "minecraft:iron_golem", Vec3::new(0.5, 64.0, 0.5));
             let mut cube = mob(1, name, Vec3::new(0.5 + x, 64.0, 0.5));
@@ -597,7 +629,9 @@ mod golem_touch_tests {
         });
         let (mut cube, golem) = out?;
         let mut events = Vec::new();
-        with_test_world(&[golem], |w, _| ai_step(&mut cube, w, &mut events));
+        with_test_world(&[golem], |w, _| {
+            ai_step(&mut cube.mob, &cube.base, w, &mut events)
+        });
         Some(
             events
                 .iter()
@@ -702,7 +736,7 @@ mod golem_touch_tests {
                 riding_vehicle: None,
                 vehicle: None,
             });
-            let mut slime = Mob::new(
+            let mut slime = TestMob::new(
                 1,
                 Arc::new(types.types["minecraft:slime"].clone()),
                 Vec3::new(1.2, 64.0, 0.5),
@@ -711,7 +745,7 @@ mod golem_touch_tests {
             set_size(&mut slime, 2);
             slime.ground.on_ground = true;
             slime.extra.flag2 = true;
-            ai_step(&mut slime, &w, &mut events);
+            ai_step(&mut slime.mob, &slime.base, &w, &mut events);
         });
         if !ran {
             return;
@@ -739,6 +773,7 @@ mod golem_touch_tests {
 #[cfg(test)]
 mod keep_jumping_tests {
     use super::*;
+    use crate::mobs::TestMob;
     use crate::mobs::world::with_test_world;
     use std::sync::Arc;
 
@@ -749,15 +784,10 @@ mod keep_jumping_tests {
     fn a_cube_that_rides_something_does_not_keep_jumping() {
         let mut starts = None;
         let ran = with_test_world(&[], |w, types| {
-            let mut fixture = crate::health::TestLevel::new(0);
-            let mut events = Vec::new();
-            let mut cx = Cx {
-                w,
-                level: &mut fixture.level(),
-                events: &mut events,
-            };
             starts = Some([true, false].map(|passenger| {
-                let mut m = Mob::new(
+                let mut fixture = crate::health::TestLevel::new(0);
+                let mut events = Vec::new();
+                let mut m = TestMob::new(
                     1,
                     Arc::new(types.types["minecraft:slime"].clone()),
                     Vec3::ZERO,
@@ -766,9 +796,15 @@ mod keep_jumping_tests {
                 m.extra.passenger = passenger;
                 m.ai.goals.add(5, CubeKeepJumping);
                 let mut goals = std::mem::take(&mut m.ai.goals);
-                goals.tick(&mut m, &mut cx);
+                let mut cx = Cx {
+                    base: &mut m.base,
+                    w,
+                    level: &mut fixture.level(),
+                    events: &mut events,
+                };
+                goals.tick(&mut m.mob, &mut cx);
                 let running = goals.is_running("CubeKeepJumping");
-                m.ai.goals = goals;
+                m.mob.ai.goals = goals;
                 running
             }));
         });
@@ -790,7 +826,7 @@ mod keep_jumping_tests {
         let mut result = None;
         let ran = with_test_world(&[], |w, types| {
             for name in ["minecraft:slime", "minecraft:magma_cube"] {
-                let mut m = Mob::new(
+                let mut m = TestMob::new(
                     1,
                     Arc::new(types.types[name].clone()),
                     Vec3::new(0.5, 64.0, 0.5),
@@ -801,7 +837,7 @@ mod keep_jumping_tests {
                 m.extra.flag2 = false;
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
-                super::super::ai::tick(&mut m, w, &mut lr.level(), &mut events);
+                m.tick(w, &mut lr.level(), &mut events);
                 result = Some(m.extra.flag2);
                 assert!(result.unwrap(), "{name}: wasOnGround stays false");
             }
@@ -843,7 +879,7 @@ mod set_size_tests {
             (715_827_882, 127, -2_147_483_647.0, 16_129.0, 12.9),
         ] {
             let tag = Tag::compound([("id", Tag::String(id.into())), ("Size", Tag::Int(saved))]);
-            let m = mob_from_nbt(&tag, &types, 1, None).unwrap();
+            let (_, m) = mob_from_nbt(&tag, &types, 1, None).unwrap();
             assert_eq!(m.extra.size, clamped, "Size {saved}");
             assert_eq!(base_value(&m, Attr::Armor), armor, "Size {saved}");
             assert_eq!(base_value(&m, Attr::MaxHealth), health, "Size {saved}");
@@ -980,11 +1016,11 @@ mod own_base_tests {
                     }
                 }
                 let tag = sunrise_core::nbt::parse_snbt(snbt).unwrap().0;
-                let m = crate::entity_nbt::mob_from_nbt(&tag, &types, 1, None).unwrap();
+                let (base, m) = crate::entity_nbt::mob_from_nbt(&tag, &types, 1, None).unwrap();
                 check_reads(&m, w.attributes, &expected_reads, "read", name);
                 let saved = crate::entity_nbt::mob_to_nbt(
                     &m,
-                    [1, 2, 3, 4],
+                    &base,
                     None,
                     None,
                     |_| None,
@@ -995,7 +1031,8 @@ mod own_base_tests {
                     !expected_reload_reads.is_empty() && !expected_reload_saved.is_empty(),
                     "{name}: missing reload witness"
                 );
-                let again = crate::entity_nbt::mob_from_nbt(&saved, &types, 1, None).unwrap();
+                let (again_base, again) =
+                    crate::entity_nbt::mob_from_nbt(&saved, &types, 1, None).unwrap();
                 check_reads(
                     &again,
                     w.attributes,
@@ -1005,7 +1042,7 @@ mod own_base_tests {
                 );
                 let resaved = crate::entity_nbt::mob_to_nbt(
                     &again,
-                    [1, 2, 3, 4],
+                    &again_base,
                     None,
                     None,
                     |_| None,

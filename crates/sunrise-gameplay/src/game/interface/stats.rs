@@ -365,11 +365,17 @@ impl crate::game::ServerGame<'_> {
         let riding = lp.common.pl.riding.map(|id| {
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.core.id == id)
-                .map(|m| m.species())
+                .find(|(key, _)| {
+                    lp.common
+                        .lv
+                        .store
+                        .base(*key)
+                        .is_some_and(|b| b.id.get() == id)
+                })
+                .map(|(_, m)| m.species())
                 .ok_or(())
         });
         match riding {
@@ -391,22 +397,30 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Some(Err(())) => {
+                let riding_id = lp.common.pl.riding;
+                let is_riding = |key: &sunrise_sim::store::key::EntityKey| {
+                    lp.common
+                        .lv
+                        .store
+                        .base(*key)
+                        .is_some_and(|b| Some(b.id.get()) == riding_id)
+                };
                 if lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .boats
                     .iter()
-                    .any(|b| Some(b.core.id) == lp.common.pl.riding)
+                    .any(|(key, _)| is_riding(&key))
                 {
                     self.award_custom_stat(lp, "boat_one_cm", total)
                 } else if lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .carts
                     .iter()
-                    .any(|c| Some(c.core.id) == lp.common.pl.riding)
+                    .any(|(key, _)| is_riding(&key))
                 {
                     self.award_custom_stat(lp, "minecart_one_cm", total)
                 }
@@ -463,7 +477,7 @@ impl crate::game::ServerGame<'_> {
         if lp.common.pl.stats.phantom_tick_down() > 0 {
             return;
         }
-        let r = &mut lp.common.lv.world.random;
+        let r = lp.common.lv.world.random.get_mut();
         lp.common
             .pl
             .stats
@@ -553,7 +567,7 @@ impl crate::game::ServerGame<'_> {
         let mut phantoms = None;
         if let Some((player, name)) = identity {
             phantoms = Some(phantom_group_size(
-                &mut lp.common.lv.world.random,
+                lp.common.lv.world.random.get_mut(),
                 difficulty_id,
             ));
             self.native_player_spawn_phantoms(lp, player, &name, pos, &mut result, &mut phantoms);
@@ -579,7 +593,7 @@ impl crate::game::ServerGame<'_> {
         let difficulty = self
             .common
             .local_difficulty(&lp.common, [position.x, position.y, position.z]);
-        let r = &mut lp.common.lv.world.random;
+        let r = lp.common.lv.world.random.get_mut();
         if difficulty.effective <= r.next_float() * 3.0 {
             return;
         }
@@ -600,8 +614,9 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let group = phantoms
-            .unwrap_or_else(|| phantom_group_size(&mut lp.common.lv.world.random, difficulty_id));
+        let group = phantoms.unwrap_or_else(|| {
+            phantom_group_size(lp.common.lv.world.random.get_mut(), difficulty_id)
+        });
         for _ in 0..group {
             let _ = self.spawn_mob(
                 lp,

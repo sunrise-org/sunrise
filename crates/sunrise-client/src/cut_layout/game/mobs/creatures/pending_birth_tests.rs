@@ -14,6 +14,11 @@ use mod_api::{
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::{commands_common::Target, creatures::Mob};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -89,15 +94,111 @@ pub(crate) use sunrise_gameplay::game::server_side::creatures_server::pending_bi
 #[allow(unused_imports)]
 pub(crate) use crate::game::server_side::creatures_server::pending_birth_tests::cube;
 
-/// The mobs the split added, in order (the fixture world starts with none).
+/// A mob body with the wire id and position its store base carries.
+pub(crate) struct Placed {
+    pub(crate) id: u32,
+    pub(crate) position: Vec3,
+    mob: Mob,
+}
+
+impl std::ops::Deref for Placed {
+    type Target = Mob;
+    fn deref(&self) -> &Mob {
+        &self.mob
+    }
+}
+
+pub(crate) fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn placed(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    key: EntityKey,
+    mob: &Mob,
+) -> Placed {
+    let base = lp.common.lv.store.base(key).unwrap();
+    Placed {
+        id: base.id.get(),
+        position: base.position(),
+        mob: mob.clone(),
+    }
+}
+
+pub(crate) fn mob_base(id: u32, mob: &Mob, at: Vec3) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    )
+}
+
+/// The unadmitted base of the cube `cube` just built, at the parent position the split offsets from.
+pub(crate) fn dying_base(game: &sunrise_gameplay::game::ServerGame<'_>, dying: &Mob) -> EntityBase {
+    mob_base(
+        game.server.next_entity,
+        dying,
+        Vec3::new(AT[0], AT[1], AT[2]),
+    )
+}
+
+pub(crate) fn clear_mobs(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(
+        game, lp,
+    );
+}
+
+fn admit_dying(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    dying: Mob,
+) -> EntityKey {
+    let base = mob_base(
+        game.server.next_entity,
+        &dying,
+        Vec3::new(AT[0], AT[1], AT[2]),
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), dying)
+}
+
+pub(crate) fn mob_count(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> usize {
+    lp.common.lv.bodies.mobs.iter().len()
+}
+
+pub(crate) fn mobs_placed(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<Placed> {
+    let mut all: Vec<Placed> = lp
+        .common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .map(|(key, mob)| placed(lp, key, mob))
+        .collect();
+    all.sort_by_key(|m| m.id);
+    all
+}
+
+/// The mobs the split added, in id order (the fixture world starts with none).
 pub(crate) fn spawned(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
-) -> Vec<Mob> {
-    lp.common.lv.entities.mobs.to_vec()
+) -> Vec<Placed> {
+    mobs_placed(lp)
 }
 
-pub(crate) fn assert_vanilla_children(children: &[Mob], kind: &str, first_id: u32) {
+pub(crate) fn assert_vanilla_children(children: &[Placed], kind: &str, first_id: u32) {
     assert_eq!(children.len(), 3);
     // AbstractCubeMob.remove and setUpSplitCube widen the float offsets only
     // when adding them to the double-valued parent position.
@@ -120,19 +221,10 @@ pub(crate) fn assert_vanilla_children(children: &[Mob], kind: &str, first_id: u3
     ];
     for (i, child) in children.iter().enumerate() {
         assert_eq!(child.kind.id, kind);
-        assert_eq!(
-            child.core.id,
-            first_id + i as u32,
-            "ids are issued in order"
-        );
+        assert_eq!(child.id, first_id + i as u32, "ids are issued in order");
         assert_eq!(child.extra.size, 2);
         assert_eq!(
-            [
-                child.core.position.x,
-                child.core.position.y,
-                child.core.position.z
-            ]
-            .map(f64::to_bits),
+            [child.position.x, child.position.y, child.position.z].map(f64::to_bits),
             expected[i].map(f64::to_bits)
         );
         assert_eq!(child.yaw, YAWS[i]);
@@ -178,7 +270,8 @@ fn sulfur_cube_splits_two_babies_unless_primed_and_size_one_asks_nobody() {
             game.with_turn(|game, lp| {
                 // Unprimed, size 4: two babies of size 2.
                 let dying = cube(game, "minecraft:sulfur_cube", 4, 0);
-                game.split_dead_cube(lp, dying);
+                let base = dying_base(game, &dying);
+                game.split_dead_cube(lp, dying, &base);
                 let kids = spawned(game, lp);
                 assert_eq!(kids.len(), 2);
                 assert!(kids.iter().all(|k| k.is_baby()
@@ -186,26 +279,30 @@ fn sulfur_cube_splits_two_babies_unless_primed_and_size_one_asks_nobody() {
                     && k.kind.id == "minecraft:sulfur_cube"));
                 // Primed, size 4: NeoForge's AbstractCubeMob.remove still posts MobSplitEvent with
                 // an empty list. Leaving it empty spawns nothing.
-                lp.common.lv.entities.mobs.clear();
+                clear_mobs(game, lp);
                 let mut dying = cube(game, "minecraft:sulfur_cube", 4, 0);
                 dying.extra.sulfur_fuse = sunrise_sim::mobs::sulfur_cube::Fuse::set(40);
                 assert!(sunrise_sim::mobs::sulfur_cube::primed(&dying));
-                game.split_dead_cube(lp, dying);
-                assert!(lp.common.lv.entities.mobs.is_empty());
+                let base = dying_base(game, &dying);
+                game.split_dead_cube(lp, dying, &base);
+                assert_eq!(mob_count(lp), 0);
                 // Populating the initially empty list on a primed sulfur cube spawns the added child.
                 *push_when_empty.lock().unwrap() = true;
                 let mut dying = cube(game, "minecraft:sulfur_cube", 4, 0);
                 dying.extra.sulfur_fuse = sunrise_client::mobs::sulfur_cube::Fuse::set(40);
                 assert!(sunrise_client::mobs::sulfur_cube::primed(&dying));
-                game.split_dead_cube(lp, dying);
-                assert_eq!(lp.common.lv.entities.mobs.len(), 1);
-                assert_eq!(lp.common.lv.entities.mobs[0].kind.id, "minecraft:slime");
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.size, 2);
+                let base = dying_base(game, &dying);
+                game.split_dead_cube(lp, dying, &base);
+                let only = mobs_placed(lp);
+                assert_eq!(only.len(), 1);
+                assert_eq!(only[0].kind.id, "minecraft:slime");
+                assert_eq!(only[0].extra.size, 2);
                 // A size-1 parent never splits and never asks listeners.
-                lp.common.lv.entities.mobs.clear();
+                clear_mobs(game, lp);
                 let dying = cube(game, "minecraft:slime", 1, 0);
-                game.split_dead_cube(lp, dying);
-                assert!(lp.common.lv.entities.mobs.is_empty());
+                let base = dying_base(game, &dying);
+                game.split_dead_cube(lp, dying, &base);
+                assert_eq!(mob_count(lp), 0);
             });
         },
     );
@@ -265,13 +362,14 @@ fn replace_c_with_e_commits_a_b_e() {
         |game| {
             game.with_turn(|game, lp| {
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
-                game.split_cube_children(lp, &mut dying);
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
                 let kids = spawned(game, lp);
                 assert_eq!(kids.len(), 3);
                 assert_eq!(kids[0].kind.id, "minecraft:slime");
                 assert_eq!(kids[1].kind.id, "minecraft:slime");
                 assert_eq!(kids[2].kind.id, "minecraft:magma_cube");
-                assert_eq!(kids[2].core.position.x, 8.0);
+                assert_eq!(kids[2].position.x, 8.0);
                 assert_eq!(kids[2].yaw, 33.0);
             });
         },
@@ -361,13 +459,14 @@ fn invalid_input_fails_before_mutation_and_the_valid_list_stands() {
         |game| {
             game.with_turn(|game, lp| {
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
-                game.split_cube_children(lp, &mut dying);
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
                 assert_eq!(
-                    lp.common.lv.entities.mobs.len(),
+                    mob_count(lp),
                     70,
                     "unbounded list grows past 64 and stands intact after refused operations"
                 );
-                assert!(lp.common.lv.entities.mobs[0].core.position.x.is_finite());
+                assert!(mobs_placed(lp)[0].position.x.is_finite());
             });
         },
     );
@@ -470,15 +569,10 @@ pub(crate) fn find(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
-) -> Mob {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .clone()
+) -> Placed {
+    let key = entity_key(lp, id).unwrap();
+    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+    placed(lp, key, mob)
 }
 
 #[test]
@@ -545,21 +639,21 @@ fn breeding_replaces_the_cow_baby_with_a_pig_baby() {
                     "the adult replacement joins as a baby"
                 );
                 // Post-event snap places the selected child at the parent's position with yaw/pitch 0.
-                assert_eq!(child.core.position, live_parent.core.position);
+                assert_eq!(child.position, live_parent.position);
                 assert_eq!(child.yaw, 0.0);
                 assert_eq!(child.head_pitch, 0.0);
                 assert!(
-                    game.tags_of(lp, Target::Mob(child.core.id))
+                    game.tags_of(lp, Target::Mob(child.id))
                         .iter()
                         .any(|t| t == "replaced_pig")
                 );
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .filter(|m| m.kind.id == "minecraft:cow")
+                        .filter(|(_, m)| m.kind.id == "minecraft:cow")
                         .count(),
                     2,
                     "only the parents are cows: no cow baby"
@@ -567,10 +661,10 @@ fn breeding_replaces_the_cow_baby_with_a_pig_baby() {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .filter(|m| m.kind.id == "minecraft:pig")
+                        .filter(|(_, m)| m.kind.id == "minecraft:pig")
                         .count(),
                     1,
                     "only the attached pig joined, not the dropped detached pig"
@@ -600,25 +694,26 @@ fn breeding_veto_leaves_no_baby_orb_or_statistic_and_the_parents_resting() {
         |_, _| Flow::Cancel,
         |game| {
             game.with_turn(|game, lp| {
-                let before = lp.common.lv.entities.mobs.len();
+                let before = mob_count(lp);
                 let (parent, partner, child) = breed_pair(game, lp, "minecraft:cow");
                 assert_eq!(child, None);
-                assert_eq!(
-                    lp.common.lv.entities.mobs.len(),
-                    before + 2,
-                    "only the two parents exist"
-                );
+                assert_eq!(mob_count(lp), before + 2, "only the two parents exist");
                 assert!(
-                    lp.common.lv.entities.mobs.iter().all(|m| m.extra.age >= 0),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .iter()
+                        .all(|(_, m)| m.extra.age >= 0),
                     "no baby"
                 );
                 assert!(
                     !lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .any(|m| m.kind.id == "minecraft:experience_orb"),
+                        .any(|(_, m)| m.kind.id == "minecraft:experience_orb"),
                     "no experience"
                 );
                 for id in [parent, partner] {
@@ -664,7 +759,7 @@ fn clearing_the_baby_without_cancel_leaves_parents_and_credit_untouched() {
                 let parent = game.server.next_entity + 1;
                 game.server.next_entity += 2;
                 for (id, x) in [(parent, 0.5), (parent + 1, 1.5)] {
-                    let mut mob = Mob::new(id, kind.clone(), Vec3::new(x, 80.0, 0.5), 0.0);
+                    let mut mob = Mob::new(kind.clone(), 0.0);
                     mob.persistent = true;
                     mob.no_gravity = true;
                     mob.ai.goals.clear();
@@ -672,14 +767,32 @@ fn clearing_the_baby_without_cancel_leaves_parents_and_credit_untouched() {
                     if id == parent {
                         mob.ai.goals.add(2, Breed::new(1.0));
                     }
-                    lp.common.lv.entities.mobs.push(mob);
+                    let base = mob_base(id, &mob, Vec3::new(x, 80.0, 0.5));
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 }
                 game.native_joins_skip(lp);
                 game.server.love_cause.insert(parent, None);
                 for _ in 0..100 {
-                    for (i, mob) in lp.common.lv.entities.mobs.iter_mut().enumerate() {
-                        mob.core.position = Vec3::new(0.5 + i as f64, 80.0, 0.5);
-                        mob.core.velocity = Vec3::ZERO;
+                    let ids: Vec<u32> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .iter()
+                        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                        .collect();
+                    for (i, id) in ids.into_iter().enumerate() {
+                        let entity = game.entity(lp, id).unwrap();
+                        assert!(game.entity_teleport_to(
+                            lp,
+                            entity,
+                            [0.5 + i as f64, 80.0, 0.5],
+                            None
+                        ));
+                        game.entity_set_delta_movement(lp, entity, [0.0; 3])
+                            .unwrap();
+                    }
+                    for (_, mob) in lp.common.lv.bodies.mobs.iter_mut() {
                         mob.extra.in_love = 600;
                     }
                     game.tick_creature_entities(lp).unwrap();
@@ -694,12 +807,8 @@ fn clearing_the_baby_without_cancel_leaves_parents_and_credit_untouched() {
                 );
                 assert_eq!(animals_bred(game, lp), 0);
                 assert!(game.server.love_cause.contains_key(&parent));
-                assert_eq!(
-                    lp.common.lv.entities.mobs.len(),
-                    2,
-                    "only the parents remain"
-                );
-                for mob in &lp.common.lv.entities.mobs {
+                assert_eq!(mob_count(lp), 2, "only the parents remain");
+                for (_, mob) in lp.common.lv.bodies.mobs.iter() {
                     assert_eq!(mob.extra.age, 0);
                     assert_eq!(mob.extra.in_love, 599);
                 }
@@ -721,11 +830,11 @@ fn egg_layers_never_ask_baby_entity_spawn() {
         |game| {
             game.with_turn(|game, lp| {
                 for kind in ["minecraft:turtle", "minecraft:frog", "minecraft:sniffer"] {
-                    lp.common.lv.entities.mobs.clear();
+                    clear_mobs(game, lp);
                     let _ = breed_pair(game, lp, kind);
                 }
                 // A live baby, by contrast, is asked once.
-                lp.common.lv.entities.mobs.clear();
+                clear_mobs(game, lp);
                 let _ = breed_pair(game, lp, "minecraft:cow");
             });
         },
@@ -770,13 +879,14 @@ fn turtle_hatching_spawns_its_turtle_without_asking_baby_entity_spawn() {
                     .registry
                     .default_state("minecraft:turtle_egg")
                     .unwrap();
-                lp.common.lv.entities.mobs.clear();
+                clear_mobs(game, lp);
                 game.hatch_turtles(lp, [5, 64, 5], egg);
                 // One egg: one baby turtle, its home the egg, and no birth hook.
-                assert_eq!(lp.common.lv.entities.mobs.len(), 1);
-                assert_eq!(lp.common.lv.entities.mobs[0].kind.id, "minecraft:turtle");
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.age, -24000);
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.home, Some([5, 64, 5]));
+                let turtles = mobs_placed(lp);
+                assert_eq!(turtles.len(), 1);
+                assert_eq!(turtles[0].kind.id, "minecraft:turtle");
+                assert_eq!(turtles[0].extra.age, -24000);
+                assert_eq!(turtles[0].extra.home, Some([5, 64, 5]));
             });
         },
     );
@@ -1016,7 +1126,7 @@ fn mob_split_constructs_all_children_before_any_join_and_cleans_up_on_unwind() {
             self.trace
                 .lock()
                 .unwrap()
-                .push(("join", event.subject.id()));
+                .push(("join", event.subject.id().get()));
             Flow::Continue
         }
     }
@@ -1172,12 +1282,13 @@ fn add_ready_pair(
     let parent = game.server.next_entity + 1;
     game.server.next_entity += 2;
     for (id, x) in [(parent, 0.5), (parent + 1, 1.5)] {
-        let mut mob = Mob::new(id, kind.clone(), Vec3::new(x, 80.0, 0.5), 0.0);
+        let mut mob = Mob::new(kind.clone(), 0.0);
         mob.persistent = true;
         mob.no_gravity = true;
         mob.random = LegacyRandom::new(42);
         mob.extra.in_love = 600;
-        mob.core.velocity.x = 0.125;
+        let mut base = mob_base(id, &mob, Vec3::new(x, 80.0, 0.5));
+        base.velocity.x = 0.125;
         mob.ai.goals.clear();
         mob.ai.targets.clear();
         if id == parent {
@@ -1185,7 +1296,7 @@ fn add_ready_pair(
                 .goals
                 .add(2, ReadyBreed(sunrise_sim::mobs::goals::Breed::new(1.0)));
         }
-        lp.common.lv.entities.mobs.push(mob);
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
     }
     lp.common
         .lv
@@ -1207,15 +1318,11 @@ fn a_noop_birth_listener_leaves_goal_position_age_and_random_unchanged() {
         let parent = add_ready_pair(game, lp);
         game.tick_creature_entities(lp).unwrap();
         let m = find(game, lp, parent);
-        let baby = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
+        let baby = mobs_placed(lp)
+            .into_iter()
             .find(|m| m.extra.age < 0)
             .unwrap();
-        assert_eq!(baby.core.position, Vec3::new(0.5, 80.0, 0.5));
+        assert_eq!(baby.position, Vec3::new(0.5, 80.0, 0.5));
         assert_eq!(m.extra.age, 5999);
         m.random.state()
     };
@@ -1244,28 +1351,18 @@ fn breeding_dispatches_when_proposed_child_is_none_and_accepts_replacement() {
             let kind = Arc::new(sterile);
             let base = game.server.next_entity;
             game.server.next_entity += 2;
-            lp.common.lv.entities.mobs.push(Mob::new(
-                base + 1,
-                kind.clone(),
-                Vec3::new(3.0, 64.0, 4.0),
-                0.0,
-            ));
-            lp.common.lv.entities.mobs.push(Mob::new(
-                base + 2,
-                kind,
-                Vec3::new(4.0, 64.0, 4.0),
-                0.0,
-            ));
+            for (id, at) in [
+                (base + 1, Vec3::new(3.0, 64.0, 4.0)),
+                (base + 2, Vec3::new(4.0, 64.0, 4.0)),
+            ] {
+                let mob = Mob::new(kind.clone(), 0.0);
+                let entity = mob_base(id, &mob, at);
+                game.admit_new_mob(lp, entity, ColdBase::new(), mob);
+            }
             game.native_joins_skip(lp);
             for id in [base + 1, base + 2] {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                    .unwrap();
+                let key = entity_key(lp, id).unwrap();
+                let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 m.random = LegacyRandom::new(0);
                 m.extra.age = 0;
                 m.extra.in_love = 600;
@@ -1308,10 +1405,10 @@ fn breeding_dispatches_when_proposed_child_is_none_and_accepts_replacement() {
                 let (parent, partner, child) = breed_sterile(game, lp);
                 let baby = find(game, lp, child.expect("populated empty slot should spawn"));
                 assert_eq!(baby.kind.id, "minecraft:pig");
-                assert_eq!(baby.core.position, Vec3::new(3.0, 64.0, 4.0));
+                assert_eq!(baby.position, Vec3::new(3.0, 64.0, 4.0));
                 assert_eq!(baby.yaw, 0.0);
                 assert!(
-                    game.tags_of(lp, Target::Mob(baby.core.id))
+                    game.tags_of(lp, Target::Mob(baby.id))
                         .iter()
                         .any(|t| t == "from_empty_slot")
                 );
@@ -1446,12 +1543,12 @@ fn fox_breeding_rejects_non_fox_and_trusts_breeders_on_replaced_fox() {
                 assert_eq!(kit.kind.id, "minecraft:fox");
                 assert!(kit.extra.age < 0);
                 assert!(
-                    game.tags_of(lp, Target::Mob(kit.core.id))
+                    game.tags_of(lp, Target::Mob(kit.id))
                         .iter()
                         .any(|t| t == "custom_kit")
                 );
                 assert!(sunrise_sim::mobs::fox::trusts(&kit, feeder));
-                assert_eq!(kit.core.position, live_parent.core.position);
+                assert_eq!(kit.position, live_parent.position);
                 assert_eq!(kit.yaw, 0.0);
                 assert_eq!(kit.head_pitch, 0.0);
                 for id in [parent, partner] {
@@ -1627,10 +1724,9 @@ fn split_listener_can_remove_the_live_parents_oozing() {
                         0,
                     ));
                 let first = game.server.next_entity + 1;
-                lp.common.lv.entities.mobs.push(dying);
+                let dying_key = admit_dying(game, lp, dying);
                 game.native_joins_skip(lp);
-                let join = lp.common.lv.entities.mobs[0].core.join;
-                game.complete_mob_removal_for_test(lp, join, true);
+                game.complete_mob_removal_for_test(lp, dying_key, true);
                 assert!(removed.load(Ordering::Relaxed));
                 assert_vanilla_children(&spawned(game, lp), "minecraft:slime", first);
             });
@@ -1671,10 +1767,9 @@ fn split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn(
                 dying.health = 0.0;
                 dying.extra.drop_chances = Some(Box::new([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]));
                 let first = game.server.next_entity + 1;
-                lp.common.lv.entities.mobs.push(dying);
+                let dying_key = admit_dying(game, lp, dying);
                 game.native_joins_skip(lp);
-                let join = lp.common.lv.entities.mobs[0].core.join;
-                game.complete_mob_removal_for_test(lp, join, true);
+                game.complete_mob_removal_for_test(lp, dying_key, true);
                 assert_eq!(
                     *heard.lock().unwrap(),
                     Some(Some(0.6)),
@@ -1683,7 +1778,7 @@ fn split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn(
                 let kids = spawned(game, lp);
                 assert_vanilla_children(&kids, "minecraft:slime", first);
                 for kid in &kids {
-                    let id = kid.core.id;
+                    let id = kid.id;
                     assert!(kid.no_ai, "NoAI on the joined child {id}");
                     assert!(
                         kid.invulnerable_flag,
@@ -1828,12 +1923,9 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
             game.with_turn(|game, lp| {
                 let sheep_kind = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
                 game.server.next_entity = old_reserved_id;
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    old_reserved_id,
-                    sheep_kind,
-                    Vec3::new(1.0, 64.0, 1.0),
-                    0.0,
-                ));
+                let sheep = Mob::new(sheep_kind, 0.0);
+                let sheep_base = mob_base(old_reserved_id, &sheep, Vec3::new(1.0, 64.0, 1.0));
+                game.admit_new_mob(lp, sheep_base, ColdBase::new(), sheep);
                 lp.common
                     .lv
                     .persist
@@ -1842,7 +1934,8 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
                 game.native_joins_skip(lp);
 
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
-                game.split_cube_children(lp, &mut dying);
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
 
                 // Resident sheep at old_reserved_id is completely untouched.
                 let sheep = find(game, lp, old_reserved_id);
@@ -1854,21 +1947,16 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
 
                 // Reattached cow received a fresh ID, kept its constructor attachment (41),
                 // and was NOT double-constructed.
-                let cow = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
+                let cow = mobs_placed(lp)
+                    .into_iter()
                     .find(|m| m.kind.id == "minecraft:cow")
-                    .expect("reattached cow joined World 2")
-                    .clone();
-                assert_ne!(cow.core.id, old_reserved_id);
-                assert!(lp.common.lv.persist.uuids.contains_key(&cow.core.id));
+                    .expect("reattached cow joined World 2");
+                assert_ne!(cow.id, old_reserved_id);
+                assert!(lp.common.lv.persist.uuids.contains_key(&cow.id));
                 assert_eq!(
                     marker.lock().unwrap().clone().unwrap().get(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                        Holder::Entity(cow.core.id),
+                        Holder::Entity(cow.id),
                         |&v| v
                     ),
                     Ok(41)
@@ -1933,7 +2021,7 @@ fn split_and_detached_construction_precede_admission() {
             self.calls
                 .lock()
                 .unwrap()
-                .push(("join", event.subject.id()));
+                .push(("join", event.subject.id().get()));
             Flow::Continue
         }
     }
@@ -1977,7 +2065,8 @@ fn split_and_detached_construction_precede_admission() {
                 calls.lock().unwrap().clear();
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
                 let first = game.server.next_entity + 1;
-                game.split_cube_children(lp, &mut dying);
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
                 let mut expected = vec![
                     ("construct", first),
                     ("construct", first + 1),
@@ -1990,8 +2079,9 @@ fn split_and_detached_construction_precede_admission() {
                         ("construct", kept),
                         ("join", kept),
                     ]);
-                    assert_eq!(lp.common.lv.entities.mobs.len(), 1);
-                    assert_eq!(lp.common.lv.entities.mobs[0].kind.id, "minecraft:pig");
+                    let joined = mobs_placed(lp);
+                    assert_eq!(joined.len(), 1);
+                    assert_eq!(joined[0].kind.id, "minecraft:pig");
                     assert_eq!(
                         marker.lock().unwrap().clone().unwrap().get(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -2010,7 +2100,7 @@ fn split_and_detached_construction_precede_admission() {
                     );
                 } else {
                     expected.extend([("join", first), ("join", first + 1), ("join", first + 2)]);
-                    assert_eq!(lp.common.lv.entities.mobs.len(), 3);
+                    assert_eq!(mob_count(lp), 3);
                 }
                 assert_eq!(*calls.lock().unwrap(), expected);
             });

@@ -43,24 +43,29 @@ use sunrise_core::{java_number::float_to_string, random::RandomSource};
 use sunrise_game_data::gamerules::{self, Value};
 use sunrise_gameplay_common::game::api_values::block_edit::block_predicate_matches_state;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant, owner::ServerTarget};
 use sunrise_world::registry::BlockStateId;
 
 #[allow(unused_imports)]
 pub use sunrise_gameplay_common::game::commands_common::*;
 
-macro_rules! target_entity_mut {
-    ($lp:expr; $game:expr, $target:expr, $e:ident => $body:expr) => {{
-        use super::entity::Entity as _;
-        let handle = $game.entity_handles(&$lp.common).find(|h| {
-            super::entity::with_entity!($lp.common, *h, entity => entity.selector_target() == Some($target))
-        });
-        if let Some(handle) = handle {
-            super::entity::with_entity_mut!($lp.common, handle, $e => $body);
-        }
-    }};
+/// `Entity.setRotation` of a teleport: a non-finite yaw or NaN pitch keeps the old angle, and the pitch clamps.
+fn teleport_angles(old: [f32; 2], [yaw, pitch]: [f32; 2]) -> [f32; 2] {
+    [
+        if yaw.is_finite() { yaw } else { old[0] },
+        (if pitch.is_nan() { old[1] } else { pitch }).clamp(-90.0, 90.0),
+    ]
 }
-#[allow(unused_imports)]
-pub(in crate::game) use target_entity_mut;
+
+/// The angles `rotation` turns the base of `key` to, for the entities whose view angles live on the base.
+fn base_angles(
+    lp: &crate::game::server_side::ServerTurn,
+    key: EntityKey,
+    rotation: Option<[f32; 2]>,
+) -> Option<[f32; 2]> {
+    let base = lp.common.lv.store.base(key)?;
+    rotation.map(|r| teleport_angles([base.yaw, base.pitch], r))
+}
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn syntax_failure(
@@ -258,28 +263,28 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         alive_only: bool,
     ) -> Vec<Target> {
-        use super::entity::{Entity as _, entity_lists_of, with_entity};
         let original = self.level_candidates(lp, alive_only);
-        // Counts preserve every occurrence, including nonwalk fallback targets.
-        // The map is never iterated to choose order and is not an order store.
+        // The maps are never iterated to choose order; they only count and look up candidates.
         let mut remaining = std::collections::HashMap::<Target, usize>::new();
+        let mut by_id = std::collections::HashMap::<i32, Target>::new();
         for target in &original {
             *remaining.entry(*target).or_default() += 1;
+            if let Some(id) = targets::non_player_entity_id(*target) {
+                by_id.entry(id).or_insert(*target);
+            }
         }
         let mut ordered = Vec::with_capacity(original.len());
-        let walked = entity_lists_of!(lp.common).walk_in_join_order(|handle, _| {
-            if let Some(target) =
-                with_entity!(lp.common, handle, entity => entity.selector_target())
+        let store = &lp.common.lv.store;
+        for occupant in store.tick_list().iter_live() {
+            if let ServerOccupant::Entity(key) = occupant
+                && let Some(base) = store.base(key)
+                && let Some(&target) = by_id.get(&base.id.wire())
                 && let Some(count) = remaining.get_mut(&target)
                 && *count > 0
             {
                 *count -= 1;
                 ordered.push(target);
             }
-        });
-        // Invalid/unjoined storage retains the whole old path, never a prefix.
-        if walked.is_err() {
-            return original;
         }
         for target in original {
             let count = remaining.get_mut(&target).expect("an original candidate");
@@ -301,6 +306,41 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Target> {
         let part = Target::DragonPart(id);
         self.level_holds(lp, part).then_some(part)
+    }
+    /// The level that holds `t` now: an entity's, found through the server's directory, or a player's own.
+    pub(in crate::game) fn resident_target_dimension(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<Dim> {
+        let Some(id) = targets::non_player_entity_id(t) else {
+            return Some(self.target_level(lp, t));
+        };
+        let levels = &self.server.levels.0;
+        let instance = match levels
+            .directory()
+            .resolve(mod_api::EntityId::from_wire(id)?)?
+        {
+            ServerTarget::Entity(entry) => entry.level,
+            ServerTarget::Part(alias) => alias.level,
+        };
+        Some(Dim::named(levels.lives().lifetime(instance)?.key.id()))
+    }
+    /// Stores the position, and the view angles when given, of the entity `key` names through the level's journal.
+    fn teleport_store_pose(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        at: Vec3,
+        angles: Option<[f32; 2]>,
+    ) {
+        let mut edit = self.edit_server(lp);
+        let _ = edit.set_position(ServerOccupant::Entity(key), at);
+        if let Some([yaw, pitch]) = angles
+            && let Some((mut actor, _)) = edit.turn_view(key)
+        {
+            actor.set_rotation(yaw, pitch);
+        }
     }
     /// Run `f` with the level that holds the entity a target names in place
     /// (the entity ids are unique across the loaded levels) and put the
@@ -518,7 +558,6 @@ impl crate::game::ServerGame<'_> {
         relative: [bool; 3],
         turn_riders: bool,
     ) -> Option<[f64; 3]> {
-        use super::entity::Entity;
         let from = self.target_position(lp, t);
         let v = Vec3::new(pos[0], pos[1], pos[2]);
         // The riders turn from the unclamped angles (calculatePassengerTransition
@@ -538,8 +577,9 @@ impl crate::game::ServerGame<'_> {
                 if let Some(entity) = self.entity(lp, id) {
                     self.entity_stop_riding(lp, entity);
                 }
-                if let Some(row) = lp.common.lv.entities.general.row_mut(id) {
-                    row.core.position = v;
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(row) = lp.common.lv.bodies.general.get_mut(key)
+                {
                     row.previous = v;
                     if let Some([yaw, pitch]) = rotation {
                         if yaw.is_finite() {
@@ -549,8 +589,9 @@ impl crate::game::ServerGame<'_> {
                             row.rotation[1] = entity_pitch(pitch);
                         }
                     }
-                    // Entity.teleportSetPosition ends with setOldPosAndRot.
                     row.previous_rotation = row.rotation;
+                    let angles = rotation.map(|_| row.rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Guest(_) => {
@@ -593,29 +634,19 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Mob(id) => {
-                // Entity.teleport: stopRiding() before the entity is placed,
-                // which a command's transition always does (a command's
-                // transition is never asPassenger). A rider moved without this
-                // is seated again by the next sync, so nothing moves.
+                // Entity.teleport stops the ride first; a rider moved without it is seated again by the next sync.
                 self.dismount_mob(lp, id);
-                if let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(mut base) = lp.common.lv.store.base(key).copied()
+                    && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                 {
                     m.ai.nav.stop();
-                    m.core.velocity =
-                        teleport_velocity(m.core.velocity, relative, m.extra.fall_flying);
+                    base.velocity = teleport_velocity(base.velocity, relative, m.extra.fall_flying);
                     if !m.extra.fall_flying {
                         m.ground.on_ground = true;
                     }
-                    sunrise_sim::mobs::living::teleports::snap_to(m, v);
+                    sunrise_sim::mobs::living::teleports::snap_to(m, &mut base, v);
                     m.needs_sync = true;
-                    // Entity.teleportSetPosition: setYRot, setYHeadRot, setXRot
-                    // (clamped to -90..90), then setOldRot.
                     if let Some([yaw, pitch]) = rotation {
                         if yaw.is_finite() {
                             m.yaw = yaw;
@@ -627,313 +658,239 @@ impl crate::game::ServerGame<'_> {
                         }
                         m.previous_yaw = m.yaw;
                         m.previous_head_pitch = m.head_pitch;
+                        base.yaw = m.yaw;
+                        base.pitch = m.head_pitch;
                     }
+                    self.commit_base(lp, key, &base);
                 }
             }
             Target::Item(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter_mut()
-                    .find(|i| i.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(i) = lp.common.lv.bodies.items.get_mut(key)
                 {
-                    i.core.position = v;
                     i.previous = v;
-                    if let Some(r) = rotation {
-                        Entity::set_rotation(i, r);
-                    }
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Orb(id) => {
-                if let Some(o) = lp
-                    .common
-                    .lv
-                    .entities
-                    .orbs
-                    .iter_mut()
-                    .find(|o| o.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(o) = lp.common.lv.bodies.orbs.get_mut(key)
                 {
-                    o.core.position = v;
                     o.previous = v;
-                    if let Some(r) = rotation {
-                        Entity::set_rotation(o, r);
-                    }
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Projectile(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .position(|a| a.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(a) = lp.common.lv.bodies.projectiles.get_mut(key)
                 {
-                    lp.common.lv.entities.projectiles.update(i, |a| {
-                        a.core.position = v;
-                        a.previous = v;
-                        if let Some(r) = rotation {
-                            Entity::set_rotation(a, r);
-                        }
+                    a.previous = v;
+                    let angles = rotation.map(|r| {
+                        let [yaw, pitch] = teleport_angles([a.yaw, a.pitch], r);
+                        (a.yaw, a.pitch, a.previous_yaw, a.previous_pitch) =
+                            (yaw, pitch, yaw, pitch);
+                        [yaw, pitch]
                     });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Stand(id) => {
-                if let Some(a) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(base) = lp.common.lv.store.base(key).copied()
+                    && let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key)
                 {
-                    a.core.position = v;
                     a.previous = v;
-                    // Entity.teleport's stopRiding(), as for a mob: a stand a
-                    // server seats on a vehicle (a name tag hologram) leaves it.
                     a.vehicle = None;
-                    // TeleportCommand uses the current view angles when rotation
-                    // is omitted; teleportSetPosition still updates head yaw.
-                    let angles = rotation.unwrap_or_else(|| a.rotation());
-                    Entity::set_rotation(a, angles);
+                    let current = [base.yaw, base.pitch];
+                    let [yaw, pitch] = teleport_angles(current, rotation.unwrap_or(current));
+                    a.head_yaw = yaw;
+                    a.previous_head_yaw = yaw;
+                    a.previous_body_yaw = yaw;
+                    a.previous_yaw = yaw;
+                    a.previous_pitch = pitch;
+                    self.teleport_store_pose(lp, key, v, Some([yaw, pitch]));
                 }
             }
             Target::Boat(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .position(|b| b.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(b) = lp.common.lv.bodies.boats.get_mut(key)
                 {
-                    lp.common.lv.entities.boats.update(i, |b| {
-                        b.core.position = v;
-                        b.previous = v;
-                        if let Some(r) = rotation {
-                            Entity::set_rotation(b, r);
-                        }
+                    b.previous = v;
+                    let angles = rotation.map(|r| {
+                        let [yaw, pitch] = teleport_angles([b.yaw, b.pitch], r);
+                        (b.yaw, b.pitch, b.previous_yaw) = (yaw, pitch, yaw);
+                        [yaw, pitch]
                     });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Cart(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .position(|c| c.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(c) = lp.common.lv.bodies.carts.get_mut(key)
                 {
-                    lp.common.lv.entities.carts.update(i, |c| {
-                        c.core.position = v;
-                        c.previous = v;
-                        if let Some(r) = rotation {
-                            Entity::set_rotation(c, r);
-                        }
+                    c.previous = v;
+                    let angles = rotation.map(|r| {
+                        let [yaw, pitch] = teleport_angles([c.yaw, c.pitch], r);
+                        (c.yaw, c.pitch, c.previous_yaw, c.previous_pitch) =
+                            (yaw, pitch, yaw, pitch);
+                        [yaw, pitch]
                     });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Fangs(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .fangs
-                    .list
-                    .iter()
-                    .position(|e| e.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && lp.common.lv.bodies.fangs.contains(key)
                 {
-                    lp.common.lv.entities.fangs.list.update(i, |f| {
-                        f.pos = [v.x, v.y, v.z];
-                        if let Some([yaw, _]) = rotation.filter(|r| r[0].is_finite()) {
-                            f.yaw = yaw;
-                        }
-                    });
+                    let angles = rotation
+                        .filter(|r| r[0].is_finite())
+                        .and_then(|[yaw, _]| Some([yaw, lp.common.lv.store.base(key)?.pitch]));
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Other(id) => {
-                if let Some(i) = lp.lv.others.0.iter().position(|e| e.id == id) {
-                    lp.lv.others.0.update(i, |o| {
-                        o.position = v;
-                        if let Some([yaw, pitch]) = rotation {
-                            if yaw.is_finite() {
-                                o.yaw = yaw;
-                            }
-                            if !pitch.is_nan() {
-                                o.pitch = entity_pitch(pitch);
-                            }
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(o) = lp.common.lv.bodies.others.get_mut(key)
+                {
+                    o.position = v;
+                    if let Some([yaw, pitch]) = rotation {
+                        if yaw.is_finite() {
+                            o.yaw = yaw;
                         }
-                    });
+                        if !pitch.is_nan() {
+                            o.pitch = entity_pitch(pitch);
+                        }
+                    }
+                    let angles = rotation.map(|_| [o.yaw, o.pitch]);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Crystal(id) => {
-                if let Some(c) = lp
-                    .common
-                    .lv
-                    .entities
-                    .crystals
-                    .iter_mut()
-                    .find(|c| c.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(c) = lp.common.lv.bodies.crystals.get_mut(key)
                 {
                     (c.position, c.fall.0) = (v, true); // performTeleport: setOnGround(true)
                     c.previous = v;
+                    self.teleport_store_pose(lp, key, v, None);
                 }
             }
             Target::Dragon(id) => {
-                if let Some(d) = lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id) {
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(d) = lp.common.lv.bodies.dragons.get_mut(key)
+                {
                     d.position = v;
                     d.previous = v;
+                    self.teleport_store_pose(lp, key, v, None);
                 }
             }
             Target::Tnt(id) => {
-                if let Some(t) = lp
-                    .common
-                    .lv
-                    .entities
-                    .tnts
-                    .iter_mut()
-                    .find(|t| t.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(tnt) = lp.common.lv.bodies.tnts.get_mut(key)
                 {
                     // `PrimedTnt.teleport` includes same-level command teleports.
-                    t.used_portal = true;
-                    t.core.position = v;
-                    t.previous = v;
-                    if let Some(r) = rotation {
-                        Entity::set_rotation(t, r);
-                    }
+                    tnt.used_portal = true;
+                    tnt.previous = v;
+                    let angles = rotation.map(|r| {
+                        tnt.rotation = teleport_angles(tnt.rotation, r);
+                        tnt.rotation
+                    });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Cushion(id) => {
                 // BlockAttachedEntity.setPos: the block it rests on follows the position.
-                if let Some(c) = lp
-                    .common
-                    .lv
-                    .entities
-                    .cushions
-                    .iter_mut()
-                    .find(|c| c.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(c) = lp.common.lv.bodies.cushions.get_mut(key)
                 {
-                    c.position = v;
                     c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
                     if let Some(r) = rotation {
                         c.yaw = r[0];
                     }
+                    let yaw = c.yaw;
+                    let angles =
+                        rotation.and_then(|_| Some([yaw, lp.common.lv.store.base(key)?.pitch]));
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Falling(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .position(|f| f.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(f) = lp.common.lv.bodies.falling.get_mut(key)
                 {
-                    lp.common.lv.entities.falling.update(i, |f| {
-                        f.core.position = v;
-                        f.previous = v;
-                        if let Some(r) = rotation {
-                            Entity::set_rotation(f, r);
-                        }
+                    f.previous = v;
+                    let angles = rotation.map(|r| {
+                        f.rotation = teleport_angles(f.rotation, r);
+                        f.rotation
                     });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Rocket(id) => {
-                if let Some(r) = lp
-                    .common
-                    .lv
-                    .entities
-                    .rockets
-                    .iter_mut()
-                    .find(|r| r.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(r) = lp.common.lv.bodies.rockets.get_mut(key)
                 {
-                    r.core.position = v;
                     r.previous = v;
-                    if let Some(rot) = rotation {
-                        Entity::set_rotation(r, rot);
-                    }
+                    let angles = rotation.map(|rot| {
+                        r.rotation = teleport_angles(r.rotation, rot);
+                        r.previous_rotation = r.rotation;
+                        r.rotation
+                    });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Trident(id) => {
-                if let Some(t) = lp
-                    .common
-                    .lv
-                    .entities
-                    .tridents
-                    .iter_mut()
-                    .find(|t| t.core.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(t) = lp.common.lv.bodies.tridents.get_mut(key)
                 {
-                    t.core.position = v;
                     t.previous = v;
-                    if let Some(r) = rotation {
-                        Entity::set_rotation(t, r);
-                    }
+                    let angles = rotation.map(|r| {
+                        let [yaw, pitch] = teleport_angles([t.yaw, t.pitch], r);
+                        (t.yaw, t.pitch, t.previous_yaw, t.previous_pitch) =
+                            (yaw, pitch, yaw, pitch);
+                        [yaw, pitch]
+                    });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Spawner(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .ominous_spawners
-                    .iter()
-                    .position(|e| e.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && lp.common.lv.bodies.ominous_spawners.contains(key)
                 {
-                    lp.common.lv.entities.ominous_spawners.update(i, |s| {
-                        s.position = [v.x, v.y, v.z];
-                    });
+                    self.teleport_store_pose(lp, key, v, None);
                 }
             }
             Target::Cloud(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .position(|e| e.id == id)
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && let Some(c) = lp.common.lv.bodies.clouds.get_mut(key)
                 {
-                    lp.common.lv.entities.breath_clouds.update(i, |c| {
-                        c.at = pos;
-                    });
+                    c.at = pos;
+                    self.teleport_store_pose(lp, key, v, None);
                 }
             }
             Target::Bolt(id) => {
-                if let Some(i) = lp.common.lv.entities.bolts.iter().position(|e| e.id == id) {
-                    lp.common.lv.entities.bolts.update(i, |b| {
-                        b.at = pos;
-                        if let Some([yaw, pitch]) = rotation {
-                            if yaw.is_finite() {
-                                b.rotation[0] = yaw;
-                            }
-                            if !pitch.is_nan() {
-                                b.rotation[1] = entity_pitch(pitch);
-                            }
-                        }
-                    });
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && lp.common.lv.bodies.bolts.contains(key)
+                {
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
-            // Wall-mounted entities do not move; a hook follows its own tick and a
-            // dragon part its dragon's.
+            // A hook follows its own tick and a dragon part its dragon's.
             Target::Frame(_) | Target::Painting(_) => self.teleport_hanging(lp, t, v),
             Target::Hook(_) | Target::DragonPart(_) | Target::Knot(_) => {}
         }
-        if !matches!(t, Target::Player | Target::Guest(_) | Target::Mob(_)) {
-            target_entity_mut!(lp; self, t, entity => {
-                let velocity = entity.velocity_mut();
-                *velocity = teleport_velocity(*velocity, relative, false);
-            });
-            if let Target::Dragon(id) = t
-                && let Some(dragon) = lp
-                    .common
-                    .lv
-                    .entities
-                    .dragon
-                    .as_mut()
-                    .filter(|dragon| dragon.id == id)
+        if !matches!(t, Target::Player | Target::Guest(_) | Target::Mob(_))
+            && let Some(key) = targets::non_player_entity_id(t)
+                .and_then(|id| entity_key_of(&lp.common.lv.store, id as u32))
+        {
+            if let Some(velocity) = lp.common.lv.store.base(key).map(|base| base.velocity)
+                && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+            {
+                actor.set_velocity(teleport_velocity(velocity, relative, false));
+            }
+            if let Target::Dragon(_) = t
+                && let Some(dragon) = lp.common.lv.bodies.dragons.get_mut(key)
             {
                 dragon.teleport_motion(relative);
             }
@@ -1186,13 +1143,15 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
     ) -> R<i32> {
         let duration = Self::int(ctx, "duration");
-        let sample = |min: i32, max: i32, r: &mut sunrise_core::random::LegacyRandom| {
+        let sample = |min: i32, max: i32, r: &mut sunrise_core::random::LevelRandom| {
             min + r.next_int_bound(max - min + 1).unwrap_or(0)
         };
         let (key, clear, time, raining, thundering) = if ctx.has("clear") {
             (
                 "commands.weather.set.clear",
-                duration.unwrap_or_else(|| sample(12_000, 180_000, &mut lp.common.lv.world.random)),
+                duration.unwrap_or_else(|| {
+                    sample(12_000, 180_000, lp.common.lv.world.random.get_mut())
+                }),
                 0,
                 false,
                 false,
@@ -1201,7 +1160,8 @@ impl crate::game::ServerGame<'_> {
             (
                 "commands.weather.set.rain",
                 0,
-                duration.unwrap_or_else(|| sample(12_000, 24_000, &mut lp.common.lv.world.random)),
+                duration
+                    .unwrap_or_else(|| sample(12_000, 24_000, lp.common.lv.world.random.get_mut())),
                 true,
                 false,
             )
@@ -1209,7 +1169,8 @@ impl crate::game::ServerGame<'_> {
             (
                 "commands.weather.set.thunder",
                 0,
-                duration.unwrap_or_else(|| sample(3_600, 15_600, &mut lp.common.lv.world.random)),
+                duration
+                    .unwrap_or_else(|| sample(3_600, 15_600, lp.common.lv.world.random.get_mut())),
                 true,
                 true,
             )

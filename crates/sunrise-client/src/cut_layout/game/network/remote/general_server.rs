@@ -103,7 +103,7 @@ pub(crate) mod tests {
                 game.handle_packet(lp, spawn(42, PACKAGE, AT)).unwrap();
                 game.refresh_client_pick(lp, 1.0);
                 assert!(
-                    matches!(game.stored_client_pick(lp), Some(mod_api::CrosshairTarget::Entity { entity, .. }) if entity.id() == 42)
+                    matches!(game.stored_client_pick(lp), Some(mod_api::CrosshairTarget::Entity { entity, .. }) if entity.id() == mod_api::EntityId::new(42).unwrap())
                 );
                 game.remote_use(lp, mod_api::InteractionAttempt::Press);
                 game.remote_start_attack(lp);
@@ -145,7 +145,8 @@ pub(crate) mod tests {
                     };
                     game.load_listed(lp, PACKAGE, None, None, record.to_tag())
                         .unwrap();
-                    let id = lp.common.lv.entities.general.rows[0].core.id as i32;
+                    let (row, _) = lp.common.lv.bodies.general.iter().next().unwrap();
+                    let id = lp.common.lv.store.base(row).unwrap().id.get() as i32;
                     add_guest(game, lp);
                     let at = Vec3::new(0.5, 65.0, 0.5);
                     let mut body = PlayerMotion::new(game.motion, at);
@@ -163,7 +164,6 @@ pub(crate) mod tests {
                     let mut parts = game.server.players.get_mut(key).unwrap().body_parts();
                     parts.seed(at.components());
                     parts.body.install(|_| Box::new(body));
-                    game.reset_entity_residency(lp);
                     assert_eq!(
                         game.guest_interact(lp, 1, 0, id, Hand::Main, [0.0, 1.65, -0.25]),
                         Ok(true)
@@ -192,7 +192,13 @@ pub(crate) mod tests {
                         "an unclaimed hit cannot hurt a plain row"
                     );
                     assert_eq!(game.as_player(lp, 1, |_, lp| lp.pl.attack_ticks), Some(0));
-                    assert!(lp.common.lv.entities.general.row(id as u32).is_some());
+                    let live = lp
+                        .common
+                        .lv
+                        .store
+                        .by_id(mod_api::EntityId::new(id as u32).unwrap())
+                        .and_then(|entity| entity.entity_key());
+                    assert!(live.is_some_and(|key| lp.common.lv.bodies.general.get(key).is_some()));
                     game.as_player(lp, 1, |_guest, lp| {
                         lp.common.pl.player.as_mut().unwrap().position.z = -64.5
                     })

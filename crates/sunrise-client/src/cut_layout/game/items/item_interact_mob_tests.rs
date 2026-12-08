@@ -1,17 +1,24 @@
 //! Run alone with private prepared resources: installs process-wide trait mods.
 use crate::settings::Settings;
 use mod_api::{
-    self, EntityInteractEvent, Hooks, HostSide, InteractionResult, ItemInteractMobEvent, ItemPart,
-    Registrar, RegistrationContext,
+    self, EntityId, EntityInteractEvent, Hooks, HostSide, InteractionResult, ItemInteractMobEvent,
+    ItemPart, Registrar, RegistrationContext,
 };
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU8, Ordering},
 };
+use sunrise_gameplay::game::server_side::ServerAt;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::{
     merchant::{ItemCost, MerchantOffer, Trader},
     mobs::Mob,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    },
 };
 use {
     crate::game::*,
@@ -87,14 +94,18 @@ fn setup(
     probe: &Probe,
     kind: &str,
     id: u32,
-) {
-    lp.common.lv.entities.mobs.clear();
+) -> EntityKey {
+    lp.common.lv.bodies.mobs = Default::default();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(Mob::new(id, kind, Vec3::new(0.5, 64.0, 2.5), 0.0));
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(0.5, 64.0, 2.5),
+        DEFAULT_MAX_AIR,
+    );
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
     lp.common.pl.station = None;
     lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:stick", 2));
     lp.common.pl.offhand = Some(ItemStack::new("minecraft:paper", 3));
@@ -106,6 +117,7 @@ fn setup(
     probe.answer.store(1, Ordering::Relaxed);
     probe.claim_entity.store(false, Ordering::Relaxed);
     probe.discard.store(false, Ordering::Relaxed);
+    key
 }
 fn target(id: i32) -> Option<InteractTarget> {
     Some(InteractTarget {
@@ -201,8 +213,15 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             }
 
             // A custom item willing to own every mob still cannot preempt trading.
-            setup(game, lp, &probe, "minecraft:villager", 42);
-            lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+            let villager = setup(game, lp, &probe, "minecraft:villager", 42);
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(villager)
+                .unwrap()
+                .extra
+                .trade = Some(Box::new(Trader {
                 offers: vec![MerchantOffer {
                     base_cost_a: ItemCost {
                         stack: ItemStack::new("minecraft:emerald", 1),
@@ -221,7 +240,7 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             }));
             assert!(game.interact_entity(lp, target(42)).unwrap());
             assert!(probe.calls.lock().unwrap().is_empty());
-            assert!(!lp.common.lv.entities.mobs[0].removed);
+            assert!(!lp.common.lv.store.base(villager).unwrap().is_removed());
             assert_eq!(
                 lp.common
                     .pl
@@ -254,11 +273,11 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
 
             // An ordinary mob with no own item action reaches the fallback exactly
             // once. The mod may discard it with no loot and end without an arm swing.
-            setup(game, lp, &probe, "minecraft:blaze", 42);
+            let blaze = setup(game, lp, &probe, "minecraft:blaze", 42);
             probe.discard.store(true, Ordering::Relaxed);
             assert!(game.interact_entity(lp, None).unwrap());
-            assert!(lp.common.lv.entities.mobs[0].removed);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.store.base(blaze).unwrap().is_removed());
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), 0);
             assert_eq!(lp.common.pl.swings_started, 0);
             assert_eq!(probe.calls.lock().unwrap().len(), 1);
             assert_eq!(lp.common.pl.inventory[0].as_ref().unwrap().count, 2);
@@ -281,10 +300,13 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             assert_eq!(lp.common.pl.swings_started, 0);
 
             for invalid in ["dead", "removed", "riding", "wrong_id", "empty", "zero"] {
-                setup(game, lp, &probe, "minecraft:zombie", 42);
+                let zombie = setup(game, lp, &probe, "minecraft:zombie", 42);
                 match invalid {
-                    "dead" => lp.common.lv.entities.mobs[0].health = 0.0,
-                    "removed" => lp.common.lv.entities.mobs[0].removed = true,
+                    "dead" => lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().health = 0.0,
+                    "removed" => assert!(game.entity(lp, 42).unwrap().remove(
+                        &mut ServerAt { g: game, lp },
+                        mod_api::RemovalReason::Discarded
+                    )),
                     "riding" => lp.common.pl.riding = Some(42),
                     "empty" => lp.common.pl.inventory[0] = None,
                     "zero" => lp.common.pl.inventory[0].as_mut().unwrap().count = 0,
@@ -298,8 +320,8 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
                 );
                 assert!(probe.calls.lock().unwrap().is_empty(), "{invalid}");
             }
-            setup(game, lp, &probe, "minecraft:zombie", 42);
-            lp.common.lv.entities.mobs[0].health = 0.0;
+            let zombie = setup(game, lp, &probe, "minecraft:zombie", 42);
+            lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().health = 0.0;
             assert!(!game.interact_entity(lp, None).unwrap());
             assert!(probe.calls.lock().unwrap().is_empty());
 

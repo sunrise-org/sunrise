@@ -191,10 +191,8 @@ fn each_respawn_refusal_has_its_own_name_and_changes_nothing() {
 
             // A handle of another world epoch, and one whose player has left.
             let stale = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(
-                    mod_api::WorldEpoch::new(b.entity().epoch().get() + 1),
-                    b.entity().id(),
-                ),
+                mod_api::WorldEpoch::new(b.epoch().get() + 1),
+                b.record(),
                 b.uuid(),
             );
             assert_eq!(

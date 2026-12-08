@@ -9,7 +9,7 @@
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 use super::{
-    Mob, MobWorld, Species, Who,
+    EntityBase, Mob, MobWorld, Species, Who,
     goals::{
         Cx, Float, FollowParent, Goal, HurtByTarget, LookAtPlayer, MOVE, MeleeAttack,
         NearestTarget, Panic, RandomLookAround, Stroll, goal_clone,
@@ -41,27 +41,27 @@ pub fn register(m: &mut Mob) {
             .interval(20)
             .follow_scale(0.5)
             .reach()
-            .gate(|m, _| !m.is_baby())
+            .gate(|m, _, _| !m.is_baby())
             .when(cub_nearby)
             .named("PolarBearAttackPlayersGoal"),
     );
     t.add(
         3,
-        NearestTarget::player(true).when(|m, _| m.extra.anger > 0 && m.extra.flag2),
+        NearestTarget::player(true).when(|m, _, _| m.extra.anger > 0 && m.extra.flag2),
     );
     t.add(
         4,
         NearestTarget::species(&[Species::Fox], true)
             .interval(10)
             .reach()
-            .when(|m, _| !m.is_baby()),
+            .when(|m, _, _| !m.is_baby()),
     );
 }
 
 /// `PolarBearAttackPlayersGoal.canUse`: a polar bear cub within 8 blocks
 /// (4 up and down).
-fn cub_nearby(m: &Mob, w: &MobWorld) -> bool {
-    let area = m.bounds().inflate(Vec3::new(8.0, 4.0, 8.0));
+fn cub_nearby(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+    let area = m.bounds(base).inflate(Vec3::new(8.0, 4.0, 8.0));
     w.others_near(area)
         .any(|s| s.species == Species::PolarBear && s.baby && s.bounds.intersects(area))
 }
@@ -110,7 +110,7 @@ pub fn set_standing(m: &mut Mob, standing: bool) {
 /// `PolarBear.playWarningSound`.
 fn play_warning_sound(m: &mut Mob, cx: &mut Cx) {
     if m.extra.counter <= 0 {
-        m.voice("entity.polar_bear.warning", cx.events);
+        m.voice(cx.base, "entity.polar_bear.warning", cx.events);
         m.extra.counter = 40;
     }
 }
@@ -125,14 +125,14 @@ pub fn check_and_perform_attack(
     t: &TargetInfo,
     cx: &mut Cx,
 ) {
-    if *until_attack <= 0 && m.within_melee_range(cx.w, t) && m.sees(cx.w, who) {
+    if *until_attack <= 0 && m.within_melee_range(cx.base, cx.w, t) && m.sees(cx.base, cx.w, who) {
         *until_attack = cooldown;
         super::ai::do_hurt_target(m, who, cx);
         set_standing(m, false);
         return;
     }
     let reach = t.bounds.size().x as f32 + 3.0;
-    if m.distance_sqr(t.position) < f64::from(reach * reach) {
+    if m.distance_sqr(cx.base, t.position) < f64::from(reach * reach) {
         if *until_attack <= 0 {
             set_standing(m, false);
             *until_attack = cooldown;
@@ -174,7 +174,7 @@ pub fn stand_box_scale(m: &Mob) -> f32 {
 
 /// `PolarBear.tick`: the stand animation, the warning sound's delay and
 /// `NeutralMob.updatePersistentAnger`.
-pub fn ai_step(m: &mut Mob, w: &MobWorld) {
+pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
     client_tick(m);
     if m.extra.counter > 0 {
         m.extra.counter -= 1;
@@ -187,7 +187,7 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld) {
     } else if m.extra.anger > 0 {
         m.extra.anger -= 1;
         if m.extra.anger == 0 {
-            stop_being_angry_with_world(m, Some(w));
+            stop_being_angry_with_world(m, Some((&mut *base, w)));
         }
     }
     // A player in creative or spectator mode is forgiven at once.
@@ -195,12 +195,12 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld) {
         && w.selected_player()
             .is_some_and(|p| p.creative || p.spectator)
     {
-        stop_being_angry_with_world(m, Some(w));
+        stop_being_angry_with_world(m, Some((&mut *base, w)));
     }
 }
 /// `NeutralMob.playerDied`: a bear angry at the player (its target, kept in
 /// `flag2` until the anger ends) stops.
-pub fn forgive_dead_player(m: &mut Mob) {
+pub fn forgive_dead_player(m: &mut Mob, _base: &EntityBase) {
     if m.extra.flag2 {
         stop_being_angry(m);
     }
@@ -210,11 +210,11 @@ fn stop_being_angry(m: &mut Mob) {
     stop_being_angry_with_world(m, None);
 }
 
-fn stop_being_angry_with_world(m: &mut Mob, world: Option<&MobWorld>) {
+fn stop_being_angry_with_world(m: &mut Mob, world: Option<(&mut EntityBase, &MobWorld)>) {
     m.ai.last_hurt_by = None;
     m.ai.last_hurt_by_ref = None;
-    if let Some(world) = world {
-        m.set_ai_target(world, None);
+    if let Some((base, world)) = world {
+        m.set_ai_target(base, world, None);
     } else {
         m.ai.target = None;
     }
@@ -231,7 +231,7 @@ mod tests {
     fn bear() -> Mob {
         let mut kind = kind();
         Arc::make_mut(&mut kind).species = Species::PolarBear;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        Mob::new(kind, 0.0)
     }
 
     fn rear(m: &mut Mob) {
@@ -298,12 +298,7 @@ mod freeze_panic_tests {
             super::super::DamageKind::Freeze,
             super::super::DamageKind::SulfurCubeHot,
         ] {
-            let mut m = Mob::new(
-                1,
-                std::sync::Arc::new(kind.clone()),
-                sunrise_core::geometry::Vec3::ZERO,
-                0.0,
-            );
+            let mut m = Mob::new(std::sync::Arc::new(kind.clone()), 0.0);
             m.last_damage = Some((super::super::Damage::of(cause), i64::from(m.age)));
             assert!(environmental_panic(&m), "{cause:?}");
         }

@@ -29,7 +29,12 @@ mod tests {
     fn a_server_mod_sets_a_guests_exclusions_and_a_refused_set_keeps_them() {
         sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
-                let entity = game.player(lp, 12).unwrap().entity();
+                let entity = game
+                    .player(lp, 12)
+                    .unwrap()
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .entity();
                 assert_eq!(
                     entity.set_collision_exclusions(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

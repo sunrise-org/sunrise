@@ -2,30 +2,29 @@
 //! it reads, the spawning chunks and caps of `ServerChunkCache.tickChunks`,
 //! and the mobs it adds (finalized with the game's `finalizeSpawn`).
 use super::Dim;
+use super::actors::ActorRef;
+use super::level_loan::{LevelLoanScope, LoanFault};
+use super::levels::LevelId;
+use super::ride_transitions::RideCause;
 use crate::game::server_side::lan_entities::{advance_entity_id_counter, commit_next_entity_id};
-use mod_api::{SpawnCheck, SpawnFlags, SpawnLimits};
+use mod_api::{EntityId, SpawnCheck, SpawnFlags, SpawnLimits};
 use std::collections::HashMap;
+use std::sync::Arc;
 use sunrise_core::{
     geometry::{Aabb, COLLISION_EPSILON, Vec3, VoxelShape},
     position::BlockPos,
-    random::{LegacyRandom, LevelRandom, RandomSource, WorldgenRandom, XoroshiroRandom},
+    random::{
+        EntityRandom, LegacyRandom, LevelRandom, RandomSource, WorldgenRandom, XoroshiroRandom,
+    },
 };
 use sunrise_gameplay_common::game::{
-    GameGameExt1 as _,
-    commands_common::Target,
-    entity_memory::{ExceptionalMembership, exceptional_location, mob_membership_subtype},
+    GameGameExt1 as _, commands_common::Target, transactions::SaveGateLease,
 };
 use sunrise_items::blocks::BlockFacts;
 use sunrise_level::{
     biome::{BiomeInfo, SpawnEntry},
     collisions::{SceneCollisions, no_collision_empty},
-};
-use sunrise_sim::join_seq::{
-    JoinSeq,
-    residency::{
-        IdentityDetails, Journal, Kind,
-        table::{MembershipRecord, RetainedReason},
-    },
+    world::loan::RandomLoan,
 };
 use sunrise_sim::mobs::{
     Mob, MobType, MobWorld, Species,
@@ -38,77 +37,127 @@ use sunrise_sim::mobs::{
         StructureSpawns,
     },
 };
+use sunrise_sim::save::ownership::Uuid;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+    cold::ColdBase,
+    key::EntityKey,
+    occupant::ServerOccupant,
+};
 use sunrise_sim::vanillagen::{GeneratedMob, VanillaTerrain};
 use sunrise_world::dimension_type::DimensionFacts;
 use sunrise_world::registry::BlockStateId;
 
-/// The primary candidate survives the insertion attempt as an owning row (possibly
-/// restored with a new ID in another level) or as a detached body after a veto or transfer.
+/// What became of a natural candidate's insertion: admitted (maybe moved to another level) or detached.
 pub(in crate::game) enum NaturalAdmission {
-    Placed { level: Dim, id: u32, join: JoinSeq },
+    Placed {
+        level: Dim,
+        id: EntityId,
+        key: EntityKey,
+    },
     Detached(DetachedNaturalCandidate),
 }
 
-/// The exact body restored by a cross-level transfer during natural-spawn admission, joined or off-level.
-pub(in crate::game) fn natural_spawn_mob_in<'a>(
-    lv: &'a sunrise_gameplay_common::game::CommonLevel,
-    id: u32,
-    join: JoinSeq,
-) -> Option<(&'a sunrise_sim::mobs::Mob, Option<mod_api::EntityTags<'a>>)> {
-    let mob = if join.is_joined() {
-        &lv.entities.mobs[lv.entities.mobs.locate(join)?]
-    } else {
-        lv.persist.off_level.get(&id)?.as_mob()?
-    };
-    let tags = match lv.persist.raw.get(&id).and_then(|tag| tag.get("Tags")) {
-        Some(sunrise_core::nbt::Tag::List(tags)) => tags.as_slice(),
-        _ => &[],
-    };
-    Some((
-        mob,
-        Some(mod_api::__private::game::borrow_entity_tags(tags)),
-    ))
+/// The admitted body `id` holds at `key` in `lv`, while it is not removed.
+pub(in crate::game) fn natural_spawn_mob_in(
+    lv: &sunrise_gameplay_common::game::CommonLevel,
+    id: EntityId,
+    key: EntityKey,
+) -> Option<(&EntityBase, &Mob)> {
+    let base = lv
+        .store
+        .base(key)
+        .filter(|b| b.id == id && !b.is_removed())?;
+    Some((base, lv.bodies.mobs.get(key)?))
 }
 
+/// A mob the server built and has not admitted: its base (with a provisional or real id), cold state and body.
+pub struct NewMob {
+    pub base: EntityBase,
+    pub cold: ColdBase,
+    pub mob: Mob,
+}
+
+impl NewMob {
+    /// A living mob as `LivingEntity.<init>` makes it: its own random already drew its UUID.
+    fn living(id: EntityId, kind: Arc<MobType>, position: Vec3, yaw: f32) -> Option<Self> {
+        let (random, uuid) = sunrise_sim::mobs::living_random();
+        Self::build(id, kind, position, yaw, random, uuid)
+    }
+
+    /// A mob with no constructor identity: its random seeded from its id and position.
+    fn fresh(id: EntityId, kind: Arc<MobType>, position: Vec3, yaw: f32) -> Option<Self> {
+        let random = sunrise_sim::mobs::entity_random(id.get(), position);
+        Self::build(
+            id,
+            kind,
+            position,
+            yaw,
+            random,
+            sunrise_sim::save::random_uuid(),
+        )
+    }
+
+    fn build(
+        id: EntityId,
+        kind: Arc<MobType>,
+        position: Vec3,
+        yaw: f32,
+        random: LegacyRandom,
+        uuid: Uuid,
+    ) -> Option<Self> {
+        let entity_type = mod_api::__private::resolved_entity_type_key(&kind.id)?;
+        let mut base = EntityBase::new(id, entity_type, uuid, position, DEFAULT_MAX_AIR);
+        base.yaw = yaw;
+        Some(Self {
+            base,
+            cold: ColdBase::with_random(EntityRandom::own(random)),
+            mob: Mob::new(kind, yaw),
+        })
+    }
+
+    pub(in crate::game) fn bounds(&self) -> Aabb {
+        self.mob.bounds_at(self.base.position())
+    }
+}
+
+/// A natural candidate taken out of its level by a veto or a transfer, kept whole for the pass.
 pub(in crate::game) struct DetachedNaturalCandidate {
+    base: EntityBase,
+    cold: ColdBase,
     mob: Box<Mob>,
-    pub(in crate::game) membership: ExceptionalMembership,
+    level: Dim,
 }
 
 impl DetachedNaturalCandidate {
-    #[inline(always)]
-    fn new(
-        mob: Mob,
-        journal: Option<&Journal>,
-        level: Dim,
-        join: JoinSeq,
-        known_uuid: Option<[i32; 4]>,
-    ) -> Self {
-        let record = std::num::NonZeroU32::new(mob.core.id).map(|id| {
-            MembershipRecord::retained(
-                exceptional_location(level.key(), Kind::Mob, join),
-                id,
-                IdentityDetails {
-                    known_uuid,
-                    subtype: mob_membership_subtype(&mob),
-                },
-                RetainedReason::DetachedNaturalCandidate,
-            )
-        });
-        Self {
-            mob: Box::new(mob),
-            membership: ExceptionalMembership::publish(journal, record),
-        }
+    pub(in crate::game) fn id(&self) -> EntityId {
+        self.base.id
+    }
+
+    pub(in crate::game) fn base(&self) -> &EntityBase {
+        &self.base
+    }
+
+    pub(in crate::game) fn mob(&self) -> &Mob {
+        &self.mob
+    }
+
+    pub(in crate::game) fn level(&self) -> Dim {
+        self.level
+    }
+
+    pub(in crate::game) fn into_parts(self) -> (EntityBase, ColdBase, Mob) {
+        (self.base, self.cold, *self.mob)
     }
 }
 
-impl std::ops::Deref for DetachedNaturalCandidate {
-    type Target = Mob;
-
-    #[inline(always)]
-    fn deref(&self) -> &Mob {
-        &self.mob
-    }
+/// A copy of a candidate's cold state taken before its removal; a fresh spawn has no retained save branches.
+fn candidate_cold(cold: &ColdBase) -> Option<ColdBase> {
+    debug_assert!(cold.retained.is_empty());
+    let mut copy = ColdBase::with_random_and_tags(cold.random.clone()?, cold.tags().clone());
+    copy.custom_name.clone_from(&cold.custom_name);
+    copy.unknown_nbt.clone_from(&cold.unknown_nbt);
+    Some(copy)
 }
 
 /// A level's natural spawning policy, as mods set it through its `LevelRef`
@@ -128,23 +177,12 @@ pub(in crate::game::server_side) fn can_spawn_entities_in_chunk(
     world.chunks.contains_key(&(cx, cz))
 }
 
-/// Natural spawning's candidate chunks (`ChunkMap.collectSpawningChunks`):
-/// the union of every player's 17×17 chunk square, in player then dx/dz
-/// order, each chunk once. `candidates` is one pass's working list (spawning
-/// shuffles and drains it); the rest is the union for the players' last chunk
-/// positions, kept between ticks. A chunk crossing rebuilds only the squares
-/// it can change, and proximity to players is checked live on every pass.
+/// One pass's `ChunkMap.collectSpawningChunks` list, which spawning shuffles and drains, and its reused allocations.
 #[derive(Default)]
 pub struct SpawnScratch {
     pub candidates: Vec<(i32, i32)>,
-    /// Each player's chunk at the last pass.
-    chunks: Vec<(i32, i32)>,
-    /// For each player, the others whose squares overlap its own, in order.
-    neighbours: Vec<Vec<usize>>,
-    /// The chunks each player adds to the union: those of its square, in
-    /// dx/dz order, that no earlier player's square holds.
-    segments: Vec<Vec<(i32, i32)>>,
-    stale: Vec<bool>,
+    /// The non-spectators by the 128-block square they stand in, rebuilt every pass.
+    near: sunrise_level::fast_hash::FxHashMap<(i64, i64), Vec<usize>>,
     /// The spawn state's allocations, reused across passes.
     spawn_buffers: SpawnBuffers,
     pass: NaturalPassScratch,
@@ -154,106 +192,52 @@ pub struct SpawnScratch {
 struct NaturalPassScratch {
     players: SearchPlayers,
     costed: Vec<String>,
-    ids: HashMap<u32, u32>,
+    ids: HashMap<EntityId, EntityId>,
 }
 
 impl SpawnScratch {
-    fn chunk(p: &LevelPlayer) -> (i32, i32) {
-        (
-            p.position.x.floor() as i32 >> 4,
-            p.position.z.floor() as i32 >> 4,
-        )
+    /// The 128-block square holding `x`, `z`: a chunk centre closer than 128 blocks lies in it or a neighbour.
+    fn near_cell(x: f64, z: f64) -> (i64, i64) {
+        ((x / 128.0).floor() as i64, (z / 128.0).floor() as i64)
     }
-    /// Whether the square around chunk `centre` holds chunk `c`.
-    fn holds(centre: (i32, i32), c: (i32, i32)) -> bool {
-        centre.0.abs_diff(c.0) <= 8 && centre.1.abs_diff(c.1) <= 8
-    }
-    fn overlap(a: (i32, i32), b: (i32, i32)) -> bool {
-        a.0.abs_diff(b.0) <= 16 && a.1.abs_diff(b.1) <= 16
-    }
-    /// Bring the segments up to date with the players' chunks. A segment
-    /// depends only on its player's chunk and those of the earlier players
-    /// whose squares overlap it, so a move rebuilds the mover's segment and
-    /// the later ones its old or new square overlaps.
-    fn prepare(&mut self, players: &[LevelPlayer]) {
-        let n = players.len();
-        let all = n != self.chunks.len();
-        self.stale.clear();
-        self.stale.resize(n, all);
-        if !all {
-            let mut moved = false;
-            for m in 0..n {
-                let (old, new) = (self.chunks[m], Self::chunk(&players[m]));
-                if old == new {
-                    continue;
-                }
-                moved = true;
-                self.stale[m] = true;
-                for (i, p) in players.iter().enumerate().skip(m + 1) {
-                    let c = Self::chunk(p);
-                    self.stale[i] |= Self::overlap(old, c) || Self::overlap(new, c);
-                }
-            }
-            if !moved {
-                return;
-            }
+    /// `ChunkMap.anyPlayerCloseEnoughForSpawning` over `players`, through `near` when it was built.
+    fn any_close(&self, players: &[LevelPlayer], c: (i32, i32), indexed: bool) -> bool {
+        if !indexed {
+            return players.iter().any(|p| close_enough_for_spawning(p, c));
         }
-        self.chunks.clear();
-        self.chunks.extend(players.iter().map(Self::chunk));
-        self.neighbours.resize_with(n, Vec::new);
-        self.neighbours.truncate(n);
-        self.segments.resize_with(n, Vec::new);
-        self.segments.truncate(n);
-        let chunks = &self.chunks;
-        for (i, near) in self.neighbours.iter_mut().enumerate() {
-            near.clear();
-            near.extend((0..n).filter(|&j| j != i && Self::overlap(chunks[i], chunks[j])));
-        }
-        for (i, segment) in self.segments.iter_mut().enumerate() {
-            if !self.stale[i] {
-                continue;
-            }
-            let near = &self.neighbours[i];
-            let earlier = &near[..near.partition_point(|&j| j < i)];
-            let (pcx, pcz) = chunks[i];
-            segment.clear();
-            for dx in -8..=8 {
-                for dz in -8..=8 {
-                    let c = (pcx + dx, pcz + dz);
-                    if !earlier.iter().any(|&j| Self::holds(chunks[j], c)) {
-                        segment.push(c);
-                    }
-                }
-            }
-        }
+        let (qx, qz) = Self::near_cell(f64::from(c.0 * 16 + 8), f64::from(c.1 * 16 + 8));
+        (-1..=1).any(|dx| {
+            (-1..=1).any(|dz| {
+                let cell = (qx.saturating_add(dx), qz.saturating_add(dz));
+                self.near.get(&cell).is_some_and(|ps| {
+                    ps.iter()
+                        .any(|&i| close_enough_for_spawning(&players[i], c))
+                })
+            })
+        })
     }
-    /// Fill `candidates` with the union's chunks, in order, that are within
-    /// 128 blocks of a non-spectator holding them in its square and that
-    /// `keep` accepts. Returns the union's size.
+    /// The tracker's `chunks`, in order, that `keep` accepts and a non-spectator is near or `forced` holds.
     fn collect(
         &mut self,
+        chunks: impl Iterator<Item = (i32, i32)>,
         players: &[LevelPlayer],
         mut forced: impl FnMut((i32, i32)) -> bool,
         mut keep: impl FnMut((i32, i32)) -> bool,
-    ) -> i32 {
-        self.prepare(players);
+    ) {
         self.candidates.clear();
-        let mut count = 0;
-        for (i, segment) in self.segments.iter().enumerate() {
-            count += segment.len();
-            let near = &self.neighbours[i];
-            for &c in segment {
-                let close = close_enough_for_spawning(&players[i], c)
-                    || near.iter().any(|&j| {
-                        Self::holds(self.chunks[j], c) && close_enough_for_spawning(&players[j], c)
-                    })
-                    || forced(c);
-                if close && keep(c) {
-                    self.candidates.push(c);
-                }
+        self.near.clear();
+        let indexed = players.iter().filter(|p| !p.spectator).count() > PLAYERS_SCANNED;
+        if indexed {
+            for (i, p) in players.iter().enumerate().filter(|(_, p)| !p.spectator) {
+                let cell = Self::near_cell(p.position.x, p.position.z);
+                self.near.entry(cell).or_default().push(i);
             }
         }
-        count as i32
+        for c in chunks {
+            if keep(c) && (self.any_close(players, c, indexed) || forced(c)) {
+                self.candidates.push(c);
+            }
+        }
     }
 }
 
@@ -287,9 +271,6 @@ fn close_enough_for_spawning(p: &LevelPlayer, (cx, cz): (i32, i32)) -> bool {
     );
     !p.spectator && x * x + z * z < 16384.0
 }
-/// The chunks within 8 of a player, in `scratch.candidates`, and for each in
-/// `scratch.close` whether a non-spectator is within 128 blocks or `forced`
-/// says a ticket holds it for natural spawning. How many there are.
 /// `EntityGetter.getNearestPlayer(x, y, z, -1, false)`: the nearest
 /// non-spectator, alive or not.
 pub(in crate::game::server_side) fn nearest_player(
@@ -516,8 +497,9 @@ pub struct GameLevel<'g, 'a> {
     /// The mobs this pass's finalizeSpawn calls made (jockeys and mounts),
     /// and the chicken-jockey links on mobs already in the game's list, both
     /// applied by [`Game::add_spawned`].
-    pub spawned: std::cell::RefCell<Vec<Mob>>,
-    pub rides: std::cell::RefCell<Vec<(u32, u32)>>,
+    pub spawned: std::cell::RefCell<Vec<NewMob>>,
+    /// The (vehicle, rider) pairs finalizeSpawn seated, by provisional or real id.
+    pub rides: std::cell::RefCell<Vec<(EntityId, EntityId)>>,
     /// How many provisional ids the pass has handed out (`u32::MAX - n`),
     /// mapped to real ones by [`Game::add_spawned`].
     pub(in crate::game) provisional: std::cell::Cell<u32>,
@@ -560,13 +542,13 @@ struct Checked {
     provisional: u32,
 }
 enum CheckedBody {
-    Fresh(Mob),
-    Identified(Mob, [i32; 4]),
+    Fresh(NewMob),
+    Identified(NewMob),
     Configured(super::persist::SpawnTree),
 }
 struct NaturalSpawn {
-    primary: (Mob, [i32; 4]),
-    passengers: Vec<(Mob, [i32; 4])>,
+    primary: NewMob,
+    passengers: Vec<NewMob>,
     veto_admission: bool,
 }
 pub const SCANNED_QUERIES: u32 = 8;
@@ -575,11 +557,16 @@ struct PendingMob {
     bounds: Aabb,
     collidable: bool,
 }
-/// A mob not removed: its index in `Game::mobs`, box, and whether
-/// `EntitySelector.CAN_BE_COLLIDED_WITH` counts it.
-type MobBox = (usize, Aabb, bool);
-fn mob_box(i: usize, m: &Mob) -> MobBox {
-    (i, m.bounds(), mob_collidable_for_spawn(m))
+/// A mob not removed: its store key, box, and whether `EntitySelector.CAN_BE_COLLIDED_WITH` counts it.
+type MobBox = (EntityKey, Aabb, bool);
+/// The level's admitted mobs not removed, as boxes, in the store's mob column order.
+fn live_mob_boxes(
+    lv: &sunrise_gameplay_common::game::CommonLevel,
+) -> impl Iterator<Item = MobBox> + '_ {
+    lv.bodies.mobs.iter().filter_map(|(key, mob)| {
+        lv.store.base(key).filter(|b| !b.is_removed())?;
+        Some((key, lv.store.bounds(key)?, mob_collidable_for_spawn(mob)))
+    })
 }
 /// `canBeCollidedWith(null)` is distinct from pushing and from blocksBuilding.
 fn mob_collidable_for_spawn(mob: &Mob) -> bool {
@@ -597,14 +584,9 @@ pub(in crate::game) struct MobBoxes {
     grid: SeenGrid,
 }
 impl MobBoxes {
-    fn rebuild(&mut self, mobs: &[Mob]) {
+    fn rebuild(&mut self, lv: &sunrise_gameplay_common::game::CommonLevel) {
         self.entries.clear();
-        self.entries.extend(
-            mobs.iter()
-                .enumerate()
-                .filter(|(_, m)| !m.removed)
-                .map(|(i, m)| mob_box(i, m)),
-        );
+        self.entries.extend(live_mob_boxes(lv));
         self.grid.rebuild(self.entries.iter().map(|e| e.1));
     }
     fn candidates(&self, area: Aabb, out: &mut Vec<u32>) -> bool {
@@ -626,10 +608,10 @@ impl<'g> PooledMobBoxes<'g> {
     fn get(&self) -> Option<&MobBoxes> {
         self.boxes.get()
     }
-    fn get_or_init(&self, mobs: &[Mob]) -> &MobBoxes {
+    fn get_or_init(&self, lv: &sunrise_gameplay_common::game::CommonLevel) -> &MobBoxes {
         self.boxes.get_or_init(|| {
             let mut boxes = self.pool.take();
-            boxes.rebuild(mobs);
+            boxes.rebuild(lv);
             boxes
         })
     }
@@ -638,15 +620,26 @@ impl<'g> PooledMobBoxes<'g> {
         &'s self,
         box_queries: &std::cell::Cell<u32>,
         near_pool: &'s std::cell::Cell<Vec<u32>>,
-        mobs: &'s [Mob],
+        lv: &'s sunrise_gameplay_common::game::CommonLevel,
         area: Aabb,
-    ) -> MobNearIter<'s> {
+    ) -> impl Iterator<Item = MobBox> + 's {
         let asked = box_queries.get() + 1;
         box_queries.set(asked);
-        if asked <= SCANNED_QUERIES && self.get().is_none() {
-            return MobNearIter::Scan { mobs, next: 0 };
-        }
-        let boxes = self.get_or_init(mobs);
+        let scan = (asked <= SCANNED_QUERIES && self.get().is_none()).then(|| live_mob_boxes(lv));
+        let indexed = scan
+            .is_none()
+            .then(|| self.indexed_near(near_pool, lv, area));
+        scan.into_iter()
+            .flatten()
+            .chain(indexed.into_iter().flatten())
+    }
+    fn indexed_near<'s>(
+        &'s self,
+        near_pool: &'s std::cell::Cell<Vec<u32>>,
+        lv: &'s sunrise_gameplay_common::game::CommonLevel,
+        area: Aabb,
+    ) -> MobNearIter<'s> {
+        let boxes = self.get_or_init(lv);
         let mut buf = near_pool.take();
         if boxes.candidates(area, &mut buf) {
             MobNearIter::Indexed {
@@ -685,10 +678,6 @@ impl Drop for MobNearLoan<'_> {
     }
 }
 enum MobNearIter<'a> {
-    Scan {
-        mobs: &'a [Mob],
-        next: usize,
-    },
     Indexed {
         entries: &'a [MobBox],
         loan: MobNearLoan<'a>,
@@ -703,16 +692,6 @@ impl Iterator for MobNearIter<'_> {
     type Item = MobBox;
     fn next(&mut self) -> Option<Self::Item> {
         match self {
-            Self::Scan { mobs, next } => {
-                while let Some(m) = mobs.get(*next) {
-                    let i = *next;
-                    *next += 1;
-                    if !m.removed {
-                        return Some(mob_box(i, m));
-                    }
-                }
-                None
-            }
             Self::Indexed { entries, loan, pos } => {
                 let &idx = loan.buf.get(*pos)?;
                 *pos += 1;
@@ -748,21 +727,24 @@ impl<'g> GameLevel<'g, '_> {
         &'s self,
         lp: &'s crate::game::server_side::ServerTurn,
         area: Aabb,
-    ) -> MobNearIter<'s> {
+    ) -> impl Iterator<Item = MobBox> + 's {
         self.boxes.mobs_near(
             &self.box_queries,
             &self.game.server.mob_boxes_near,
-            &lp.common.lv.entities.mobs,
+            &lp.common.lv,
             area,
         )
     }
     /// Vanilla adds the mob before checking another position, even when our
     /// pass defers insertion. Keep its current box and collision predicate.
-    pub(in crate::game::server_side) fn record_pending(&self, mob: &Mob) {
-        if !mob.removed {
+    pub(in crate::game::server_side) fn record_pending(&self, mob: &NewMob) {
+        self.record_pending_parts(&mob.base, &mob.mob);
+    }
+    fn record_pending_parts(&self, base: &EntityBase, mob: &Mob) {
+        if !base.is_removed() {
             self.pending.borrow_mut().push(PendingMob {
                 kind: mob.kind.clone(),
-                bounds: mob.bounds(),
+                bounds: mob.bounds_at(base.position()),
                 collidable: mob_collidable_for_spawn(mob),
             });
         }
@@ -792,30 +774,16 @@ impl<'g> GameLevel<'g, '_> {
         tree: &mut super::persist::SpawnTree,
     ) -> bool {
         if !tree.admit(&mut self.pending_uuids.borrow_mut(), |uuid| {
-            use sunrise_sim::join_seq::residency::table::EntityLookup;
-            let game = self.game;
-            let mut after = None;
-            loop {
-                // Release the table before resolving the candidate's owner.
-                let next = game
-                    .resident_entities
-                    .table
-                    .borrow_mut()
-                    .level_uuid_candidate(lp.common.lv.dim().key(), uuid, after);
-                let Some(id) = next else { return false };
-                if !matches!(
-                    game.server_resident_entity(&*self.lp, id.get()),
-                    EntityLookup::Missing
-                ) {
-                    return true;
-                }
-                after = Some(id);
-            }
+            lp.common
+                .lv
+                .store
+                .by_uuid(sunrise_sim::store::base::uuid_to_u128(uuid))
+                .is_some()
         }) {
             return false;
         }
-        for mob in tree.resident_mobs() {
-            self.record_pending(mob);
+        for (base, mob) in tree.resident_mobs() {
+            self.record_pending_parts(base, mob);
         }
         true
     }
@@ -846,10 +814,10 @@ impl<'g> GameLevel<'g, '_> {
     }
     /// A provisional id, distinct within the pass and mapped to a real one
     /// by [`Game::add_spawned`].
-    pub(in crate::game::server_side) fn provisional_id(&self) -> u32 {
+    pub(in crate::game::server_side) fn provisional_id(&self) -> EntityId {
         let n = self.provisional.get();
         self.provisional.set(n + 1);
-        u32::MAX - n
+        EntityId::new(u32::MAX - n).expect("a pass hands out fewer than u32::MAX ids")
     }
     /// The handle of this pass's level, which the spawn checks are told.
     fn level_ref(&self, lp: &crate::game::server_side::ServerTurn) -> mod_api::LevelRef {
@@ -864,16 +832,13 @@ impl<'g> GameLevel<'g, '_> {
         entity: &str,
         position: [f64; 3],
         yaw: f32,
-    ) -> Option<Mob> {
+    ) -> Option<NewMob> {
         let CheckedBody::Fresh(mob) = self.checked.take()?.body else {
             return None;
         };
-        let at = [
-            mob.core.position.x,
-            mob.core.position.y,
-            mob.core.position.z,
-        ];
-        (mob.kind.id == entity && at == position && mob.yaw == yaw).then_some(mob)
+        let at = mob.base.position();
+        (mob.mob.kind.id == entity && [at.x, at.y, at.z] == position && mob.base.yaw == yaw)
+            .then_some(mob)
     }
 
     pub(in crate::game) fn take_checked_tree(&self) -> Option<super::persist::SpawnTree> {
@@ -883,16 +848,9 @@ impl<'g> GameLevel<'g, '_> {
         }
     }
 
-    fn identified_candidate(
-        &self,
-        entity: &str,
-        [x, y, z]: [f64; 3],
-        yaw: f32,
-    ) -> Option<(Mob, [i32; 4])> {
+    fn identified_candidate(&self, entity: &str, [x, y, z]: [f64; 3], yaw: f32) -> Option<NewMob> {
         let kind = self.game.res.mob_types().get(entity)?.clone();
-        let (random, uuid) = sunrise_sim::mobs::living_random();
-        let mob = Mob::with_random(self.provisional_id(), kind, Vec3::new(x, y, z), yaw, random);
-        Some((mob, uuid))
+        NewMob::living(self.provisional_id(), kind, Vec3::new(x, y, z), yaw)
     }
     /// Finalize the actual natural candidate and keep every admitted body's
     /// constructor identity with it until the level accepts that body.
@@ -902,19 +860,25 @@ impl<'g> GameLevel<'g, '_> {
         r: &SpawnRequest,
         random: &mut R,
     ) -> Option<NaturalSpawn> {
-        let (mut mob, uuid) = match self.checked.take().map(|checked| checked.body) {
-            Some(CheckedBody::Identified(mob, uuid)) => (mob, uuid),
+        let mut mob = match self.checked.take().map(|checked| checked.body) {
+            Some(CheckedBody::Identified(mob)) => mob,
             _ => self.identified_candidate(r.entity, r.position, r.yaw)?,
         };
         // Live packs do not yet thread group data through their members.
         let mut group = None;
-        let (outcome, difficulty) = self
-            .game
-            .finalize_spawn_event(lp, &mut mob, r.reason, None, &mut group);
+        let (outcome, difficulty) = self.game.finalize_spawn_event(
+            lp,
+            &mut mob.base,
+            &mut mob.cold,
+            &mut mob.mob,
+            r.reason,
+            None,
+            &mut group,
+        );
         let mut passengers = Vec::new();
         if !outcome.skip_initialization {
             let mut level = PassLevel::new(self.lp, self);
-            level.constructor_uuids = Some(Vec::new());
+            level.identified = true;
             let mut cx = sunrise_sim::mobs::finalize::Ctx {
                 level: &mut level,
                 random,
@@ -922,21 +886,22 @@ impl<'g> GameLevel<'g, '_> {
                 created: Vec::new(),
                 jockey_rider: None,
             };
-            sunrise_sim::mobs::finalize::finalize(&mut cx, &mut mob, r.reason, group);
-            let created = cx.created;
-            let constructed = level.constructor_uuids.unwrap();
-            passengers.extend(created.into_iter().map(|body| {
-                // Finalization can discard a proposal or admit it as a vehicle.
-                let uuid = constructed
-                    .iter()
-                    .find(|(id, _)| *id == body.core.id)
-                    .unwrap()
-                    .1;
-                (body, uuid)
+            sunrise_sim::mobs::finalize::finalize(
+                &mut cx,
+                &mut mob.base,
+                &mut mob.cold,
+                &mut mob.mob,
+                r.reason,
+                group,
+            );
+            passengers.extend(cx.created.into_iter().map(|(base, cold, mob)| NewMob {
+                base,
+                cold,
+                mob,
             }));
         }
         Some(NaturalSpawn {
-            primary: (mob, uuid),
+            primary: mob,
             passengers,
             veto_admission: outcome.veto_admission,
         })
@@ -948,15 +913,15 @@ impl<'g> GameLevel<'g, '_> {
 /// for [`Game::add_spawned`], as the pass holds the game immutably.
 pub struct PassLevel<'a, 'g, 'h> {
     l: &'a GameLevel<'g, 'h>,
-    /// Only an admission path consuming constructor identities needs this list.
-    constructor_uuids: Option<Vec<(u32, [i32; 4])>>,
+    /// The mobs it creates draw their UUIDs from their own randoms, as `LivingEntity.<init>` does.
+    identified: bool,
     pub lp: &'a crate::game::server_side::ServerTurn,
 }
 impl<'a, 'g, 'h> PassLevel<'a, 'g, 'h> {
     pub fn new(lp: &'a crate::game::server_side::ServerTurn, l: &'a GameLevel<'g, 'h>) -> Self {
         Self {
             l,
-            constructor_uuids: None,
+            identified: false,
             lp,
         }
     }
@@ -967,12 +932,13 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
     }
     fn spawn_event(
         &mut self,
-        mob: &mut sunrise_sim::mobs::Mob,
+        base: &mut EntityBase,
+        mob: &mut Mob,
         reason: sunrise_sim::mobs::spawn_rules::Reason,
     ) -> sunrise_sim::mobs::finalize::SpawnEvent {
         self.l
             .game
-            .finalize_spawn_event_result(self.lp, mob, reason)
+            .finalize_spawn_event_result(self.lp, base, mob, reason)
     }
     fn biome(&self, pos: [i32; 3]) -> String {
         // A spawn site without its chunk (a loaded marker mob) is neutral.
@@ -1031,10 +997,10 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
     fn no_collision(&self, bounds: Aabb) -> bool {
         self.l.no_collision(bounds)
     }
-    fn free_chicken(&self, bounds: Aabb) -> Option<u32> {
+    fn free_chicken(&self, bounds: Aabb) -> Option<EntityId> {
         self.l.game.finalize_free_chicken(self.lp, bounds)
     }
-    fn ride_chicken(&mut self, chicken: u32, rider: u32) {
+    fn ride_chicken(&mut self, chicken: EntityId, rider: EntityId) {
         self.l.rides.borrow_mut().push((chicken, rider));
     }
     fn game_time(&self) -> i64 {
@@ -1043,7 +1009,11 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
     fn halloween(&self) -> bool {
         self.l.game.finalize_halloween()
     }
-    fn create(&mut self, kind: &str, _: sunrise_sim::mobs::spawn_rules::Reason) -> Option<Mob> {
+    fn create(
+        &mut self,
+        kind: &str,
+        _: sunrise_sim::mobs::spawn_rules::Reason,
+    ) -> Option<(EntityBase, ColdBase, Mob)> {
         use sunrise_world::food::Difficulty;
         let t = self.l.game.res.mob_types().get(kind)?;
         if self.l.game.level_data.health_rules.difficulty == Difficulty::Peaceful
@@ -1053,13 +1023,12 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
         }
         let t = t.clone();
         let id = self.l.provisional_id();
-        Some(if let Some(uuids) = &mut self.constructor_uuids {
-            let (random, uuid) = sunrise_sim::mobs::living_random();
-            uuids.push((id, uuid));
-            Mob::with_random(id, t, Vec3::ZERO, 0.0, random)
+        let created = if self.identified {
+            NewMob::living(id, t, Vec3::ZERO, 0.0)
         } else {
-            Mob::new(id, t, Vec3::ZERO, 0.0)
-        })
+            NewMob::fresh(id, t, Vec3::ZERO, 0.0)
+        }?;
+        Some((created.base, created.cold, created.mob))
     }
     fn spawn_data(&self) -> sunrise_sim::mobs::finalize::SpawnData<'_> {
         self.l.game.finalize_spawn_data()
@@ -1216,38 +1185,36 @@ impl NaturalLevel for GameLevel<'_, '_> {
                 .map(CheckedBody::Configured)
         } else if identified {
             self.identified_candidate(entity, at, pending.yaw)
-                .map(|(mob, uuid)| CheckedBody::Identified(mob, uuid))
+                .map(CheckedBody::Identified)
         } else {
-            self.game.res.mob_types().get(entity).map(|kind| {
+            self.game.res.mob_types().get(entity).and_then(|kind| {
                 let [x, y, z] = at;
-                CheckedBody::Fresh(Mob::new(
+                NewMob::fresh(
                     self.provisional_id(),
                     kind.clone(),
                     Vec3::new(x, y, z),
                     pending.yaw,
-                ))
+                )
+                .map(CheckedBody::Fresh)
             })
         };
-        let Some(mut body) = body else {
+        let Some(body) = body else {
             return SpawnCheck::Fail;
         };
         if !listened {
             *self.checked.borrow_mut() = Some(Checked { body, provisional });
             return result;
         }
-        let mob = match &mut body {
-            CheckedBody::Fresh(mob) | CheckedBody::Identified(mob, _) => mob,
+        let (base, mob) = match &body {
+            CheckedBody::Fresh(mob) | CheckedBody::Identified(mob) => (&mob.base, &mob.mob),
             CheckedBody::Configured(tree) => match tree.root_mob() {
-                Some(mob) => mob,
+                Some(root) => root,
                 None => return SpawnCheck::Fail,
             },
         };
         let level = self.level_ref(self.lp);
-        let at = [
-            mob.core.position.x,
-            mob.core.position.y,
-            mob.core.position.z,
-        ];
+        let position = base.position();
+        let at = [position.x, position.y, position.z];
         let borrowed = self.game.borrowed_unspawned_mob(entity, at, Some(mob));
         self.game.native_mob_spawn_position_check(
             self.lp,
@@ -1418,7 +1385,8 @@ impl NaturalLevel for GameLevel<'_, '_> {
             && !self.mobs_near(self.lp, query).any(|(_, b, _)| obstructs(b))
             // The parent is a LivingEntity; its separate parts do not block building.
             && !sunrise_gameplay_common::game::native_datapack_values::obstruction_tail(
-                &self.lp.common.lv.entities,
+                &self.lp.common.lv.store,
+                &self.lp.common.lv.bodies,
                 obstructs,
             )
     }
@@ -1486,8 +1454,16 @@ impl sunrise_sim::mobs::spawner::SpawnerLevel for GameLevel<'_, '_> {
     fn count_entities(&self, id: &str, bounds: Aabb) -> usize {
         let mobs = self
             .mobs_near(self.lp, bounds)
-            .filter(|&(i, b, ..)| {
-                self.lp.common.lv.entities.mobs[i].kind.id == id && b.intersects(bounds)
+            .filter(|&(key, b, ..)| {
+                b.intersects(bounds)
+                    && self
+                        .lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(key)
+                        .is_some_and(|m| m.kind.id == id)
             })
             .count();
         let pending = self
@@ -1559,19 +1535,18 @@ impl crate::game::ServerGame<'_> {
                 .get(kind)
                 .map_or((0.0, 0.0), |facts| facts.entity_dimensions())
         };
+        let level = &lp.common.lv;
+        let key_of = |id: u32| match level.store.by_id(EntityId::new(id)?)? {
+            ServerOccupant::Entity(key) => Some(key),
+            ServerOccupant::Player(_) => None,
+        };
         let (width, height) = match target {
             Target::Cloud(id) => {
-                let cloud = lp
-                    .common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == id)?;
+                let cloud = level.bodies.clouds.get(key_of(id)?)?;
                 (f64::from(cloud.radius) * 2.0, 0.5)
             }
             Target::Other(id) => {
-                let other = lp.lv.others.0.iter().find(|o| o.id == id)?;
+                let other = level.bodies.others.get(key_of(id)?)?;
                 match other.interaction.as_ref() {
                     Some(i) => (f64::from(i.width), f64::from(i.height)),
                     None => declared(),
@@ -1586,18 +1561,6 @@ impl crate::game::ServerGame<'_> {
             width as f32,
             height as f32,
         ))
-    }
-}
-fn remap_spawn_links(mob: &mut Mob, links: &HashMap<u32, u32>) {
-    if let Some(mount) = mob.extra.mount.as_mut()
-        && let Some(&id) = links.get(mount)
-    {
-        *mount = id;
-    }
-    if let Some(rider) = mob.extra.rider.as_mut()
-        && let Some(&id) = links.get(rider)
-    {
-        *rider = id;
     }
 }
 impl<'a> crate::game::ServerGame<'a> {
@@ -1625,13 +1588,13 @@ impl<'a> crate::game::ServerGame<'a> {
             COLLISION_EPSILON,
             COLLISION_EPSILON,
         ));
-        !lp.common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .any(|boat| boat.bounds().intersects(query))
-            && !mob_collision(query)
+        let level = &lp.common.lv;
+        !level.bodies.boats.iter().any(|(key, _)| {
+            level
+                .store
+                .bounds(key)
+                .is_some_and(|bounds| bounds.intersects(query))
+        }) && !mob_collision(query)
     }
 
     pub(in crate::game::server_side) fn live_spawn_mob_collision(
@@ -1639,9 +1602,8 @@ impl<'a> crate::game::ServerGame<'a> {
         lp: &crate::game::server_side::ServerTurn,
         query: Aabb,
     ) -> bool {
-        lp.common.lv.entities.mobs.iter().any(|mob| {
-            !mob.removed && mob_collidable_for_spawn(mob) && mob.bounds().intersects(query)
-        })
+        live_mob_boxes(&lp.common.lv)
+            .any(|(_, bounds, collidable)| collidable && bounds.intersects(query))
     }
 
     /// The natural spawning policy of the level `dimension`: vanilla's until a
@@ -1703,21 +1665,7 @@ impl<'a> crate::game::ServerGame<'a> {
             .copied()
     }
 
-    /// `SpawnPlacements.checkSpawnRules` for the entity type `kind` at `at`, then the
-    /// `mob_spawn_placement_check` hook, as natural spawning asks it, once per entry of
-    /// `lights` in order until one passes: `None` reads the level's light, `Some(n)` makes
-    /// every sky and block light the rule reads `n` (`FixedLight`). The hook's `level` handle
-    /// still reads the real light. The level is built once for every try.
-    ///
-    /// A type with no placement entry (a non-mob) is checked as a spawner checks it
-    /// (`SpawnerTypeFacts::placement_type`): its vanilla rule passes, and registered
-    /// predicates and the hook still answer. None for an id that names no entity type.
-    ///
-    /// The tries draw in turn from one copy of the level random (`LevelRandom::clone`, never
-    /// written back): the level's stream does not move, so a call at an unchanged state
-    /// replays the same rolls, and each try draws after the one before it. It reads
-    /// `world.random` as it is: the caller refuses while the engine holds the live stream out
-    /// of it (`LevelRandomLent`).
+    /// `checkSpawnRules` then the placement hook per `lights` entry, drawing from an unwritten level-random copy; callers refuse while `world.random.is_lent()`.
     #[inline(always)]
     pub(in crate::game) fn check_spawn_rules_with_light(
         &self,
@@ -1730,7 +1678,7 @@ impl<'a> crate::game::ServerGame<'a> {
         use sunrise_sim::mobs::spawn_rules::{FixedLight, check_spawn_rules};
         let facts = self.res.rest().spawner_types.get(kind).copied()?;
         let view = crate::game::server_side::ServerAtRef { g: self, lp };
-        let mut random: LevelRandom = lp.common.lv.world.random.clone();
+        let mut random: LevelRandom = lp.common.lv.world.random.get().clone();
         view.with_natural_level(|level| {
             Some(lights.iter().any(|&light| match light {
                 None => {
@@ -1747,84 +1695,86 @@ impl<'a> crate::game::ServerGame<'a> {
         })
     }
 
-    /// Gives a spawn pass's provisional mobs (the `u32::MAX - n` ids
-    /// [`GameLevel`] hands out) their real ids in order, rewrites the mount
-    /// and rider links that reference them, and seats chicken jockeys on the
-    /// chickens already in the level. The old→new map comes back for the
-    /// pass's events.
+    /// Real ids for a pass's provisional mobs in order, jockey chickens marked; returns the old→new map.
     pub(in crate::game::server_side) fn resolve_spawn_ids(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mut groups: [&mut [Mob]; 2],
-        rides: &[(u32, u32)],
-    ) -> HashMap<u32, u32> {
-        let mut links: HashMap<u32, u32> = HashMap::new();
+        mut groups: [&mut [NewMob]; 2],
+        rides: &[(EntityId, EntityId)],
+    ) -> HashMap<EntityId, EntityId> {
+        let mut links = HashMap::new();
         self.assign_spawn_ids(
             groups.iter_mut().flat_map(|group| group.iter_mut()),
             &mut links,
         );
-        for mob in groups.iter_mut().flat_map(|group| group.iter_mut()) {
-            remap_spawn_links(mob, &links);
-        }
-        for (chicken, rider) in rides {
-            let rider = links.get(rider).copied().unwrap_or(*rider);
-            if let Some(c) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == *chicken)
-            {
-                c.extra.jockey = true;
-                c.extra.rider = Some(rider);
-            }
+        for &(chicken, _) in rides {
+            Self::mark_jockey_chicken(lp, chicken);
         }
         links
     }
 
+    /// `Chicken.setChickenJockey(true)` on the level's chicken `chicken`.
+    fn mark_jockey_chicken(lp: &mut crate::game::server_side::ServerTurn, chicken: EntityId) {
+        if let Some(ServerOccupant::Entity(key)) = lp.common.lv.store.by_id(chicken)
+            && let Some(c) = lp.common.lv.bodies.mobs.get_mut(key)
+        {
+            c.extra.jockey = true;
+        }
+    }
+
     fn assign_spawn_ids<'m>(
         &mut self,
-        bodies: impl Iterator<Item = &'m mut Mob>,
-        links: &mut HashMap<u32, u32>,
+        bodies: impl Iterator<Item = &'m mut NewMob>,
+        links: &mut HashMap<EntityId, EntityId>,
     ) {
         for body in bodies {
             advance_entity_id_counter(&mut self.server.next_entity);
-            links.insert(body.core.id, self.server.next_entity);
-            body.core.id = self.server.next_entity;
+            let id = EntityId::new(self.server.next_entity).expect("entity ids start at 1");
+            links.insert(body.base.id, id);
+            body.base.id = id;
         }
     }
-    /// Adds the mobs a spawn pass created: ids and the links that need them
-    /// (finalizeSpawn's mounts ride by id, and its chickens carry their
-    /// zombie). Every mob arrives with a provisional id; real ones are
-    /// assigned in spawn order and the links rewritten.
+
+    /// Forced `Entity.startRiding` for each finalizeSpawn (vehicle, rider) pair, ids mapped through `links`.
+    pub(in crate::game::server_side) fn seat_spawn_rides(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rides: &[(EntityId, EntityId)],
+        links: &HashMap<EntityId, EntityId>,
+    ) {
+        for &(vehicle, rider) in rides {
+            let vehicle = links.get(&vehicle).copied().unwrap_or(vehicle);
+            let rider = links.get(&rider).copied().unwrap_or(rider);
+            let _ = self.start_riding_actor(
+                lp,
+                ActorRef::Entity(rider),
+                ActorRef::Entity(vehicle),
+                true,
+                RideCause::Trap,
+            );
+        }
+    }
+
+    /// Admits a spawn pass's mobs with real ids in spawn order, then seats finalizeSpawn's rides.
     #[cfg(any(test, feature = "test-support"))]
     pub fn add_spawned(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        pending: Vec<Mob>,
-        created: Vec<Mob>,
-        rides: Vec<(u32, u32)>,
+        mut pending: Vec<NewMob>,
+        mut created: Vec<NewMob>,
+        rides: Vec<(EntityId, EntityId)>,
         persistent: bool,
-    ) -> Vec<u32> {
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let mut pending = pending;
-        let mut created = created;
+    ) -> Vec<EntityId> {
+        let _save_lease = SaveGateLease::enter();
         for m in pending.iter_mut() {
-            m.persistent = persistent;
+            m.mob.persistent = persistent;
         }
-        self.resolve_spawn_ids(lp, [&mut pending, &mut created], &rides);
-        let ids = pending.iter().map(|m| m.core.id).collect();
-        for mob in pending {
-            lp.common.lv.entities.mobs.push(mob);
-            let last = lp.common.lv.entities.mobs.len() - 1;
-            self.admit_new_mobs(lp, last);
+        let links = self.resolve_spawn_ids(lp, [&mut pending, &mut created], &rides);
+        let ids = pending.iter().map(|m| m.base.id).collect();
+        for NewMob { base, cold, mob } in pending.into_iter().chain(created) {
+            self.admit_new_mob(lp, base, cold, mob);
         }
-        for mob in created {
-            lp.common.lv.entities.mobs.push(mob);
-            let last = lp.common.lv.entities.mobs.len() - 1;
-            self.admit_new_mobs(lp, last);
-        }
+        self.seat_spawn_rides(lp, &rides, &links);
         ids
     }
     /// Every player in the level in place: the local player, and the LAN
@@ -1990,19 +1940,23 @@ impl<'a> crate::game::ServerGame<'a> {
     /// holds (`getNaturalSpawnChunkCount`).
     pub fn spawning_chunks(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
+        lp: &mut crate::game::server_side::ServerTurn,
         players: &[LevelPlayer],
         scratch: &mut SpawnScratch,
     ) -> i32 {
-        let tickets = lp.lv.streaming.mod_tickets();
-        let levels = lp.lv.chunk_ticking.tickets.levels();
+        let level = &mut *lp.lv;
+        let world = &lp.common.lv.world;
+        let tickets = &mut level.chunk_ticking.tickets;
+        let spawnable = tickets.natural_spawn_chunk_count() as i32;
+        let levels = tickets.levels();
+        let mod_tickets = level.streaming.mod_tickets();
         scratch.collect(
+            tickets.spawn_candidates().map(|c| (c.x, c.z)),
             players,
-            |chunk| tickets.forces_natural_spawning(chunk),
-            |(cx, cz)| {
-                levels.loaded_ticking(cx, cz) && super::ticking_chunk(&lp.common.lv.world, cx, cz)
-            },
-        )
+            |chunk| mod_tickets.forces_natural_spawning(chunk),
+            |(cx, cz)| levels.loaded_ticking(cx, cz) && super::ticking_chunk(world, cx, cz),
+        );
+        spawnable
     }
     /// `NaturalSpawner.createState` for a pass over the level in place, under
     /// its spawn limits (`SpawnPolicy`).
@@ -2107,11 +2061,6 @@ impl<'a> crate::game::ServerGame<'a> {
             *lp.common.lv.world.inhabited.entry(key).or_insert(0) += 1;
         }
         laps.lap("sn_inhabited");
-        let mut random = std::mem::replace(
-            &mut lp.common.lv.world.random,
-            crate::rng_count::placeholder_level(LegacyRandom::new(0)),
-        );
-        let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
         scratch.pass.players.refresh(lp, self);
         scratch.pass.costed.clear();
         for kind in world_biomes!(self)
@@ -2131,23 +2080,26 @@ impl<'a> crate::game::ServerGame<'a> {
             let level =
                 view.natural_search_level(&scratch.pass.players, Some(&scratch.pass.costed));
             laps.lap("sn_level");
-            let counted: Vec<Counted> = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .map(|m| Counted {
-                    entity: &m.kind.id,
-                    category: Category::from_name(&m.kind.category),
-                    block: [
-                        m.core.position.x.floor() as i32,
-                        m.core.position.y.floor() as i32,
-                        m.core.position.z.floor() as i32,
-                    ],
-                    is_mob: true,
-                    persistent: m.persistent
-                        || sunrise_sim::mobs::ai::requires_custom_persistence(m),
+            let lv = &lp.common.lv;
+            // ORDER: ServerLevel.getAllEntities, the store's live order.
+            let counted: Vec<Counted> = lv
+                .store
+                .iter_live_bases()
+                .filter_map(|(key, base)| {
+                    let m = lv.bodies.mobs.get(key)?;
+                    let at = base.position();
+                    Some(Counted {
+                        entity: &m.kind.id,
+                        category: Category::from_name(&m.kind.category),
+                        block: [
+                            at.x.floor() as i32,
+                            at.y.floor() as i32,
+                            at.z.floor() as i32,
+                        ],
+                        is_mob: true,
+                        persistent: m.persistent
+                            || sunrise_sim::mobs::ai::requires_custom_persistence(m),
+                    })
                 })
                 .collect();
             let spawn_players: Vec<SpawnPlayer> = players
@@ -2170,37 +2122,50 @@ impl<'a> crate::game::ServerGame<'a> {
         self.server.level_players_scratch.set(players);
         // ServerChunkCache.lastSpawnState, for the debug overlay.
         let last_state = state.counts();
-        // Util.shuffle.
-        for i in (1..scratch.candidates.len()).rev() {
-            let j = random.next_int_bound(i as i32 + 1).unwrap_or(0) as usize;
-            scratch.candidates.swap(i, j);
-        }
-        laps.lap("sn_shuffle");
+        let dim = lp.common.lv.dim();
         spawn_selection::attempt_counters(false);
         let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if !categories.is_empty() {
-                self.run_natural_spawn_pass(
-                    lp,
+            let Some(id) = LevelId::loaded(lp, self, dim) else {
+                return Err(format!("{} is not loaded", dim.id()));
+            };
+            let mut scope = LevelLoanScope::<RandomLoan>::open(self, lp, id)
+                .map_err(|error| format!("{error:?}"))?;
+            // Util.shuffle.
+            let shuffled = scope.run(|_, _, loan| {
+                for i in (1..scratch.candidates.len()).rev() {
+                    let j = loan.random.next_int_bound(i as i32 + 1).unwrap_or(0) as usize;
+                    scratch.candidates.swap(i, j);
+                }
+            });
+            let ran = match shuffled {
+                Ok(()) if !categories.is_empty() => Self::run_natural_spawn_pass(
+                    &mut scope,
                     &categories,
                     scratch.candidates.drain(..),
-                    &mut random,
                     &mut state,
                     &mut scratch.pass,
-                );
-            }
+                ),
+                other => other,
+            };
+            let settled = scope.finish();
+            ran.and(settled).map_err(|fault| format!("{fault:?}"))
         }));
         sunrise_threads::work::clear_work();
         spawn_selection::attempt_counters(true);
         laps.lap("sn_attempts");
-        drop(lent);
-        lp.common.lv.world.random = random;
-        self.server
-            .spawn_counts
-            .insert(lp.common.lv.dim(), last_state);
+        lp.lv.spawn_counts = Some(last_state);
+        scratch.candidates.clear();
         scratch.spawn_buffers = state.into_parts().1;
         lp.lv.spawn_scratch = scratch;
-        if let Err(payload) = pass {
-            std::panic::resume_unwind(payload);
+        match pass {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                log::error!(
+                    "natural spawning in {} did not lend the level random cleanly: {error}",
+                    dim.id()
+                );
+            }
+            Err(payload) => std::panic::resume_unwind(payload),
         }
         laps.lap("sn_finalize");
     }
@@ -2208,14 +2173,12 @@ impl<'a> crate::game::ServerGame<'a> {
     /// Resume the same chunk/category search after each admission, borrowing a single view for
     /// all attempts that fail before insertion. A join can change the world's rows and blocks.
     fn run_natural_spawn_pass(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        scope: &mut LevelLoanScope<'_, 'a, RandomLoan>,
         categories: &[Category],
         mut chunks: impl Iterator<Item = (i32, i32)>,
-        random: &mut LevelRandom,
         state: &mut SpawnState,
         scratch: &mut NaturalPassScratch,
-    ) {
+    ) -> Result<(), LoanFault> {
         let mut chunk = (0, 0);
         let mut category_index = categories.len();
         let mut cluster: Option<SpawnCluster> = None;
@@ -2226,11 +2189,12 @@ impl<'a> crate::game::ServerGame<'a> {
             || mod_api::__private::listened(mod_api::HookId::MobSpawnPlacementCheck)
             || mod_api::__private::listened(mod_api::HookId::MobSpawnPositionCheck);
         let mut trace = |_: spawn_selection::Event<'_>| {};
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
+        let _save_lease = SaveGateLease::enter();
         loop {
-            let next = {
+            let next = scope.run(|game, lp, loan| {
+                let random = &mut loan.random;
                 let view = crate::game::server_side::ServerAtRef {
-                    g: &*self,
+                    g: &*game,
                     lp: &*lp,
                 };
                 let level = view.natural_search_level(&scratch.players, Some(&scratch.costed));
@@ -2270,143 +2234,154 @@ impl<'a> crate::game::ServerGame<'a> {
                 };
                 let rides = level.rides.into_inner();
                 next.map(|(candidate, spawn)| (candidate, spawn, rides))
-            };
+            })?;
             let Some((candidate, spawn, rides)) = next else {
-                break;
+                return Ok(());
             };
-            self.complete_natural_spawn(
-                lp,
+            Self::complete_natural_spawn(
+                scope,
                 cluster.as_mut().unwrap(),
                 candidate,
                 spawn,
                 &rides,
                 &mut scratch.ids,
-                random,
                 state,
                 &scratch.costed,
-            );
+            )?;
             if may_edit_players {
-                scratch.players.refresh(lp, self);
+                scope.run(|game, lp, _| scratch.players.refresh(lp, game))?;
             }
         }
     }
 
-    /// Natural spawns still need the primary body after a veto or a transfer out of this level.
-    /// Take ownership of just that row before clearing its live state.
+    /// Takes the armed natural candidate out of the level after a veto or transfer, keeping its body.
     pub(in crate::game) fn detach_natural_candidate(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        id: u32,
-        index: usize,
+        id: EntityId,
+        key: EntityKey,
     ) -> bool {
         if !matches!(
             self.server.natural_admission.as_ref(),
-            Some(NaturalAdmission::Placed { id: candidate, .. }) if *candidate == id
+            Some(NaturalAdmission::Placed { id: candidate, key: placed, .. })
+                if *candidate == id && *placed == key
         ) {
             return false;
         }
-        let mut mob = lp.common.lv.entities.mobs.remove(index);
-        mob.extra.spawn_tags = self.tags_of(lp, Target::Mob(id));
-        let join = mob.core.join;
-        mob.core.join = JoinSeq::UNJOINED;
+        let Some(base) = lp.common.lv.store.base(key).copied() else {
+            return false;
+        };
+        let Some(cold) = lp.common.lv.store.cold(key).and_then(candidate_cold) else {
+            return false;
+        };
+        let spawn_tags = self.tags_of(lp, Target::Mob(id.get()));
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .expect("installed level lifetime is open");
+        let removed = lp
+            .common
+            .lv
+            .store
+            .edit_server_direct(self.server.levels.0.directory_mut(), pin)
+            .remove(key, RemovalReason::Discarded);
+        let Some(mut mob) = removed.and_then(|_| lp.common.lv.bodies.mobs.remove(key)) else {
+            return false;
+        };
+        mob.extra.spawn_tags = spawn_tags;
         self.server.natural_admission =
-            Some(NaturalAdmission::Detached(DetachedNaturalCandidate::new(
-                mob,
-                lp.common.lv.persist.membership_journal(),
-                lp.common.lv.dim(),
-                join,
-                lp.common.lv.persist.uuids.get(&id).copied(),
-            )));
+            Some(NaturalAdmission::Detached(DetachedNaturalCandidate {
+                base,
+                cold,
+                mob: Box::new(mob),
+                level: lp.common.lv.dim(),
+            }));
         true
     }
 
-    /// NaturalSpawner.spawnCategoryForPosition: perform admission, then the spawn state's
-    /// callback, then ask the actual candidate for the cluster limit before resuming the search.
+    /// `NaturalSpawner.spawnCategoryForPosition`'s admission, with the level random parked for its hooks.
     #[allow(clippy::too_many_arguments)]
     fn complete_natural_spawn(
+        scope: &mut LevelLoanScope<'_, 'a, RandomLoan>,
+        cluster: &mut SpawnCluster,
+        candidate: spawn_selection::SpawnCandidate,
+        spawn: NaturalSpawn,
+        rides: &[(EntityId, EntityId)],
+        ids: &mut HashMap<EntityId, EntityId>,
+        state: &mut SpawnState,
+        costed: &[String],
+    ) -> Result<(), LoanFault> {
+        scope.park()?;
+        scope.run_parked(|game, lp| {
+            game.admit_natural_spawn(lp, cluster, candidate, spawn, rides, ids, state, costed);
+        })?;
+        scope.resume()
+    }
+
+    /// `addFreshEntityWithPassengers`, the state callback, then the cluster limit for the real candidate.
+    #[allow(clippy::too_many_arguments)]
+    fn admit_natural_spawn(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         cluster: &mut SpawnCluster,
         candidate: spawn_selection::SpawnCandidate,
         spawn: NaturalSpawn,
-        rides: &[(u32, u32)],
-        ids: &mut HashMap<u32, u32>,
-        random: &mut LevelRandom,
+        rides: &[(EntityId, EntityId)],
+        ids: &mut HashMap<EntityId, EntityId>,
         state: &mut SpawnState,
         costed: &[String],
     ) {
         let NaturalSpawn {
-            primary: (mut mob, uuid),
+            primary: mut mob,
             mut passengers,
             veto_admission,
         } = spawn;
-        mob.persistent = false;
-        let provisional = mob.core.id;
+        mob.mob.persistent = false;
         ids.clear();
         if passengers.is_empty() {
-            mob.core.id = commit_next_entity_id(&mut self.server.next_entity);
+            let id = commit_next_entity_id(&mut self.server.next_entity);
+            let id = EntityId::new(id).expect("entity ids start at 1");
+            ids.insert(mob.base.id, id);
+            mob.base.id = id;
         } else {
-            self.assign_spawn_ids(
-                std::iter::once(&mut mob).chain(passengers.iter_mut().map(|(body, _)| body)),
-                ids,
-            );
-            for body in std::iter::once(&mut mob).chain(passengers.iter_mut().map(|(body, _)| body))
-            {
-                remap_spawn_links(body, ids);
-            }
+            self.assign_spawn_ids(std::iter::once(&mut mob).chain(passengers.iter_mut()), ids);
         }
-        let id = mob.core.id;
-        // A real Host callback reads and writes the level stream between selection draws.
-        std::mem::swap(&mut lp.common.lv.world.random, random);
+        let id = mob.base.id;
         let saved = self.server.natural_admission.take();
         let admitted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ServerLevelAccessor.addFreshEntityWithPassengers inserts one body at a time.
             // Until its turn, a passenger is only owned by this iterator.
-            for (body, uuid) in std::iter::once((mob, uuid)).chain(passengers) {
-                let body_id = body.core.id;
+            for NewMob { base, cold, mob } in std::iter::once(mob).chain(passengers) {
+                let body_id = base.id;
                 if body_id == id && veto_admission {
-                    let join = body.core.join;
                     self.server.natural_admission =
-                        Some(NaturalAdmission::Detached(DetachedNaturalCandidate::new(
-                            body,
-                            lp.common.lv.persist.membership_journal(),
-                            lp.common.lv.dim(),
-                            join,
-                            Some(uuid),
-                        )));
+                        Some(NaturalAdmission::Detached(DetachedNaturalCandidate {
+                            base,
+                            cold,
+                            mob: Box::new(mob),
+                            level: lp.common.lv.dim(),
+                        }));
                     continue;
                 }
-                let index = lp.common.lv.entities.mobs.len();
-                lp.common.lv.persist.uuids.insert(body_id, uuid);
-                lp.common.lv.entities.mobs.push(body);
-                let join = lp.common.lv.entities.mobs[index].core.join;
+                let Some(key) = self.spawn_natural_body(lp, base, cold, mob) else {
+                    continue;
+                };
                 if body_id == id {
                     self.server.natural_admission = Some(NaturalAdmission::Placed {
                         level: lp.common.lv.dim(),
                         id,
-                        join,
+                        key,
                     });
                 }
                 for &(chicken, rider) in rides {
-                    let resolved = if rider == provisional {
-                        Some(id)
-                    } else {
-                        ids.get(&rider).copied()
-                    };
-                    if resolved == Some(body_id)
-                        && let Some(chicken) = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == chicken)
-                    {
-                        chicken.extra.jockey = true;
-                        chicken.extra.rider = Some(body_id);
+                    if ids.get(&rider).copied().unwrap_or(rider) == body_id {
+                        Self::mark_jockey_chicken(lp, chicken);
+                        self.seat_spawn_rides(lp, &[(chicken, rider)], ids);
                     }
                 }
-                self.join_spawn_tags(lp, index);
+                self.join_spawn_tags(lp, key);
                 self.native_joins_flush(lp, false, 0);
             }
             let outcome = self
@@ -2415,49 +2390,78 @@ impl<'a> crate::game::ServerGame<'a> {
                 .take()
                 .expect("primary was offered");
             let view = match &outcome {
-                NaturalAdmission::Placed { level, id, join } if *level == lp.common.lv.dim() => {
-                    natural_spawn_mob_in(&lp.common.lv, *id, *join).map(|(mob, _)| (mob, Some(*id)))
+                NaturalAdmission::Placed { level, id, key } if *level == lp.common.lv.dim() => {
+                    natural_spawn_mob_in(&lp.common.lv, *id, *key).map(|v| (v, *id))
                 }
-                NaturalAdmission::Placed { level, id, join } => self
+                NaturalAdmission::Placed { level, id, key } => self
                     .server
                     .levels
                     .0
                     .home(*level)
-                    .and_then(|owner| owner.natural_spawn_mob(*id, *join))
-                    .map(|(mob, _)| (mob, Some(*id))),
+                    .and_then(|owner| natural_spawn_mob_in(&owner.common, *id, *key))
+                    .map(|v| (v, *id)),
                 NaturalAdmission::Detached(candidate) => {
-                    Some((candidate.mob.as_ref(), Some(candidate.core.id)))
+                    Some(((candidate.base(), candidate.mob()), candidate.id()))
                 }
             };
-            if let Some((mob, mob_id)) = view {
-                let at = [
-                    mob.core.position.x,
-                    mob.core.position.y,
-                    mob.core.position.z,
-                ];
+            if let Some(((base, mob), mob_id)) = view {
+                let at = base.position();
                 let kind = mob.kind.id.clone();
                 let vanilla = spawn_selection::max_cluster_size(mob.species());
                 cluster.after_spawn(
                     |entity, block| self.spawn_cost_at(lp, Some(costed), entity, block),
                     state,
                     candidate,
-                    at.map(|x| x.floor() as i32),
+                    [at.x, at.y, at.z].map(|x| x.floor() as i32),
                     &mut |_| {},
                 );
                 let mob_ref = mod_api::MobRef::new(mod_api::EntityRef::new(
                     self.lend_epoch(),
-                    mob_id.unwrap_or(id),
+                    mob_id,
+                    mod_api::Incarnation::ENTITY,
                 ));
                 let limit = self.spawn_cluster_size(lp, mob_ref, &kind, vanilla);
                 cluster.check_limit(candidate, limit, true);
             } else {
-                log::error!("natural spawn admission lost candidate {id}");
+                log::error!("natural spawn admission lost candidate {}", id.get());
             }
         }));
         self.server.natural_admission = saved;
-        std::mem::swap(&mut lp.common.lv.world.random, random);
         if let Err(payload) = admitted {
             std::panic::resume_unwind(payload);
+        }
+    }
+
+    /// Puts one natural body into the level's store and mob column, with no join hook yet.
+    fn spawn_natural_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        base: EntityBase,
+        cold: ColdBase,
+        mob: Mob,
+    ) -> Option<EntityKey> {
+        let bounds = mob.bounds_at(base.position());
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .expect("installed level lifetime is open");
+        let spawned = lp
+            .common
+            .lv
+            .store
+            .edit_server_direct(self.server.levels.0.directory_mut(), pin)
+            .spawn(base, cold, bounds, true);
+        match spawned {
+            Ok(key) => {
+                lp.common.lv.bodies.mobs.insert(key, mob);
+                Some(key)
+            }
+            Err(clash) => {
+                log::error!("natural spawn of {} clashed: {clash:?}", base.id.get());
+                None
+            }
         }
     }
     /// `NoiseBasedChunkGenerator.spawnOriginalMobs`: creature packs for a
@@ -2527,21 +2531,22 @@ impl<'a> crate::game::ServerGame<'a> {
                 let biome = l
                     .zoomed_biome(lp, bx, by, bz)
                     .map_or("", |b| b.name.as_str());
-                let Some((mob, uuid)) = (match l.checked.take().map(|c| c.body) {
-                    Some(CheckedBody::Identified(mob, uuid)) => Some((mob, uuid)),
+                let Some(NewMob { base, cold, mob }) = (match l.checked.take().map(|c| c.body) {
+                    Some(CheckedBody::Identified(mob)) => Some(mob),
                     _ => l.identified_candidate(r.entity, r.position, r.yaw),
                 }) else {
                     return false;
                 };
                 match terrain.spawn_generated(
-                    mob,
-                    uuid,
+                    (base, cold, mob),
                     biome,
                     region,
                     &mut group,
-                    |mob, difficulty, group| {
+                    |base, cold, mob, difficulty, group| {
                         l.game.finalize_spawn_with_difficulty(
                             lp,
+                            base,
+                            cold,
                             mob,
                             Reason::ChunkGeneration,
                             None,
@@ -2655,15 +2660,109 @@ mod tests {
     /// the next draw of its own random (seeded from its id).
     type Snap = (u32, String, [f64; 3], f32, bool, i32);
     #[cfg(test)]
-    fn snap(m: &Mob) -> Snap {
+    fn snap(base: &EntityBase, cold: &ColdBase, m: &Mob) -> Snap {
+        let at = base.position();
+        let mut random = cold
+            .random
+            .clone()
+            .expect("a spawned mob carries its own random");
         (
-            m.core.id,
+            base.id.get(),
             m.kind.id.clone(),
-            [m.core.position.x, m.core.position.y, m.core.position.z],
-            m.yaw,
+            [at.x, at.y, at.z],
+            base.yaw,
             m.persistent,
-            m.random.clone().next_int(),
+            random.next_int(),
         )
+    }
+    fn mob_keys(lp: &crate::game::server_side::ServerTurn) -> Vec<EntityKey> {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .collect()
+    }
+    fn entity_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(EntityId::new(id)?)
+            .and_then(|occupant| occupant.entity_key())
+    }
+    fn mob_resident(lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+        entity_key(lp, id).is_some_and(|key| lp.common.lv.bodies.mobs.contains(key))
+    }
+    /// The snaps of the mobs that joined after `before`, by id.
+    fn added_snaps(lp: &crate::game::server_side::ServerTurn, before: &[EntityKey]) -> Vec<Snap> {
+        let lv = &lp.common.lv;
+        let mut added: Vec<Snap> = lv
+            .bodies
+            .mobs
+            .iter()
+            .filter(|(key, _)| !before.contains(key))
+            .filter_map(|(key, mob)| Some(snap(lv.store.base(key)?, lv.store.cold(key)?, mob)))
+            .collect();
+        added.sort_by_key(|added| added.0);
+        added
+    }
+    fn discard_mob(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let pin = game
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .expect("installed level lifetime is open");
+        lp.common
+            .lv
+            .store
+            .edit_server_direct(game.server.levels.0.directory_mut(), pin)
+            .remove(key, RemovalReason::Discarded)
+            .expect("the mob is resident");
+        lp.common.lv.bodies.mobs.remove(key);
+    }
+    fn discard_added(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        before: &[EntityKey],
+    ) {
+        let added: Vec<EntityKey> = mob_keys(lp)
+            .into_iter()
+            .filter(|key| !before.contains(key))
+            .collect();
+        for key in added {
+            discard_mob(game, lp, key);
+        }
+    }
+    fn complete_spawn(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cluster: &mut SpawnCluster,
+        candidate: spawn_selection::SpawnCandidate,
+        spawn: NaturalSpawn,
+        state: &mut SpawnState,
+    ) {
+        let dim = lp.common.lv.dim();
+        let id = LevelId::loaded(lp, game, dim).expect("the level is loaded");
+        let mut scope =
+            LevelLoanScope::<RandomLoan>::open(game, lp, id).expect("the level random lends");
+        crate::game::ServerGame::complete_natural_spawn(
+            &mut scope,
+            cluster,
+            candidate,
+            spawn,
+            &[],
+            &mut HashMap::new(),
+            state,
+            &[],
+        )
+        .expect("the admission settles");
+        scope.finish().expect("the level random settles");
     }
     /// Runs `go` with no mod (`None`), or with a position-check listener answering `answer`
     /// beside `extra` mods, and what that listener heard.
@@ -2828,7 +2927,7 @@ mod tests {
         ) {
             let id = JOINED_CANDIDATE.load(std::sync::atomic::Ordering::Relaxed);
             if std::env::var(SPAWN_CLUSTER_CASE).as_deref() == Ok("valid") {
-                assert_eq!(event.mob.entity().id(), id);
+                assert_eq!(event.mob.entity().id().get(), id);
                 assert_eq!(event.mob.entity().position(host), Some(JOINED_POSITION));
                 let tags = event.mob.entity().tags(host).unwrap();
                 assert!(tags.contains("after-admission"));
@@ -2857,7 +2956,7 @@ mod tests {
             if event.kind != SULFUR_CUBE || event.dimension != "minecraft:overworld" {
                 return mod_api::Flow::Continue;
             }
-            let id = event.subject.id();
+            let id = event.subject.id().get();
             let entity = host.entity(id).unwrap();
             assert!(entity.add_tag(host, "after-admission"));
             JOINED_CANDIDATE.store(id, std::sync::atomic::Ordering::Relaxed);
@@ -2904,14 +3003,19 @@ mod tests {
         let players = [player(8.0, 64.0, 8.0, false)];
         let mut scratch = SpawnScratch::default();
         let corner = (8, 8);
-        let count = scratch.collect(&players, |_| false, |_| true);
+        let count = collect_squares(&mut scratch, &players, |_| false, |_| true);
         assert_eq!(count, 289);
         assert!(
             !scratch.candidates.contains(&corner),
             "no player within 128 blocks"
         );
         assert!(scratch.candidates.contains(&(1, 1)));
-        scratch.collect(&players, |c| c == corner || c == (30, 30), |_| true);
+        collect_squares(
+            &mut scratch,
+            &players,
+            |c| c == corner || c == (30, 30),
+            |_| true,
+        );
         assert!(scratch.candidates.contains(&corner));
         assert!(
             !scratch.candidates.contains(&(-8, -8)),
@@ -2922,13 +3026,14 @@ mod tests {
 
     /// The candidates as the uncached port collected them every tick: each
     /// player's square in dx/dz order into one ordered set, close to any
-    /// player that holds the chunk. Returns the set's size too.
-    fn uncached_candidates(players: &[LevelPlayer]) -> (i32, Vec<(i32, i32)>) {
+    /// player that holds the chunk. Returns the whole set too.
+    fn uncached_candidates(players: &[LevelPlayer]) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
         let mut order = Vec::new();
         let mut close = Vec::new();
         let mut seen = HashMap::new();
         for p in players {
-            let (pcx, pcz) = SpawnScratch::chunk(p);
+            let pcx = (p.position.x.floor() as i32).div_euclid(16);
+            let pcz = (p.position.z.floor() as i32).div_euclid(16);
             for dx in -8..=8 {
                 for dz in -8..=8 {
                     let key = (pcx + dx, pcz + dz);
@@ -2942,7 +3047,20 @@ mod tests {
             }
         }
         let kept = order.iter().zip(&close).filter(|c| *c.1).map(|c| *c.0);
-        (order.len() as i32, kept.collect())
+        let kept = kept.collect();
+        (order, kept)
+    }
+
+    /// Feeds `collect` the players' squares as the tracker lists them; returns how many chunks that was.
+    fn collect_squares(
+        scratch: &mut SpawnScratch,
+        players: &[LevelPlayer],
+        forced: impl FnMut((i32, i32)) -> bool,
+        keep: impl FnMut((i32, i32)) -> bool,
+    ) -> usize {
+        let squares = uncached_candidates(players).0;
+        scratch.collect(squares.iter().copied(), players, forced, keep);
+        squares.len()
     }
 
     #[test]
@@ -2953,32 +3071,44 @@ mod tests {
         ];
         let mut scratch = SpawnScratch::default();
         // Two adjacent 17x17 squares: the first square, then the new east edge.
-        assert_eq!(scratch.collect(&players, |_| false, |_| true), 306);
+        assert_eq!(
+            collect_squares(&mut scratch, &players, |_| false, |_| true),
+            306
+        );
         assert!(scratch.candidates.contains(&(-8, 0)));
         // Spawning consumes the working list; the next pass must not care.
         scratch.candidates.reverse();
         scratch.candidates.truncate(3);
         // Moving inside its chunk takes player 0 out of range of the west edge.
         players[0].position.x = 15.5;
-        assert_eq!(scratch.collect(&players, |_| false, |_| true), 306);
+        assert_eq!(
+            collect_squares(&mut scratch, &players, |_| false, |_| true),
+            306
+        );
         assert!(!scratch.candidates.contains(&(-8, 0)));
         assert_eq!(scratch.candidates, uncached_candidates(&players).1);
         // Nothing is close to spectators, though the squares still count.
         for p in &mut players {
             p.spectator = true;
         }
-        assert_eq!(scratch.collect(&players, |_| false, |_| true), 306);
+        assert_eq!(
+            collect_squares(&mut scratch, &players, |_| false, |_| true),
+            306
+        );
         assert!(scratch.candidates.is_empty());
         for p in &mut players {
             p.spectator = false;
         }
         // Player 1 near its chunk's east side reaches the middle of chunk 9.
         players[1].position.x = 31.9;
-        assert_eq!(scratch.collect(&players, |_| false, |_| true), 306);
+        assert_eq!(
+            collect_squares(&mut scratch, &players, |_| false, |_| true),
+            306
+        );
         assert!(scratch.candidates.contains(&(9, 0)));
         assert_eq!(scratch.candidates, uncached_candidates(&players).1);
         // `keep` filters without reordering.
-        scratch.collect(&players, |_| false, |(x, z)| x == z);
+        collect_squares(&mut scratch, &players, |_| false, |(x, z)| x == z);
         let diagonal: Vec<_> = uncached_candidates(&players)
             .1
             .into_iter()
@@ -3035,12 +3165,8 @@ mod tests {
                     }
                 }
             }
-            let (count, expected) = uncached_candidates(&players);
-            assert_eq!(
-                scratch.collect(&players, |_| false, |_| true),
-                count,
-                "step {step}"
-            );
+            let expected = uncached_candidates(&players).1;
+            collect_squares(&mut scratch, &players, |_| false, |_| true);
             assert_eq!(scratch.candidates, expected, "step {step}");
         }
     }
@@ -3200,7 +3326,11 @@ mod tests {
                     .unwrap();
                 lp.common.lv.world.set(8, 63, 8, dirt).unwrap();
                 game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-                let before = <(u64, Option<f64>)>::from(&*lp.common.lv.world.random);
+                let draws = |lp: &crate::game::server_side::ServerTurn| {
+                    let mut copy = lp.common.lv.world.random.get().clone();
+                    (copy.next_long(), copy.next_long())
+                };
+                let before = draws(lp);
                 let ask = |game: &crate::game::ServerGame<'_>,
                            lp: &crate::game::server_side::ServerTurn,
                            light: i32| {
@@ -3214,11 +3344,7 @@ mod tests {
                 };
                 assert_eq!(ask(game, lp, 0), Some(true), "a zombie spawns in the dark");
                 assert_eq!(ask(game, lp, 15), Some(false), "and not in full light");
-                assert_eq!(
-                    <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
-                    before,
-                    "the level random is not moved"
-                );
+                assert_eq!(draws(lp), before, "the level random is not moved");
                 assert_eq!(
                     game.check_spawn_rules_with_light(
                         lp,
@@ -3453,7 +3579,7 @@ mod tests {
                             let mut pending = Vec::new();
                             let mut spawn =
                                 |l: &GameLevel, r: &SpawnRequest, rng: &mut LegacyRandom| {
-                                    let (mob, _) = l.finalize_spawned(&*lp, r, rng)?.primary;
+                                    let mob = l.finalize_spawned(&*lp, r, rng)?.primary;
                                     l.record_pending(&mob);
                                     pending.push(mob);
                                     Some(spawn_selection::Spawned { school: true })
@@ -3474,7 +3600,10 @@ mod tests {
                             (pending, used)
                         });
                         (
-                            pending.iter().map(snap).collect::<Vec<_>>(),
+                            pending
+                                .iter()
+                                .map(|m| snap(&m.base, &m.cold, &m.mob))
+                                .collect::<Vec<_>>(),
                             used,
                             random.next_int(),
                         )
@@ -3557,12 +3686,12 @@ mod tests {
                 let tick = |game: &mut crate::game::ServerGame<'_>,
                             lp: &mut crate::game::server_side::ServerTurn,
                             extra: Option<(&str, Tag)>| {
-                    let (mobs, entities, tracked) = (
-                        lp.common.lv.entities.mobs.len(),
+                    let (before, entities, tracked) = (
+                        mob_keys(lp),
                         game.server.next_entity,
-                        lp.common.lv.persist.uuids.len(),
+                        lp.common.lv.store.len(),
                     );
-                    lp.common.lv.world.random.set_seed(7);
+                    lp.common.lv.world.random.get_mut().set_seed(7);
                     let mut entity = Compound::default();
                     entity.insert("id".into(), Tag::String(SULFUR_CUBE.into()));
                     if let Some((name, value)) = extra {
@@ -3575,19 +3704,13 @@ mod tests {
                     };
                     game.server_tick_spawner_of(lp, key, &mut spawner, None)
                         .unwrap();
-                    let added: Vec<Snap> = lp.common.lv.entities.mobs[mobs..]
-                        .iter()
-                        .map(snap)
-                        .collect();
                     let out = (
-                        added,
+                        added_snaps(lp, &before),
                         game.server.next_entity - entities,
-                        lp.common.lv.persist.uuids.len() - tracked,
-                        lp.common.lv.world.random.next_int(),
+                        lp.common.lv.store.len() - tracked,
+                        lp.common.lv.world.random.get_mut().next_int(),
                     );
-                    for m in lp.common.lv.entities.mobs.drain(mobs..) {
-                        lp.common.lv.persist.uuids.remove(&m.core.id);
-                    }
+                    discard_added(game, lp, &before);
                     game.server.next_entity = entities;
                     out
                 };
@@ -3717,18 +3840,39 @@ mod tests {
                     ),
                 ]
                 .into();
-                lp.common.lv.entities.carts.update(0, |cart| {
-                    cart.spawner = Some(Box::new(Spawner {
-                        spawn_delay: 0,
-                        spawn_count: 1,
-                        next: Some(Next::Own(SpawnData::new(entity, None, None))),
-                        ..Default::default()
-                    }));
+                let cart_key = lp
+                    .common
+                    .lv
+                    .bodies
+                    .carts
+                    .iter()
+                    .next()
+                    .map(|(key, _)| key)
+                    .expect("the spawner minecart joined");
+                lp.common
+                    .lv
+                    .bodies
+                    .carts
+                    .get_mut(cart_key)
+                    .expect("the cart body is resident")
+                    .spawner = Some(Box::new(Spawner {
+                    spawn_delay: 0,
+                    spawn_count: 1,
+                    next: Some(Next::Own(SpawnData::new(entity, None, None))),
+                    ..Default::default()
+                }));
+                lp.common.lv.world.random.get_mut().set_seed(7);
+                let (_, heard) = with_checks(Some(SpawnCheck::Default), Vec::new, || {
+                    game.tick_cart_body(lp, cart_key).expect("the cart ticks")
                 });
-                lp.common.lv.world.random.set_seed(7);
-                let (_, heard) =
-                    with_checks(Some(SpawnCheck::Default), Vec::new, || game.tick_carts(lp));
-                let position = lp.common.lv.entities.carts[0].core.position.components();
+                let position = lp
+                    .common
+                    .lv
+                    .store
+                    .base(cart_key)
+                    .expect("the cart is resident")
+                    .position()
+                    .components();
                 assert_ne!(position, start, "the cart moved before its spawner ticked");
                 for hook in ["position", "finalize"] {
                     let event = heard.iter().find(|h| h.hook == hook).unwrap();
@@ -3778,12 +3922,12 @@ mod tests {
                 let tick = |game: &mut crate::game::ServerGame<'_>,
                             lp: &mut crate::game::server_side::ServerTurn,
                             configured: bool| {
-                    let (mobs, entities, tracked) = (
-                        lp.common.lv.entities.mobs.len(),
+                    let (before, entities, tracked) = (
+                        mob_keys(lp),
                         game.server.next_entity,
-                        lp.common.lv.persist.uuids.len(),
+                        lp.common.lv.store.len(),
                     );
-                    lp.common.lv.world.random.set_seed(9);
+                    lp.common.lv.world.random.get_mut().set_seed(9);
                     let mut entity = Compound::default();
                     entity.insert("id".into(), Tag::String(SULFUR_CUBE.into()));
                     if configured {
@@ -3801,19 +3945,13 @@ mod tests {
                         false,
                     )
                     .unwrap();
-                    let added: Vec<Snap> = lp.common.lv.entities.mobs[mobs..]
-                        .iter()
-                        .map(snap)
-                        .collect();
                     let out = (
-                        added,
+                        added_snaps(lp, &before),
                         game.server.next_entity - entities,
-                        lp.common.lv.persist.uuids.len() - tracked,
-                        lp.common.lv.world.random.next_int(),
+                        lp.common.lv.store.len() - tracked,
+                        lp.common.lv.world.random.get_mut().next_int(),
                     );
-                    for m in lp.common.lv.entities.mobs.drain(mobs..) {
-                        lp.common.lv.persist.uuids.remove(&m.core.id);
-                    }
+                    discard_added(game, lp, &before);
                     game.server.next_entity = entities;
                     out
                 };
@@ -3931,9 +4069,9 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 spawn_check_world(game, lp, Vec3::new(0.5, 70.0, 0.5));
-                lp.common.lv.world.random.set_seed(7);
-                let before = lp.common.lv.entities.mobs.len();
-                let uuid_count = lp.common.lv.persist.uuids.len();
+                lp.common.lv.world.random.get_mut().set_seed(7);
+                let before = mob_keys(lp);
+                let uuid_count = lp.common.lv.store.len();
                 let mut entity = Compound::default();
                 entity.insert("id".into(), Tag::String(SULFUR_CUBE.into()));
                 entity.insert("CustomName".into(), Tag::String("configured".into()));
@@ -3965,11 +4103,19 @@ mod tests {
                     [("position", name()), ("finalize", name())]
                 );
                 if veto {
-                    assert_eq!(lp.common.lv.entities.mobs.len(), before);
-                    assert_eq!(lp.common.lv.persist.uuids.len(), uuid_count);
+                    assert_eq!(mob_keys(lp), before);
+                    assert_eq!(lp.common.lv.store.len(), uuid_count);
                 } else {
-                    assert_eq!(lp.common.lv.entities.mobs.len(), before + 1);
-                    let mob = &lp.common.lv.entities.mobs[before];
+                    assert_eq!(lp.common.lv.bodies.mobs.iter().len(), before.len() + 1);
+                    let mob = lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .iter()
+                        .find(|(key, _)| !before.contains(key))
+                        .map(|(_, mob)| mob)
+                        .expect("the configured mob joined");
                     assert_eq!(mob.custom_name.as_deref(), Some("edited"));
                     // No `Size`: AbstractCubeMob.readAdditionalSaveData sets size 1, whose maximum
                     // health of 4 clamps the saved 5 (LivingEntity.setHealth).
@@ -4014,13 +4160,13 @@ mod tests {
                                  configured: bool,
                                  with_equipment: bool,
                                  answer: Option<FinalizeAnswer>| {
-                    let (mobs, entities, tracked) = (
-                        lp.common.lv.entities.mobs.len(),
+                    let (before, entities, tracked) = (
+                        mob_keys(lp),
                         game.server.next_entity,
-                        lp.common.lv.persist.uuids.len(),
+                        lp.common.lv.store.len(),
                     );
                     game.server.rand_sequences = RandomSequences::default();
-                    lp.common.lv.world.random.set_seed(7);
+                    lp.common.lv.world.random.get_mut().set_seed(7);
                     let mut entity = Compound::default();
                     entity.insert("id".into(), Tag::String(kind.into()));
                     if configured {
@@ -4057,15 +4203,13 @@ mod tests {
                         ),
                     }
                     let out = (
-                        lp.common.lv.entities.mobs.len() - mobs,
+                        lp.common.lv.bodies.mobs.iter().len() - before.len(),
                         game.server.next_entity - entities,
-                        lp.common.lv.persist.uuids.len() - tracked,
+                        lp.common.lv.store.len() - tracked,
                         game.server.rand_sequences.to_nbt(),
-                        lp.common.lv.world.random.next_int(),
+                        lp.common.lv.world.random.get_mut().next_int(),
                     );
-                    for m in lp.common.lv.entities.mobs.drain(mobs..) {
-                        lp.common.lv.persist.uuids.remove(&m.core.id);
-                    }
+                    discard_added(game, lp, &before);
                     game.server.next_entity = entities;
                     out
                 };
@@ -4147,13 +4291,13 @@ mod tests {
                 let run_trial = |game: &mut crate::game::ServerGame<'_>,
                                  lp: &mut crate::game::server_side::ServerTurn,
                                  answer: Option<FinalizeAnswer>| {
-                    let (mobs, entities, tracked) = (
-                        lp.common.lv.entities.mobs.len(),
+                    let (before, entities, tracked) = (
+                        mob_keys(lp),
                         game.server.next_entity,
-                        lp.common.lv.persist.uuids.len(),
+                        lp.common.lv.store.len(),
                     );
                     game.server.rand_sequences = RandomSequences::default();
-                    lp.common.lv.world.random.set_seed(9);
+                    lp.common.lv.world.random.get_mut().set_seed(9);
                     let mut entity = Compound::default();
                     entity.insert("id".into(), Tag::String(SULFUR_CUBE.into()));
                     entity.insert("Health".into(), Tag::Float(5.0f32.to_bits()));
@@ -4186,16 +4330,14 @@ mod tests {
                         ),
                     }
                     let out = (
-                        lp.common.lv.entities.mobs.len() - mobs,
+                        lp.common.lv.bodies.mobs.iter().len() - before.len(),
                         game.server.next_entity - entities,
-                        lp.common.lv.persist.uuids.len() - tracked,
+                        lp.common.lv.store.len() - tracked,
                         spawner.total_mobs_spawned,
                         spawner.current_mobs.len(),
                         game.server.rand_sequences.to_nbt(),
                     );
-                    for m in lp.common.lv.entities.mobs.drain(mobs..) {
-                        lp.common.lv.persist.uuids.remove(&m.core.id);
-                    }
+                    discard_added(game, lp, &before);
                     game.server.next_entity = entities;
                     out
                 };
@@ -4248,7 +4390,8 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 for (skip, veto) in [(false, true), (true, false), (true, true)] {
-                    lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(5));
+                    *lp.common.lv.world.random.get_mut() =
+                        LevelRandom::for_level(LegacyRandom::new(5));
                     let answer = match (skip, veto) {
                         (false, false) => FinalizeAnswer::Pass,
                         (true, false) => FinalizeAnswer::SkipFinalize,
@@ -4278,19 +4421,13 @@ mod tests {
                         );
                     }
                     assert_eq!(
-                        lp.common.lv.world.random.next_int(),
+                        lp.common.lv.world.random.get_mut().next_int(),
                         expected.next_int(),
                         "skip={skip}, veto={veto}"
                     );
                     if let Some(id) = spawned {
-                        let mob = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|mob| mob.core.id == id)
-                            .unwrap();
+                        let key = entity_key(lp, id).unwrap();
+                        let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
                         assert!(!mob.extra.attributes.as_ref().is_some_and(|a| {
                             a.modifiers
                                 .iter()
@@ -4417,26 +4554,18 @@ mod tests {
                                said,
                                peaceful: bool| {
                         *answer.lock().unwrap() = said;
-                        let mut mob = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == id)
-                            .unwrap()
-                            .clone();
+                        let key = entity_key(lp, id).unwrap();
+                        let base = *lp.common.lv.store.base(key).unwrap();
+                        let mut mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
                         mob.ai.no_action_time = 601;
                         let mut untouched = mob.random.clone();
                         let handle = mod_api::MobRef::new(mod_api::EntityRef::new(
-                            game.native_lifecycle.epoch().unwrap(),
-                            id,
+                            game.lend_epoch(),
+                            EntityId::new(id).unwrap(),
+                            mod_api::Incarnation::ENTITY,
                         ));
-                        let pos = [
-                            mob.core.position.x,
-                            mob.core.position.y,
-                            mob.core.position.z,
-                        ];
+                        let mob_at = base.position();
+                        let pos = [mob_at.x, mob_at.y, mob_at.z];
                         sunrise_gameplay_common::game::native_hooks::NativeHookHost {
                             host: &game.at_ref(lp),
                         }
@@ -4450,10 +4579,10 @@ mod tests {
                         let at = game.at_ref(lp);
                         let mut world = at.mob_world_base(&[]);
                         world.difficulty.effective = if peaceful { 0.0 } else { 2.0 };
-                        let mut player = mob.core.position;
+                        let mut player = mob_at;
                         player.x += 40.0;
                         world.nearest_player = Some(player);
-                        let kept = sunrise_sim::mobs::ai::despawn_check(&mut mob, &world);
+                        let kept = sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, &world);
                         let untouched_random =
                             mob.random.next_int_bound(1 << 30) == untouched.next_int_bound(1 << 30);
                         (kept, untouched_random)
@@ -4504,24 +4633,18 @@ mod tests {
                         sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                     )
                     .unwrap();
-                let mut mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap()
-                    .clone();
+                let key = entity_key(lp, id).unwrap();
+                let base = *lp.common.lv.store.base(key).unwrap();
+                let mut mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
                 mob.ai.no_action_time = 601;
                 let mut untouched = mob.random.clone();
                 let at = game.at_ref(lp);
                 let mut world = at.mob_world_base(&[]);
                 world.difficulty.effective = 2.0;
-                let mut player = mob.core.position;
+                let mut player = base.position();
                 player.x += 40.0;
                 world.nearest_player = Some(player);
-                sunrise_sim::mobs::ai::despawn_check(&mut mob, &world);
+                sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, &world);
                 assert_eq!(mob.despawn, mod_api::Despawn::Default);
                 assert_ne!(
                     mob.random.next_int_bound(1 << 30),
@@ -4592,11 +4715,11 @@ mod tests {
             let resolved = host
                 .level(event.dimension)
                 .and_then(|level| level.entity_by_uuid(host, mod_api::EntityUuid(expected)))
-                .map(|entity| entity.id());
+                .map(|entity| entity.id().get());
             self.joined
                 .lock()
                 .unwrap()
-                .push((event.subject.id(), resolved));
+                .push((event.subject.id().get(), resolved));
             if self.veto && event.kind == NATURAL_RIDER {
                 mod_api::Flow::Cancel
             } else {
@@ -4643,7 +4766,6 @@ mod tests {
                         }),
                     )];
                     mod_platform::testing::with_mods(mods.into(), || {
-                        use sunrise_sim::lan::playerdata::uuid_ints;
                         sunrise_level::random_source::set_thread_uniquifier(12345).unwrap();
                         let mut random = LevelRandom::for_level(LegacyRandom::new(42));
                         let (mut cluster, mut state, candidate, spawn) = {
@@ -4676,17 +4798,7 @@ mod tests {
                                 (cluster, state, candidate, spawn)
                             })
                         };
-                        game.complete_natural_spawn(
-                            lp,
-                            &mut cluster,
-                            candidate,
-                            spawn,
-                            &[],
-                            &mut HashMap::new(),
-                            &mut random,
-                            &mut state,
-                            &[],
-                        );
+                        complete_spawn(game, lp, &mut cluster, candidate, spawn, &mut state);
                         let seen = joined.lock().unwrap();
                         let [(horse, visible_horse), (rider, visible_rider)] = seen.as_slice()
                         else {
@@ -4694,32 +4806,22 @@ mod tests {
                         };
                         assert_eq!(*visible_horse, Some(*horse));
                         assert_eq!(*visible_rider, Some(*rider));
-                        assert_eq!(
-                            lp.common.lv.persist.uuids.get(horse),
-                            Some(&uuid_ints(HORSE_UUID))
-                        );
-                        let rider_uuid = uuid_ints(RIDER_UUID);
-                        assert_eq!(
-                            lp.common.lv.persist.uuids.get(rider),
-                            (!veto).then_some(&rider_uuid)
-                        );
                         let level = game.level_ref(game.lend_epoch(), lp.common.lv.dim().key());
                         assert_eq!(
                             level
                                 .entity_by_uuid(&game.at(lp), mod_api::EntityUuid(RIDER_UUID))
-                                .map(|r| r.id()),
+                                .map(|r| r.id().get()),
                             (!veto).then_some(*rider)
                         );
+                        let store = &lp.common.lv.store;
+                        let horse_row = store.by_id(EntityId::new(*horse).unwrap());
+                        assert!(horse_row.is_some());
+                        assert_eq!(store.by_uuid(HORSE_UUID), horse_row);
+                        let rider_row = store.by_id(EntityId::new(*rider).unwrap());
+                        assert_eq!(rider_row.is_some(), !veto);
+                        assert_eq!(store.by_uuid(RIDER_UUID), rider_row);
                         if !veto {
-                            let mob = lp
-                                .common
-                                .lv
-                                .entities
-                                .mobs
-                                .iter()
-                                .find(|m| m.core.id == *rider)
-                                .unwrap();
-                            assert_eq!(mob.extra.mount, Some(*horse));
+                            assert_eq!(store.riding().vehicle_of(rider_row.unwrap()), horse_row);
                         }
                     });
                 });
@@ -4758,8 +4860,11 @@ mod tests {
                     let game: &crate::game::ServerGame<'_> = game;
                     let ask = |kind: &str| {
                         let (_, id) = ids.iter().find(|(k, _)| *k == kind).unwrap();
-                        let mob =
-                            mod_api::MobRef::new(mod_api::EntityRef::new(game.lend_epoch(), *id));
+                        let mob = mod_api::MobRef::new(mod_api::EntityRef::new(
+                            game.lend_epoch(),
+                            EntityId::new(*id).unwrap(),
+                            mod_api::Incarnation::ENTITY,
+                        ));
                         game.spawn_cluster_size(lp, mob, kind, 4)
                     };
                     assert_eq!(ask("minecraft:zombie"), 9);
@@ -4807,7 +4912,7 @@ mod tests {
                     }
                 }
                 let mut random = LevelRandom::for_level(LegacyRandom::new(42));
-                let (mut cluster, mut state, candidate, primary) = {
+                let (mut cluster, mut state, candidate, spawn) = {
                     let at = game.at_ref(lp);
                     at.with_natural_level(|level| {
                         let players = vec![SpawnPlayer {
@@ -4835,38 +4940,19 @@ mod tests {
                 let case = std::env::var(SPAWN_CLUSTER_CASE).unwrap();
                 if case == "unwind" {
                     let first = game.server.next_entity + 1;
-                    let mut primary = primary;
-                    primary.passengers = ["minecraft:cow", "minecraft:pig"]
+                    let mut spawn = spawn;
+                    spawn.passengers = ["minecraft:cow", "minecraft:pig"]
                         .into_iter()
                         .enumerate()
                         .map(|(index, name)| {
                             let kind = game.res.mob_types().get(name).unwrap().clone();
-                            let (random, uuid) = sunrise_sim::mobs::living_random();
-                            (
-                                Mob::with_random(
-                                    u32::MAX - 1 - index as u32,
-                                    kind,
-                                    Vec3::ZERO,
-                                    0.0,
-                                    random,
-                                ),
-                                uuid,
-                            )
+                            let id = EntityId::new(u32::MAX - 1 - index as u32).unwrap();
+                            NewMob::living(id, kind, Vec3::ZERO, 0.0).unwrap()
                         })
                         .collect();
                     use crate::game::pending_births::escaping_fault::{self, At};
                     escaping_fault::expect(At::Admission, first, || {
-                        game.complete_natural_spawn(
-                            lp,
-                            &mut cluster,
-                            candidate,
-                            primary,
-                            &[],
-                            &mut HashMap::new(),
-                            &mut random,
-                            &mut state,
-                            &[],
-                        );
+                        complete_spawn(game, lp, &mut cluster, candidate, spawn, &mut state);
                     });
                     assert_eq!(
                         JOINED_CANDIDATE.load(std::sync::atomic::Ordering::Relaxed),
@@ -4877,44 +4963,35 @@ mod tests {
                     assert!(
                         lp.common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
                             .iter()
-                            .all(|m| !(first..=first + 2).contains(&m.core.id))
+                            .filter_map(|(key, _)| lp.common.lv.store.base(key))
+                            .all(|base| !(first..=first + 2).contains(&base.id.get()))
                     );
                     assert!(game.server.natural_admission.is_none());
                     return;
                 }
-                game.complete_natural_spawn(
-                    lp,
-                    &mut cluster,
-                    candidate,
-                    primary,
-                    &[],
-                    &mut HashMap::new(),
-                    &mut random,
-                    &mut state,
-                    &[],
-                );
+                complete_spawn(game, lp, &mut cluster, candidate, spawn, &mut state);
                 let id = JOINED_CANDIDATE.load(std::sync::atomic::Ordering::Relaxed);
                 assert_ne!(id, 0);
-                assert_eq!(
-                    lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id),
-                    case == "valid"
-                );
+                assert_eq!(mob_resident(lp, id), case == "valid");
                 if case == "move" {
                     let moved = game
                         .server
                         .levels
                         .0
                         .home(Dim::Nether)
-                        .map(|l| &*l.common.entities.mobs)
+                        .map(|l| &*l.common)
                         .unwrap();
-                    assert!(moved.iter().any(|m| {
+                    assert!(moved.bodies.mobs.iter().any(|(key, m)| {
+                        let Some(base) = moved.store.base(key) else {
+                            return false;
+                        };
+                        let at = base.position();
                         m.species() == Species::SulfurCube
-                            && m.core.id != id
-                            && [m.core.position.x, m.core.position.y, m.core.position.z]
-                                == JOINED_POSITION
+                            && base.id.get() != id
+                            && [at.x, at.y, at.z] == JOINED_POSITION
                     }));
                 }
                 assert_eq!(
@@ -5033,34 +5110,40 @@ mod tests {
                         });
                         let mut scratch = NaturalPassScratch::default();
                         scratch.players.refresh(lp, game);
-                        let mut random = LevelRandom::for_level(LegacyRandom::new(1099));
+                        *lp.common.lv.world.random.get_mut() =
+                            LevelRandom::for_level(LegacyRandom::new(1099));
                         sunrise_level::random_source::set_thread_uniquifier(12345).unwrap();
-                        game.run_natural_spawn_pass(
-                            lp,
+                        let dim = lp.common.lv.dim();
+                        let id = LevelId::loaded(lp, game, dim).expect("the level is loaded");
+                        let mut scope =
+                            LevelLoanScope::<RandomLoan>::open(&mut *game, &mut *lp, id)
+                                .expect("the level random lends");
+                        let ran = crate::game::ServerGame::run_natural_spawn_pass(
+                            &mut scope,
                             &[Category::Monster],
                             std::iter::once((2, 2)),
-                            &mut random,
                             &mut state,
                             &mut scratch,
                         );
-                        let actual: Vec<_> = lp
-                            .common
-                            .lv
-                            .entities
+                        let settled = scope.finish();
+                        ran.and(settled).expect("the pass settles the level random");
+                        let lv = &lp.common.lv;
+                        let mut spawned: Vec<_> = lv
+                            .bodies
                             .mobs
                             .iter()
-                            .filter(|mob| mob.kind.id == SILVERFISH)
-                            .map(|mob| {
-                                (
-                                    [
-                                        mob.core.position.x,
-                                        mob.core.position.y,
-                                        mob.core.position.z,
-                                    ],
-                                    mob.yaw.to_bits(),
-                                    mob.random.state(),
-                                )
+                            .filter(|(_, mob)| mob.kind.id == SILVERFISH)
+                            .filter_map(|(key, _)| {
+                                let (base, cold) = (lv.store.base(key)?, lv.store.cold(key)?);
+                                let at = base.position();
+                                let state = cold.random.as_ref()?.state();
+                                Some((base.id.get(), [at.x, at.y, at.z], base.yaw.to_bits(), state))
                             })
+                            .collect();
+                        spawned.sort_by_key(|spawned| spawned.0);
+                        let actual: Vec<_> = spawned
+                            .into_iter()
+                            .map(|(_, at, yaw, state)| (at, yaw, state))
                             .collect();
                         if move_player {
                             let pos = lp.common.pl.player.as_ref().unwrap().position;
@@ -5068,10 +5151,10 @@ mod tests {
                             // The join moved the player before the next search: every remaining
                             // attempt is within 24 blocks and only consumes the offsets.
                             assert_eq!(actual, EXPECTED[..1]);
-                            assert_eq!(random.next_int(), 260_227_472);
+                            assert_eq!(lp.common.lv.world.random.get_mut().next_int(), 260_227_472);
                         } else {
                             assert_eq!(actual, EXPECTED);
-                            assert_eq!(random.next_int(), 273_362_771);
+                            assert_eq!(lp.common.lv.world.random.get_mut().next_int(), 273_362_771);
                         }
                     });
                 })
@@ -5166,128 +5249,150 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "daily"]
     fn mob_boxes_pool_matches_fresh_grid_and_supports_concurrent_loans() {
-        let kind = sunrise_sim::mobs::sensor_scan_tests::kind();
-        let mut mobs: Vec<Mob> = (0..40u32)
-            .map(|i| {
-                let mut mob = Mob::new(
-                    i + 1,
-                    kind.clone(),
-                    Vec3::new(f64::from(i % 8) * 3.0, 64.0, f64::from(i / 8) * 3.0),
-                    0.0,
-                );
-                mob.removed = i % 7 == 0;
-                mob
-            })
-            .collect();
-        let live_oracle = |mobs: &[Mob], area: Aabb| -> Vec<usize> {
-            mobs.iter()
-                .enumerate()
-                .filter(|(_, m)| !m.removed && m.bounds().intersects(area))
-                .map(|(i, _)| i)
-                .collect()
-        };
-        let fresh_grid = |mobs: &[Mob]| -> SeenGrid {
-            SeenGrid::new(mobs.iter().filter(|m| !m.removed).map(Mob::bounds))
-        };
-        let pool = std::cell::Cell::new(MobBoxes::default());
-        let near_pool = std::cell::Cell::new(Vec::<u32>::new());
-        let area_a = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(7.0, 66.0, 7.0));
-        let area_b = Aabb::new(Vec3::new(9.0, 63.0, 6.0), Vec3::new(16.0, 66.0, 14.0));
-        let huge = Aabb::new(
-            Vec3::new(f64::NEG_INFINITY, 0.0, 0.0),
-            Vec3::new(f64::INFINITY, 100.0, 100.0),
-        );
-
-        // Pass 1: linear scan through SCANNED_QUERIES, then pooled SeenGrid, concurrent loans, and fallback.
-        {
-            let pooled = PooledMobBoxes::new(&pool);
-            let box_queries = std::cell::Cell::new(0);
-            for _ in 0..SCANNED_QUERIES {
-                let iter = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
-                assert!(matches!(iter, MobNearIter::Scan { .. }));
-                assert!(pooled.get().is_none());
-                let got: Vec<usize> = iter
-                    .filter(|(_, b, _)| b.intersects(area_a))
-                    .map(|(i, _, _)| i)
-                    .collect();
-                assert_eq!(got, live_oracle(&mobs, area_a));
-            }
-
-            // Crossing SCANNED_QUERIES lazily builds the grid and supports two concurrent loans.
-            let iter_a = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
-            assert!(matches!(iter_a, MobNearIter::Indexed { .. }));
-            let iter_b = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_b);
-            assert!(matches!(iter_b, MobNearIter::Indexed { .. }));
-            let boxes = pooled.get().unwrap();
-            boxes.grid.assert_same_projection(&fresh_grid(&mobs));
-
-            let got_a: Vec<usize> = iter_a
-                .filter(|(_, b, _)| b.intersects(area_a))
-                .map(|(i, _, _)| i)
-                .collect();
-            let got_b: Vec<usize> = iter_b
-                .filter(|(_, b, _)| b.intersects(area_b))
-                .map(|(i, _, _)| i)
-                .collect();
-            assert_eq!(got_a, live_oracle(&mobs, area_a));
-            assert_eq!(got_b, live_oracle(&mobs, area_b));
-
-            // Unbounded areas fall back to AllEntries in exact live non-removed order.
-            let iter_all = pooled.mobs_near(&box_queries, &near_pool, &mobs, huge);
-            assert!(matches!(iter_all, MobNearIter::AllEntries { .. }));
-            let all_slots: Vec<usize> = iter_all.map(|(i, _, _)| i).collect();
-            let expected_all: Vec<usize> = mobs
+        use crate::game::native_entity_refs::tests::with_game;
+        use sunrise_gameplay_common::game::CommonLevel;
+        fn id_of(lv: &CommonLevel, key: EntityKey) -> u32 {
+            lv.store.base(key).expect("the mob is resident").id.get()
+        }
+        fn sorted_ids(lv: &CommonLevel, keys: impl Iterator<Item = EntityKey>) -> Vec<u32> {
+            let mut ids: Vec<u32> = keys.map(|key| id_of(lv, key)).collect();
+            ids.sort_unstable();
+            ids
+        }
+        fn live_oracle(lv: &CommonLevel, live: &[EntityKey], area: Aabb) -> Vec<u32> {
+            let near = live
                 .iter()
-                .enumerate()
-                .filter(|(_, m)| !m.removed)
-                .map(|(i, _)| i)
-                .collect();
-            assert_eq!(all_slots, expected_all);
+                .copied()
+                .filter(|&key| lv.store.bounds(key).is_some_and(|b| b.intersects(area)));
+            sorted_ids(lv, near)
         }
+        fn near_ids(lv: &CommonLevel, near: impl Iterator<Item = MobBox>, area: Aabb) -> Vec<u32> {
+            sorted_ids(
+                lv,
+                near.filter(|(_, b, _)| b.intersects(area))
+                    .map(|(key, _, _)| key),
+            )
+        }
+        fn fresh_grid(lv: &CommonLevel, live: &[EntityKey]) -> SeenGrid {
+            let boxes = lv
+                .bodies
+                .mobs
+                .iter()
+                .filter(|(key, _)| live.contains(key))
+                .filter_map(|(key, _)| lv.store.bounds(key));
+            SeenGrid::new(boxes)
+        }
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let kind = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                let mut keys = Vec::new();
+                for i in 0..40u32 {
+                    let at = Vec3::new(f64::from(i % 8) * 3.0, 64.0, f64::from(i / 8) * 3.0);
+                    let id = EntityId::new(1_000_000 + i).unwrap();
+                    let NewMob { base, cold, mob } =
+                        NewMob::fresh(id, kind.clone(), at, 0.0).unwrap();
+                    keys.push(game.spawn_natural_body(lp, base, cold, mob).unwrap());
+                }
+                for &key in keys.iter().step_by(7) {
+                    discard_mob(game, lp, key);
+                }
+                let mut live: Vec<EntityKey> = keys
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| i % 7 != 0)
+                    .map(|(_, &key)| key)
+                    .collect();
+                let pool = std::cell::Cell::new(MobBoxes::default());
+                let near_pool = std::cell::Cell::new(Vec::<u32>::new());
+                let area_a = Aabb::new(Vec3::new(0.0, 63.0, 0.0), Vec3::new(7.0, 66.0, 7.0));
+                let area_b = Aabb::new(Vec3::new(9.0, 63.0, 6.0), Vec3::new(16.0, 66.0, 14.0));
+                let huge = Aabb::new(
+                    Vec3::new(f64::NEG_INFINITY, 0.0, 0.0),
+                    Vec3::new(f64::INFINITY, 100.0, 100.0),
+                );
 
-        // A short pass staying within SCANNED_QUERIES must not overwrite the returned warm pool.
-        {
-            let short_pass = PooledMobBoxes::new(&pool);
-            let box_queries = std::cell::Cell::new(0);
-            let iter = short_pass.mobs_near(&box_queries, &near_pool, &mobs, area_a);
-            assert!(matches!(iter, MobNearIter::Scan { .. }));
-            assert!(short_pass.get().is_none());
-        }
+                // Pass 1: linear scan through SCANNED_QUERIES, then pooled SeenGrid, concurrent loans, and fallback.
+                {
+                    let lv = &lp.common.lv;
+                    let pooled = PooledMobBoxes::new(&pool);
+                    let box_queries = std::cell::Cell::new(0);
+                    for _ in 0..SCANNED_QUERIES {
+                        let near = pooled.mobs_near(&box_queries, &near_pool, lv, area_a);
+                        assert_eq!(near_ids(lv, near, area_a), live_oracle(lv, &live, area_a));
+                        assert!(pooled.get().is_none());
+                    }
 
-        // Pass 2 after moves and removals reuses pooled storage and matches the live oracle.
-        mobs[3].core.position = Vec3::new(12.0, 64.0, 9.0);
-        mobs[5].removed = true;
-        mobs[7].removed = false;
-        let pooled = PooledMobBoxes::new(&pool);
-        let box_queries = std::cell::Cell::new(0);
-        for _ in 0..SCANNED_QUERIES {
-            let iter = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
-            assert!(matches!(iter, MobNearIter::Scan { .. }));
-            let got: Vec<usize> = iter
-                .filter(|(_, b, _)| b.intersects(area_a))
-                .map(|(i, _, _)| i)
-                .collect();
-            assert_eq!(got, live_oracle(&mobs, area_a));
-        }
-        let iter_a = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_a);
-        assert!(matches!(iter_a, MobNearIter::Indexed { .. }));
-        let got_a: Vec<usize> = iter_a
-            .filter(|(_, b, _)| b.intersects(area_a))
-            .map(|(i, _, _)| i)
-            .collect();
-        let iter_b = pooled.mobs_near(&box_queries, &near_pool, &mobs, area_b);
-        assert!(matches!(iter_b, MobNearIter::Indexed { .. }));
-        let got_b: Vec<usize> = iter_b
-            .filter(|(_, b, _)| b.intersects(area_b))
-            .map(|(i, _, _)| i)
-            .collect();
-        assert_eq!(got_a, live_oracle(&mobs, area_a));
-        assert_eq!(got_b, live_oracle(&mobs, area_b));
-        pooled
-            .get()
-            .unwrap()
-            .grid
-            .assert_same_projection(&fresh_grid(&mobs));
+                    // Crossing SCANNED_QUERIES lazily builds the grid and supports two concurrent loans.
+                    let iter_a = pooled.mobs_near(&box_queries, &near_pool, lv, area_a);
+                    let iter_b = pooled.mobs_near(&box_queries, &near_pool, lv, area_b);
+                    let boxes = pooled.get().unwrap();
+                    assert!(boxes.candidates(area_a, &mut Vec::new()));
+                    boxes.grid.assert_same_projection(&fresh_grid(lv, &live));
+                    assert_eq!(near_ids(lv, iter_a, area_a), live_oracle(lv, &live, area_a));
+                    assert_eq!(near_ids(lv, iter_b, area_b), live_oracle(lv, &live, area_b));
+
+                    // Unbounded areas fall back to every entry.
+                    let iter_all = pooled.mobs_near(&box_queries, &near_pool, lv, huge);
+                    assert!(!boxes.candidates(huge, &mut Vec::new()));
+                    assert_eq!(
+                        sorted_ids(lv, iter_all.map(|(key, _, _)| key)),
+                        sorted_ids(lv, live.iter().copied())
+                    );
+                }
+
+                // A short pass staying within SCANNED_QUERIES must not overwrite the returned warm pool.
+                {
+                    let lv = &lp.common.lv;
+                    let short_pass = PooledMobBoxes::new(&pool);
+                    let box_queries = std::cell::Cell::new(0);
+                    let near = short_pass.mobs_near(&box_queries, &near_pool, lv, area_a);
+                    assert_eq!(near_ids(lv, near, area_a), live_oracle(lv, &live, area_a));
+                    assert!(short_pass.get().is_none());
+                }
+
+                // Pass 2 after a move, a removal and an arrival reuses pooled storage and matches the live oracle.
+                let pin = game
+                    .server
+                    .levels
+                    .0
+                    .pin_lifetime(lp.common.lv.store.lifetime())
+                    .expect("installed level lifetime is open");
+                let _ = lp
+                    .common
+                    .lv
+                    .store
+                    .edit_server_direct(game.server.levels.0.directory_mut(), pin)
+                    .set_position(ServerOccupant::Entity(keys[3]), Vec3::new(12.0, 64.0, 9.0));
+                discard_mob(game, lp, keys[5]);
+                live.retain(|&key| key != keys[5]);
+                let id = EntityId::new(1_000_100).unwrap();
+                let at = Vec3::new(6.0, 64.0, 6.0);
+                let NewMob { base, cold, mob } = NewMob::fresh(id, kind, at, 0.0).unwrap();
+                live.push(game.spawn_natural_body(lp, base, cold, mob).unwrap());
+                let lv = &lp.common.lv;
+                let pooled = PooledMobBoxes::new(&pool);
+                let box_queries = std::cell::Cell::new(0);
+                for _ in 0..SCANNED_QUERIES {
+                    let near = pooled.mobs_near(&box_queries, &near_pool, lv, area_a);
+                    assert_eq!(near_ids(lv, near, area_a), live_oracle(lv, &live, area_a));
+                }
+                let iter_a = pooled.mobs_near(&box_queries, &near_pool, lv, area_a);
+                let iter_b = pooled.mobs_near(&box_queries, &near_pool, lv, area_b);
+                assert_eq!(near_ids(lv, iter_a, area_a), live_oracle(lv, &live, area_a));
+                assert_eq!(near_ids(lv, iter_b, area_b), live_oracle(lv, &live, area_b));
+                pooled
+                    .get()
+                    .unwrap()
+                    .grid
+                    .assert_same_projection(&fresh_grid(lv, &live));
+            });
+        });
     }
 }

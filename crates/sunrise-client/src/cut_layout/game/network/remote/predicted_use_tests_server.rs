@@ -37,7 +37,7 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                         lp.common.lv.world.set(0, 65, 0, air).unwrap();
                         game.set_test_forced_hit((path == 1).then(hit));
                         game.side_release_tick_targets();
-                        lp.common.lv.entities.mobs.clear();
+                        lp.common.lv.bodies.mobs = Default::default();
                         game.clear_device_keys();
                         lp.common.pl.yaw = 0.0;
                         lp.common.pl.pitch = 0.0;
@@ -98,14 +98,14 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             1
                         );
                         assert_eq!(lp.common.lv.world.block(0, 64, 0), target_state);
-                        assert!(
+                        assert!(lp.common.lv.bodies.mobs.iter().all(|(key, mob)| {
                             lp.common
                                 .lv
-                                .entities
-                                .mobs
-                                .iter()
-                                .all(|mob| !mob.removed && mob.alive())
-                        );
+                                .store
+                                .base(key)
+                                .is_some_and(|base| !base.is_removed())
+                                && mob.alive()
+                        }));
                         assert_eq!(
                             lp.common.pl.swings_started - swings,
                             if server_only {

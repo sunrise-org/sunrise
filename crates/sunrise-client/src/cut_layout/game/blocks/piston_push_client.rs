@@ -6,6 +6,7 @@ use sunrise_gameplay_common::game::piston_push::Lid;
 mod client_lid_tests {
     use super::*;
     use crate::game::server_side::native_entity_refs::tests::with_client_game;
+    use mod_api::__private::entity_types as vt;
     use std::sync::Arc;
     use sunrise_gameplay_common::game::boats_common::Boat;
     use sunrise_level::chunk::Chunk;
@@ -45,15 +46,29 @@ mod client_lid_tests {
                     .get("minecraft:shulker")
                     .unwrap()
                     .clone();
-                let mut shell = Mob::new(72, kind, Vec3::new(6.5, 200.0, 6.5), 0.0);
+                let shell_at = Vec3::new(6.5, 200.0, 6.5);
+                let mut shell = Mob::new(kind, 0.0);
                 shell.extra.mount = Some(71);
-                lp.common.lv.entities.boats.push(Boat::new(
+                let boat_at = Vec3::new(2.5, 200.0, 6.5);
+                let boat = Boat::new("oak".into(), boat_at, 0.0);
+                let boat_key = game.admit_object_replica(
+                    lp,
                     71,
-                    "oak".into(),
-                    Vec3::new(2.5, 200.0, 6.5),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs.push(shell);
+                    boat.kind(),
+                    boat_at,
+                    [0.0, 0.0],
+                    boat.bounds_at(boat_at),
+                );
+                lp.common.lv.bodies.boats.insert(boat_key, boat);
+                let shell_key = game.admit_object_replica(
+                    lp,
+                    72,
+                    vt::SHULKER,
+                    shell_at,
+                    [0.0, 0.0],
+                    shell.bounds_at(shell_at),
+                );
+                lp.common.lv.bodies.mobs.insert(shell_key, shell);
                 lp.common.pl.riding = Some(71);
 
                 let around = Aabb::new(Vec3::new(1.0, 200.0, 1.0), Vec3::new(4.0, 201.0, 8.0));
@@ -65,12 +80,26 @@ mod client_lid_tests {
                     };
                 game.lid_push_local(lp, Lid::Shulker(72), around, lift);
                 assert_eq!(
-                    lp.common.lv.entities.boats[0].core.position.y, 200.0,
+                    game.client
+                        .replica_store
+                        .view()
+                        .base(boat_key)
+                        .unwrap()
+                        .position()
+                        .y,
+                    200.0,
                     "the shulker's vehicle stays"
                 );
                 assert_eq!(player_y(game, lp), 200.0, "a client's own player stays too");
 
-                lp.common.lv.entities.mobs[0].extra.mount = None;
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(shell_key)
+                    .unwrap()
+                    .extra
+                    .mount = None;
                 game.lid_push_local(lp, Lid::Shulker(72), around, lift);
                 assert_eq!(
                     player_y(game, lp),

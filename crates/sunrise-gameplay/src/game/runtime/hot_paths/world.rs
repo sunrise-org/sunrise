@@ -3,6 +3,7 @@ use crate::game::ServerGame;
 use std::sync::Arc;
 use sunrise_game_data::Result;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::entity_store::EntityStore;
 use sunrise_world::level::Ticks;
 
 /// The floor's height; entities stand at `FLOOR + 1`.
@@ -39,9 +40,8 @@ impl ServerGame<'_> {
         lp.common.lv.block_ticks = Ticks::new(0);
         lp.lv.tick_chunks.clear();
         self.sync_tick_chunks(lp);
-        lp.common.lv.entities.mobs.clear();
-        lp.common.lv.entities.dropped.clear();
-        lp.common.lv.entities.orbs.clear();
+        lp.common.lv.store = EntityStore::new(lp.common.lv.store.lifetime());
+        lp.common.lv.bodies.clear();
         lp.lv.hoppers.clear();
         lp.common.lv.level_events.clear();
         self.common.ui.rules = Default::default();

@@ -244,6 +244,10 @@ mod tests {
         use sunrise_level::fast_hash::FxHashMap;
         use sunrise_sim::entities::ArmorStand;
         use sunrise_sim::mobs::Mob;
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+        };
         with_capability_game(|game| {
             game.with_turn(|game, lp| {
                 let _mods = game_thread();
@@ -326,18 +330,31 @@ mod tests {
                 );
                 assert_eq!(read.has_energy_capability([1, 64, 0], None), Some(false));
                 for id in [13, 14] {
-                    lp.common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .push(ArmorStand::new(id, Vec3::ZERO, 0.0));
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(id).unwrap(),
+                        mod_api::__private::resolved_entity_type_key("minecraft:armor_stand")
+                            .unwrap(),
+                        [0, 0, 0, id as i32],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_armor_stand(
+                        lp,
+                        base,
+                        ColdBase::new(),
+                        ArmorStand::new(Vec3::ZERO, 0.0),
+                    );
                 }
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(15, pig, Vec3::ZERO, 0.0));
+                let pig = Mob::new(pig, 0.0);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(15).unwrap(),
+                    pig.kind.type_key,
+                    [0, 0, 0, 15],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), pig);
                 let (stand, other, pig) = (
                     game.entity(lp, 13).unwrap(),
                     game.entity(lp, 14).unwrap(),

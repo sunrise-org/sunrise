@@ -255,11 +255,12 @@ fn a_saddled_camels_riding_jump_posts_entity_action() {
         let camel = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.species() == sunrise_sim::mobs::Species::Camel)
-            .expect("the camel");
+            .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::Camel)
+            .expect("the camel")
+            .1;
         assert!(camel.extra.flag2, "the camel dashes");
         let event = selected(game, lp);
         assert!(

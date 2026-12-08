@@ -5,7 +5,7 @@
 
 use super::native_unspawned_mob;
 use mod_api::{
-    AttributeModifier, BabyEntitySpawnSlot, EquipmentSlot, Identifier, ItemStack,
+    AttributeModifier, BabyEntitySpawnSlot, EntityId, EquipmentSlot, Identifier, ItemStack,
     MobSplitChildList, PendingChildEditor, PendingChildWrite, PendingMobSpec, ServerHost,
     UnspawnedMob, UnspawnedMobError, UnspawnedMobRead, UnspawnedMobView, UnspawnedMobWrite,
 };
@@ -13,6 +13,10 @@ use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_mod_runtime::attachments::Attachments;
 use sunrise_sim::mobs::{Mob, Species, finalize};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use sunrise_world::attributes::entity::Catalog;
 
 /// Offspring constraint enforced at construction and attachment boundaries.
@@ -41,6 +45,8 @@ impl ChildConstraint {
 /// residency commit under an entity ID belonging to the destination world.
 pub struct PendingMob {
     pub mob: Mob,
+    pub base: EntityBase,
+    pub cold: ColdBase,
     /// The mob's UUID, kept off-table until publication at residency commit.
     pub uuid: Option<[i32; 4]>,
     /// All unpublished attachments (including populated constructor attachments, unbound).
@@ -62,7 +68,8 @@ impl UnspawnedMobRead for PendingMob {
 
     #[inline]
     fn position(&self) -> Result<[f64; 3], UnspawnedMobError> {
-        native_unspawned_mob::read_mob_position(&self.mob)
+        let p = self.base.position();
+        Ok([p.x, p.y, p.z])
     }
 
     #[inline]
@@ -206,8 +213,19 @@ impl PendingChildWrite for PendingMob {
         if !super::native_mobs::spawnable(position) {
             return Err(UnspawnedMobError::Invalid);
         }
-        self.mob.core.position = Vec3::new(position[0], position[1], position[2]);
-        self.mob.previous = self.mob.core.position;
+        let at = Vec3::new(position[0], position[1], position[2]);
+        let old = &self.base;
+        let mut moved = EntityBase::new(old.id, old.kind, old.uuid, at, old.synced().air);
+        moved.velocity = old.velocity;
+        moved.yaw = old.yaw;
+        moved.pitch = old.pitch;
+        moved.fall_distance = old.fall_distance;
+        moved.fire_ticks = old.fire_ticks;
+        moved.portal_cooldown = old.portal_cooldown;
+        moved.tick_count = old.tick_count;
+        moved.flags = old.flags;
+        self.base = moved;
+        self.mob.previous = at;
         Ok(())
     }
 
@@ -217,6 +235,7 @@ impl PendingChildWrite for PendingMob {
             return Err(UnspawnedMobError::Invalid);
         }
         self.mob.yaw = yaw;
+        self.base.yaw = yaw;
         self.mob.previous_yaw = yaw;
         self.mob.body_yaw = yaw;
         self.mob.previous_body_yaw = yaw;
@@ -269,19 +288,26 @@ fn construct_pending_mob(
     }
     // The UUID and complete constructor RNG are retained without publishing persist data.
     let (random, uuid) = sunrise_sim::mobs::living_random();
-    let mut mob = Mob::with_random(
-        0,
-        kind,
-        Vec3::new(spec.position[0], spec.position[1], spec.position[2]),
-        spec.yaw,
-        random,
+    let position = Vec3::new(spec.position[0], spec.position[1], spec.position[2]);
+    // Provisional id; issue_pending_child assigns the real one.
+    let mut base = EntityBase::new(
+        EntityId::new(1).expect("a provisional id is nonzero"),
+        kind.type_key,
+        uuid,
+        position,
+        DEFAULT_MAX_AIR,
     );
-    finalize::set_baby(&mut mob, spec.baby);
+    base.yaw = spec.yaw;
+    let mut mob = Mob::with_random(kind, spec.yaw, random);
+    mob.previous = position;
+    finalize::set_baby(&mut mob, &mut base, spec.baby);
     if let Some(size) = spec.size {
         apply_size(&mut mob, size);
     }
     Ok(PendingMob {
         mob,
+        base,
+        cold: ColdBase::new(),
         uuid: Some(uuid),
         attachments: Attachments::default(),
         initialized: false,
@@ -485,13 +511,10 @@ fn valid_child(
 ) -> bool {
     let mob = &child.mob;
     let species = mob.species();
+    let position = child.base.position();
     child.dimension == dimension
         && resources.mob_types().contains_key(&mob.kind.id)
-        && super::native_mobs::spawnable([
-            mob.core.position.x,
-            mob.core.position.y,
-            mob.core.position.z,
-        ])
+        && super::native_mobs::spawnable([position.x, position.y, position.z])
         && [
             mob.yaw,
             mob.previous_yaw,

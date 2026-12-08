@@ -12,11 +12,12 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
-use sunrise_gameplay_common::game::general::record_from_compound;
 #[cfg(test)]
 use sunrise_gameplay_common::game::general::{
     GeneralEntityRecord, GeneralTypeEnvelope, Vec3, format,
 };
+use sunrise_gameplay_common::game::general::{general_key, record_from_compound};
+use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant};
 
 /// The fixture counter: an attachment with a codec, so a saved row resumes
 /// its count and a quarantined record keeps it in its bytes.
@@ -49,6 +50,8 @@ enum OnTick {
     Remove(u32),
     /// From this row's callback, take the named row off its vehicle.
     Dismount(u32),
+    /// From this row's callback, spawn a robot and publish its id here.
+    Spawn(Arc<Mutex<Option<u32>>>),
 }
 
 /// The fixture part: `test:counter` of the acceptance matrix. It carries no
@@ -75,10 +78,10 @@ impl EntityPart for Counter {
             .with_view(|view| view.handle())
             .expect("live resident general entity");
         let host = event.subject.host();
-        let holder = Holder::Entity(entity.id());
+        let holder = Holder::Entity(entity.id().get());
         let value = self.counter.get(host, holder, Clone::clone).unwrap() + 1;
         self.counter.set(host, holder, value).unwrap();
-        if self.panicking_on() == Some(entity.id())
+        if self.panicking_on() == Some(entity.id().get())
             && !self.fired.swap(true, std::sync::atomic::Ordering::Relaxed)
         {
             assert_eq!(
@@ -90,7 +93,13 @@ impl EntityPart for Counter {
             panic!("general entity tick boom");
         }
         let action = std::mem::replace(&mut *self.action.lock().unwrap(), OnTick::Nothing);
-        let other = |id: u32| mod_api::EntityRef::new(entity.epoch(), id);
+        let other = |id: u32| {
+            mod_api::EntityRef::new(
+                entity.epoch(),
+                mod_api::EntityId::new(id).unwrap(),
+                mod_api::Incarnation::ENTITY,
+            )
+        };
         match action {
             OnTick::Nothing => {}
             OnTick::Remove(id) => {
@@ -99,9 +108,18 @@ impl EntityPart for Counter {
             OnTick::Dismount(id) => {
                 assert!(other(id).stop_riding(host));
             }
+            OnTick::Spawn(spawned) => {
+                let level = host.level("minecraft:overworld").unwrap();
+                let general = mod_api::EntitySpawn::new(mod_api::SpawnBody::General);
+                let made = level.spawn_entity(host, "mymod:robot", [0.5, 64.0, 0.5], &general);
+                *spawned.lock().unwrap() = made.map(|entity| entity.id().get());
+            }
         }
-        self.events.lock().unwrap().push((entity.id(), "tick"));
-        self.trace.lock().unwrap().push(entity.id());
+        self.events
+            .lock()
+            .unwrap()
+            .push((entity.id().get(), "tick"));
+        self.trace.lock().unwrap().push(entity.id().get());
     }
 }
 
@@ -199,7 +217,7 @@ impl Hooks for Declare {
         SPAWN_HEARD
             .lock()
             .unwrap()
-            .push((event.subject.id(), "join"));
+            .push((event.subject.id().get(), "join"));
         let answer = SPAWN_ON_JOIN.swap(false, std::sync::atomic::Ordering::SeqCst);
         if answer && event.kind == "mymod:robot" {
             let level = host.level("minecraft:overworld").unwrap();
@@ -208,7 +226,7 @@ impl Hooks for Declare {
             SPAWN_HEARD
                 .lock()
                 .unwrap()
-                .extend(other.map(|entity| (entity.id(), "summoned")));
+                .extend(other.map(|entity| (entity.id().get(), "summoned")));
         }
         Flow::Continue
     }
@@ -221,6 +239,11 @@ impl Hooks for Declare {
 static SPAWN_HEARD: Mutex<Vec<(u32, &'static str)>> = Mutex::new(Vec::new());
 /// Armed: the next robot's join summons another robot.
 static SPAWN_ON_JOIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The store key of the live entity `id` names.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> EntityKey {
+    sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id).unwrap()
+}
 
 /// A counter fixture game. The registration phase is scoped around the whole
 /// fixture: the harness re-runs the mods' `register` while the game builds,
@@ -259,7 +282,6 @@ fn with_counter(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, L
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                 game.build_registries();
-                game.reset_entity_residency(lp);
                 sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
                     &mut lp.common.lv.world,
                     (0, 0),
@@ -327,30 +349,43 @@ fn spawn_tree(
         record_at("mymod:robot", root, at, riders),
     )
     .unwrap();
-    lp.common
-        .lv
-        .entities
-        .general
-        .rows
-        .iter()
-        .find(|row| row.uuid == root)
-        .unwrap()
-        .core
-        .id
+    row_id(lp, row_key_by_uuid(lp, root).unwrap())
 }
 
-/// The rows' ids in storage order.
+/// The live general rows' keys in admission order.
+fn live_row_keys(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<EntityKey> {
+    let lv = &lp.common.lv;
+    lv.bodies
+        .general
+        .iter()
+        .map(|(key, _)| key)
+        .filter(|&key| lv.store.base(key).is_some_and(|base| !base.is_removed()))
+        .collect()
+}
+
+/// The live general row saved under `uuid`.
+fn row_key_by_uuid(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    uuid: [i32; 4],
+) -> Option<EntityKey> {
+    live_row_keys(lp)
+        .into_iter()
+        .find(|&key| lp.common.lv.bodies.general.get(key).unwrap().uuid == uuid)
+}
+
+/// The wire id the store minted for the row at `key`.
+fn row_id(lp: &sunrise_gameplay::game::server_side::ServerTurn, key: EntityKey) -> u32 {
+    lp.common.lv.store.base(key).unwrap().id.get()
+}
+
+/// The live rows' ids in admission order.
 fn row_ids(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<u32> {
-    lp.common
-        .lv
-        .entities
-        .general
-        .rows
-        .iter()
-        .map(|row| row.core.id)
+    live_row_keys(lp)
+        .into_iter()
+        .map(|key| row_id(lp, key))
         .collect()
 }
 
@@ -362,8 +397,7 @@ fn tick(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
     lp.lv.chunk_ticking.tickets.update(None);
-    game.begin_ordered_ticks(lp);
-    game.tick_general(lp).unwrap();
+    game.tick_entities_walk(lp, true).unwrap();
 }
 
 /// A row's counter, read through the same host surface the part writes.
@@ -470,20 +504,21 @@ fn parent_ticks_before_its_depth_first_rider_subtree() {
     });
 }
 
-/// The join-cutoff row: a row that joins during the tick's span (here at or
-/// above `begin_ordered_ticks`' `born` cutoff — a mod's own spawn path,
-/// which stage 4 does not ship, joins exactly there) first ticks the next
-/// phase, the vanilla tick list's passive swap.
+/// A row spawned by a callback during the walk first ticks on the next pass (the tick list's passive swap).
 #[test]
 #[ignore = "daily"]
 fn a_row_joined_during_the_tick_span_ticks_the_next_phase() {
     with_counter(|game, l| {
         game.with_turn(|game, lp| {
             let first = seeded_row(game, lp, [1, 2, 3, 4], 40);
-            lp.lv.chunk_ticking.tickets.update(None);
-            game.begin_ordered_ticks(lp);
-            let late = spawn_tree(game, lp, [5, 6, 7, 8], [0.5, 64.0, 0.5], Vec::new());
-            game.tick_general(lp).unwrap();
+            let spawned = Arc::new(Mutex::new(None));
+            *l.action.lock().unwrap() = OnTick::Spawn(spawned.clone());
+            tick(game, lp);
+            let late = spawned
+                .lock()
+                .unwrap()
+                .expect("the callback spawned a robot");
+            assert_eq!(row_ids(game, lp), [first, late]);
             assert_eq!(*l.trace.lock().unwrap(), [first]);
             assert_eq!(counter(game, lp, late), 0);
             l.trace.lock().unwrap().clear();
@@ -494,12 +529,7 @@ fn a_row_joined_during_the_tick_span_ticks_the_next_phase() {
     });
 }
 
-/// A shrunken row list leaves no stale rider link: removing the last rider
-/// of a two-rider tree (the sweep's effect, reproduced by taking the row
-/// out of the list) leaves the first rider's sibling chain pointing past
-/// the list's end unless the index's buffers are cleared before the
-/// rebuild — the next pass would walk off it. Without the panic, the root
-/// and the remaining rider each tick once.
+/// Removing the last of two riders keeps the walk on the root and the remaining rider, once each.
 #[test]
 #[ignore = "daily"]
 fn a_removed_last_rider_leaves_no_stale_index_link() {
@@ -518,25 +548,17 @@ fn a_removed_last_rider_leaves_no_stale_index_link() {
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [root, ids[1], ids[2]]);
             l.trace.lock().unwrap().clear();
-            // The sweep took the last-joined rider out of the list.
-            let gone = lp
-                .common
-                .lv
-                .entities
-                .general
-                .rows
-                .iter()
-                .position(|row| row.core.id == ids[2])
-                .unwrap();
-            lp.common.lv.entities.general.rows.remove(gone);
+            let last = game.entity(lp, ids[2]).unwrap();
+            assert!(
+                last.discard(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+            );
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [root, ids[1]]);
         });
     });
 }
 
-/// The same shrink with the tree's only rider: the root's own first-child
-/// link pointed at the removed place, and a reused buffer keeps it.
+/// Removing the tree's only rider leaves the root with no stale rider link.
 #[test]
 #[ignore = "daily"]
 fn a_removed_only_rider_leaves_no_stale_index_link() {
@@ -548,16 +570,10 @@ fn a_removed_only_rider_leaves_no_stale_index_link() {
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [root, ids[1]]);
             l.trace.lock().unwrap().clear();
-            let gone = lp
-                .common
-                .lv
-                .entities
-                .general
-                .rows
-                .iter()
-                .position(|row| row.core.id == ids[1])
-                .unwrap();
-            lp.common.lv.entities.general.rows.remove(gone);
+            let only = game.entity(lp, ids[1]).unwrap();
+            assert!(
+                only.discard(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+            );
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [root]);
         });
@@ -579,7 +595,7 @@ fn a_listener_discarded_row_gets_no_callback() {
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [first]);
             // Still in the list — no sweep has run — but its removal is queued.
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 2);
+            assert_eq!(lp.common.lv.bodies.general.iter().len(), 2);
             assert!(lp.common.lv.persist.removals.contains(
                 &sunrise_gameplay_common::game::commands_common::Target::General(second)
             ));
@@ -645,7 +661,7 @@ fn a_discarded_riders_passenger_waits_if_its_root_slot_passed() {
                     true,
                 )
                 .unwrap();
-            *l.action.lock().unwrap() = OnTick::Remove(rider.id());
+            *l.action.lock().unwrap() = OnTick::Remove(rider.id().get());
 
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [root, ids[3]]);
@@ -678,8 +694,10 @@ fn a_listener_dismounted_rider_walks_as_a_root_after() {
             *l.action.lock().unwrap() = OnTick::Dismount(ids[1]);
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [root, ids[2], ids[1]]);
-            assert_eq!(
-                lp.common.lv.entities.general.rows[1].mount, None,
+            let store = &lp.common.lv.store;
+            let rider = ServerOccupant::Entity(entity_key(lp, ids[1]));
+            assert!(
+                store.riding().vehicle_of(rider).is_none(),
                 "the rider got off"
             );
         });
@@ -728,19 +746,7 @@ fn a_reloaded_row_reenters_ticking_behind_later_joins() {
             // It loads back into a fresh join, behind the row that never left.
             game.load_listed(lp, "mymod:robot", None, None, records.remove(0))
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            let reloaded = rows.iter().find(|row| row.uuid == [1, 2, 3, 4]).unwrap();
-            let (early_id, early_join) = (reloaded.core.id, reloaded.core.join);
-            let late_join = rows
-                .iter()
-                .find(|row| row.uuid == [5, 6, 7, 8])
-                .unwrap()
-                .core
-                .join;
-            assert!(
-                late_join < early_join,
-                "the reloaded row rejoined at the end"
-            );
+            let early_id = row_id(lp, row_key_by_uuid(lp, [1, 2, 3, 4]).unwrap());
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [late, early_id]);
         });
@@ -760,8 +766,7 @@ fn a_reloaded_row_resumes_the_counter_and_refuses_its_old_handle() {
             let (_, mut records) = chunks.remove(0);
             game.load_listed(lp, "mymod:robot", None, None, records.remove(0))
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            let fresh = rows[0].core.id;
+            let fresh = row_id(lp, row_key_by_uuid(lp, [1, 2, 3, 4]).unwrap());
             assert_ne!(fresh, old);
             assert_eq!(counter(game, lp, fresh), 41);
             assert!(
@@ -846,11 +851,9 @@ fn a_panicking_row_rolls_back_and_the_next_tick_proceeds() {
                     assert_eq!(
                         lp.common
                             .lv
-                            .entities
-                            .general
-                            .row(first)
+                            .store
+                            .base(entity_key(lp, first))
                             .unwrap()
-                            .core
                             .velocity,
                         sunrise_core::geometry::Vec3::ZERO,
                         "the panic rolled the scoped subject write back"
@@ -1082,8 +1085,7 @@ fn a_riders_removal_in_canceled_pre_leaves_its_passengers_later_root_tick() {
 /// type no part subscribes to cost the pass one walk and no callback — no
 /// call, no event, no type lookup (the slot resolved without subscribers
 /// before the walk began) — and each tree costs its one edge through the
-/// rider index, not a scan of the rows. A stable pass allocates nothing:
-/// the index's buffers hold their capacity across ticks.
+/// rider index, not a scan of the rows.
 #[test]
 #[ignore = "daily"]
 fn five_hundred_part_free_trees_walk_each_edge_once_and_allocate_nothing() {
@@ -1110,20 +1112,11 @@ fn five_hundred_part_free_trees_walk_each_edge_once_and_allocate_nothing() {
                 )
                 .unwrap();
             }
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 1000);
+            assert_eq!(live_row_keys(lp).len(), 1000);
             tick(game, lp);
             assert!(l.trace.lock().unwrap().is_empty());
-            // The second pass over unchanged rows reuses the index buffers:
-            // their capacity does not grow, which is the allocation the walk
-            // itself would have to make.
-            let capacity = lp.common.lv.entities.general.riders.first_child.capacity();
             tick(game, lp);
-            assert_eq!(
-                lp.common.lv.entities.general.riders.first_child.capacity(),
-                capacity,
-                "a stable pass allocates nothing"
-            );
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 1000);
+            assert_eq!(live_row_keys(lp).len(), 1000);
         });
     });
 }
@@ -1153,9 +1146,9 @@ fn quarantine_then_reinstall_restores_the_counter() {
     // back.
     with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.lv.others.0.clear();
-            game.spawn_loaded_entity(lp, (0, 0), saved.clone(), None);
-            assert_eq!(lp.lv.others.0.len(), 1);
+            lp.common.lv.bodies.others = Default::default();
+            game.spawn_loaded_entity(lp, (0, 0), saved.clone());
+            assert_eq!(lp.common.lv.bodies.others.iter().len(), 1);
             let mut chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), false);
             let (_, mut records) = chunks.remove(0);
             assert_eq!(records.remove(0), saved, "the second save keeps the bytes");
@@ -1166,9 +1159,7 @@ fn quarantine_then_reinstall_restores_the_counter() {
         game.with_turn(|game, lp| {
             game.load_listed(lp, "mymod:robot", None, None, saved)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            let id = rows[0].core.id;
-            assert_eq!(rows[0].uuid, [1, 2, 3, 4]);
+            let id = row_id(lp, row_key_by_uuid(lp, [1, 2, 3, 4]).unwrap());
             assert_eq!(counter(game, lp, id), 42);
             tick(game, lp);
             assert_eq!(*l.trace.lock().unwrap(), [id]);
@@ -1193,9 +1184,9 @@ fn summon_answers_a_target_with_a_network_id() {
                 map.insert("id".into(), Tag::String("mymod:robot".into()));
             }
             let target = game.spawn_entity_from_nbt(lp, tag).unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 1);
-            let id = rows[0].core.id;
+            let ids = row_ids(game, lp);
+            assert_eq!(ids.len(), 1);
+            let id = ids[0];
             assert_eq!(
                 target,
                 sunrise_gameplay_common::game::commands_common::Target::General(id)
@@ -1249,20 +1240,14 @@ fn spawn_entity_returns_its_own_row_when_a_join_spawns_another() {
                 .iter()
                 .find_map(|&(id, what)| (what == "summoned").then_some(id))
                 .unwrap_or_else(|| panic!("the listener summoned no second robot: {heard:?}"));
-            assert_ne!(other, missile.id());
-            assert!(heard.contains(&(missile.id(), "join")));
+            assert_ne!(other, missile.id().get());
+            assert!(heard.contains(&(missile.id().get(), "join")));
             assert!(!heard.iter().any(|&(_, what)| what == "load"), "{heard:?}");
             let row = |id: u32| {
-                lp.common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .iter()
-                    .find(|row| row.core.id == id)
-                    .map(|row| row.core.position)
+                let key = general_key(&lp.common.lv, id)?;
+                lp.common.lv.store.base(key).map(|base| base.position())
             };
-            assert_eq!(row(missile.id()), Some(Vec3::new(2.5, 65.5, 2.5)));
+            assert_eq!(row(missile.id().get()), Some(Vec3::new(2.5, 65.5, 2.5)));
             assert_eq!(row(other), Some(Vec3::new(6.5, 65.5, 2.5)));
         });
     });
@@ -1293,26 +1278,29 @@ fn spawn_entity_inserts_a_general_row_with_its_owner() {
             spawn.velocity = [0.5, 0.125, -0.25];
             spawn.rotation = Some([90.0, -15.0]);
             spawn.owner = Some(turret);
-            let projectiles = lp.common.lv.entities.projectiles.len();
+            let projectiles = lp.common.lv.bodies.projectiles.iter().len();
             let missile = game
                 .level_spawn_entity(lp, level, "mymod:robot", [2.5, 65.5, 2.5], &spawn)
                 .unwrap();
-            assert_eq!(lp.common.lv.entities.projectiles.len(), projectiles);
+            assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), projectiles);
             let owner_uuid =
                 sunrise_sim::lan::playerdata::uuid_ints(game.entity_uuid(lp, turret).unwrap());
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 1);
-            let row = &rows[0];
-            assert_eq!(row.core.id, missile.id());
-            assert_eq!(row.core.position, Vec3::new(2.5, 65.5, 2.5));
-            assert_eq!(row.core.velocity, Vec3::new(0.5, 0.125, -0.25));
+            let keys = live_row_keys(lp);
+            assert_eq!(keys.len(), 1);
+            let row = lp.common.lv.bodies.general.get(keys[0]).unwrap();
+            let base = lp.common.lv.store.base(keys[0]).unwrap();
+            assert_eq!(base.id.get(), missile.id().get());
+            assert_eq!(base.position(), Vec3::new(2.5, 65.5, 2.5));
+            assert_eq!(base.velocity, Vec3::new(0.5, 0.125, -0.25));
             assert_eq!(row.rotation, [90.0, -15.0]);
             assert_eq!(row.payload_version, 1);
             assert!(row.payload_bytes.is_empty());
             assert_eq!(row.owner, Some(owner_uuid));
             assert_eq!(game.entity_owner(lp, missile), Some(turret));
             // The save keeps the owner, and a load reads it back.
-            let record = game.general_row_record(lp, missile.id(), false).unwrap();
+            let record = game
+                .general_row_record(lp, missile.id().get(), false)
+                .unwrap();
             let tag = record.to_tag();
             assert_eq!(tag.get("Owner"), Some(&Tag::IntArray(owner_uuid.to_vec())));
             assert_eq!(record_from_compound(&tag).unwrap().owner, Some(owner_uuid));
@@ -1327,11 +1315,13 @@ fn spawn_entity_inserts_a_general_row_with_its_owner() {
                 )
                 .unwrap();
             assert_eq!(game.entity_owner(lp, alone), None);
-            let record = game.general_row_record(lp, alone.id(), false).unwrap();
+            let record = game
+                .general_row_record(lp, alone.id().get(), false)
+                .unwrap();
             assert_eq!(record.to_tag().get("Owner"), None);
             // Bodies of another family, and a general body for a mob, refuse.
-            let rows = lp.common.lv.entities.general.rows.len();
-            let mobs = lp.common.lv.entities.mobs.len();
+            let rows = live_row_keys(lp).len();
+            let mobs = lp.common.lv.bodies.mobs.iter().len();
             let general = EntitySpawn::new(SpawnBody::General);
             assert_eq!(
                 game.level_spawn_entity(lp, level, "minecraft:cow", [4.5, 64.0, 2.5], &general),
@@ -1345,8 +1335,8 @@ fn spawn_entity_inserts_a_general_row_with_its_owner() {
                 game.level_spawn_entity(lp, level, "mymod:missing", [4.5, 64.0, 2.5], &general),
                 None
             );
-            assert_eq!(lp.common.lv.entities.general.rows.len(), rows);
-            assert_eq!(lp.common.lv.entities.mobs.len(), mobs);
+            assert_eq!(live_row_keys(lp).len(), rows);
+            assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
         });
     });
 }

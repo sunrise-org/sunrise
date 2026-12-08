@@ -74,7 +74,9 @@ pub(crate) mod tests {
             [8.5, 66.0, 16.5],
         );
         let kind = game.res.mob_types()["minecraft:breeze"].clone();
-        lp.common.lv.entities.mobs.push(Mob::new(13001, kind, feet, 0.0));});
+        let breeze = Mob::new(kind, 0.0);
+        let key = game.admit_object_replica(lp, 13001, breeze.kind.type_key, feet, [0.0, 0.0], breeze.bounds_at(feet));
+        lp.common.lv.bodies.mobs.insert(key, breeze);});
         game
     }
 }

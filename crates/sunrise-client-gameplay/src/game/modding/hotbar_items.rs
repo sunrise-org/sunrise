@@ -4,12 +4,13 @@ use sunrise_client::hud::HudBatch;
 use sunrise_client::hud_layout::{GuiItems, HotbarInputs, hotbar, paint_items};
 use sunrise_items::equipment::OFFHAND;
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::key::EntityKey;
 
 /// Whose hotbar the slots come from: the local player, a live remote player, or a detached camera player.
 #[derive(Clone, Copy)]
 pub(crate) enum HotbarSource {
     Own,
-    Mob(usize),
+    Mob(EntityKey),
     DetachedCamera,
 }
 
@@ -47,8 +48,12 @@ impl HotbarItems<'_, '_> {
         match (self.source, slot) {
             (HotbarSource::Own, 40) => lp.common.pl.offhand.as_ref(),
             (HotbarSource::Own, 0..=8) => lp.common.pl.inventory.get(slot as usize)?.as_ref(),
-            (HotbarSource::Mob(i), 40) => lp.common.lv.entities.mobs[i].extra.slot_stack(OFFHAND),
-            (HotbarSource::Mob(i), 0) => lp.common.lv.entities.mobs[i].extra.main_hand_stack(),
+            (HotbarSource::Mob(key), 40) => {
+                lp.common.lv.bodies.mobs.get(key)?.extra.slot_stack(OFFHAND)
+            }
+            (HotbarSource::Mob(key), 0) => {
+                lp.common.lv.bodies.mobs.get(key)?.extra.main_hand_stack()
+            }
             (HotbarSource::DetachedCamera, 40) => self
                 .game
                 .detached_camera_hud()

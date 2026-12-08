@@ -169,7 +169,7 @@ fn an_aborted_placement_over_a_skull_leaves_it_and_drops_nothing() {
                 lp.common.lv.world.block_entities.get(&pos).is_some(),
                 "the skull has its block entity"
             );
-            let items = lp.common.lv.entities.dropped.len();
+            let items = lp.common.lv.bodies.items.iter().len();
             dispense_fixture::start_recording();
             let water = key("minecraft:water");
             let _ = game.storage_transaction(lp, |game, lp, tx| {
@@ -187,7 +187,7 @@ fn an_aborted_placement_over_a_skull_leaves_it_and_drops_nothing() {
                 format!("{:?}", lp.common.lv.world.block_entities.get(&pos)),
                 kept
             );
-            assert_eq!(lp.common.lv.entities.dropped.len(), items);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), items);
             assert_eq!(dispense_fixture::stop_recording(), Vec::<String>::new());
         });
     });
@@ -201,7 +201,7 @@ fn a_committed_pour_breaks_what_it_replaces_then_sends_its_events_in_order() {
             sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan(game, lp);
             let poppy = state(game, "minecraft:poppy");
             lp.common.lv.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
-            let items = lp.common.lv.entities.dropped.len();
+            let items = lp.common.lv.bodies.items.iter().len();
             lp.common.lv.world.block_log = Some(Vec::new());
             game.server.pending_native_sounds.clear();
             dispense_fixture::start_recording();
@@ -233,11 +233,9 @@ fn a_committed_pour_breaks_what_it_replaces_then_sends_its_events_in_order() {
             );
             assert_eq!(block(game, lp), state(game, "minecraft:lava"));
             // The poppy's drop, made at the call, spawned at the commit.
-            assert_eq!(lp.common.lv.entities.dropped.len(), items + 1);
-            assert_eq!(
-                &*lp.common.lv.entities.dropped[items].stack.item,
-                "minecraft:poppy"
-            );
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), items + 1);
+            let spawned = lp.common.lv.bodies.items.iter().nth(items).unwrap().1;
+            assert_eq!(&*spawned.stack.item, "minecraft:poppy");
             assert_eq!(
                 lines,
                 [
@@ -258,7 +256,7 @@ fn the_call_time_answer_stands_when_the_block_changes_before_the_commit() {
             let poppy = state(game, "minecraft:poppy");
             lp.common.lv.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
             let stone = state(game, "minecraft:stone");
-            let items = lp.common.lv.entities.dropped.len();
+            let items = lp.common.lv.bodies.items.iter().len();
             dispense_fixture::start_recording();
             let water = key("minecraft:water");
             let placed = game
@@ -274,7 +272,7 @@ fn the_call_time_answer_stands_when_the_block_changes_before_the_commit() {
             assert!(placed);
             let lines = dispense_fixture::stop_recording();
             assert_eq!(block(game, lp), stone);
-            assert_eq!(lp.common.lv.entities.dropped.len(), items + 1);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), items + 1);
             assert_eq!(
                 lines,
                 [
@@ -395,7 +393,7 @@ fn a_cancelled_drop_keeps_the_replacement() {
                 game.options.dedicated = Some(Vec::new());
                 let poppy = state(game, "minecraft:poppy");
                 lp.common.lv.world.set(AT[0], AT[1], AT[2], poppy).unwrap();
-                let items = lp.common.lv.entities.dropped.len();
+                let items = lp.common.lv.bodies.items.iter().len();
                 let water = key("minecraft:water");
                 game.storage_transaction(lp, |game, lp, tx| {
                     assert_eq!(
@@ -407,7 +405,7 @@ fn a_cancelled_drop_keeps_the_replacement() {
                 .unwrap();
                 // The listener saw the poppy and cancelled: no drop, but the water is there.
                 assert_eq!(*seen.lock().unwrap(), [Some("minecraft:poppy".to_owned())]);
-                assert_eq!(lp.common.lv.entities.dropped.len(), items);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), items);
                 assert_eq!(block(game, lp), state(game, "minecraft:water"));
             });
         });
@@ -474,7 +472,7 @@ fn journal_level_host_stages_block_entity_random_and_effect_changes() {
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Skull(Default::default()));
-                let before = <(u64, Option<f64>)>::from(&*lp.common.lv.world.random);
+                let before = <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get());
                 game.storage_scope(lp, |game, lp, _| {
                     dispense_fixture::start_recording();
                     {
@@ -511,12 +509,12 @@ fn journal_level_host_stages_block_entity_random_and_effect_changes() {
                 );
                 if commit {
                     assert_ne!(
-                        <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                        <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
                         before
                     );
                 } else {
                     assert_eq!(
-                        <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                        <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
                         before
                     );
                 }
@@ -563,7 +561,7 @@ fn journalled_removal_keeps_fluid_and_restores_a_block_entity_on_abort() {
                 .block_entities
                 .insert(pos, BlockEntity::Chest(slots));
             lp.common.lv.world.block_log = Some(Vec::new());
-            let drops = lp.common.lv.entities.dropped.len();
+            let drops = lp.common.lv.bodies.items.iter().len();
 
             for commit in [false, true] {
                 game.storage_scope(lp, |game, lp, _| {
@@ -575,7 +573,7 @@ fn journalled_removal_keeps_fluid_and_restores_a_block_entity_on_abort() {
                     assert_eq!(block(game, lp), water);
                     assert!(lp.common.lv.world.block_entities.get(&pos).is_none());
                     assert!(lp.common.lv.world.block_log.as_ref().unwrap().is_empty());
-                    assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+                    assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
                     ((), commit)
                 });
 
@@ -593,7 +591,7 @@ fn journalled_removal_keeps_fluid_and_restores_a_block_entity_on_abort() {
                 if !commit {
                     let restored = lp.common.lv.world.block_entities.get(&pos).unwrap();
                     assert_eq!(restored.slots()[0].as_ref(), Some(&stack));
-                    assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+                    assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
                 }
             }
         })
@@ -738,7 +736,7 @@ impl mod_api::BlockPart for LiquidPart {
     ) -> Option<bool> {
         self.0.queried.lock().unwrap().push((
             matches!(level, mod_api::LevelSide::Client(_)),
-            event.user.map(mod_api::LivingRef::id),
+            event.user.map(|user| mod_api::LivingRef::id(user).get()),
             event.fluid,
         ));
         Some(true)

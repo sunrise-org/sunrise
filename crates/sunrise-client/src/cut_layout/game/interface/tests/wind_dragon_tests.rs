@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
 use sunrise_gameplay_common::game::GameGameExt1;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::spawn_rules::Reason;
 use {sunrise_gameplay::game::wind::Source, sunrise_gameplay_common::game::creatures::SpawnSite};
@@ -38,6 +40,15 @@ fn end_game<'a>(
     fixture
 }
 
+fn stop_dragon(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn) {
+    let (key, _) = lp.common.lv.bodies.dragons.iter().next().expect("dragon");
+    let id = lp.common.lv.store.base(key).expect("dragon base").id.get();
+    game.entity(lp, id)
+        .expect("dragon entity")
+        .set_delta_movement(&mut ServerAt { g: game, lp }, [0.0; 3])
+        .unwrap();
+}
+
 #[test]
 #[ignore = "daily"]
 fn a_wind_burst_pushes_the_dragon_without_damage() {
@@ -51,23 +62,15 @@ fn a_wind_burst_pushes_the_dragon_without_damage() {
             SpawnSite::Finalizing(Reason::SpawnItemUse),
         )
         .expect("spawned dragon");
-        lp.common
-            .lv
-            .entities
-            .dragon
-            .as_mut()
-            .expect("dragon")
-            .velocity = Vec3::ZERO;
+        stop_dragon(game, lp);
 
         game.wind_burst(lp, [0.0, 66.0, 0.0], 5.0, 1.0, Source::WIND_BURST)
             .unwrap();
 
-        let dragon = lp.common.lv.entities.dragon.as_ref().expect("dragon");
+        let (key, dragon) = lp.common.lv.bodies.dragons.iter().next().expect("dragon");
+        let velocity = lp.common.lv.store.base(key).expect("dragon base").velocity;
         assert_eq!(dragon.health, 200.0);
-        assert!(
-            dragon.velocity.y > 0.0,
-            "Wind Burst did not push the dragon"
-        );
+        assert!(velocity.y > 0.0, "Wind Burst did not push the dragon");
     });
 }
 
@@ -84,23 +87,17 @@ fn a_wind_burst_scales_the_dragons_push_by_its_multiplier() {
             SpawnSite::Finalizing(Reason::SpawnItemUse),
         )
         .expect("spawned dragon");
-        lp.common
-            .lv
-            .entities
-            .dragon
-            .as_mut()
-            .expect("dragon")
-            .velocity = Vec3::ZERO;
+        stop_dragon(game, lp);
         game.wind_burst(lp, [0.0, 66.0, 0.0], 5.0, 1.22, Source::WIND_BURST)
             .unwrap();
 
+        let (key, _) = lp.common.lv.bodies.dragons.iter().next().expect("dragon");
         let push = lp
             .common
             .lv
-            .entities
-            .dragon
-            .as_ref()
-            .expect("dragon")
+            .store
+            .base(key)
+            .expect("dragon base")
             .velocity
             .y;
         assert!(push > 0.0, "Wind Burst did not push the dragon");

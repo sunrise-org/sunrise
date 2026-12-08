@@ -734,7 +734,7 @@ impl<'g> ServerGame<'g> {
             &hit,
             super::TransformContext {
                 world,
-                player: Some(player.entity().id()),
+                player: Some(self.server_player_body(lp, player)?.id().get()),
                 hand,
                 blocking,
                 simulated: true,

@@ -96,10 +96,8 @@ pub(crate) mod tests {
                 // A player who is not online here, and a handle of another
                 // player's id, read nothing.
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        player.fields().entity.epoch(),
-                        player.fields().entity.id() + 1,
-                    ),
+                    player.fields().epoch,
+                    mod_api::PlayerRecord::new(player.fields().record.get() + 1).unwrap(),
                     player.uuid(),
                 );
                 set_last_death(game, 0, Some(("minecraft:overworld".into(), [1, 2, 3])));
@@ -292,7 +290,7 @@ pub(crate) mod tests {
     fn edits_to_the_dead_players_record_follow_the_respawn_copy_policy() {
         use mod_api::{Hand, PlayerDataRefusal};
         use sunrise_gameplay_common::game::{
-            native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
+            SideGame as _, native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
             native_give_stack::NativeGiveStackGameExt1 as _,
             native_server::NativeServerGameExt1 as _,
         };
@@ -340,7 +338,8 @@ pub(crate) mod tests {
                     body.body.set_health(0.0);
                     body.death.dead = true;
                     assert!(game.player_set_item_cooldown(lp, player, pearl, 18));
-                    let living = game.living(lp, player.entity()).unwrap();
+                    let me = player.body(&game.at_ref(lp)).unwrap().entity();
+                    let living = game.living(lp, me).unwrap();
                     assert_eq!(
                         living.alive(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: &*game,

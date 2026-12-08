@@ -114,11 +114,7 @@ impl ClientGame<'_> {
     /// The handle of the player entity `id` the camera follows, when it is a player this
     /// client knows by uuid (a detached spectated snapshot has none).
     fn camera_player_ref(&self, id: u32) -> Option<mod_api::PlayerRef> {
-        let epoch = self.native_lifecycle.epoch()?;
-        Some(mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, id),
-            self.remote_player_uuid(id)?,
-        ))
+        self.client_player_ref(self.remote_player_uuid(id)?)
     }
     /// `Camera.tick`: the eye height and the field-of-view modifier ease
     /// halfway toward the camera player's each tick.

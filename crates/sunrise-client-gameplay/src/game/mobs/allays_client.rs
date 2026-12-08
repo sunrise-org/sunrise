@@ -4,6 +4,7 @@ use mod_api::SoundSource;
 use sunrise_gameplay_common::game::item_use_stacks::ItemUseStacksGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::first_person_sim::Hand;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{lan::playerdata::uuid_ints, mobs::allay};
 
 impl crate::game::ClientGame<'_> {
@@ -22,7 +23,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn allay_would_take(
         &self,
         lp: &crate::game::ClientTurn,
-        index: usize,
+        key: EntityKey,
         hand: Hand,
         offered: Option<ItemStack>,
     ) -> bool {
@@ -32,8 +33,11 @@ impl crate::game::ClientGame<'_> {
                 .get("minecraft:duplicates_allays")
                 .is_some_and(|tag| tag.contains(&*s.item))
         });
+        let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
+            return false;
+        };
         allay::interaction::predict(
-            &mut lp.common.lv.entities.mobs[index].clone(),
+            &mut mob.clone(),
             offered.as_ref(),
             hand == Hand::Main,
             duplicates,
@@ -45,7 +49,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn predict_allay_interaction(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        index: usize,
+        key: EntityKey,
         hand: Hand,
         offered: Option<ItemStack>,
     ) -> bool {
@@ -57,29 +61,26 @@ impl crate::game::ClientGame<'_> {
                 .is_some_and(|tag| tag.contains(&*s.item))
         });
         let actor = self.client_acting_uuid();
-        let Some(result) = predict(
-            &mut lp.common.lv.entities.mobs[index],
-            offered.as_ref(),
-            hand == Hand::Main,
-            duplicates,
-            actor,
-        ) else {
+        let Some(base) = self.client.replica_store.base(key) else {
             return false;
         };
-        let mob = &lp.common.lv.entities.mobs[index];
-        if !mob.silent {
+        let (wire, silent, position) = (base.id.get(), base.synced().silent(), base.position());
+        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return false;
+        };
+        let Some(result) = predict(mob, offered.as_ref(), hand == Hand::Main, duplicates, actor)
+        else {
+            return false;
+        };
+        if !silent {
             let mut sound = LevelSound::new(
                 result.sound(),
-                [
-                    mob.core.position.x,
-                    mob.core.position.y,
-                    mob.core.position.z,
-                ],
+                [position.x, position.y, position.z],
                 2.0,
                 1.0,
             )
             .in_source(SoundSource::ALL[6]);
-            sound.emitter = Some(mob.core.id);
+            sound.emitter = Some(wire);
             // `Allay.mobInteract` calls `Level.playSound(Player, Entity, ...)`, which draws
             // `Level.soundSeedGenerator.nextLong()`, not `ClientLevel.random`.
             let seed = self.client.audio.0.next_sound_seed();

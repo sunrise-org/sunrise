@@ -1,23 +1,28 @@
 use crate::game::ServerGame;
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::key::EntityKey;
 
 impl ServerGame<'_> {
-    /// Sets the stack in a validated item-entity slot, as a hopper's `addItem`
-    /// leaves what it couldn't take (`ItemEntity.setItem`). An empty stack
-    /// (count 0) discards the entity. Players see it on their next tracker update.
+    /// `ItemEntity.setItem` on a validated item entity, as a hopper's `addItem` leaves what it couldn't take; an empty stack discards it.
     pub(in crate::game) fn native_set_item_entity(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
         stack: ItemStack,
     ) -> bool {
         if self.server.serving.is_none() && self.common.options.dedicated.is_none() {
             return false;
         }
         if stack.count == 0 {
-            self.remove_dropped(lp, i);
+            self.remove_dropped(lp, key);
         } else {
-            lp.common.lv.entities.dropped[i].stack = stack;
+            lp.common
+                .lv
+                .bodies
+                .items
+                .get_mut(key)
+                .expect("live item entity key")
+                .stack = stack;
         }
         true
     }

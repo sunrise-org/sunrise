@@ -45,6 +45,41 @@ impl SideOps for crate::game::client_side::ClientState {
             _ => None,
         }
     }
+    fn side_entity_key(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        entity: EntityRef,
+    ) -> Option<EntityKey> {
+        game.client_entity_key(entity)
+    }
+    fn side_mint_entity(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        wire: u32,
+    ) -> Option<EntityRef> {
+        game.client_entity_ref_by_wire(wire)
+    }
+    fn side_entity_ref(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<EntityRef> {
+        game.client_entity_ref(key)
+    }
+    fn side_entity_base<'a>(
+        lp: &'a crate::game::ClientTurn,
+        game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<&'a EntityBase> {
+        game.client.replica_store.base(key)
+    }
+    fn side_player_body(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        player: PlayerRef,
+    ) -> Option<PlayerBodyRef> {
+        game.client_player_body(player)
+    }
     fn side_native_client_tracked<'g>(
         game: &'g Self::Game<'_>,
         entity: EntityRef,
@@ -113,7 +148,7 @@ impl SideOps for crate::game::client_side::ClientState {
         game.native_client_general(entity).map(|row| row.type_slot)
     }
     fn side_client_entity_on_fire(&self, entity: EntityRef) -> Option<bool> {
-        self.remote.as_ref()?.entity_on_fire(entity.id() as i32)
+        self.remote.as_ref()?.entity_on_fire(entity.wire_id())
     }
     fn side_remote_logged_in(&self) -> bool {
         self.remote.as_ref().is_some_and(|remote| remote.logged_in)
@@ -124,7 +159,8 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<std::result::Result<Option<&str>, std::num::TryFromIntError>> {
         let remote = self.remote.as_ref()?;
         Some(
-            i32::try_from(entity.id()).map(|id| remote.level_player(id).and_then(|(_, name)| name)),
+            i32::try_from(entity.id().get())
+                .map(|id| remote.level_player(id).and_then(|(_, name)| name)),
         )
     }
     fn side_remote_overworld_clock(&self) -> Option<i64> {
@@ -655,6 +691,7 @@ use mod_api::LevelRef;
 use mod_api::LivingRef;
 use mod_api::MainHand;
 use mod_api::MenuRef;
+use mod_api::PlayerBodyRef;
 use mod_api::PlayerRef;
 use mod_api::SupportType;
 use mod_api::WorldEpoch;
@@ -675,6 +712,8 @@ use sunrise_level::world::World;
 use sunrise_sim::lan::PlayerSender;
 use sunrise_sim::mobs::finalize::EquipmentRead;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::BlockStateId;
 

@@ -4,18 +4,86 @@
 //! as `native_entity_refs.rs` finds it, and return `None` (or `false`) for a
 //! stale handle. On a client (API @API:client_entity_refs@) they read the
 //! entities the server shows the window, and nothing moves one.
-use super::commands::Target;
-use super::entity::{Entity as _, with_entity, with_entity_mut};
+use super::commands::{Target, entity_key_of};
+use super::native_mob_refs::mob_body;
 use mod_api::{ClipBlock, ClipFluid, ClipHit, CollisionContext, EntityRef, MoveWriteError};
 use std::ops::ControlFlow;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::BlockPos;
+use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::native_entity_motion_values::{
     corners, on_block_position, turned_view_vector,
 };
 use sunrise_gameplay_common::game::native_entity_refs_common::ClipRay;
 use sunrise_level::collisions::SceneCollisions;
 use sunrise_sim::motion::player_context;
+use sunrise_sim::store::{
+    classes_generated::kind_spec, entity_store::LiveActorMut, family::Family, key::EntityKey,
+    occupant::ServerOccupant,
+};
+
+/// Maps `$body` over the live body of `$key` in `$family`, for the families the shared entity walk covers.
+macro_rules! walk_body {
+    ($bodies:expr, $family:expr, $key:expr, $e:ident => $body:expr) => {{
+        let (bodies, key) = ($bodies, $key);
+        match $family {
+            Family::Mob => bodies.mobs.get(key).map(|$e| $body),
+            Family::Item => bodies.items.get(key).map(|$e| $body),
+            Family::Orb => bodies.orbs.get(key).map(|$e| $body),
+            Family::Projectile => bodies.projectiles.get(key).map(|$e| $body),
+            Family::Trident => bodies.tridents.get(key).map(|$e| $body),
+            Family::Rocket => bodies.rockets.get(key).map(|$e| $body),
+            Family::Tnt => bodies.tnts.get(key).map(|$e| $body),
+            Family::Falling => bodies.falling.get(key).map(|$e| $body),
+            Family::Boat => bodies.boats.get(key).map(|$e| $body),
+            Family::Cart => bodies.carts.get(key).map(|$e| $body),
+            Family::ArmorStand => bodies.armor_stands.get(key).map(|$e| $body),
+            Family::General => bodies.general.get(key).map(|$e| $body),
+            _ => None,
+        }
+    }};
+}
+
+/// Mutable form of [`walk_body`].
+macro_rules! walk_body_mut {
+    ($bodies:expr, $family:expr, $key:expr, $e:ident => $body:expr) => {{
+        let (bodies, key) = ($bodies, $key);
+        match $family {
+            Family::Mob => bodies.mobs.get_mut(key).map(|$e| $body),
+            Family::Item => bodies.items.get_mut(key).map(|$e| $body),
+            Family::Orb => bodies.orbs.get_mut(key).map(|$e| $body),
+            Family::Projectile => bodies.projectiles.get_mut(key).map(|$e| $body),
+            Family::Trident => bodies.tridents.get_mut(key).map(|$e| $body),
+            Family::Rocket => bodies.rockets.get_mut(key).map(|$e| $body),
+            Family::Tnt => bodies.tnts.get_mut(key).map(|$e| $body),
+            Family::Falling => bodies.falling.get_mut(key).map(|$e| $body),
+            Family::Boat => bodies.boats.get_mut(key).map(|$e| $body),
+            Family::Cart => bodies.carts.get_mut(key).map(|$e| $body),
+            Family::ArmorStand => bodies.armor_stands.get_mut(key).map(|$e| $body),
+            Family::General => bodies.general.get_mut(key).map(|$e| $body),
+            _ => None,
+        }
+    }};
+}
+
+/// Whether the shared entity walk covers `family`.
+const fn walks(family: Family) -> bool {
+    matches!(
+        family,
+        Family::Mob
+            | Family::Item
+            | Family::Orb
+            | Family::Projectile
+            | Family::Trident
+            | Family::Rocket
+            | Family::Tnt
+            | Family::Falling
+            | Family::Boat
+            | Family::Cart
+            | Family::ArmorStand
+            | Family::General
+    )
+}
 
 /// The end of a ray `distance` blocks from `from` along the unit vector `look`
 /// (`from.add(look.scale(distance))`).
@@ -28,6 +96,38 @@ pub(in crate::game::server_side) fn ray_end(
 }
 
 impl crate::game::ServerGame<'_> {
+    /// The key and family of the entity `entity` names, when the shared entity walk covers it.
+    fn walked(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<(EntityKey, Family)> {
+        let key = self.server_entity_key(lp, entity)?;
+        let family = kind_spec(lp.common.lv.store.base(key)?.kind)?.family;
+        walks(family).then_some((key, family))
+    }
+    /// Runs `f` on the live actor of `key` inside one journaled server edit, committed after.
+    pub(in crate::game) fn edit_actor<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        f: impl FnOnce(&mut LiveActorMut<'_, ServerOccupant>) -> R,
+    ) -> Option<R> {
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .ok()?;
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        let out = edit.turn_view(key).map(|(mut actor, _)| f(&mut actor));
+        edit.commit();
+        out
+    }
     /// The entity's velocity in blocks a tick (`Entity.getDeltaMovement`). A
     /// player's is the move its client last reported (`getKnownMovement`); an
     /// entity Sunrise doesn't simulate (a display, a painting) has none, so
@@ -46,10 +146,10 @@ impl crate::game::ServerGame<'_> {
             let (at, before) = (g.position(), g.body.presence.previous_position);
             return Some(std::array::from_fn(|i| at[i] - before[i]));
         }
-        let v = match self.common.native_walk_entity(&lp.common, entity.id()) {
-            Some(h) => with_entity!(lp.common, h, e => e.velocity()),
-            None => Vec3::ZERO,
-        };
+        let v = self
+            .walked(lp, entity)
+            .and_then(|(key, _)| lp.common.lv.store.base(key))
+            .map_or(Vec3::ZERO, |base| base.velocity);
         Some([v.x, v.y, v.z])
     }
     /// `Entity.getKnownSpeed`, in blocks a tick: a player's reported move; a
@@ -77,16 +177,26 @@ impl crate::game::ServerGame<'_> {
             return self.native_entity_known_speed(lp, rider);
         }
         if let Target::Dragon(_) = t {
-            let d = lp.common.lv.entities.dragon.as_ref()?;
-            return Some(d.position.subtract(d.previous));
+            let key = self.server_entity_key(lp, entity)?;
+            let d = lp.common.lv.bodies.dragons.get(key)?;
+            return Some(
+                lp.common
+                    .lv
+                    .store
+                    .base(key)?
+                    .position()
+                    .subtract(d.previous),
+            );
         }
         Some(
-            match self.common.native_walk_entity(&lp.common, entity.id()) {
-                Some(h) => {
-                    with_entity!(lp.common, h, e => e.position().subtract(e.previous_position()))
-                }
-                None => Vec3::ZERO,
-            },
+            self.walked(lp, entity)
+                .and_then(|(key, family)| {
+                    let previous = walk_body!(
+                        &lp.common.lv.bodies, family, key, e => e.previous_position()
+                    )?;
+                    Some(lp.common.lv.store.base(key)?.position().subtract(previous))
+                })
+                .unwrap_or(Vec3::ZERO),
         )
     }
     /// Whether `Entity.getControllingPassenger` can be a player: a boat's
@@ -96,13 +206,7 @@ impl crate::game::ServerGame<'_> {
     pub fn native_steered(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> bool {
         match t {
             Target::Boat(_) => true,
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == id && sunrise_sim::mobs::equine::controlled(m)),
+            Target::Mob(id) => mob_body(lp, id).is_some_and(sunrise_sim::mobs::equine::controlled),
             _ => false,
         }
     }
@@ -148,12 +252,9 @@ impl crate::game::ServerGame<'_> {
             motion.velocity = velocity;
             return Ok(());
         }
-        let h = self
-            .common
-            .native_walk_entity(&lp.common, entity.id())
-            .ok_or(MoveWriteError::Unavailable)?;
-        with_entity_mut!(lp.common, h, e => *e.velocity_mut() = velocity);
-        Ok(())
+        let (key, _) = self.walked(lp, entity).ok_or(MoveWriteError::Unavailable)?;
+        self.edit_actor(lp, key, |actor| actor.set_velocity(velocity))
+            .ok_or(MoveWriteError::Unavailable)
     }
     /// `Entity.fallDistance` on the server body, including the player's accepted moves.
     pub(in crate::game) fn entity_fall_distance(
@@ -171,12 +272,9 @@ impl crate::game::ServerGame<'_> {
                     .fall_distance,
             ),
             _ => Some(
-                self.common
-                    .native_walk_entity(&lp.common, entity.id())
-                    .map_or(
-                        0.0,
-                        |handle| with_entity!(lp.common, handle, e => e.fall_distance()),
-                    ),
+                self.walked(lp, entity)
+                    .and_then(|(key, _)| lp.common.lv.store.base(key))
+                    .map_or(0.0, |base| base.fall_distance),
             ),
         }
     }
@@ -196,8 +294,8 @@ impl crate::game::ServerGame<'_> {
             motion.fall_distance = 0.0;
             return Ok(());
         }
-        if let Some(h) = self.common.native_walk_entity(&lp.common, entity.id()) {
-            with_entity_mut!(lp.common, h, e => e.reset_fall_distance());
+        if let Some((key, _)) = self.walked(lp, entity) {
+            self.edit_actor(lp, key, |actor| actor.set_fall_distance(0.0));
         }
         Ok(())
     }
@@ -210,7 +308,8 @@ impl crate::game::ServerGame<'_> {
         let Target::General(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        Some(lp.common.lv.entities.general.row(id)?.horizontal_collision)
+        let key = entity_key_of(&lp.common.lv.store, id)?;
+        Some(lp.common.lv.bodies.general.get(key)?.horizontal_collision)
     }
     /// `Entity.verticalCollision` of a general row's last move.
     pub(in crate::game) fn entity_vertical_collision(
@@ -221,7 +320,8 @@ impl crate::game::ServerGame<'_> {
         let Target::General(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        Some(lp.common.lv.entities.general.row(id)?.vertical_collision)
+        let key = entity_key_of(&lp.common.lv.store, id)?;
+        Some(lp.common.lv.bodies.general.get(key)?.vertical_collision)
     }
     /// `Entity.setOnGround` on its live server body, with no movement or fall processing.
     pub fn entity_set_on_ground(
@@ -233,29 +333,25 @@ impl crate::game::ServerGame<'_> {
         let target = self.server_entity_target_for_move_write(lp, entity)?;
         match target {
             Target::Player | Target::Guest(_) => {
-                self.set_server_player_ground(lp, target, entity.id(), on_ground)
+                self.set_server_player_ground(lp, target, entity.id().get(), on_ground)
             }
             Target::Hook(id) => self.set_fishing_hook_ground(lp, id, on_ground),
             // A general row keeps the flag itself, with no support block to refresh.
             Target::General(id) => {
-                let row = lp
-                    .common
-                    .lv
-                    .entities
-                    .general
-                    .row_mut(id)
+                let row = entity_key_of(&lp.common.lv.store, id)
+                    .and_then(|key| lp.common.lv.bodies.general.get_mut(key))
                     .ok_or(MoveWriteError::Stale)?;
                 row.on_ground = on_ground;
                 Ok(())
             }
             _ => {
-                let handle = self
-                    .common
-                    .native_walk_entity(&lp.common, entity.id())
-                    .ok_or(MoveWriteError::Unavailable)?;
-                with_entity_mut!(lp.common, handle, e => {
+                let (key, family) = self.walked(lp, entity).ok_or(MoveWriteError::Unavailable)?;
+                let lv = &mut lp.common.lv;
+                let base = *lv.store.base(key).ok_or(MoveWriteError::Unavailable)?;
+                walk_body_mut!(&mut lv.bodies, family, key, e => {
                     match e.update_retained_ground(
-                        &lp.common.lv.world,
+                        &base,
+                        &lv.world,
                         self.common.collision,
                         &server_world_items!(self).entity_type_tags,
                         on_ground,
@@ -265,6 +361,7 @@ impl crate::game::ServerGame<'_> {
                         Ok(false) | Err(_) => Err(MoveWriteError::Unavailable),
                     }
                 })
+                .ok_or(MoveWriteError::Unavailable)?
             }
         }
     }
@@ -375,8 +472,8 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(corners(g.bounds()));
         }
-        if let Some(h) = self.common.native_walk_entity(&lp.common, entity.id()) {
-            return Some(corners(with_entity!(lp.common, h, e => e.bounds())));
+        if let Some((key, _)) = self.walked(lp, entity) {
+            return Some(corners(lp.common.lv.store.bounds(key)?));
         }
         let (lo, hi) = match t {
             Target::Other(_) | Target::DragonPart(_) | Target::Crystal(_) => {
@@ -442,17 +539,20 @@ impl crate::game::ServerGame<'_> {
                     .ground
                     .supporting_block;
             }
-            Target::Hook(id) => return self.fishing_hook_by_id(lp, id)?.0.ground.supporting_block,
+            Target::Hook(id) => return self.fishing_hook_by_id(lp, id)?.1.ground.supporting_block,
             _ => {}
         }
-        let handle = self.common.native_walk_entity(&lp.common, entity.id())?;
-        if let Some(ground) = with_entity!(lp.common, handle, e => e.ground_state()) {
+        let (key, family) = self.walked(lp, entity)?;
+        if let Some(ground) =
+            walk_body!(&lp.common.lv.bodies, family, key, e => e.ground_state().copied())?
+        {
             return ground.supporting_block;
         }
         if !self.entity_on_ground(lp, entity)? {
             return None;
         }
-        let (position, bounds) = with_entity!(lp.common, handle, e => (e.position(), e.bounds()));
+        let position = lp.common.lv.store.base(key)?.position();
+        let bounds = lp.common.lv.store.bounds(key)?;
         self.supporting_block(lp, position, bounds)
     }
     /// The block the entity stands on (`Entity.getOnPos`). API 379.
@@ -479,14 +579,7 @@ impl crate::game::ServerGame<'_> {
         // LivingEntity.getViewYRot(1.0F) is head yaw, not body yaw.
         match target {
             Target::Mob(id) => {
-                yaw = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
-                    .head_yaw;
+                yaw = mob_body(lp, id)?.head_yaw;
             }
             Target::Player | Target::Guest(_) => {
                 if let Some(guest) = self
@@ -563,9 +656,100 @@ pub(in crate::game) mod tests {
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::server_side::native_entity_motion::tests::assert_near;
 
+    use super::ServerOccupant;
     use mod_api::EntityRef;
     use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_gameplay_common::game::entity::Entity as _;
+    use sunrise_gameplay_common::game::resident_state::LevelBodies;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+        key::EntityKey,
+    };
+
+    fn admit_parts(id: u32, kind: &str, at: Vec3, yaw: f32) -> (EntityBase, ColdBase) {
+        let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.yaw = yaw;
+        (base, ColdBase::new())
+    }
+
+    fn admit_body(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        base: EntityBase,
+        insert: impl FnOnce(&mut LevelBodies, EntityKey),
+    ) -> EntityKey {
+        let at = base.position();
+        let bounds = Aabb::new(at, Vec3::new(at.x + 1.0, at.y + 1.0, at.z + 1.0));
+        let body = FamilyBody::for_kind(base.kind);
+        crate::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            bounds,
+            body,
+            &[],
+            true,
+            insert,
+        )
+        .unwrap()
+    }
+
+    fn stale_ref(entity: EntityRef, id: u32) -> EntityRef {
+        EntityRef::new(
+            mod_api::WorldEpoch::new(entity.epoch().get() + 1),
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::Incarnation::ENTITY,
+        )
+    }
+
+    fn move_to(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        to: Vec3,
+    ) {
+        let pin = game
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .unwrap();
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server(game.server.levels.0.directory_mut(), pin);
+        edit.set_position(ServerOccupant::Entity(key), to);
+        edit.commit();
+    }
+
+    fn mob_ground(
+        game: &crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        on_ground: bool,
+    ) {
+        let lv = &mut lp.common.lv;
+        let base = *lv.store.base(key).unwrap();
+        let _ = lv.bodies.mobs.get_mut(key).unwrap().update_retained_ground(
+            &base,
+            &lv.world,
+            game.common.collision,
+            &world_items!(game).entity_type_tags,
+            on_ground,
+            None,
+        );
+    }
 
     /// Unit vectors worked out by hand from `Entity.calculateViewVector`
     /// (`x = -sin(yaw) cos(pitch)`, `y = -sin(pitch)`, `z = cos(yaw) cos(pitch)`),
@@ -659,51 +843,25 @@ pub(in crate::game) mod tests {
                     .unwrap()
                     .clone();
                 // A zombie 0.6 wide straddling x = 1: its box is over blocks 0 and 1.
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(40, kind, Vec3::new(0.9, 65.0, 0.5), 0.0));
+                let (base, cold) =
+                    admit_parts(40, "minecraft:zombie", Vec3::new(0.9, 65.0, 0.5), 0.0);
+                let key = game.admit_new_mob(lp, base, cold, Mob::new(kind, 0.0));
                 let entity = game.entity(lp, 40).unwrap();
                 // Only block 1 is under the box: it supports, not the block of the feet's own column.
                 lp.common.lv.world.set(1, 64, 0, stone).unwrap();
-                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
-                    &lp.common.lv.world,
-                    game.common.collision,
-                    &world_items!(game).entity_type_tags,
-                    true,
-                    None,
-                );
+                mob_ground(game, lp, key, true);
                 assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
                 // Adding a nearer block doesn't change the support until the next check.
                 lp.common.lv.world.set(0, 64, 0, stone).unwrap();
                 assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
-                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
-                    &lp.common.lv.world,
-                    game.common.collision,
-                    &world_items!(game).entity_type_tags,
-                    true,
-                    None,
-                );
+                mob_ground(game, lp, key, true);
                 assert_eq!(game.entity_on_block(lp, entity), Some([0, 64, 0]));
-                lp.common.lv.entities.mobs[0].core.position = Vec3::new(1.1, 65.0, 0.5);
-                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
-                    &lp.common.lv.world,
-                    game.common.collision,
-                    &world_items!(game).entity_type_tags,
-                    true,
-                    None,
-                );
+                move_to(game, lp, key, Vec3::new(1.1, 65.0, 0.5));
+                mob_ground(game, lp, key, true);
                 assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
                 // Off the ground there is no support: the cell under the feet.
-                lp.common.lv.entities.mobs[0].core.position = Vec3::new(0.9, 65.0, 0.5);
-                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
-                    &lp.common.lv.world,
-                    game.common.collision,
-                    &world_items!(game).entity_type_tags,
-                    false,
-                    None,
-                );
+                move_to(game, lp, key, Vec3::new(0.9, 65.0, 0.5));
+                mob_ground(game, lp, key, false);
                 assert_eq!(game.entity_on_block(lp, entity), Some([0, 64, 0]));
                 let air = game
                     .pack
@@ -712,17 +870,11 @@ pub(in crate::game) mod tests {
                     .default_state("minecraft:air")
                     .unwrap();
                 lp.common.lv.world.set(0, 64, 0, air).unwrap();
-                let _ = lp.common.lv.entities.mobs[0].update_retained_ground(
-                    &lp.common.lv.world,
-                    game.common.collision,
-                    &world_items!(game).entity_type_tags,
-                    true,
-                    None,
-                );
+                mob_ground(game, lp, key, true);
                 assert_eq!(game.entity_on_block(lp, entity), Some([1, 64, 0]));
 
                 // Facing south (yaw 0) level, the eyes see a block two cells ahead.
-                lp.common.lv.entities.mobs[0].core.position = Vec3::new(0.5, 65.0, 0.5);
+                move_to(game, lp, key, Vec3::new(0.5, 65.0, 0.5));
                 let eyes = game.entity_eye_position(lp, entity).unwrap();
                 let wall = [0, eyes[1].floor() as i32, 2];
                 lp.common
@@ -737,20 +889,20 @@ pub(in crate::game) mod tests {
                 assert_near(hit.location, [0.5, eyes[1], 2.0]);
                 // Too short a ray misses, as does one over an empty column.
                 assert!(game.entity_pick(lp, entity, 1.0, false).unwrap().miss);
-                lp.common.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 0.5);
+                move_to(game, lp, key, Vec3::new(5.5, 65.0, 0.5));
                 assert!(game.entity_pick(lp, entity, 3.0, false).unwrap().miss);
                 // A ray into a column that is not loaded has no answer, neither a miss nor a hit.
-                lp.common.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 14.5);
+                move_to(game, lp, key, Vec3::new(5.5, 65.0, 14.5));
                 assert!(game.entity_pick(lp, entity, 3.0, false).is_none());
-                lp.common.lv.entities.mobs[0].core.position = Vec3::new(5.5, 65.0, 0.5);
+                move_to(game, lp, key, Vec3::new(5.5, 65.0, 0.5));
                 // Looking straight down from the stand hits the top of its support.
-                lp.common.lv.entities.mobs[0].core.position = Vec3::new(1.5, 65.0, 0.5);
-                lp.common.lv.entities.mobs[0].head_pitch = 90.0;
+                move_to(game, lp, key, Vec3::new(1.5, 65.0, 0.5));
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().head_pitch = 90.0;
                 let down = game.entity_pick(lp, entity, 3.0, false).unwrap();
                 assert_eq!((down.block, down.face), ([1, 64, 0], BlockFace::Up));
                 assert_near(down.location, [1.5, 65.0, 0.5]);
                 // Looking down 45 degrees tilts the up vector forward.
-                lp.common.lv.entities.mobs[0].head_pitch = 45.0;
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().head_pitch = 45.0;
                 assert_near(
                     game.entity_up_vector(lp, entity).unwrap(),
                     [
@@ -762,7 +914,7 @@ pub(in crate::game) mod tests {
                 // Non-finite distances and stale handles return None.
                 assert!(game.entity_pick(lp, entity, f64::NAN, false).is_none());
                 assert!(game.entity_pick(lp, entity, f64::INFINITY, true).is_none());
-                let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 40);
+                let stale = stale_ref(entity, 40);
                 assert!(game.entity_pick(lp, stale, 3.0, false).is_none());
                 assert!(game.entity_pick(lp, stale, 3.0, true).is_none());
                 assert!(game.entity_on_block(lp, stale).is_none());
@@ -802,10 +954,12 @@ pub(in crate::game) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut mob = Mob::new(41, kind.clone(), Vec3::new(4.5, 65.0, 4.5), 90.0);
+                let mut mob = Mob::new(kind.clone(), 90.0);
                 mob.head_yaw = 0.0;
                 mob.head_pitch = 0.0;
-                lp.common.lv.entities.mobs.push(mob);
+                let (base, cold) =
+                    admit_parts(41, "minecraft:zombie", Vec3::new(4.5, 65.0, 4.5), 90.0);
+                game.admit_new_mob(lp, base, cold, mob);
                 let entity = game.entity(lp, 41).unwrap();
                 let eye_y = game.entity_eye_position(lp, entity).unwrap()[1];
                 let y = eye_y.floor() as i32;
@@ -840,14 +994,21 @@ pub(in crate::game) mod tests {
                 );
 
                 // GoalCx::r_entity_pick follows head_yaw rather than body yaw too.
-                let mut goal_mob = Mob::new(42, kind, Vec3::new(4.5, 65.0, 4.5), 90.0);
+                let mut goal_mob = Mob::new(kind, 90.0);
                 goal_mob.head_yaw = 0.0;
                 goal_mob.head_pitch = 0.0;
-                let goal_entity = EntityRef::new(entity.epoch(), 42);
+                let mut goal_base =
+                    admit_parts(41, "minecraft:zombie", Vec3::new(4.5, 65.0, 4.5), 90.0).0;
+                let goal_entity = EntityRef::new(
+                    entity.epoch(),
+                    mod_api::EntityId::new(42).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 let goal_block = super::super::native_goal_ticks::test_goal_pick(
                     game,
                     lp,
                     &mut goal_mob,
+                    &mut goal_base,
                     goal_entity,
                     5.0,
                     false,
@@ -861,6 +1022,7 @@ pub(in crate::game) mod tests {
                     game,
                     lp,
                     &mut goal_mob,
+                    &mut goal_base,
                     goal_entity,
                     5.0,
                     true,
@@ -872,20 +1034,37 @@ pub(in crate::game) mod tests {
                 );
 
                 // Non-living entities keep entity yaw (west -> decoy stone at x=2).
-                lp.lv.others.0.push(OtherEntity {
+                let (base, cold) =
+                    admit_parts(43, "minecraft:marker", Vec3::new(4.5, eye_y, 4.5), 90.0);
+                let at = base.position();
+                let bounds = Aabb::new(at, Vec3::new(at.x + 1.0, at.y + 1.0, at.z + 1.0));
+                let other = sunrise_gameplay_common::game::commands_common::OtherEntity {
                     size_answer: None,
                     attachment_lifetime: Default::default(),
-                    knot_check: None,
-                    eye: None,
-                    join: Default::default(),
-                    display: None,
-                    interaction: None,
                     id: 43,
-                    kind: "minecraft:marker".into(),
-                    position: Vec3::new(4.5, eye_y, 4.5),
+                    kind: "minecraft:marker".to_owned(),
+                    position: at,
                     yaw: 90.0,
                     pitch: 0.0,
-                });
+                    interaction: None,
+                    knot_check: None,
+                    eye: None,
+                };
+                let family = sunrise_sim::store::entity_store::FamilyBody::for_kind(base.kind);
+                crate::game::server_side::entity_io::admit_loaded_body(
+                    game,
+                    lp,
+                    base,
+                    cold,
+                    bounds,
+                    family,
+                    &[],
+                    true,
+                    move |bodies, key| {
+                        bodies.others.insert(key, other);
+                    },
+                )
+                .unwrap();
                 let marker = game.entity(lp, 43).unwrap();
                 let marker_hit = marker.pick(&game.at_ref(lp), 5.0, false).unwrap();
                 assert!(!marker_hit.miss);
@@ -900,7 +1079,7 @@ pub(in crate::game) mod tests {
                         .pick(&game.at_ref(lp), f64::NEG_INFINITY, false)
                         .is_none()
                 );
-                let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 41);
+                let stale = stale_ref(entity, 41);
                 assert!(stale.pick(&game.at_ref(lp), 5.0, false).is_none());
                 assert!(stale.pick(&game.at_ref(lp), 5.0, true).is_none());
                 game.server.session.0.clear_lock();
@@ -950,18 +1129,24 @@ pub(in crate::game) mod tests {
                 // The feet are over air. Only the edge of this stand is over the snow.
                 let position = Vec3::new(0.9, 65.0, 0.5);
                 let velocity = Vec3::new(0.25, -0.125, 0.5);
-                let mut stand = ArmorStand::new(40, position, 25.0);
-                stand.core.velocity = velocity;
-                stand.enchantment_fall_distance = 1.5;
+                let mut stand = ArmorStand::new(position, 25.0);
                 stand.ground.horizontal_collision = true;
-                lp.common.lv.entities.armor_stands.push(stand);
+                let (mut base, cold) = admit_parts(40, "minecraft:armor_stand", position, 25.0);
+                base.velocity = velocity;
+                base.fall_distance = 1.5;
+                let key = game.admit_new_armor_stand(lp, base, cold, stand);
                 let entity = game.entity(lp, 40).unwrap();
                 assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
                 assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
                 assert_eq!(entity.on_block(&game.at_ref(lp)), Some(under_feet));
                 assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
-                lp.common.lv.entities.armor_stands[0].equipment[2] =
-                    Some(ItemStack::new("minecraft:leather_boots", 1));
+                lp.common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .get_mut(key)
+                    .unwrap()
+                    .equipment[2] = Some(ItemStack::new("minecraft:leather_boots", 1));
                 assert_eq!(entity.set_on_ground(&mut game.at(lp), true), Ok(()));
                 assert_eq!(entity.on_block(&game.at_ref(lp)), Some(supported));
                 lp.common.lv.world.set(1, 64, 0, air).unwrap();
@@ -975,16 +1160,17 @@ pub(in crate::game) mod tests {
                 assert_eq!(entity.on_block(&game.at_ref(lp)), Some(supported));
                 assert_eq!(entity.set_on_ground(&mut game.at(lp), false), Ok(()));
                 assert_eq!(entity.on_block(&game.at_ref(lp)), Some(under_feet));
-                let stand = &lp.common.lv.entities.armor_stands[0];
+                let stand = lp.common.lv.bodies.armor_stands.get(key).unwrap();
+                let base = lp.common.lv.store.base(key).unwrap();
                 assert_eq!(stand.ground.supporting_block, None::<BlockPos>);
                 assert!(!stand.ground.on_ground_no_blocks);
                 assert!(stand.ground.horizontal_collision);
-                assert_eq!(stand.enchantment_fall_distance, 1.5);
+                assert_eq!(base.fall_distance, 1.5);
                 assert_eq!(
-                    (stand.core.position, stand.core.velocity, stand.yaw),
+                    (base.position(), base.velocity, base.yaw),
                     (position, velocity, 25.0)
                 );
-                let stale = EntityRef::new(mod_api::WorldEpoch::new(entity.epoch().get() + 1), 40);
+                let stale = stale_ref(entity, 40);
                 assert_eq!(
                     stale.set_on_ground(&mut game.at(lp), true),
                     Err(mod_api::MoveWriteError::Stale)
@@ -992,7 +1178,12 @@ pub(in crate::game) mod tests {
                 assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(false));
 
                 // A scan with invalid bounds fails, but vanilla sets the flag before the query.
-                lp.common.lv.entities.armor_stands[0].core.position.y = f64::INFINITY;
+                move_to(
+                    game,
+                    lp,
+                    key,
+                    Vec3::new(position.x, f64::INFINITY, position.z),
+                );
                 assert_eq!(
                     entity.set_on_ground(&mut game.at(lp), true),
                     Err(mod_api::MoveWriteError::Unavailable)
@@ -1011,9 +1202,11 @@ pub(in crate::game) mod tests {
                     feet,
                     None,
                 );
-                shot.core.id = 41;
                 shot.arrow.as_mut().unwrap().fall_distance = 3.0;
-                lp.common.lv.entities.projectiles.push(shot);
+                let (base, _) = admit_parts(41, "minecraft:arrow", feet, 0.0);
+                admit_body(game, lp, base, |bodies, key| {
+                    bodies.projectiles.insert(key, shot);
+                });
                 let projectile = game.entity(lp, 41).unwrap();
                 assert_eq!(projectile.on_ground(&game.at_ref(lp)), Some(false));
                 assert_eq!(projectile.set_on_ground(&mut game.at(lp), true), Ok(()));
@@ -1023,15 +1216,12 @@ pub(in crate::game) mod tests {
                 assert_eq!(projectile.on_ground(&game.at_ref(lp)), Some(false));
                 assert_eq!(projectile.on_block(&game.at_ref(lp)), Some(under_feet));
 
-                let mut drop = ItemEntity::new(
-                    42,
-                    ItemStack::new("minecraft:stone", 1),
-                    feet,
-                    Vec3::ZERO,
-                    0.0,
-                );
-                drop.fall_distance = 3.0;
-                lp.common.lv.entities.dropped.push(drop);
+                let drop = ItemEntity::new(ItemStack::new("minecraft:stone", 1), feet, 0.0);
+                let (mut base, _) = admit_parts(42, "minecraft:item", feet, 0.0);
+                base.fall_distance = 3.0;
+                admit_body(game, lp, base, |bodies, key| {
+                    bodies.items.insert(key, drop);
+                });
                 let item = game.entity(lp, 42).unwrap();
                 assert_eq!(item.set_on_ground(&mut game.at(lp), true), Ok(()));
                 assert_eq!(item.on_block(&game.at_ref(lp)), Some(supported));
@@ -1107,14 +1297,16 @@ pub(in crate::game) mod tests {
                         lp.common.lv.world.set(1, 64, 0, stone).unwrap();
 
                         // The caster's live hook moves between the acting slot and the hub.
-                        game.install_fishing_hook(
+                        let hook_at = Vec3::new(0.95, 65.0, 0.5);
+                        let hook_base =
+                            admit_parts(900, "minecraft:fishing_bobber", hook_at, 0.0).0;
+                        game.spawn_fishing_hook(
                             lp,
-                            sunrise_gameplay_common::game::fishing_common::Hook::remote(
-                                900,
-                                Vec3::new(0.95, 65.0, 0.5),
-                                [101, 102, 103, 104],
-                            ),
-                        );
+                            hook_base,
+                            sunrise_core::random::LegacyRandom::new(0),
+                            sunrise_gameplay_common::game::fishing_common::Hook::remote(hook_at),
+                        )
+                        .unwrap();
                         let hook = game.entity(lp, 900).unwrap();
                         assert_eq!(hook.set_on_ground(&mut game.at(lp), true), Ok(()));
                         assert_eq!(hook.on_block(&game.at_ref(lp)), Some([1, 64, 0]));

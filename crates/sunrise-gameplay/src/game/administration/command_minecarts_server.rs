@@ -30,6 +30,13 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
         let here = self.installed_level_id(lp);
+        let Some(at) =
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| lp.common.lv.store.base(key))
+                .map(|base| base.position())
+        else {
+            return false;
+        };
         let Some(prepared) = self.common.edit_command_cart(&mut lp.common, id, |c| {
             use std::ops::ControlFlow::{Break, Continue};
             if c.command.last_execution == game_time {
@@ -49,7 +56,7 @@ impl crate::game::ServerGame<'_> {
             // MinecartCommandBase.createCommandSourceStack: cart position/rotation at game master level.
             let source = Source {
                 entity: Some(Target::Cart(id)),
-                pos: [c.core.position.x, c.core.position.y, c.core.position.z],
+                pos: [at.x, at.y, at.z],
                 rot: [c.yaw, 0.0],
                 eyes: false,
                 silent: false,

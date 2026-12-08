@@ -103,7 +103,13 @@ impl ClientGame<'_> {
             return false;
         }
         if self.client.remote.is_some()
-            && (self.riding_mount_with_menu(lp) || self.common.riding_chest_boat(&lp.common))
+            && (self.riding_mount_with_menu(lp)
+                || lp
+                    .common
+                    .pl
+                    .riding
+                    .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
+                    .is_some_and(|key| self.common.riding_chest_boat(&lp.common, key)))
         {
             self.queue_mapping_click("key.inventory");
             return true;

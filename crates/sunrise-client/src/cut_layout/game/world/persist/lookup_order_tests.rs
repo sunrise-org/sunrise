@@ -9,10 +9,22 @@ use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::server_side::persist::ChunkKey;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::entity_nbt;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::entity_store::FamilyBody;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::collect_game_all_entities,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
 };
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 fn doubles(values: [f64; 3]) -> Tag {
     Tag::List(
@@ -47,7 +59,7 @@ fn lookup_order(
     let members = collect_game_all_entities(game, lp, level).unwrap();
     members
         .into_iter()
-        .filter_map(|e| lp.common.lv.persist.uuids.get(&e.id()).copied())
+        .filter_map(|e| lp.common.lv.persist.uuids.get(&e.id().get()).copied())
         .filter(|uuid| uuid[0] == 2703)
         .map(|uuid| uuid[3])
         .collect()
@@ -149,11 +161,9 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
             // The pig leaves through a portal and comes back.
             let pig = game.mob_by_uuid(lp, [2703, 0, 0, 2]).unwrap();
             let tag = game.vehicle_tree_nbt(lp, pig).unwrap();
-            let state = game.capture_vehicle_tree_state(lp, pig).unwrap();
             game.remove_vehicle_tree(lp, pig);
             lookup.push(snapshot(game, lp));
-            // An arrow is fired while the pig is away. It joins its storage with
-            // no id, and only gets one after the pig is back.
+            // An arrow is fired while the pig is away, then the pig comes back.
             let arrow = sunrise_sim::projectiles::Projectile::new(
                 sunrise_sim::projectiles::ProjectileKind::Arrow {
                     base_damage: 2.0,
@@ -163,43 +173,55 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
                 Vec3::new(21.5, 70.0, 2.5),
                 None,
             );
-            lp.common.lv.entities.projectiles.push(arrow);
-            game.restore_vehicle_tree_state(lp, tag, state).unwrap();
-            let projectiles = &mut lp.common.lv.entities.projectiles;
-            let next = &mut game.server.next_entity;
-            for index in 0..projectiles.len() {
-                if projectiles[index].core.id == 0 {
-                    projectiles.update(index, |p| {
-                        sunrise_gameplay::game::entity_server::assign_stored_id(
-                            next,
-                            &mut p.core.id,
-                            Some(&p.attachment_lifetime),
-                        )
-                    });
-                    projectiles.id_assigned(index);
-                }
-            }
-            let arrow = lp.common.lv.entities.projectiles.last().unwrap().core.id;
-            lp.common.lv.persist.uuids.insert(arrow, [2703, 0, 0, 14]);
+            let arrow_id = game.take_entity_id();
+            let kind = mod_api::__private::resolved_entity_type_key(arrow.entity_type()).unwrap();
+            let base = EntityBase::new(
+                mod_api::EntityId::new(arrow_id).unwrap(),
+                kind,
+                [2703, 0, 0, 14],
+                arrow.previous,
+                DEFAULT_MAX_AIR,
+            );
+            let bounds = arrow.bounds_at(arrow.previous);
+            sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+                game,
+                lp,
+                base,
+                ColdBase::new(),
+                bounds,
+                FamilyBody::for_kind(kind),
+                &[],
+                true,
+                move |bodies, key| {
+                    bodies.projectiles.insert(key, arrow);
+                },
+            )
+            .unwrap();
+            lp.common
+                .lv
+                .persist
+                .uuids
+                .insert(arrow_id, [2703, 0, 0, 14]);
+            game.load_mob(lp, tag, None).unwrap();
             lookup.push(snapshot(game, lp));
             // The TNT falls from section 4 into section -2, behind the armor stand.
-            // Its id since the reload: the map still holds the one it had before.
             let uuids = &lp.common.lv.persist.uuids;
             let tnt = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .tnts
-                .iter_mut()
-                .find(|t| uuids.get(&t.core.id) == Some(&[2703, 0, 0, 1]));
-            let tnt = tnt.unwrap();
-            tnt.core.position.y = -20.0;
-            // Its movement boundary reports the crossing as it happens.
-            let (tnt, at) = (tnt.core.id, tnt.core.position.components());
-            game.resident_entities
-                .table
-                .get_mut()
-                .entered_section(tnt, at);
+                .iter()
+                .map(|(key, _)| lp.common.lv.store.base(key).unwrap())
+                .find(|base| uuids.get(&base.id.get()) == Some(&[2703, 0, 0, 1]))
+                .unwrap();
+            let (tnt, from) = (tnt.id.get(), tnt.position());
+            let tnt = game.entity(lp, tnt).unwrap();
+            assert!(tnt.teleport_to(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                [from.x, -20.0, from.z],
+                None
+            ));
             lookup.push(snapshot(game, lp));
             let mut chunks = game.entity_chunks(lp, &HashSet::from([a, b]), false);
             chunks.sort_by_key(|(key, _)| *key);
@@ -263,22 +285,19 @@ pub(crate) fn run_a_crossing_without_a_listener_saves_after_the_entity_already_i
             assert_eq!(save(game, lp), vec![vec![0, 0, 1, 2]]);
             // The pig walks up into section 4, which already holds the zombie.
             let id = game.mob_by_uuid(lp, [2703, 0, 0, 1]).unwrap();
-            let pig = lp
+            let from = lp
                 .common
                 .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == id)
-                .unwrap();
-            let from = lp.common.lv.entities.mobs[pig].core.position;
-            let to = Vec3::new(from.x, 70.0, from.z);
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .update(pig, |m| m.core.position = to);
-            game.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+                .store
+                .base(entity_key(lp, id).unwrap())
+                .unwrap()
+                .position();
+            let pig = game.entity(lp, id).unwrap();
+            assert!(pig.teleport_to(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                [from.x, 70.0, from.z],
+                None
+            ));
             // Vanilla's onMove puts it at the end of that section, after the zombie.
             assert_eq!(save(game, lp), vec![vec![0, 0, 2, 1]]);
         });

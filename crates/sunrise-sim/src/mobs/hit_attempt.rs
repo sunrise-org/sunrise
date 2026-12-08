@@ -4,13 +4,14 @@ use super::*;
 impl Mob {
     pub(super) fn remember_accepted_hit(
         &mut self,
+        base: &EntityBase,
         level: &DamageLevel<'_>,
         source: &Damage,
         accepted: bool,
     ) {
         if accepted {
             self.death_canceled = false;
-            self.accepted_hit = level.accepted_hit(crate::health::Hurting::Mob(self, source));
+            self.accepted_hit = level.accepted_hit(crate::health::Hurting::Mob(self, base, source));
         }
     }
     /// WitherBoss refuses its friends after asking isInvulnerableTo, not at the caller.
@@ -23,12 +24,13 @@ impl Mob {
     /// Observe the complete attempt once; an explicit allow overrides an initial refusal.
     pub(super) fn invulnerable_to_attempt(
         &self,
+        base: &EntityBase,
         level: &mut DamageLevel<'_>,
         source: &Damage,
     ) -> (bool, bool) {
         let vanilla = self.base_damage_immune(level, source);
         let immune =
-            level.invulnerability_check(crate::health::Hurting::Mob(self, source), vanilla);
+            level.invulnerability_check(crate::health::Hurting::Mob(self, base, source), vanilla);
         (immune, vanilla && !immune)
     }
 
@@ -99,10 +101,9 @@ impl Mob {
                 Some((levels, name))
             });
         let enchantments = &items.enchantments;
-        enchantments.is_damage_immune(
-            enchantments.damage_immunities(equipment),
-            &context,
-            level.random(),
-        )
+        let Ok(random) = level.random() else {
+            return false;
+        };
+        enchantments.is_damage_immune(enchantments.damage_immunities(equipment), &context, random)
     }
 }

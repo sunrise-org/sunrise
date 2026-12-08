@@ -7,12 +7,12 @@ use super::ram_tick;
 use crate::health::TestLevel;
 use crate::mobs::goals::Cx;
 use crate::mobs::world::with_test_world;
-use crate::mobs::{Damage, DamageKind, Mob, MobEvent, MobTypes, MobWorld, Who};
+use crate::mobs::{Damage, DamageKind, MobEvent, MobTypes, MobWorld, TestMob, Who};
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 
-fn summon(types: &MobTypes, id: &str, mob_id: u32) -> Mob {
-    Mob::new(
+fn summon(types: &MobTypes, id: &str, mob_id: u32) -> TestMob {
+    TestMob::new(
         mob_id,
         Arc::new(types.types[id].clone()),
         Vec3::new(0.5, 64.0, 0.5),
@@ -32,7 +32,7 @@ struct Hurt {
 
 /// Hits `victim` with `source`, then ticks its target selector once, as the
 /// mob's own tick does.
-fn hit(victim: &mut Mob, w: &MobWorld, amount: f32, source: Damage) -> Hurt {
+fn hit(victim: &mut TestMob, w: &MobWorld, amount: f32, source: Damage) -> Hurt {
     // `HurtByTargetGoal.canUse` refuses a hurt stamped at the goal's own
     // timestamp (0), and a hit records `age` as its time.
     victim.age = 100;
@@ -41,13 +41,14 @@ fn hit(victim: &mut Mob, w: &MobWorld, amount: f32, source: Damage) -> Hurt {
     let mut level = test_level.level();
     assert!(victim.damage(&mut level, amount, source), "the hit lands");
     let mut events = Vec::new();
+    let mut targets = std::mem::take(&mut victim.ai.targets);
     let mut cx = Cx {
         w,
+        base: &mut victim.base,
         level: &mut level,
         events: &mut events,
     };
-    let mut targets = std::mem::take(&mut victim.ai.targets);
-    targets.tick(victim, &mut cx);
+    targets.tick(&mut victim.mob, &mut cx);
     let hurt = Hurt {
         lost: before - victim.health,
         by: victim.ai.last_hurt_by,
@@ -83,9 +84,10 @@ fn a_ram_angers_no_mob_but_a_plain_mob_attack_does() {
             let mut test_level = TestLevel::new(0);
             let mut events = Vec::new();
             ram_tick(
-                &mut goat,
+                &mut goat.mob,
                 &mut Cx {
                     w: &scene,
+                    base: &mut goat.base,
                     level: &mut test_level.level(),
                     events: &mut events,
                 },

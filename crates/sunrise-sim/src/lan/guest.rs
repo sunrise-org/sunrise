@@ -25,7 +25,6 @@ use std::{
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_protocol::{
     attachment_sync,
-    entity_data::{Value, serializer},
     item::Stack,
     packets::{
         configuration::{ClientInformation, CustomPayload},
@@ -179,8 +178,6 @@ pub struct GuestMove {
 pub struct Guest {
     /// The player record this row names, from allocation to retirement.
     pub player: PlayerKey,
-    /// Identity generation and journal binding travel with the actual player record.
-    pub residency: crate::join_seq::residency::member::Member,
     /// The body this row holds now; a respawn gives the row a new one (`GuestList::retain_body`).
     pub body: super::bodies::BodySeq,
     pub kind: GuestKind,
@@ -246,8 +243,8 @@ pub struct Guest {
     pub input: u8,
     /// `ServerGamePacketListenerImpl.lastGoodX/Y/Z` of the vehicle it controls.
     pub vehicle_good: Option<[f64; 3]>,
-    /// The bed last told to the player itself.
-    pub sent_bed: Option<[i32; 3]>,
+    /// The vehicle this player last rode, cleared when it dismounts.
+    pub last_vehicle: Option<crate::store::occupant::ServerOccupant>,
     /// Pending ClientboundPlayerPositionPacket id; movement is ignored until
     /// the client accepts it (ServerGamePacketListenerImpl.awaitingPositionFromClient).
     pub awaiting_teleport: Option<(i32, [f64; 3])>,
@@ -375,26 +372,7 @@ pub struct Guest {
     pub menu_state: i32,
     /// `lastSentHealth`, `lastSentFood` and `lastFoodSaturationZero`.
     pub sent_health: Option<(f32, i32, bool)>,
-    /// Whether the entity tracker has sent the initial health metadata to this player.
-    pub(super) sent_health_data: bool,
     pub sent_xp: Option<(f32, i32, i32)>,
-    pub(super) sent_score: i32,
-    /// The air supply and absorption the player's client was last sent
-    /// (Entity.DATA_AIR_SUPPLY_ID, Player.DATA_PLAYER_ABSORPTION_ID); their
-    /// defaults until either changes.
-    pub sent_air: (i32, f32),
-    pub sent_frozen: i32,
-    /// The shared flags (Entity.DATA_SHARED_FLAGS_ID) the player's client was
-    /// last sent about itself.
-    pub sent_shared: i8,
-    /// Pose last delivered to this player's own entity data, initially Standing.
-    pub sent_pose: Pose,
-    /// The shoulder parrots (Player.DATA_SHOULDER_PARROT_LEFT and _RIGHT) the
-    /// player's client was last sent about itself.
-    pub sent_shoulders: [Option<i32>; 2],
-    /// The arrows and stingers (`DATA_ARROW_COUNT_ID`, `DATA_STINGER_COUNT_ID`)
-    /// the player's client was last sent about itself.
-    pub sent_stuck: (i32, i32),
     /// The last action sequence to acknowledge at the next tick (-1: none).
     pub ack_up_to: std::cell::Cell<i32>,
     /// Packets waiting for the player's next turn, and their bytes on the wire.
@@ -776,6 +754,12 @@ impl Guest {
         self.incarnation
     }
 
+    pub fn viewer_caps(&self) -> super::track::ViewerCaps {
+        super::track::ViewerCaps {
+            sunrise_mod_particles: self.is_sunrise(),
+        }
+    }
+
     fn with_defaults(
         player: PlayerKey,
         kind: GuestKind,
@@ -786,7 +770,6 @@ impl Guest {
     ) -> Self {
         Self {
             player,
-            residency: Default::default(),
             body: super::bodies::BodySeq::next(),
             kind,
             conn: j.conn,
@@ -819,7 +802,7 @@ impl Guest {
             held_ticket_chunk: None,
             input: 0,
             vehicle_good: None,
-            sent_bed: None,
+            last_vehicle: None,
             awaiting_teleport: None,
             landing: false,
             tp_held: false,
@@ -871,15 +854,7 @@ impl Guest {
             open_carried_sent: None,
             menu_state: 0,
             sent_health: None,
-            sent_health_data: false,
             sent_xp: None,
-            sent_score: 0,
-            sent_air: (300, 0.0),
-            sent_frozen: 0,
-            sent_shared: 0,
-            sent_pose: Pose::Standing,
-            sent_shoulders: [None; 2],
-            sent_stuck: (0, 0),
             ack_up_to: std::cell::Cell::new(-1),
             inbox: VecDeque::new(),
             joined_tick: 0,
@@ -919,16 +894,6 @@ impl Guest {
         match packet.try_encode() {
             Ok(body) => self.sender.send(body),
             Err(error) => eprintln!("[lan] send refused: {error}"),
-        }
-    }
-    /// Send `Player.DATA_SCORE_ID` when its synced value changes, including before a death screen.
-    pub fn sync_score(&mut self, score: i32) {
-        if score != self.sent_score {
-            self.sent_score = score;
-            self.send(&play::Clientbound::SetEntityData(play::SetEntityData {
-                id: self.entity_id,
-                values: vec![(18, serializer::INT, Value::Int(score))],
-            }));
         }
     }
     /// Send the committed data that fits the negotiated blockless packet's index.
@@ -1033,6 +998,7 @@ impl Guest {
     pub fn stop_riding(&mut self, body: &mut BodyParts<'_>) {
         *body.vehicle = None;
         self.vehicle_good = None;
+        self.last_vehicle = None;
     }
     /// The body remains paired while alive, or until its twentieth death tick.
     pub fn body_present(&self, body: BodyPartsRef<'_>) -> bool {
@@ -1394,17 +1360,19 @@ mod tests {
 
     #[test]
     fn a_player_handle_keeps_its_identity_when_respawn_resets_the_body() {
-        use mod_api::{__private::game::player_ref, EntityRef, WorldEpoch};
+        use crate::lan::player_record::PlayerRecordMint;
+        use mod_api::{__private::game::player_ref, WorldEpoch};
         let (guest, mut slab) = guest_at([0.5, 64.0, 0.5]);
         let mut body = parts(&mut slab, &guest);
         body.death.death_time = 20;
         body.death.death_canceled = true;
         let epoch = WorldEpoch::new(7);
-        let before = player_ref(EntityRef::new(epoch, guest.entity_id as u32), guest.uuid);
+        let record = PlayerRecordMint::mint(guest.player);
+        let before = player_ref(epoch, record, guest.uuid);
 
         // This is the respawn reset, with no motion/resources needed for identity.
         let _ = body.take_body(false);
-        let after = player_ref(EntityRef::new(epoch, guest.entity_id as u32), guest.uuid);
+        let after = player_ref(epoch, record, guest.uuid);
         assert_eq!(before, after);
         assert_eq!(body.death.death_time, 0);
         assert!(!body.death.death_canceled);

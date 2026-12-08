@@ -1,6 +1,7 @@
 use crate::game::core_tests::pet_order_tests::WOLF;
 use crate::game::load_resources;
 use crate::settings::Settings;
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
@@ -9,6 +10,10 @@ use sunrise_gameplay_common::game::resource_load::Progress;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 pub(crate) fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
@@ -66,11 +71,18 @@ pub(crate) fn game<'a>(
         lp.common.pl.selected = 0;
         game.set_mode_id(lp, 0);
         let kind = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
-        let mut wolf = Mob::new(WOLF, kind, Vec3::new(0.5, 64.0, 2.0), 0.0);
+        let mut wolf = Mob::new(kind, 0.0);
         sunrise_sim::mobs::tame::set_tame(&mut wolf, true);
         wolf.extra.owner = Some(game.acting_player_uuid(lp));
         wolf.ground.on_ground = true;
-        lp.common.lv.entities.mobs.push(wolf);
+        let base = EntityBase::new(
+            EntityId::new(WOLF).unwrap(),
+            wolf.kind.type_key,
+            [0, 0, 0, WOLF as i32],
+            Vec3::new(0.5, 64.0, 2.0),
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), wolf);
     });
     game
 }

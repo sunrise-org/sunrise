@@ -1,5 +1,10 @@
 use mod_api::LivingRef;
 use sunrise_gameplay_common::game::creatures::{Hit, Mob, Projectile, ProjectileKind, Vec3, Who};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+};
 
 pub const PLAYER: u32 = 20;
 pub const PIG: u32 = 71;
@@ -25,11 +30,18 @@ pub fn add_mob(
     x: f64,
 ) {
     let kind = game.common.res.mob_types().get(kind).unwrap().clone();
-    let mut mob = Mob::new(id, kind, Vec3::new(x, 80.0, 0.5), 0.0);
+    let mut mob = Mob::new(kind, 0.0);
     mob.no_ai = true;
     mob.no_gravity = true;
     mob.ground.on_ground = true;
-    lp.common.lv.entities.mobs.push(mob);
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(x, 80.0, 0.5),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
 }
 
 pub fn shoot(
@@ -38,12 +50,36 @@ pub fn shoot(
     owner: Who,
     kind: ProjectileKind,
 ) {
-    let at = lp.common.lv.entities.mobs[0].core.position;
-    let mut shot = Projectile::new(kind, at, Some(owner));
-    shot.core.velocity = Vec3::new(0.0, 0.0, 2.0);
-    shot.core.id = 77;
+    let first = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+    let at = lp.common.lv.store.base(first).unwrap().position();
+    let shot = Projectile::new(kind, at, Some(owner));
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(77).unwrap(),
+        shot.kind.type_key(),
+        [0, 0, 0, 77],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    base.velocity = Vec3::new(0.0, 0.0, 2.0);
+    let (kind, bounds) = (base.kind, shot.bounds_at(at));
+    let held = shot.clone();
+    let key = crate::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.projectiles.insert(key, held);
+        },
+    )
+    .unwrap();
     game.apply_projectile_hit(
         lp,
+        key,
         &shot,
         Hit::Entity {
             who: Who::Mob(PIG),

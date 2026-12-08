@@ -36,10 +36,18 @@ impl crate::game::ServerGame<'_> {
             let entities: Vec<u32> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .map(|mob| mob.core.id)
+                .map(|(key, _)| {
+                    lp.common
+                        .lv
+                        .store
+                        .base(key)
+                        .expect("a mob body has a base")
+                        .id
+                        .get()
+                })
                 .collect();
             recorder.measure(hook, CALLS, || {
                 let mut count = 0u64;
@@ -66,10 +74,19 @@ impl crate::game::ServerGame<'_> {
             let holders: Vec<_> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .map(|mob| mod_api::Holder::Entity(mob.core.id))
+                .map(|(key, _)| {
+                    let id = lp
+                        .common
+                        .lv
+                        .store
+                        .base(key)
+                        .expect("a mob body has a base")
+                        .id;
+                    mod_api::Holder::Entity(id.get())
+                })
                 .collect();
             // A mod reads and writes attachments from a hook, inside the server's tick.
             self.with_residency_tick(lp, |game, lp| {

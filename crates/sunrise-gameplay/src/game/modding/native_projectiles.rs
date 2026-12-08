@@ -3,19 +3,33 @@
 //! collects the impacts; once its worlds are let go, the mods hear each one, and a
 //! projectile whose impact a mod canceled flies the tick again from where it was,
 //! through whatever it hit.
-use super::{commands::Target, dragon_common::SPECIAL, lan_pvp::meets_players};
+use super::{
+    commands::Target, dragon_common::SPECIAL, lan_pvp::meets_players, native_mob_refs::mob_body,
+};
 use crate::game::native_hooks::mob_kind;
 use std::ops::Range;
+use sunrise_core::random::EntityRandom;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_gameplay_common::game::creatures::TargetQuery;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
-use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::{
-    entities::arrows::{ArrowEvent, ArrowSound},
-    join_seq::{JoinList, JoinSeq},
+    entities::arrows::{ArrowBody, ArrowEvent, ArrowSound},
     mobs::Who,
     projectiles::{Hit, Projectile},
+    store::{base::RemovalReason, family::Family, key::EntityKey, occupant::ServerOccupant},
 };
+
+/// A projectile row as a tick saw it: its key, body, flight state and random.
+#[derive(Clone)]
+pub struct ProjectileSnapshot {
+    pub key: EntityKey,
+    pub id: u32,
+    pub body: Projectile,
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub random: EntityRandom,
+}
 
 /// The hit target state an independent projectile decided against before a hook.
 #[derive(PartialEq)]
@@ -26,12 +40,12 @@ pub enum ImpactTarget {
 
 /// A projectile's impact in one tick of `tick_projectiles`.
 pub struct Impact {
-    /// Where the projectile was in the tick's list.
-    pub index: Option<usize>,
+    /// Whether the projectile's row was live when the tick met it.
+    pub live: bool,
     /// The original flight's keep decision, once section movement has been accounted for.
     pub keep: bool,
     /// The projectile before the tick.
-    pub before: Projectile,
+    pub before: ProjectileSnapshot,
     pub hit: Hit,
     pub target: Option<ImpactTarget>,
     /// An earlier impact can break a wind charge's vehicle. Tell its real hit at apply.
@@ -43,7 +57,7 @@ pub struct Impact {
 }
 
 pub struct ProjectileHit {
-    pub projectile: Projectile,
+    pub projectile: ProjectileSnapshot,
     pub hit: Hit,
     /// An ordinary (not deferred) block arrow finished its first tick already;
     /// dispatch that shot after the landing, just as for a deferred arrow.
@@ -78,25 +92,6 @@ pub(in crate::game) fn projectile_impact_event(event: &ArrowEvent) -> bool {
             }
             | ArrowEvent::Drop
     )
-}
-
-/// An owned flight pass restored only if its dispatch unwinds.
-struct ProjectileDispatch<'game, 'resources> {
-    game: &'game mut crate::game::ServerGame<'resources>,
-    pass: Option<JoinList<Projectile, false>>,
-    pub lp: &'game mut crate::game::server_side::ServerTurn,
-}
-impl Drop for ProjectileDispatch<'_, '_> {
-    fn drop(&mut self) {
-        if let Some(pass) = self.pass.take() {
-            self.lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .restore(pass, sunrise_sim::join_seq::RestoreOrder::SpawnsFirst);
-        }
-    }
 }
 
 impl crate::game::ServerGame<'_> {
@@ -169,23 +164,6 @@ impl crate::game::ServerGame<'_> {
             },
         );
         canceled
-    }
-
-    /// Guard just the dispatch: normal completion returns the still-owned pass
-    /// to its caller, which restores explicitly at the established tick boundary.
-    pub fn with_projectile_dispatch(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        pass: &mut JoinList<Projectile, false>,
-        fire: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
-    ) {
-        let mut guard = ProjectileDispatch {
-            game: self,
-            pass: Some(pass.take_owned_pass()),
-            lp: &mut *lp,
-        };
-        fire(&mut *guard.game, &mut *guard.lp);
-        *pass = guard.pass.take().unwrap();
     }
 
     /// Whether this game is a server that flies projectiles for the mods (the
@@ -265,7 +243,11 @@ impl crate::game::ServerGame<'_> {
         if id < SPECIAL {
             id
         } else {
-            lp.common.lv.entities.dragon.as_ref().map_or(0, |d| d.id)
+            let lv = &lp.common.lv;
+            let dragon = lv.bodies.dragons.iter().next().map(|(key, _)| key);
+            dragon
+                .and_then(|key| lv.store.base(key))
+                .map_or(0, |base| base.id.get())
         }
     }
 
@@ -283,7 +265,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(kind) = self.entity_kind_for_who(lp, Who::Mob(id)) {
             return (id, kind);
         }
-        if let Some(mob) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+        if let Some(mob) = mob_body(lp, id) {
             return (id, mob_kind(mob));
         }
         (id, String::new())
@@ -365,7 +347,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn native_projectile_impact_canceled(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        p: &Projectile,
+        p: &ProjectileSnapshot,
         hit: Hit,
     ) -> bool {
         if !self.native_hears_impacts() {
@@ -387,9 +369,9 @@ impl crate::game::ServerGame<'_> {
             lp,
             mod_api::__private::ProjectileImpactCall {
                 dimension: lp.common.lv.dim().id(),
-                projectile: p.core.id,
-                kind: projectile_type(p),
-                owner: self.native_impact_owner(p),
+                projectile: p.id,
+                kind: projectile_type(&p.body),
+                owner: self.native_impact_owner(&p.body),
                 entity,
                 entity_kind: &entity_kind,
                 block,
@@ -401,58 +383,35 @@ impl crate::game::ServerGame<'_> {
         canceled
     }
 
-    /// Hand back the owning rows (including terminal impacts) while mods run. A veto
-    /// alone replays the flight; all other captured contacts keep their row until the
-    /// apply boundary (or, for an explicit discard, the removal sweep).
+    /// Settles projectile impacts with mod hooks; vetoes replay flight while other contacts hold rows.
     pub fn native_settle_impacts(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        projectiles: &mut JoinList<Projectile, false>,
         impacts: Vec<Impact>,
         hits: &mut Vec<ProjectileHit>,
         arrow_events: &mut Vec<(u32, Vec3, ArrowEvent)>,
         shoots: &mut Vec<ProjectileShot>,
-    ) -> FxHashMap<JoinSeq, PendingImpact> {
-        // Close the already-lifted pass, not a new one over the spawn buffer.
-        let canceled = self.hand_back_projectile_pass(
-            lp,
-            projectiles,
-            sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lp| {
-                let mut canceled = Vec::with_capacity(impacts.len());
-                for impact in &impacts {
-                    canceled.push(
-                        !impact.wind_vehicle
-                            && impact.index.is_some()
-                            && game.entity(lp, impact.before.core.id).is_some()
-                            && game.native_projectile_impact_canceled(
-                                lp,
-                                &impact.before,
-                                impact.hit,
-                            ),
-                    );
-                }
-                canceled
-            },
-        );
-        let places: FxHashMap<_, _> = projectiles
-            .iter()
-            .enumerate()
-            .map(|(index, p)| (p.core.join, index))
-            .collect();
+    ) -> FxHashMap<EntityKey, PendingImpact> {
+        let mut canceled = Vec::with_capacity(impacts.len());
+        for impact in &impacts {
+            canceled.push(
+                !impact.wind_vehicle
+                    && impact.live
+                    && self.entity(lp, impact.before.id).is_some()
+                    && self.native_projectile_impact_canceled(lp, &impact.before, impact.hit),
+            );
+        }
         let mut drop_hits = vec![false; hits.len()];
         let mut drop_events = vec![false; arrow_events.len()];
         let mut flown = Vec::new();
-        let mut retired = FxHashSet::default();
-        let mut append = FxHashSet::default();
         let mut pending = FxHashMap::default();
         for (impact, canceled) in impacts.into_iter().zip(canceled) {
             let mut before = impact.before;
+            let key = before.key;
             let snapshot = &hits[impact.hit_slot].projectile;
             if canceled
-                && !self.projectile_removal_pending(lp, before.core.id)
-                && let Some(&index) = places.get(&before.core.join)
-                && &projectiles[index] == snapshot
+                && !self.projectile_removal_pending(lp, before.id)
+                && self.projectile_row_is(lp, snapshot)
                 && impact.target.is_some()
                 && impact.target == self.native_impact_target(lp, impact.hit)
             {
@@ -461,30 +420,28 @@ impl crate::game::ServerGame<'_> {
                     drop_events[i] = true;
                 }
                 // Preserve the first shot already queued by the original flight.
-                before.has_been_shot = snapshot.has_been_shot;
-                if let (Some(arrow), Some(snapshot)) = (&mut before.arrow, &snapshot.arrow) {
+                before.body.has_been_shot = snapshot.body.has_been_shot;
+                if let (Some(arrow), Some(snapshot)) =
+                    (&mut before.body.arrow, &snapshot.body.arrow)
+                {
                     arrow.has_been_shot = snapshot.has_been_shot;
                 }
                 let (p, keep, events) = self.native_projectile_through(lp, before);
                 for (at, event) in events {
                     if event == ArrowEvent::ShootEvent && matches!(impact.hit, Hit::Block { .. }) {
-                        shoots.push((p.owner, p.guest, at.components()));
+                        shoots.push((p.body.owner, p.body.guest, at.components()));
                     } else {
-                        flown.push((p.core.id, at, event));
+                        flown.push((p.id, at, event));
                     }
                 }
-                let join = p.core.join;
                 if keep {
-                    projectiles.store_back(index, p);
-                    if !impact.keep {
-                        append.insert(join);
-                    }
+                    self.store_back_projectile(lp, &p);
                 } else {
-                    retired.insert(join);
+                    self.remove_projectile_row(lp, key);
                 }
             } else {
                 pending.insert(
-                    before.core.join,
+                    key,
                     PendingImpact {
                         keep: impact.keep,
                         canceled,
@@ -492,13 +449,6 @@ impl crate::game::ServerGame<'_> {
                     },
                 );
             }
-        }
-        projectiles.retain(|p| !retired.contains(&p.core.join));
-        if !append.is_empty() {
-            // A terminal projectile which continues keeps its join, but goes at the tail,
-            // as in the existing canceled-hit replay. Never retire/recreate its attachment.
-            let replayed = projectiles.extract_if(|p| append.contains(&p.core.join));
-            projectiles.extend(replayed);
         }
         let mut n = 0;
         hits.retain(|_| {
@@ -514,100 +464,169 @@ impl crate::game::ServerGame<'_> {
         pending
     }
 
-    /// The contact still belongs to the same projectile with the same motion.
-    fn captured_projectile_index(
+    /// `key`'s row as a tick would capture it.
+    pub(in crate::game) fn projectile_snapshot(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        p: &Projectile,
-    ) -> Option<usize> {
-        let i = lp.common.lv.entities.projectiles.locate(p.core.join)?;
-        let live = &lp.common.lv.entities.projectiles[i];
-        (live.core.position == p.core.position
-            && live.core.velocity == p.core.velocity
-            && live.owner == p.owner
-            && live.guest == p.guest
-            && live.owner_uuid == p.owner_uuid
-            && live.kind == p.kind
-            && live.stuck == p.stuck
-            && live.arrow.as_ref().map(|a| a.no_physics) == p.arrow.as_ref().map(|a| a.no_physics))
-        .then_some(i)
+        key: EntityKey,
+    ) -> Option<ProjectileSnapshot> {
+        let lv = &lp.common.lv;
+        let base = lv.store.base(key)?;
+        Some(ProjectileSnapshot {
+            key,
+            id: base.id.get(),
+            body: lv.bodies.projectiles.get(key)?.clone(),
+            position: base.position(),
+            velocity: base.velocity,
+            random: lv.store.cold(key)?.random.clone()?,
+        })
     }
 
-    /// Tell the actual contact in tick order, once earlier hits have had a chance to break
-    /// the vehicle. A listener-invalidated contact never asks the world for another hit.
+    /// The live row is exactly `p`.
+    pub(in crate::game) fn projectile_row_is(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: &ProjectileSnapshot,
+    ) -> bool {
+        self.projectile_snapshot(lp, p.key).is_some_and(|live| {
+            live.body == p.body
+                && live.position == p.position
+                && live.velocity == p.velocity
+                && <(u64, Option<f64>)>::from(&*live.random)
+                    == <(u64, Option<f64>)>::from(&*p.random)
+        })
+    }
+
+    /// The contact still belongs to the same projectile with the same motion.
+    fn captured_projectile_live(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: &ProjectileSnapshot,
+    ) -> bool {
+        let lv = &lp.common.lv;
+        let (Some(live), Some(base)) = (lv.bodies.projectiles.get(p.key), lv.store.base(p.key))
+        else {
+            return false;
+        };
+        base.position() == p.position
+            && base.velocity == p.velocity
+            && live.owner == p.body.owner
+            && live.guest == p.body.guest
+            && live.owner_ref == p.body.owner_ref
+            && live.kind == p.body.kind
+            && live.stuck == p.body.stuck
+            && live.arrow.as_ref().map(|a| a.no_physics)
+                == p.body.arrow.as_ref().map(|a| a.no_physics)
+    }
+
+    /// Writes `p` over its live row: body, position, velocity and random.
+    pub(in crate::game) fn store_back_projectile(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: &ProjectileSnapshot,
+    ) {
+        let key = p.key;
+        let Some(slot) = lp.common.lv.bodies.projectiles.get_mut(key) else {
+            return;
+        };
+        *slot = p.body.clone();
+        if lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .is_some_and(|base| base.position() != p.position)
+        {
+            let Ok(pin) = self
+                .server
+                .levels
+                .0
+                .pin_lifetime(lp.common.lv.store.lifetime())
+            else {
+                return;
+            };
+            let mut edit = lp
+                .common
+                .lv
+                .store
+                .edit_server(self.server.levels.0.directory_mut(), pin);
+            let _ = edit.set_position(ServerOccupant::Entity(key), p.position);
+            edit.commit();
+        }
+        if lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .is_some_and(|base| base.velocity != p.velocity)
+            && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+        {
+            actor.set_velocity(p.velocity);
+        }
+        if let Some(random) = lp.common.lv.store.random_mut(key) {
+            *random = p.random.clone();
+        }
+    }
+
+    /// Removes `key`'s projectile row as an ordinary discard.
+    pub(in crate::game) fn remove_projectile_row(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Ok(pin) = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+        else {
+            return;
+        };
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        edit.remove(key, RemovalReason::Discarded);
+        edit.commit();
+        lp.common.lv.bodies.remove(Family::Projectile, key);
+    }
+
+    /// Tell the actual contact in tick order; a listener-invalidated contact never asks the world for another hit.
     pub(in crate::game) fn apply_vehicle_wind_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mut p: Projectile,
-        mut hit: Hit,
-        mut pending: PendingImpact,
-        mut before: Projectile,
-    ) -> Option<(Projectile, Hit)> {
-        let index = self.captured_projectile_index(lp, &p)?;
-        if pending.target.is_some() && self.wind_vehicle_broken(lp, hit) {
-            let from = p.core.position;
-            (p, pending.keep, hit) = self.broken_vehicle_retick(lp, before.clone());
-            pending.target = self.native_impact_target(lp, hit);
-            lp.common
-                .lv
-                .entities
-                .projectiles
-                .store_back(index, p.clone());
-            self.entity_section_step(
-                lp,
-                p.core.id,
-                from.components(),
-                p.core.position.components(),
-            );
-            if self.projectile_removal_pending(lp, p.core.id) {
-                return None;
-            }
-            let index = self.captured_projectile_index(lp, &p)?;
-            if hit == Hit::None {
-                let ceiling = if pending.keep {
-                    self.wind_ceiling_contact(lp, &p)
-                } else {
-                    None
-                };
-                if !pending.keep || ceiling.is_some() {
-                    lp.common.lv.entities.projectiles.remove(index);
-                }
-                return ceiling.map(|hit| (p, hit));
-            }
+        p: ProjectileSnapshot,
+        hit: Hit,
+        pending: PendingImpact,
+        mut before: ProjectileSnapshot,
+    ) -> Option<(ProjectileSnapshot, Hit)> {
+        if !self.captured_projectile_live(lp, &p) {
+            return None;
         }
         if pending.target.is_none() || pending.target != self.native_impact_target(lp, hit) {
             return None;
         }
         let canceled = self.native_projectile_impact_canceled(lp, &p, hit);
-        if self.projectile_removal_pending(lp, p.core.id) {
+        if self.projectile_removal_pending(lp, p.id) {
             return None;
         }
         if canceled {
-            let index = self.captured_projectile_index(lp, &p)?;
+            if !self.captured_projectile_live(lp, &p) {
+                return None;
+            }
             if pending.target != self.native_impact_target(lp, hit) {
                 return None;
             }
             // A plain veto keeps the projectile's original owner, as other cancel-only replays do.
-            before.has_been_shot = p.has_been_shot;
+            before.body.has_been_shot = p.body.has_been_shot;
             let (through, keep, _) = self.native_projectile_through(lp, before);
             if keep {
-                let to = through.core.position;
-                lp.common.lv.entities.projectiles.store_back(index, through);
-                if !pending.keep {
-                    lp.common
-                        .lv
-                        .entities
-                        .projectiles
-                        .reposition_to_end(p.core.join);
-                }
-                self.entity_section_step(
-                    lp,
-                    p.core.id,
-                    p.core.position.components(),
-                    to.components(),
-                );
+                let to = through.position;
+                self.store_back_projectile(lp, &through);
+                self.entity_section_step(lp, p.id, p.position.components(), to.components());
             } else {
-                lp.common.lv.entities.projectiles.remove(index);
+                self.remove_projectile_row(lp, p.key);
             }
             return None;
         }
@@ -619,20 +638,22 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn apply_captured_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        snapshot: Projectile,
+        snapshot: ProjectileSnapshot,
         hit: Hit,
         pending: PendingImpact,
-    ) -> Option<Projectile> {
-        let i = self.captured_projectile_index(lp, &snapshot)?;
+    ) -> Option<ProjectileSnapshot> {
+        if !self.captured_projectile_live(lp, &snapshot) {
+            return None;
+        }
         if pending.canceled
             || pending.target.is_none()
             || pending.target != self.native_impact_target(lp, hit)
         {
             return None;
         }
-        let mut p = lp.common.lv.entities.projectiles[i].clone();
-        if let (Some(_), Hit::Block { pos, .. }) = (&p.arrow, hit) {
-            let from = p.core.position;
+        let mut p = self.projectile_snapshot(lp, snapshot.key)?;
+        if let (Some(_), Hit::Block { pos, .. }) = (&p.body.arrow, hit) {
+            let from = p.position;
             {
                 let rain = self.arrow_rain(lp);
                 let view = crate::game::server_side::ServerAtRef {
@@ -640,32 +661,34 @@ impl crate::game::ServerGame<'_> {
                     lp: &*lp,
                 };
                 sunrise_sim::entities::arrows::apply_block_contact(
-                    &mut p,
+                    &mut p.body,
+                    ArrowBody {
+                        id: p.id,
+                        pos: &mut p.position,
+                        vel: &mut p.velocity,
+                        random: &mut p.random,
+                    },
                     &view.arrow_scene(&rain),
                     BlockPos::new(pos[0], pos[1], pos[2]),
                 );
             }
             let events = p
+                .body
                 .arrow
                 .as_mut()
                 .map(|a| std::mem::take(&mut a.events))
                 .unwrap_or_default();
             if pending.keep {
-                lp.common.lv.entities.projectiles.store_back(i, p.clone());
-                self.entity_section_step(
-                    lp,
-                    p.core.id,
-                    from.components(),
-                    p.core.position.components(),
-                );
+                self.store_back_projectile(lp, &p);
+                self.entity_section_step(lp, p.id, from.components(), p.position.components());
             } else {
-                lp.common.lv.entities.projectiles.remove(i);
+                self.remove_projectile_row(lp, p.key);
             }
             for event in events {
-                self.server_arrow_event(lp, p.core.position, event);
+                self.server_arrow_event(lp, p.position, event);
             }
         } else if !pending.keep {
-            lp.common.lv.entities.projectiles.remove(i);
+            self.remove_projectile_row(lp, p.key);
         }
         Some(p)
     }
@@ -675,34 +698,42 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn finish_deferred_arrow_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        id: u32,
-        join: JoinSeq,
+        key: EntityKey,
     ) {
-        if self.projectile_removal_pending(lp, id) {
-            return;
-        }
-        let Some(i) = lp.common.lv.entities.projectiles.locate(join) else {
+        let Some(mut p) = self.projectile_snapshot(lp, key) else {
             return;
         };
-        let mut p = lp.common.lv.entities.projectiles[i].clone();
+        if self.projectile_removal_pending(lp, p.id) {
+            return;
+        }
         let keep = {
             let rain = self.arrow_rain(lp);
             let view = crate::game::server_side::ServerAtRef {
                 g: &*self,
                 lp: &*lp,
             };
-            sunrise_sim::entities::arrows::finish_block_contact(&mut p, &view.arrow_scene(&rain))
+            sunrise_sim::entities::arrows::finish_block_contact(
+                &mut p.body,
+                ArrowBody {
+                    id: p.id,
+                    pos: &mut p.position,
+                    vel: &mut p.velocity,
+                    random: &mut p.random,
+                },
+                &view.arrow_scene(&rain),
+            )
         };
         let events = p
+            .body
             .arrow
             .as_mut()
             .map(|a| std::mem::take(&mut a.events))
             .unwrap_or_default();
-        let (owner, guest, at) = (p.owner, p.guest, p.core.position);
+        let (owner, guest, at) = (p.body.owner, p.body.guest, p.position);
         if keep {
-            lp.common.lv.entities.projectiles.store_back(i, p);
+            self.store_back_projectile(lp, &p);
         } else {
-            lp.common.lv.entities.projectiles.remove(i);
+            self.remove_projectile_row(lp, key);
         }
         for event in events {
             if event == ArrowEvent::ShootEvent {
@@ -719,36 +750,50 @@ impl crate::game::ServerGame<'_> {
     pub(super) fn native_projectile_through(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mut p: Projectile,
-    ) -> (Projectile, bool, Vec<(Vec3, ArrowEvent)>) {
-        let mob_shot = !matches!(p.owner, Some(Who::Player));
-        let pvp = !mob_shot && meets_players(&p.kind);
+        mut p: ProjectileSnapshot,
+    ) -> (ProjectileSnapshot, bool, Vec<(Vec3, ArrowEvent)>) {
+        let mob_shot = !matches!(p.body.owner, Some(Who::Player));
+        let pvp = !mob_shot && meets_players(&p.body.kind);
         // A guest's shot flies from that guest, as in `tick_projectiles`.
         let shooter = p
+            .body
             .guest
             .filter(|_| pvp)
             .and_then(|c| self.lan_guest_entities().into_iter().find(|&(g, _)| g == c))
             .map(|(_, id)| Who::Mob(id));
         if shooter.is_some() {
-            p.owner = shooter;
+            p.body.owner = shooter;
         }
         let include_guests = mob_shot || pvp;
-        let query = TargetQuery::for_projectile(&p, include_guests);
+        let query = TargetQuery::for_projectile(p.id, &p.body, include_guests);
         let view = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
         let live = view.live_proj_world(query, &[]);
         let rain = self.arrow_rain(lp);
         let scene = view.arrow_scene(&rain);
-        let (keep, _) = if p.arrow.is_some() {
+        let (keep, _) = if p.body.arrow.is_some() {
             let mut scratch = sunrise_sim::entities::arrows::ArrowHitScratch::new();
-            sunrise_sim::entities::arrows::tick_through_live(&mut p, &scene, &live, &mut scratch)
+            sunrise_sim::entities::arrows::tick_through_live(
+                &mut p.body,
+                ArrowBody {
+                    id: p.id,
+                    pos: &mut p.position,
+                    vel: &mut p.velocity,
+                    random: &mut p.random,
+                },
+                &scene,
+                &live,
+                &mut scratch,
+            )
         } else {
-            p.tick_through(&live)
+            p.body
+                .tick_through(&live, &mut p.position, &mut p.velocity, &mut p.random)
         };
         if shooter.is_some() {
-            p.owner = Some(Who::Player);
+            p.body.owner = Some(Who::Player);
         }
-        let at = p.core.position;
+        let at = p.position;
         let events = p
+            .body
             .arrow
             .as_mut()
             .map(|a| a.events.drain(..).map(|e| (at, e)).collect())

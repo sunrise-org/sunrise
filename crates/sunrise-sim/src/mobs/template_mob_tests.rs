@@ -1,7 +1,7 @@
 //! Living content types built through `mod_content::resource_root` and ticked
 //! in a mob world: class behaviour follows the template, tags follow the type id.
 use super::world::test_player;
-use super::{Mob, MobEvent, MobTypes, MobWorld, Species, Who};
+use super::{Mob, MobEvent, MobTypes, MobWorld, Species, TestMob, Who};
 use mod_api::Side;
 use std::{path::PathBuf, sync::Arc};
 use sunrise_core::geometry::Vec3;
@@ -68,8 +68,8 @@ fn arena(
     }
 }
 
-fn mob(types: &MobTypes, id: &str, at: Vec3) -> Mob {
-    let mut mob = Mob::new(1, Arc::new(types.types[id].clone()), at, 0.0);
+fn mob(types: &MobTypes, id: &str, at: Vec3) -> TestMob {
+    let mut mob = TestMob::new(1, Arc::new(types.types[id].clone()), at, 0.0);
     mob.ground.on_ground = true;
     mob
 }
@@ -123,7 +123,10 @@ fn a_mod_type_on_the_skeleton_draws_and_shoots_an_arrow() {
                 m.tick(&w, level, &mut events);
                 drew |= m.extra.using_item > 0;
                 for e in events {
-                    if let MobEvent::BowShot { mob, arrow, weapon } = e {
+                    if let MobEvent::BowShot {
+                        mob, arrow, weapon, ..
+                    } = e
+                    {
                         assert_eq!((mob, weapon.item.as_ref()), (1, "minecraft:bow"));
                         shot.get_or_insert(arrow);
                         shots_at = tick;

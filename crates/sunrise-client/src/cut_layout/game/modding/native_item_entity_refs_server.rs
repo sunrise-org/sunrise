@@ -11,15 +11,40 @@ use sunrise_gameplay_common::game::native_item_entity_refs::NativeItemEntityRefs
 pub(crate) mod tests {
     use super::super::native_entity_refs::tests::with_game;
     use super::*;
-    use mod_api::{HostTransaction, WorldEpoch};
+    use mod_api::{EntityId, HostTransaction, Incarnation, WorldEpoch};
     use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay::game::server_side::ServerTurn;
     use sunrise_gameplay_common::game::api_values::test_snapshot;
-    use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
     use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
     use sunrise_sim::{
         entities::{ArmorStand, ItemEntity},
         mobs::Mob,
     };
+
+    fn item_key(lp: &ServerTurn) -> EntityKey {
+        lp.common
+            .lv
+            .bodies
+            .items
+            .iter()
+            .next()
+            .map(|(key, _)| key)
+            .unwrap()
+    }
+
+    fn body(lp: &ServerTurn) -> &ItemEntity {
+        lp.common.lv.bodies.items.get(item_key(lp)).unwrap()
+    }
+
+    fn body_mut(lp: &mut ServerTurn) -> &mut ItemEntity {
+        let key = item_key(lp);
+        lp.common.lv.bodies.items.get_mut(key).unwrap()
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -37,9 +62,8 @@ pub(crate) mod tests {
                 stack.data_mut().custom_name =
                     Some(sunrise_core::nbt::Tag::String("Named pick".into()));
                 game.spawn_item(lp, stack.clone(), [0.0; 3], [0.0; 3], 0);
-                let entity = game
-                    .entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                    .unwrap();
+                let id = lp.common.lv.store.base(item_key(lp)).unwrap().id.get();
+                let entity = game.entity(lp, id).unwrap();
                 let item = game.item_entity(lp, entity).unwrap();
                 assert_eq!(item.entity(), entity);
                 let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -93,10 +117,7 @@ pub(crate) mod tests {
                 assert!(item.set_never_pickup(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                 ));
-                assert_eq!(
-                    lp.common.lv.entities.dropped[0].pickup_delay,
-                    ItemEntity::INFINITE_PICKUP_DELAY
-                );
+                assert_eq!(body(lp).pickup_delay, ItemEntity::INFINITE_PICKUP_DELAY);
                 assert_eq!(
                     item.pickup_delay(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -114,7 +135,7 @@ pub(crate) mod tests {
                     }),
                     Some(0)
                 );
-                lp.common.lv.entities.dropped[0].age = ItemEntity::INFINITE_LIFETIME;
+                body_mut(lp).age = ItemEntity::INFINITE_LIFETIME;
                 assert_eq!(
                     item.age(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -147,14 +168,17 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, kind, Vec3::ZERO, 0.0));
+                let zombie = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(99).unwrap(),
+                    zombie.kind.type_key,
+                    [0, 0, 0, 99],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), zombie);
                 let thrower = game.entity(lp, 99).unwrap();
-                lp.common.lv.entities.dropped[0].thrower =
-                    Some(uuid_ints(game.entity_uuid(lp, thrower).unwrap()));
+                body_mut(lp).thrower = Some(uuid_ints(game.entity_uuid(lp, thrower).unwrap()));
                 assert_eq!(
                     item.owner(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -180,11 +204,19 @@ pub(crate) mod tests {
                     }),
                     None
                 );
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(100, Vec3::ZERO, 0.0));
+                let stand_base = EntityBase::new(
+                    EntityId::new(100).unwrap(),
+                    mod_api::__private::entity_types::ARMOR_STAND,
+                    [0, 0, 0, 100],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_armor_stand(
+                    lp,
+                    stand_base,
+                    ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 assert!(
                     game.item_entity(lp, game.entity(lp, 100).unwrap())
                         .is_none()
@@ -192,6 +224,7 @@ pub(crate) mod tests {
                 let stale = ItemEntityRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
                     entity.id(),
+                    Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     stale.age(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -229,12 +262,9 @@ pub(crate) mod tests {
                     ),
                     Ok(true)
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 0);
-                assert_eq!(
-                    &*lp.common.lv.entities.dropped[0].stack.item,
-                    "minecraft:air"
-                );
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
+                assert_eq!(body(lp).stack.count, 0);
+                assert_eq!(&*body(lp).stack.item, "minecraft:air");
                 assert!(
                     item.with_stack(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -271,18 +301,9 @@ pub(crate) mod tests {
                     ),
                     Some(21)
                 );
-                let taken = lp.common.lv.entities.dropped.lift();
-                assert!(
-                    item.with_stack(
-                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
-                        |_| ()
-                    )
-                    .is_none()
-                );
-                assert!(!item.set_no_pickup_delay(
+                assert!(item.set_no_pickup_delay(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                 ));
-                game.put_back_dropped(&mut lp.common, taken);
                 // Committing an empty stack leaves the item resident until its next tick discards it.
                 assert_eq!(
                     item.set_stack(
@@ -291,12 +312,12 @@ pub(crate) mod tests {
                     ),
                     Ok(true)
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
                 game.server.ticked_entities_through = u32::MAX;
-                let mut round = game.native_tick_round(lp);
-                game.tick_dropped_items(lp, &mut round);
+                let key = item_key(lp);
+                game.tick_item_body(lp, key).unwrap();
                 assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
+                    lp.common.lv.bodies.items.iter().next().is_none(),
                     "normal ItemEntity.tick discards an item entity holding an empty stack"
                 );
             });

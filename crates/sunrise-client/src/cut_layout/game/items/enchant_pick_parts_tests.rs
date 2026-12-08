@@ -10,6 +10,7 @@ use mod_api::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use sunrise_core::random::LegacyRandom;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::enchantments::EnchantmentsGameExt1;
 use sunrise_items::items::ItemStack;
 
@@ -625,11 +626,15 @@ fn short_enchantment_item_holders_bind_for_both_selectors() {
             .unwrap()
             .tables;
         game.load_server_loot();
-        let roll = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-            let loot = game.server.server_loot.0.get().unwrap();
-            let stacks = loot.roll("test:sword", &mut LegacyRandom::new(1), 0.0, None, None);
-            assert_eq!(stacks[0].item, "minecraft:diamond_sword");
-            stacks[0].enchantments.clone()
+        let roll = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+            **lp.common.lv.world.random.get_mut() = LegacyRandom::new(1);
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            let stacks = game
+                .level_roll_loot(lp, level, "test:sword", [0.0; 3], None, None)
+                .unwrap();
+            assert_eq!(&*stacks[0].item, "minecraft:diamond_sword");
+            stacks[0].enchantments().to_vec()
         };
         let sword = "minecraft:diamond_sword";
         for support in [None, Some(true), Some(false)] {
@@ -646,9 +651,9 @@ fn short_enchantment_item_holders_bind_for_both_selectors() {
                     .contains(&(sword.into(), eligible))
             );
             assert_eq!(!sharpness_at_30(game, sword).is_empty(), eligible);
-            let rolled = roll(game);
+            let rolled = roll(game, lp);
             assert_eq!(
-                rolled.first().map(|(id, _)| id.as_str()),
+                rolled.first().map(|(id, _)| &**id),
                 eligible.then_some(SHARPNESS)
             );
         }

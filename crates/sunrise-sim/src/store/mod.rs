@@ -14,6 +14,7 @@ pub mod level_lifetime;
 pub mod move_gate;
 pub mod occupant;
 pub mod owner;
+pub mod query;
 pub mod riding;
 pub mod riding_authority;
 pub mod section_index;

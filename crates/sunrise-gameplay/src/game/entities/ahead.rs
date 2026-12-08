@@ -7,19 +7,52 @@
 //! draws the item's own random, which the copy carries. A merge before its turn can change its
 //! count, age and pickup delay: such an item moves at its turn instead. With a native mod loaded
 //! (its hooks see every item) or a mod listening to the round, every item moves at its turn.
+use super::native_ticks;
 use super::*;
-use super::{entity::Entity as _, native_ticks};
-use sunrise_core::geometry::{Aabb, Vec3, border::BorderGeometry};
+use sunrise_core::{
+    geometry::{Aabb, Vec3, border::BorderGeometry},
+    random::{EntityRandom, RandomSource as _},
+};
 use sunrise_items::blocks::BlockFacts;
 use sunrise_level::world::World;
 use sunrise_sim::{
-    entities::{ItemEntity, ItemSplash, ItemStep, ObstacleGrid},
+    entities::{ItemEntity, ItemSplash, ItemStep, ObstacleGrid, update_entity_fluids},
     motion::MotionResources,
+    store::base::EntityBase,
 };
 use sunrise_world::{block_collision::BlockCollisionRegistry, registry::BlockRegistry};
 
 /// From this many items their moves go to the helper threads.
 const MIN_ITEMS: usize = 256;
+
+/// A dropped item with the store row fields and random its move reads and writes.
+#[derive(Clone, Debug)]
+pub struct ItemBody {
+    pub id: u32,
+    pub item: ItemEntity,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub fall: f64,
+    pub fire: i32,
+    pub ticks: u32,
+    pub random: EntityRandom,
+}
+
+impl ItemBody {
+    /// The item as the store holds it: its body, base row and own random.
+    pub fn new(item: &ItemEntity, base: &EntityBase, random: &EntityRandom) -> Self {
+        Self {
+            id: base.id.get(),
+            item: item.clone(),
+            pos: base.position(),
+            vel: base.velocity,
+            fall: base.fall_distance,
+            fire: base.fire_ticks,
+            ticks: base.tick_count,
+            random: random.clone(),
+        }
+    }
+}
 
 /// What an item's own move reads.
 pub(in crate::game) struct ItemTables<'a> {
@@ -56,30 +89,59 @@ impl ItemTables<'_> {
     /// (pushed out at `escape_speed` when inside a block) and its fall.
     pub(in crate::game::server_side) fn move_item(
         &self,
-        item: &mut ItemEntity,
+        body: &mut ItemBody,
         escape_speed: Option<f32>,
         entity_boxes: &[Aabb],
         splash: &mut impl FnMut(ItemSplash),
     ) -> Option<ItemStep> {
+        let ItemBody {
+            id,
+            item,
+            pos,
+            vel,
+            fall,
+            ticks,
+            ..
+        } = body;
+        let id = *id;
         // Entity.baseTick splashes before moving, except on the first tick, at
         // the motion before the currents push it.
-        let before = item.core.velocity;
-        let heights = item.push_by_fluid(self.world, &self.motion.fluids, self.context);
-        item.water_entry(heights.0 > 0.0, item.ticks == 0, before, splash);
-        item.lava_fall(item.ticks > 0 && heights.1 > 0.0);
+        let before = *vel;
+        let (water, lava, _) = update_entity_fluids(
+            item.bounds_at(*pos),
+            *pos,
+            item.fluid_eye_y(*pos),
+            vel,
+            self.world,
+            &self.motion.fluids,
+            self.context,
+        );
+        item.water_entry(
+            id,
+            *pos,
+            *ticks,
+            fall,
+            water > 0.0,
+            *ticks == 0,
+            before,
+            splash,
+        );
+        ItemEntity::lava_fall(fall, *ticks > 0 && lava > 0.0);
         let mut step = item.tick_move_before_block_effects(
+            id,
+            (&mut *pos, &mut *vel, &mut *fall, &mut *ticks),
             self.world,
             self.facts,
             self.collision,
             escape_speed.is_some(),
             escape_speed,
-            heights,
+            (water, lava),
             entity_boxes,
             Some(self.border),
             Some(&self.motion.blocks),
             self.context,
         );
-        item.check_fall(&mut step, |fall, from, moved| {
+        item.check_fall(fall, &mut step, |fall, from, moved| {
             if fall == 0.0 || moved.length_squared() < 1.0 {
                 return fall;
             }
@@ -94,6 +156,8 @@ impl ItemTables<'_> {
             if hit { 0.0 } else { fall }
         });
         if let Some(response) = item.move_restitution(
+            id,
+            (*vel, *fall),
             sunrise_sim::motion::BodyMotion {
                 world: self.world,
                 collision: self.collision,
@@ -108,7 +172,7 @@ impl ItemTables<'_> {
             if response.bounce.is_some() {
                 return None;
             }
-            item.core.velocity = response.velocity;
+            *vel = response.velocity;
         }
         Some(step)
     }
@@ -116,11 +180,21 @@ impl ItemTables<'_> {
     /// and the water entry. Whether the item lives on.
     pub(in crate::game::server_side) fn settle_item(
         &self,
-        item: &mut ItemEntity,
+        body: &mut ItemBody,
         no_physics: bool,
         step: ItemStep,
         splash: &mut impl FnMut(ItemSplash),
     ) -> bool {
+        let ItemBody {
+            id,
+            item,
+            pos,
+            vel,
+            fall,
+            ticks,
+            ..
+        } = body;
+        let id = *id;
         if !no_physics {
             let motion = sunrise_sim::motion::BodyMotion {
                 world: self.world,
@@ -130,11 +204,22 @@ impl ItemTables<'_> {
                 context: self.context,
                 side: None,
             };
-            item.apply_move_and_vanilla_step(motion, step);
+            item.apply_move_and_vanilla_step(id, *pos, vel, motion, step);
         }
-        item.finish_move_block_effects(self.world, self.facts, step);
-        item.push_by_bubble_column(self.world, self.registry, self.facts, self.collision);
+        item.finish_move_block_effects(*pos, vel, fall, self.world, self.facts, step);
+        sunrise_sim::motion::bubble_column_push_over(
+            self.world,
+            self.registry,
+            self.facts,
+            self.collision,
+            item.bounds_at(*pos),
+            vel,
+            |_| {},
+        );
         let alive = item.tick_settle(
+            id,
+            *pos,
+            vel,
             self.world,
             self.registry,
             self.facts,
@@ -143,19 +228,30 @@ impl ItemTables<'_> {
             &self.side,
         );
         // ItemEntity.tick refreshes immersion and splashes on water entry.
-        let before = item.core.velocity;
-        let (water, _) = item.push_by_fluid(self.world, &self.motion.fluids, self.context);
-        item.water_entry(water > 0.0, false, before, splash);
+        let before = *vel;
+        let (water, _, _) = update_entity_fluids(
+            item.bounds_at(*pos),
+            *pos,
+            item.fluid_eye_y(*pos),
+            vel,
+            self.world,
+            &self.motion.fluids,
+            self.context,
+        );
+        item.water_entry(id, *pos, *ticks, fall, water > 0.0, false, before, splash);
         alive
     }
 }
 
 /// `getEntityCollisions(entity, bounds.expandTowards(movement))`: the box around an item that its
 /// move reads others' boxes in (a block of slack for the next velocity).
-pub(in crate::game::server_side) fn reach(item: &ItemEntity) -> Aabb {
-    let v = item.core.velocity;
-    item.bounds()
-        .inflate(Vec3::new(v.x.abs() + 1.0, v.y.abs() + 1.0, v.z.abs() + 1.0))
+pub(in crate::game::server_side) fn reach(body: &ItemBody) -> Aabb {
+    let v = body.vel;
+    body.item.bounds_at(body.pos).inflate(Vec3::new(
+        v.x.abs() + 1.0,
+        v.y.abs() + 1.0,
+        v.z.abs() + 1.0,
+    ))
 }
 
 /// An item's move as its turn makes it: without physics (inside a block), alive, discarded, and
@@ -164,7 +260,7 @@ pub(in crate::game) type Moved = (bool, bool, bool, Vec<ItemSplash>);
 
 /// One item's move, worked out on a copy.
 pub(in crate::game) struct Ahead {
-    moved: ItemEntity,
+    moved: ItemBody,
     result: Moved,
     /// What a merge before its turn can change: its count, age and pickup delay.
     started: (u32, i32, i32),
@@ -178,28 +274,36 @@ fn started(item: &ItemEntity) -> (u32, i32, i32) {
 fn move_alone(
     tables: &ItemTables,
     obstacles: &ObstacleGrid,
-    item: &mut ItemEntity,
+    body: &mut ItemBody,
     found: &mut Vec<u32>,
     near: &mut Vec<Aabb>,
 ) -> Option<Moved> {
-    if item.fire_ticks != 0 || item.synced_fire {
+    if body.fire != 0 || body.item.synced_fire {
         return None;
     }
-    obstacles.near_shared(reach(item), found, near);
-    let no_physics = item.inside_block(tables.world, tables.collision, near, Some(tables.border));
+    obstacles.near_shared(reach(body), found, near);
+    let no_physics = body.item.inside_block(
+        body.id,
+        body.pos,
+        tables.world,
+        tables.collision,
+        near,
+        Some(tables.border),
+    );
     // `moveTowardsClosestSpace` draws the speed from the item's own random.
-    let escape_speed = no_physics.then(|| item.random.next_float() * 0.2 + 0.1);
+    let escape_speed = no_physics.then(|| body.random.next_float() * 0.2 + 0.1);
     let mut splashes = Vec::new();
-    let step = tables.move_item(item, escape_speed, near, &mut |s| splashes.push(s))?;
-    if step.vertical_contact.is_some() && item.stack.count == 0 {
+    let step = tables.move_item(body, escape_speed, near, &mut |s| splashes.push(s))?;
+    if step.vertical_contact.is_some() && body.item.stack.count == 0 {
         return Some((no_physics, false, true, splashes));
     }
     // Contact effects need the owning level. The movement envelope is enough to
     // rule them out; the real sweep, when needed, tests the individual shapes.
     if !no_physics {
-        let area = item
-            .bounds()
-            .expand_towards(item.previous.subtract(item.core.position));
+        let area = body
+            .item
+            .bounds_at(body.pos)
+            .expand_towards(body.item.previous.subtract(body.pos));
         if !sunrise_sim::block_contact::box_cells(area, |pos| {
             let state = tables.world.block(pos.x, pos.y, pos.z);
             !matches!(
@@ -217,7 +321,7 @@ fn move_alone(
             return None;
         }
     }
-    let alive = tables.settle_item(item, no_physics, step, &mut |s| splashes.push(s));
+    let alive = tables.settle_item(body, no_physics, step, &mut |s| splashes.push(s));
     Some((no_physics, alive, false, splashes))
 }
 
@@ -250,10 +354,10 @@ impl Moves {
     pub fn work_out(
         lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
-        items: &[ItemEntity],
+        items: &[ItemBody],
         obstacles: &ObstacleGrid,
         round: &native_ticks::TickRound,
-        ticks: impl Fn(&ItemEntity) -> bool,
+        ticks: impl Fn(&ItemBody) -> bool,
     ) -> Self {
         if !ahead()
             || items.len() < MIN_ITEMS
@@ -270,7 +374,7 @@ impl Moves {
                 ticks(&items[i])
                     && !game
                         .common
-                        .persist_raw(&lp.common, items[i].core.id)
+                        .persist_raw(&lp.common, items[i].id)
                         .is_some_and(|t| sunrise_sim::entity_nbt::flag(t, "HasVisualFire"))
             })
             .collect();
@@ -284,7 +388,7 @@ impl Moves {
                 else {
                     continue;
                 };
-                let started = started(&items[i]);
+                let started = started(&items[i].item);
                 out.push((
                     i,
                     Ahead {
@@ -308,12 +412,12 @@ impl Moves {
     pub fn take(
         &mut self,
         i: usize,
-        item: &mut ItemEntity,
+        body: &mut ItemBody,
         revision: u64,
-        again: impl FnOnce(&mut ItemEntity) -> Moved,
+        again: impl FnOnce(&mut ItemBody) -> Moved,
     ) -> Option<Moved> {
         let a = self.planned.get_mut(i)?.take()?;
-        let fits = self.revision == revision && a.started == started(item);
+        let fits = self.revision == revision && a.started == started(&body.item);
         #[cfg(any(test, feature = "test-support"))]
         TAKEN.with(|t| {
             let (taken, refused) = t.get();
@@ -323,17 +427,17 @@ impl Moves {
             return None;
         }
         if sunrise_sim::parallel::parallel_tick() == 2 {
-            let mut serial = item.clone();
+            let mut serial = body.clone();
             let expected = again(&mut serial);
-            check(item.core.id, &serial, &expected, &a.moved, &a.result);
+            check(body.id, &serial, &expected, &a.moved, &a.result);
         }
-        *item = a.moved;
+        *body = a.moved;
         Some(a.result)
     }
 }
 
 /// `SUNRISE_PARALLEL_TICK=verify`: an item's move worked out ahead against the one at its turn.
-fn check(id: u32, serial: &ItemEntity, expected: &Moved, ahead: &ItemEntity, got: &Moved) {
+fn check(id: u32, serial: &ItemBody, expected: &Moved, ahead: &ItemBody, got: &Moved) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static CHECKED: AtomicU64 = AtomicU64::new(0);
     static DIFFERED: AtomicU64 = AtomicU64::new(0);

@@ -1462,9 +1462,17 @@ mod tests {
             let lo = i as f32 * 0.2;
             (custom || i != 0).then_some([lo, lo, lo + 0.1, lo + 0.1])
         };
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(1).unwrap(),
+            mob.kind.type_key,
+            [0; 4],
+            sunrise_core::geometry::Vec3::ZERO,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
         let mut vertices = Vec::new();
         super::super::render::render(
             mob,
+            &base,
             0.0,
             glam::DVec3::ZERO,
             &atlas,
@@ -1520,7 +1528,7 @@ mod tests {
             &["spider#main"],
             &tree("body1"),
         );
-        let mob = Mob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        let mob = Mob::new(kind, 0.0);
         let sprites = [
             "entity/spider/custom",
             "entity/spider/spider_eyes",
@@ -1552,7 +1560,7 @@ mod tests {
             &["sheep#main", "sheep#wool"],
             &tree("body"),
         );
-        let mob = Mob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        let mob = Mob::new(kind, 0.0);
         let sprites = [
             "entity/sheep/custom_wool",
             "entity/sheep/sheep_wool",
@@ -1600,7 +1608,7 @@ mod tests {
             &layers,
             &tree,
         );
-        let mut mob = Mob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        let mut mob = Mob::new(kind, 0.0);
         mob.extra.tame = true;
         mob.extra.set_body(Some("minecraft:wolf_armor".into()));
         // Worn through: the high cracks.

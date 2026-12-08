@@ -163,6 +163,8 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                         ..sunrise_world::loot::PackOverlay::default()
                     },
                     game.res.item_defaults(),
+                    |_| {},
+                    &DiamondRows,
                 )
                 .unwrap();
                 game.server.server_loot.0.set(Some(Arc::new(loot)));
@@ -427,3 +429,63 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
+
+struct DiamondRows;
+
+impl sunrise_world::rows::RegistryRows for DiamondRows {
+    fn row(
+        &self,
+        registry: sunrise_world::rows::RowRegistry,
+        id: &sunrise_core::identifier::Identifier,
+    ) -> Option<u32> {
+        (registry == sunrise_world::rows::RowRegistry::ITEM && id.as_str() == "minecraft:diamond")
+            .then_some(0)
+    }
+
+    fn has_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+        _: u32,
+    ) -> bool {
+        false
+    }
+}
+
+impl sunrise_world::loot::bind::GenerationSources for DiamondRows {
+    fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+        self
+    }
+
+    fn has_entry(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+
+    fn has_tag(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+
+    fn has_row_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+
+    fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+        false
+    }
+
+    fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+        None
+    }
+}

@@ -128,6 +128,13 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn test_last_other_id(&self, lp: &crate::game::server_side::ServerTurn) -> u32 {
-        lp.lv.others.0.last().unwrap().id
+        lp.common
+            .lv
+            .bodies
+            .others
+            .iter()
+            .last()
+            .map(|(_, other)| other.id)
+            .unwrap()
     }
 }

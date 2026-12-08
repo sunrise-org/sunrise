@@ -2,11 +2,10 @@
 use super::{Frame, KeptAttachments, LevelJournals, LevelKey};
 use crate::game::Dim;
 use crate::game::commands_common::Target;
-use crate::game::entity::EntityHandle;
 use mod_api::EntityRef;
 use std::collections::{HashMap, HashSet};
 use sunrise_mod_runtime::attachments::Holder;
-use sunrise_sim::join_seq::JoinSeq;
+use sunrise_sim::store::key::EntityKey;
 
 /// A raw record of `persist.anon` (kind and position bits) as it was: what an aborted spawn
 /// puts back.
@@ -59,14 +58,13 @@ pub enum Removal {
 /// What mods are told of entities joining and leaving, held while a transaction is open.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Announcement {
-    /// `native_joins_flush` of the entities that joined through `through`, as the caller said
-    /// whether they came with a chunk.
+    /// `native_joins_flush` of the entities joined with ids through `through`, as the caller said whether they came with a chunk.
     Joins {
         loaded_from_disk: bool,
-        through: JoinSeq,
+        through: u32,
     },
     /// `addFreshEntity` for one row, independent of unrelated joins held by `item_toss`.
-    FreshJoin { handle: EntityHandle, id: u32 },
+    FreshJoin { key: EntityKey, id: u32 },
     /// `native_entity_left`.
     Left(u32),
     /// `native_leaves_flush`.
@@ -194,9 +192,8 @@ impl crate::game::CommonGame<'_> {
             None => false,
         }
     }
-    /// The join number the joins held in the level in place reach: those entities were
-    /// constructed when they were held.
-    pub fn held_joins_through(&self, lp: &crate::game::CommonTurn) -> JoinSeq {
+    /// The entity id the joins held in the level in place reach: those entities were constructed when they were held.
+    pub fn held_joins_through(&self, lp: &crate::game::CommonTurn) -> u32 {
         let key = LevelKey::of(&lp.lv);
         let held = |announcement: &Announcement| match announcement {
             Announcement::Joins { through, .. } => Some(*through),
@@ -242,7 +239,8 @@ impl crate::game::CommonGame<'_> {
         };
         match target {
             Target::Mob(id) => {
-                for mob in lp.lv.entities.mobs.iter_mut().filter(|m| m.core.id == id) {
+                let key = crate::game::commands_common::entity_key_of(&lp.lv.store, id);
+                if let Some(mob) = key.and_then(|key| lp.lv.bodies.mobs.get_mut(key)) {
                     journal
                         .lifetimes
                         .mob_removed
@@ -270,14 +268,15 @@ impl crate::game::CommonGame<'_> {
         };
         let removal = match target {
             Target::Mob(id) => {
-                for mob in lp.lv.entities.mobs.iter_mut().filter(|m| m.core.id == id) {
+                let key = crate::game::commands_common::entity_key_of(&lp.lv.store, id);
+                if let Some(mob) = key.and_then(|key| lp.lv.bodies.mobs.get_mut(key)) {
                     mob.removed = true;
                 }
                 Removal::Mob { id, killed }
             }
             _ => Removal::Other(entity),
         };
-        commit.removed.push(entity.id());
+        commit.removed.push(entity.id().get());
         commit.queue.push(Step::Remove(vec![removal]));
         true
     }
@@ -300,7 +299,7 @@ impl crate::game::CommonGame<'_> {
         }) else {
             return false;
         };
-        commit.removed.push(entity.id());
+        commit.removed.push(entity.id().get());
         commit.queue.push(Step::Remove(vec![Removal::Kill(entity)]));
         true
     }
@@ -343,7 +342,7 @@ pub trait EntityRemovalGameExt<'g>: crate::game::SideGame<'g> {
             frame.levels.iter().any(|journal| {
                 journal.key.dim == dimension
                     && (journal.lifetimes.removals.iter()).any(|removal| {
-                        matches!(removal, Removal::Other(e) | Removal::Kill(e) if e.id() == id)
+                        matches!(removal, Removal::Other(e) | Removal::Kill(e) if e.id().get() == id)
                     })
             })
         });

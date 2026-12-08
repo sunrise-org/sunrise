@@ -9,6 +9,7 @@ use mod_api::{
 };
 use sunrise_core::nbt::Limits;
 use sunrise_core::position::BlockPos;
+use sunrise_gameplay_common::game::irrevocable_gate::SharedResources;
 use sunrise_world::compression::Compression;
 use sunrise_world::level::TemplateSettings;
 use sunrise_world::registry::BlockRegistry;
@@ -35,9 +36,12 @@ impl crate::game::ServerGame<'_> {
         let rotation =
             engine_rotation(rotation).ok_or(StructureTemplateError::UnsupportedTransform)?;
         let mirror = engine_mirror(mirror).ok_or(StructureTemplateError::UnsupportedTransform)?;
-        if !self.common.transactions.is_empty() {
-            return Err(StructureTemplateError::InTransaction);
-        }
+        self.admit_irrevocable_strict(
+            lp,
+            None,
+            SharedResources::RAND_SEQUENCES.union(SharedResources::SNAPSHOT_JOURNALS),
+        )
+        .map_err(|_| StructureTemplateError::Unsettled)?;
         self.in_handle_level(
             lp,
             level,
@@ -434,10 +438,10 @@ mod tests {
                 assert!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .any(|mob| mob.species() == Species::Pig),
+                        .any(|(_, mob)| mob.species() == Species::Pig),
                     "the pig the template brought was spawned"
                 );
             });

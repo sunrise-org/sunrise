@@ -18,14 +18,55 @@ pub(crate) mod general_handle_tests {
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5;
 
-    fn row(id: u32, uuid: [i32; 4], fall: f64) -> GeneralRow {
+    fn admit_row(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        uuid: [i32; 4],
+        fall: f64,
+    ) -> sunrise_sim::store::key::EntityKey {
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+            entity_store::FamilyBody,
+        };
+        let kind = mod_api::__private::entity_types::MARKER;
+        let at = Vec3::new(0.5, 64.0, 0.5);
+        let row = row(uuid, fall);
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            uuid,
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.fall_distance = fall;
+        game.server.next_entity = game.server.next_entity.max(id);
+        game.remember_uuid(
+            lp,
+            id,
+            Some(uuid),
+            &sunrise_core::nbt::Tag::Compound(Default::default()),
+        );
+        let bounds = row.bounds_at(at);
+        sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            bounds,
+            FamilyBody::for_kind(kind),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.general.insert(key, row);
+            },
+        )
+        .expect("the fixture row's id and UUID are free")
+    }
+
+    fn row(uuid: [i32; 4], fall: f64) -> GeneralRow {
         GeneralRow {
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::MARKER,
-                id,
-                Vec3::new(0.5, 64.0, 0.5),
-                Vec3::ZERO,
-            ),
             uuid,
             type_slot: 0,
             previous: Vec3::new(0.5, 64.0, 0.5),
@@ -46,8 +87,6 @@ pub(crate) mod general_handle_tests {
             under_water: false,
             payload_version: 1,
             payload_bytes: Vec::new(),
-            mount: None,
-            vehicle_order: 0,
             boarding_cooldown: 0,
             attachment_lifetime: Default::default(),
         }
@@ -70,24 +109,19 @@ pub(crate) mod general_handle_tests {
                     std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
                 );
                 let uuid = [21, 22, 23, 24];
-                lp.common.lv.entities.general.rows.push(row(42, uuid, 7.0));
+                admit_row(game, lp, 42, uuid, 7.0);
                 let handle = game.entity(lp, 42).expect("the row became a handle");
-                assert_eq!(handle.id(), 42);
+                assert_eq!(handle.id().get(), 42);
                 assert!(game.native_entity_target(lp, handle).is_some());
 
                 // The row leaves; the handle refuses.
-                lp.common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .retain(|row| row.core.id != 42);
+                assert!(game.entity_remove(lp, handle, mod_api::RemovalReason::Discarded));
                 assert!(game.entity(lp, 42).is_none());
                 assert!(game.native_entity_target(lp, handle).is_none());
 
                 // The next row is id 43 — the counter moved on, the same UUID
                 // notwithstanding — and the old handle still refuses.
-                lp.common.lv.entities.general.rows.push(row(43, uuid, 7.0));
+                let next_key = admit_row(game, lp, 43, uuid, 7.0);
                 let fresh = game.entity(lp, 43).expect("the next row became a handle");
                 assert_ne!(fresh.id(), handle.id());
                 assert!(
@@ -101,11 +135,9 @@ pub(crate) mod general_handle_tests {
                 let next = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .general
-                    .rows
-                    .iter()
-                    .find(|row| row.core.id == 43)
+                    .get(next_key)
                     .expect("the next row is in its list");
                 assert_eq!(next.fall_distance, 7.0);
             });
@@ -124,17 +156,16 @@ pub(crate) mod general_handle_tests {
                     (0, 0),
                     std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
                 );
-                lp.common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .push(row(42, [21, 22, 23, 24], 7.0));
+                admit_row(game, lp, 42, [21, 22, 23, 24], 7.0);
                 let handle = game.entity(lp, 42).expect("the row became a handle");
                 assert!(game.native_entity_target(lp, handle).is_some());
                 // A reload opens a new epoch; a handle minted against the old one
                 // refuses even though a row of the same UUID and id is resident.
-                let stale = EntityRef::new(WorldEpoch::new(handle.epoch().get() + 1), handle.id());
+                let stale = EntityRef::new(
+                    WorldEpoch::new(handle.epoch().get() + 1),
+                    handle.id(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert!(game.native_entity_target(lp, stale).is_none());
             });
         });
@@ -179,6 +210,8 @@ pub(crate) mod tests {
     };
     #[cfg(test)]
     use sunrise_gameplay_common::game::GameGameExt1;
+    #[cfg(test)]
+    use sunrise_gameplay_common::game::SideGame as _;
     #[cfg(test)]
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     #[cfg(test)]
@@ -272,6 +305,38 @@ pub(crate) mod tests {
         with_game_at, with_game_role, with_game_role_client, with_resident_game,
         with_uncached_client_game,
     };
+
+    /// The live entity `id` names in this level.
+    #[cfg(test)]
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    /// Admits `mob` at the origin under a freshly minted id, returning that id and its key.
+    #[cfg(test)]
+    fn admit_mob(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        mob: sunrise_sim::mobs::Mob,
+    ) -> (u32, sunrise_sim::store::key::EntityKey) {
+        use sunrise_sim::store::{base::DEFAULT_MAX_AIR, base::EntityBase, cold::ColdBase};
+        let id = game.take_entity_id();
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            sunrise_core::geometry::Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        (id, game.admit_new_mob(lp, base, ColdBase::new(), mob))
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -550,14 +615,15 @@ pub(crate) mod tests {
                         1.0 / hardness / divisor,
                         "{block}"
                     );
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     game.break_block(lp, pos).unwrap();
                     let dropped = lp
                         .common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
+                        .map(|(_, item)| item)
                         .any(|item| &*item.stack.item == drop);
                     assert_eq!(dropped, harvest, "{block}: drops {drop}");
                 }
@@ -1854,7 +1920,6 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn equipping_mobs_by_hand_keeps_one_complete_stack() {
-        use sunrise_core::geometry::Vec3;
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
@@ -1867,20 +1932,19 @@ pub(crate) mod tests {
                     (15, "minecraft:nautilus", "minecraft:iron_nautilus_armor"),
                 ] {
                     let kind = game.res.mob_types().get(kind).unwrap().clone();
-                    let mut mob = Mob::new(id, kind, Vec3::ZERO, 0.0);
+                    let mut mob = Mob::new(kind, 0.0);
                     mob.extra.tame = true;
                     let mut held = ItemStack::new(item, 3);
                     held.damage = 7;
                     held.data_mut().custom_name =
                         Some(sunrise_core::nbt::Tag::String("kept".into()));
                     lp.common.pl.inventory[lp.common.pl.selected] = Some(held.clone());
-                    let index = lp.common.lv.entities.mobs.len();
-                    lp.common.lv.entities.mobs.push(mob);
+                    let (_, key) = admit_mob(game, lp, mob);
                     let used = match id {
-                        12 => game.interact_mount(lp, index, item),
-                        13 => game.interact_llama(lp, index, item),
-                        14 => game.interact_happy_ghast(lp, index, item),
-                        _ => game.interact_nautilus(lp, index, item),
+                        12 => game.interact_mount(lp, key, item),
+                        13 => game.interact_llama(lp, key, item),
+                        14 => game.interact_happy_ghast(lp, key, item),
+                        _ => game.interact_nautilus(lp, key, item),
                     };
                     assert!(used, "{item}");
                     assert_eq!(
@@ -1892,7 +1956,13 @@ pub(crate) mod tests {
                     );
                     held.count = 1;
                     assert_eq!(
-                        lp.common.lv.entities.mobs[index].equipment_stacks()[6],
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get(key)
+                            .unwrap()
+                            .equipment_stacks()[6],
                         Some(held),
                         "{item}"
                     );
@@ -1904,7 +1974,6 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn sulfur_cube_absorbs_one_complete_stack_by_hand_and_pickup() {
-        use sunrise_core::geometry::Vec3;
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
@@ -1920,12 +1989,8 @@ pub(crate) mod tests {
                 let mut held = ItemStack::new(&item, 3);
                 held.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("kept".into()));
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(held.clone());
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(12, kind.clone(), Vec3::ZERO, 0.0));
-                assert!(game.interact_sulfur_cube(lp, 0, &item));
+                let (_, cube) = admit_mob(game, lp, Mob::new(kind.clone(), 0.0));
+                assert!(game.interact_sulfur_cube(lp, cube, &item));
                 assert_eq!(
                     lp.common.pl.inventory[lp.common.pl.selected]
                         .as_ref()
@@ -1935,16 +2000,18 @@ pub(crate) mod tests {
                 );
                 held.count = 1;
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].equipment_stacks()[6],
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(cube)
+                        .unwrap()
+                        .equipment_stacks()[6],
                     Some(held.clone())
                 );
-                lp.common.lv.entities.mobs.clear();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(13, kind, Vec3::ZERO, 0.0));
-                game.creatures.ticked.insert(13);
+                lp.common.lv.bodies.mobs = Default::default();
+                let (second_id, second) = admit_mob(game, lp, Mob::new(kind, 0.0));
+                game.creatures.ticked.insert(second_id);
                 game.spawn_item(
                     lp,
                     ItemStack {
@@ -1957,10 +2024,28 @@ pub(crate) mod tests {
                 );
                 game.sulfur_cube_pickups(lp);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].equipment_stacks()[6],
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(second)
+                        .unwrap()
+                        .equipment_stacks()[6],
                     Some(held)
                 );
-                assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 2);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .next()
+                        .unwrap()
+                        .1
+                        .stack
+                        .count,
+                    2
+                );
             });
         });
     }
@@ -1968,7 +2053,6 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn shearing_llama_and_happy_ghast_returns_full_body_stacks() {
-        use sunrise_core::geometry::Vec3;
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::Mob;
         with_game(|game| {
@@ -1978,32 +2062,42 @@ pub(crate) mod tests {
                     (13, "minecraft:happy_ghast", "minecraft:red_harness"),
                 ] {
                     let kind = game.res.mob_types().get(kind).unwrap().clone();
-                    let mut mob = Mob::new(id, kind, Vec3::ZERO, 0.0);
+                    let mut mob = Mob::new(kind, 0.0);
                     mob.extra.tame = true;
                     let mut stack = ItemStack::new(item, 3);
                     stack.damage = 7;
                     stack.data_mut().custom_name =
                         Some(sunrise_core::nbt::Tag::String("kept".into()));
                     mob.extra.set_body_stack(Some(stack.clone()));
-                    let index = lp.common.lv.entities.mobs.len();
-                    lp.common.lv.entities.mobs.push(mob);
+                    let (_, key) = admit_mob(game, lp, mob);
                     lp.common.pl.inventory[lp.common.pl.selected] =
                         Some(ItemStack::new("minecraft:shears", 1));
                     let used = if item.ends_with("carpet") {
-                        game.interact_llama(lp, index, "minecraft:shears")
+                        game.interact_llama(lp, key, "minecraft:shears")
                     } else {
-                        game.interact_happy_ghast(lp, index, "minecraft:shears")
+                        game.interact_happy_ghast(lp, key, "minecraft:shears")
                     };
                     assert!(used);
                     assert!(
                         lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
+                            .map(|(_, item)| item)
                             .any(|drop| drop.stack == stack)
                     );
-                    assert!(lp.common.lv.entities.mobs[index].extra.body_id().is_none());
+                    assert!(
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get(key)
+                            .unwrap()
+                            .extra
+                            .body_id()
+                            .is_none()
+                    );
                 }
             })
         });
@@ -2147,7 +2241,8 @@ pub(crate) mod tests {
                         },
                     )
                     .unwrap();
-                let guest_living = game.living(lp, player.fields().entity).unwrap();
+                let guest_entity = player.body(&game.at_ref(lp)).unwrap().entity();
+                let guest_living = game.living(lp, guest_entity).unwrap();
                 let host: &dyn mod_api::Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(
@@ -2167,7 +2262,8 @@ pub(crate) mod tests {
                     .body
                     .take();
                 // Body and saddle are stored on a guest like on a mob.
-                let living = game.living(lp, player.fields().entity).unwrap();
+                let guest_entity = player.body(&game.at_ref(lp)).unwrap().entity();
+                let living = game.living(lp, guest_entity).unwrap();
                 let saddle = ItemStack::new("minecraft:saddle", 1);
                 assert!(game.living_set_equipment(
                     lp,
@@ -2242,22 +2338,26 @@ pub(crate) mod tests {
                 assert_eq!(abilities.fly_speed, f32::INFINITY);
                 assert!(game.player_set_game_mode(lp, player, GameMode::Survival));
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        mod_api::WorldEpoch::new(0),
-                        player.fields().entity.id(),
-                    ),
+                    mod_api::WorldEpoch::new(0),
+                    player.record(),
                     player.uuid(),
                 );
                 assert!(!game.player_set_game_mode(lp, stale, GameMode::Creative));
                 let other = game
                     .native_lifecycle
                     .epoch()
-                    .map(|epoch| mod_api::EntityRef::new(epoch, 13))
+                    .map(|epoch| {
+                        mod_api::EntityRef::new(
+                            epoch,
+                            mod_api::EntityId::new(13).unwrap(),
+                            mod_api::Incarnation::ENTITY,
+                        )
+                    })
                     .unwrap();
                 game.as_player(lp, 12, |game, lp| {
                     let player = game.player(lp, 12).unwrap();
                     let entity = game.entity(lp, 12).unwrap();
-                    assert_eq!(player.fields().entity, entity);
+                    assert_eq!(player.body(&game.at_ref(lp)).unwrap().entity(), entity);
                     assert_eq!(
                         entity.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -2401,7 +2501,7 @@ pub(crate) mod tests {
                         Some("minecraft:stone")
                     );
                     let player = game.player(lp, 13).unwrap();
-                    assert_eq!(player.fields().entity, other);
+                    assert_eq!(player.body(&game.at_ref(lp)).unwrap().entity(), other);
                     assert_eq!(
                         player.game_mode(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -2432,8 +2532,15 @@ pub(crate) mod tests {
                         assert!(game.entity(lp, 12).is_none());
                         assert!(game.player(lp, 12).is_none());
                         assert!(
-                            game.living(lp, mod_api::EntityRef::new(other.epoch(), 12))
-                                .is_none()
+                            game.living(
+                                lp,
+                                mod_api::EntityRef::new(
+                                    other.epoch(),
+                                    mod_api::EntityId::new(12).unwrap(),
+                                    mod_api::Incarnation::ENTITY,
+                                ),
+                            )
+                            .is_none()
                         );
                         assert!(game.entity(lp, 13).is_some());
                     })
@@ -2513,12 +2620,15 @@ pub(crate) mod tests {
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    21,
-                    kind,
+                let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(21).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 21],
                     sunrise_core::geometry::Vec3::ZERO,
-                    0.0,
-                ));
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
                 let guest = game.entity(lp, 12).unwrap();
                 let vehicle = game.entity(lp, 21).unwrap();
                 assert!(game.entity_start_riding(lp, guest, vehicle, true).is_ok());
@@ -2554,17 +2664,21 @@ pub(crate) mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
-                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                    0,
-                    Vec3::new(0.5, 0.0, 0.0),
-                    0.0,
-                ));
                 assert!(game.entity(lp, 0).is_none());
-                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                    12,
-                    Vec3::new(1.0, 0.0, 0.0),
-                    0.0,
-                ));
+                let pos = Vec3::new(1.0, 0.0, 0.0);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(12).unwrap(),
+                    mod_api::__private::entity_types::ARMOR_STAND,
+                    [0, 0, 0, 12],
+                    pos,
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                game.admit_new_armor_stand(
+                    lp,
+                    base,
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    ArmorStand::new(pos, 0.0),
+                );
                 let found =
                     collect_game_entities_in(game, lp, level, [0.0, 0.0, -1.0], [0.8, 1.0, 1.0])
                         .unwrap();
@@ -2637,7 +2751,7 @@ pub(crate) mod tests {
                 game.server.next_entity = 0x7FFF_FFFF;
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let made = game.fake_player(lp, level, 4321, "boundary").unwrap();
-                assert_eq!(made.entity().id(), 0x8000_0000);
+                assert_eq!(made.body(&game.at_ref(lp)).unwrap().id().get(), 0x8000_0000);
                 assert_eq!(made.uuid(), 4321);
                 assert_eq!(game.server.next_entity, 0x8000_0000);
                 // The same call finds the same fake again.
@@ -3026,6 +3140,7 @@ pub(crate) mod tests {
                         )
                         .is_none()
                 );
+                let actor_id = overworld_actor.body(&game.at_ref(lp)).unwrap().id().get();
                 let actor_key = game
                     .server
                     .lan
@@ -3034,7 +3149,7 @@ pub(crate) mod tests {
                     .hub
                     .guests
                     .iter()
-                    .find(|g| g.entity_id as u32 == overworld_actor.entity().id())
+                    .find(|g| g.entity_id as u32 == actor_id)
                     .unwrap()
                     .player;
                 assert_eq!(
@@ -4504,14 +4619,8 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                 let mob = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
-                let zombie = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                    .unwrap();
+                let zombie_key = entity_key(lp, id).unwrap();
+                let zombie = lp.common.lv.bodies.mobs.get_mut(zombie_key).unwrap();
                 zombie.extra.drop_chances = None;
                 assert_eq!(
                     mob.equipment_drop_chance(
@@ -4528,14 +4637,8 @@ pub(crate) mod tests {
                     Some(2.0)
                 );
                 // `EQUIPMENT_SLOTS` order: mainhand, offhand, feet, legs, chest, head, body, saddle.
-                let zombie = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                    .unwrap();
+                let zombie_key = entity_key(lp, id).unwrap();
+                let zombie = lp.common.lv.bodies.mobs.get_mut(zombie_key).unwrap();
                 zombie.extra.drop_chances =
                     Some(Box::new([0.1, 0.2, 0.3, 0.4, 0.5, 2.0, 0.7, 0.0]));
                 for (slot, chance) in [
@@ -4557,7 +4660,11 @@ pub(crate) mod tests {
                         "{slot:?}"
                     );
                 }
-                let gone = LivingRef::new(EntityRef::new(mob.entity().epoch(), 999));
+                let gone = LivingRef::new(EntityRef::new(
+                    mob.entity().epoch(),
+                    mod_api::EntityId::new(999).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                ));
                 assert_eq!(
                     gone.equipment_drop_chance(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -4642,12 +4749,20 @@ pub(crate) mod tests {
                             let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
                             let pig_kind =
                                 game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                            lp.common.lv.entities.mobs.push(Mob::new(
-                                42,
-                                pig_kind,
+                            let pig_mob = Mob::new(pig_kind, 0.0);
+                            let pig_base = sunrise_sim::store::base::EntityBase::new(
+                                mod_api::EntityId::new(42).unwrap(),
+                                pig_mob.kind.type_key,
+                                [0, 0, 0, 42],
                                 Vec3::new(0.5, 64.0, 2.5),
-                                0.0,
-                            ));
+                                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                            );
+                            game.admit_new_mob(
+                                lp,
+                                pig_base,
+                                sunrise_sim::store::cold::ColdBase::new(),
+                                pig_mob,
+                            );
                             let pig = game.entity(lp, 42).unwrap();
                             assert_eq!(
                                 game.level_set_block(lp, level, [2, 64, 0], sensor, flags),
@@ -4687,7 +4802,7 @@ pub(crate) mod tests {
                                 ),
                                 Some(Vec::new())
                             );
-                            assert!(lp.common.lv.entities.dropped.is_empty());
+                            assert!(lp.common.lv.bodies.items.iter().next().is_none());
                             let info = sensor_vibration(game, lp).expect("sculk sensor heard break");
                             assert_eq!(info.source, None);
 
@@ -4699,6 +4814,7 @@ pub(crate) mod tests {
                             let stale = EntityRef::new(
                                 mod_api::WorldEpoch::new(pig.epoch().get() + 1),
                                 pig.id(),
+                                mod_api::Incarnation::ENTITY,
                             );
                             assert!(
                                 game.level_destroy_block(
@@ -4728,7 +4844,7 @@ pub(crate) mod tests {
                             );
                             assert_eq!(lp.common.lv.world.block(0, 64, 0), air);
                             assert!(
-                                lp.common.lv.entities.dropped.iter().any(|item| item
+                                lp.common.lv.bodies.items.iter().any(|(_, item)| item
                                     .stack
                                     .item
                                     .as_ref()
@@ -4738,7 +4854,7 @@ pub(crate) mod tests {
                             assert_eq!(info.source, Some(EventSource::Mob(42)));
 
                             // Same with a breaker inside a committed transaction.
-                            lp.common.lv.entities.dropped.clear();
+                            lp.common.lv.bodies.items = Default::default();
                             assert_eq!(
                                 game.level_set_block(lp, level, [0, 64, 0], chorus_flower, flags),
                                 Ok(true)
@@ -4757,13 +4873,13 @@ pub(crate) mod tests {
                                     ),
                                     Some(Vec::new())
                                 );
-                                assert!(lp.common.lv.entities.dropped.is_empty());
+                                assert!(lp.common.lv.bodies.items.iter().next().is_none());
                                 Ok(())
                             });
                             assert!(ok.is_ok());
                             assert_eq!(lp.common.lv.world.block(0, 64, 0), air);
                             assert!(
-                                lp.common.lv.entities.dropped.iter().any(|item| item
+                                lp.common.lv.bodies.items.iter().any(|(_, item)| item
                                     .stack
                                     .item
                                     .as_ref()
@@ -4976,18 +5092,20 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    12,
-                    zombie.clone(),
-                    Vec3::new(1.5, 60.0, 0.5),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    13,
-                    zombie,
-                    Vec3::new(1.5, 70.0, 0.5),
-                    0.0,
-                ));
+                for (id, at, kind) in [
+                    (12, Vec3::new(1.5, 60.0, 0.5), zombie.clone()),
+                    (13, Vec3::new(1.5, 70.0, 0.5), zombie),
+                ] {
+                    let mob = Mob::new(kind, 0.0);
+                    let base = sunrise_sim::store::base::EntityBase::new(
+                        mod_api::EntityId::new(id).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        at,
+                        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
+                }
                 let (below, above) = (game.entity(lp, 12).unwrap(), game.entity(lp, 13).unwrap());
                 let (from, to) = ([1.5, 66.0, 0.5], [1.5, 64.5, 0.5]);
                 let clip = |game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -5014,6 +5132,7 @@ pub(crate) mod tests {
                 let gone = mod_api::EntityRef::new(
                     mod_api::WorldEpoch::new(level.epoch().get() + 1),
                     above.id(),
+                    mod_api::Incarnation::ENTITY,
                 );
                 assert_eq!(
                     clip(game, lp, Context::Entity(gone)),
@@ -5503,20 +5622,32 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
+                let mob = Mob::new(zombie, 0.0);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(12).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 12],
+                    Vec3::ZERO,
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(13).unwrap(),
+                    mod_api::__private::entity_types::ARMOR_STAND,
+                    [0, 0, 0, 13],
+                    Vec3::ZERO,
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                game.admit_new_armor_stand(
+                    lp,
+                    base,
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let mut dragon =
                     sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
                 dragon.id = 14;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.admit_dragon(lp, dragon, None).unwrap();
                 for (id, max) in [(12, 20.0), (13, 20.0), (14, 200.0)] {
                     let living = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
                     assert_eq!(
@@ -5834,9 +5965,10 @@ pub(crate) mod tests {
                          item: &str| {
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
+                    .map(|(_, item)| item)
                     .filter(|dropped| dropped.stack.item.as_ref() == item)
                     .map(|dropped| dropped.stack.count)
                     .sum::<u32>()
@@ -5854,7 +5986,7 @@ pub(crate) mod tests {
                     .any(|stack| stack.item.as_ref() == "minecraft:cobblestone")
             );
             assert!(
-                lp.common.lv.entities.dropped.is_empty(),
+                lp.common.lv.bodies.items.iter().next().is_none(),
                 "collected, not spawned"
             );
             assert_eq!(lp.common.lv.world.block(0, 64, 0), stone, "the block stays");
@@ -5864,7 +5996,7 @@ pub(crate) mod tests {
             );
             assert_eq!(count(game, lp, "minecraft:cobblestone"), 1);
             assert_eq!(lp.common.lv.world.block(0, 64, 0), stone);
-            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.bodies.items = Default::default();
 
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], chest, flags),
@@ -5896,7 +6028,7 @@ pub(crate) mod tests {
                 panic!("chest block entity missing")
             };
             assert_eq!(items[0].as_ref().map(|stack| stack.count), Some(3));
-            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.bodies.items = Default::default();
 
             // Inside a transaction: rolled now, spawned at commit.
             let host: &mut dyn mod_api::ServerHost =
@@ -5913,7 +6045,7 @@ pub(crate) mod tests {
             .unwrap();
             assert_eq!(count(game, lp, "minecraft:chest"), 1);
             assert_eq!(lp.common.lv.world.block(0, 64, 0), chest);
-            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.bodies.items = Default::default();
 
             assert!(game.ui.rules.set(
                 "block_drops",
@@ -5923,7 +6055,7 @@ pub(crate) mod tests {
                 game.level_drop_resources(lp, level, [0, 64, 0], None, None, true),
                 Some(Vec::new())
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().next().is_none());
 
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], air, flags),
@@ -6223,15 +6355,16 @@ pub(crate) mod tests {
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
+                    .map(|(_, item)| item)
                     .filter(|item| item.stack.item.as_ref() == "minecraft:diamond")
                     .map(|item| item.stack.count)
                     .sum::<u32>(),
                 3
             );
-            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.bodies.items = Default::default();
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], chest, flags),
                 Ok(true)
@@ -6248,7 +6381,7 @@ pub(crate) mod tests {
                 Ok(true)
             );
             assert!(!lp.common.lv.world.block_entities.contains_key(&(0, 64, 0)));
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().next().is_none());
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], stone, flags),
                 Ok(true)
@@ -6257,7 +6390,7 @@ pub(crate) mod tests {
                 game.level_destroy_block(lp, level, [0, 64, 0], false, None, None, false)
                     .is_some()
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().next().is_none());
             assert_eq!(lp.common.lv.world.block(0, 64, 0), air);
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], stone, flags),
@@ -6270,16 +6403,17 @@ pub(crate) mod tests {
             assert!(
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
+                    .map(|(_, item)| item)
                     .any(|item| item.stack.item.as_ref() == "minecraft:cobblestone")
             );
             assert!(
                 game.level_destroy_block(lp, level, [0, 64, 0], true, None, None, false)
                     .is_none()
             );
-            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.bodies.items = Default::default();
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], chest, flags),
                 Ok(true)
@@ -6303,7 +6437,7 @@ pub(crate) mod tests {
                 });
             assert_eq!(rolled_back, Err(mod_api::TransactionError::Aborted(())));
             assert_eq!(lp.common.lv.world.block(0, 64, 0), chest);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().next().is_none());
             let Some(sunrise_level::containers::BlockEntity::Chest(restored)) =
                 lp.common.lv.world.block_entities.get(&(0, 64, 0))
             else {
@@ -6326,9 +6460,10 @@ pub(crate) mod tests {
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
+                    .map(|(_, item)| item)
                     .filter(|item| item.stack.item.as_ref() == "minecraft:chest")
                     .map(|item| item.stack.count)
                     .sum::<u32>(),
@@ -6337,15 +6472,16 @@ pub(crate) mod tests {
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
+                    .map(|(_, item)| item)
                     .filter(|item| item.stack.item.as_ref() == "minecraft:diamond")
                     .map(|item| item.stack.count)
                     .sum::<u32>(),
                 3
             );
-            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.bodies.items = Default::default();
             assert_eq!(
                 game.level_set_block(lp, level, [0, 64, 0], stone, flags),
                 Ok(true)
@@ -6363,7 +6499,7 @@ pub(crate) mod tests {
                 })
                 .unwrap();
             assert_eq!(collected.len(), 1);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().next().is_none());
             assert_eq!(lp.common.lv.world.block(0, 64, 0), air);
             let copper = game
                 .pack
@@ -6392,7 +6528,7 @@ pub(crate) mod tests {
                 panic!("copper chest entity missing")
             };
             assert_eq!(items[0].as_ref().unwrap().count, 3);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().next().is_none());
             let sensor = game
                 .pack
                 .assets
@@ -6558,11 +6694,11 @@ pub(crate) mod tests {
                 game.pick_section_sync_id(lp, 15);
                 game.spawn_entity(lp, 16, "minecraft:pig", [40.0, 0.0, 0.0], [0.0; 3]);
                 game.pick_section_sync_id(lp, 16);
-                game.bind_local_player_residency(lp);
+                game.pick_section_sync_id(lp, 7);
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 let ids = |host: &dyn Host, level: LevelRef, min, max| {
                     collect_entities_in(host, level, min, max)
-                        .map(|found| found.into_iter().map(|e| e.id()).collect::<Vec<_>>())
+                        .map(|found| found.into_iter().map(|e| e.id().get()).collect::<Vec<_>>())
                 };
                 // The tracked pig, then the window's own player; the other pig is far away.
                 assert_eq!(
@@ -6737,20 +6873,18 @@ pub(crate) mod tests {
                 add_player(game, lp, 18, 9, 1.0);
                 add_player(game, lp, 19, 10, 40.0);
                 add_player(game, lp, 20, 11, 0.5);
-                game.bind_local_player_residency(lp);
+                game.pick_section_sync_id(lp, 7);
                 assert!(
-                    [18, 19, 20].iter().all(|id| lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|m| m.core.id == *id))
+                    [18, 19, 20].iter().all(|id| game
+                        .client
+                        .replicas
+                        .key_by_wire_i32(*id)
+                        .is_some())
                 );
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 let ids = |host: &dyn Host, level: LevelRef, min, max| {
                     collect_entities_in(host, level, min, max)
-                        .map(|found| found.into_iter().map(|e| e.id()).collect::<Vec<_>>())
+                        .map(|found| found.into_iter().map(|e| e.id().get()).collect::<Vec<_>>())
                 };
                 // Section entry order: the pig, then the other players, then the window's own.
                 assert_eq!(
@@ -6823,11 +6957,11 @@ pub(crate) mod tests {
                 lp.common.pl.player.set_live(local);
                 game.spawn_entity(lp, 15, "minecraft:pig", [2.0, 0.0, 0.0], [0.0; 3]);
                 game.pick_section_sync_id(lp, 15);
-                game.bind_local_player_residency(lp);
+                game.pick_section_sync_id(lp, 7);
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 let ids = |host: &dyn Host, level: LevelRef, min, max| {
                     collect_entities_in(host, level, min, max)
-                        .map(|found| found.into_iter().map(|e| e.id()).collect::<Vec<_>>())
+                        .map(|found| found.into_iter().map(|e| e.id().get()).collect::<Vec<_>>())
                 };
                 // Mod code chooses the bounds: one that is not finite is refused, never panics,
                 // and nothing is walked by the box's size.
@@ -6902,7 +7036,7 @@ pub(crate) mod tests {
             collect_entities_in(host, level, min, max)
                 .unwrap()
                 .into_iter()
-                .map(|e| e.id())
+                .map(|e| e.id().get())
                 .collect::<Vec<_>>()
         };
         with_game(|game| {
@@ -6921,6 +7055,7 @@ pub(crate) mod tests {
                         .unwrap()
                         .unwrap()
                         .id()
+                        .get()
                 });
                 assert_eq!(
                     ids(

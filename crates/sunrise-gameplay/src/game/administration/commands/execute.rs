@@ -164,6 +164,18 @@ impl crate::game::ServerGame<'_> {
             .expect("the Overworld is loaded while a world is open");
         self.server_source_at(lp, level)
     }
+    /// The store key of the live entity with wire id `id`.
+    fn store_key_by_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
     /// Server-side `Entity.getEyeHeight`: reads server guest state, entity tables, and saved interaction height.
     pub(in crate::game) fn server_target_eye_height(
         &self,
@@ -180,34 +192,25 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self
                 .command_guest_read(lp, conn)
                 .map_or(1.62, |g| g.eye_height()),
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .map_or(0.0, |m| m.eye_y() - m.core.position.y),
+            Target::Mob(id) => self.mob_key_by_id(lp, id).map_or(0.0, |key| {
+                let (mobs, store) = (&lp.common.lv.bodies.mobs, &lp.common.lv.store);
+                mobs.get(key)
+                    .zip(store.base(key))
+                    .map_or(0.0, |(m, base)| m.eye_y(base) - base.position().y)
+            }),
             // ArmorStand.getDefaultDimensions: a marker's are empty, a small
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
-            Target::Stand(id) => match lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)
+            Target::Stand(id) => match self
+                .store_key_by_id(lp, id)
+                .and_then(|key| lp.common.lv.bodies.armor_stands.get(key))
             {
                 Some(a) if a.marker => 0.0,
                 Some(a) if a.small => f64::from(0.9875f32),
                 _ => self.common.type_eye_height(&self.target_type(lp, t)),
             },
-            Target::Other(id) => lp
-                .lv
-                .others
-                .0
-                .iter()
-                .find(|o| o.id == id)
+            Target::Other(id) => self
+                .store_key_by_id(lp, id)
+                .and_then(|key| lp.common.lv.bodies.others.get(key))
                 .and_then(|o| o.interaction)
                 .map_or_else(
                     || self.common.type_eye_height(&self.target_type(lp, t)),

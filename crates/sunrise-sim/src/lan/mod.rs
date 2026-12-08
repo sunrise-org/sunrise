@@ -61,7 +61,6 @@ mod scene_ticks;
 pub mod scoreboard;
 mod sound_order;
 pub mod track;
-pub mod tracking;
 pub mod view_transition;
 pub mod viewed_levels;
 pub mod waypoints;

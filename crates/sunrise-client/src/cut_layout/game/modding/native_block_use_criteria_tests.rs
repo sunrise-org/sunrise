@@ -7,6 +7,46 @@ use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
 use sunrise_items::items::ItemStack as EngineStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::advancements as a;
+use sunrise_world::{
+    loot::{
+        bind::{GenerationSources, LootRegistry},
+        default_generation,
+        kinds::RegistryKind,
+    },
+    rows::{RegistryRows, RowRegistry},
+};
+
+struct NoSources;
+
+impl RegistryRows for NoSources {
+    fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+        None
+    }
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+impl GenerationSources for NoSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
 
 fn with_isolated_guests(
     name: &str,
@@ -268,7 +308,11 @@ fn block_use_refusals_grant_nothing() {
                 .unwrap();
             })
             .unwrap();
-            let stale = mod_api::__private::game::player_ref(p.entity(), 999);
+            let stale = mod_api::__private::game::player_ref(
+                p.epoch(),
+                mod_api::PlayerRecord::new(999).unwrap(),
+                999,
+            );
             assert_eq!(
                 stale.trigger_block_use(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },
@@ -575,7 +619,7 @@ fn custom_trigger_borrows_conditions_and_uses_the_target_players_predicate() {
                 )
                 .unwrap();
             }
-            g.adv.tree = Arc::new(a::Tree::load(dir.path()));
+            g.adv.tree = Arc::new(a::Tree::load(dir.path(), default_generation(), &NoSources));
             assert!(g.adv.tree.get("test:pipe_ref_missing").is_none());
             assert!(g.adv.tree.get("test:pipe_missing_terms").is_none());
             let p = g.player(lp, 12).unwrap();
@@ -639,7 +683,8 @@ fn remote_block_use_refuses() {
     with_guests(|g| {
         g.with_turn(|g, lp| {
             let p = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 1),
+                mod_api::WorldEpoch::new(1),
+                mod_api::PlayerRecord::new(1).unwrap(),
                 12,
             );
             g.options.execution_role =
@@ -662,7 +707,8 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
     with_guests(|g| {
         g.with_turn(|g, lp| {
             let p = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 7),
+                mod_api::WorldEpoch::new(1),
+                mod_api::PlayerRecord::new(7).unwrap(),
                 12,
             );
             let key = mod_api::__private::item_key("minecraft:stone").unwrap();
@@ -727,7 +773,11 @@ fn consume_item_uses_supplied_snapshot_and_refuses_invalid_inputs() {
                     .unwrap();
                 })
                 .unwrap();
-                let stale = mod_api::__private::game::player_ref(p.entity(), 999);
+                let stale = mod_api::__private::game::player_ref(
+                    p.epoch(),
+                    mod_api::PlayerRecord::new(999).unwrap(),
+                    999,
+                );
                 assert_eq!(
                     stale.trigger_consume_item(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g, lp },

@@ -412,7 +412,7 @@ fn give_write_aborts() {
                 player.with_inventory(&at_ref(game, lp), |view| view.iter().next().is_none()),
                 Some(true)
             );
-            let drops = lp.common.lv.entities.dropped.len();
+            let drops = lp.common.lv.bodies.items.iter().len();
             let _: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
                 let mut host_at = at(game, lp);
                 let host: &mut dyn ServerHost = &mut host_at;
@@ -427,14 +427,14 @@ fn give_write_aborts() {
                 player.with_inventory(&at_ref(game, lp), |view| view.iter().next().is_none()),
                 Some(true)
             );
-            assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
             for slot in 0..36 {
                 player
                     .set_inventory_slot(&mut at(game, lp), slot, Some(old.clone()))
                     .unwrap();
             }
             let before = player.with_inventory(&at_ref(game, lp), snapshot).unwrap();
-            let drops = lp.common.lv.entities.dropped.len();
+            let drops = lp.common.lv.bodies.items.iter().len();
             let _: Result<(), ()> = game.storage_transaction(lp, |game, lp, _| {
                 let mut host_at = at(game, lp);
                 let host: &mut dyn ServerHost = &mut host_at;
@@ -445,7 +445,7 @@ fn give_write_aborts() {
                 player.with_inventory(&at_ref(game, lp), snapshot),
                 Some(before)
             );
-            assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
         });
     });
 }

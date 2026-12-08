@@ -59,9 +59,9 @@ pub(crate) mod tests {
             }
             let center = [8.3, 64.6, 7.9];
             for (radius, resists) in [(4.0, None), (6.0, None), (4.0, Some(([8, 64, 8], 1200.0)))] {
-                lp.common.lv.world.random.set_seed(7);
+                lp.common.lv.world.random.get_mut().set_seed(7);
                 let expected = exploded_positions_stepwise(game, lp, center, radius, resists);
-                lp.common.lv.world.random.set_seed(7);
+                lp.common.lv.world.random.get_mut().set_seed(7);
                 let start = ExplosionStart::from(mod_api::__private::built::ExplosionStart {
                     dimension: mod_api::DimensionKey::OVERWORLD,
                     center,
@@ -196,7 +196,7 @@ mod shulker_lock_drop_tests {
                     Some(&Tag::String("Box".into()))
                 );
             }
-            let start = lp.common.lv.entities.dropped.len();
+            let before: Vec<_> = lp.common.lv.bodies.items.iter().map(|(k, _)| k).collect();
             match route {
                 "command" => {
                     assert!(game.run_command(lp, &format!("setblock {x} 200 {z} air destroy")))
@@ -223,9 +223,14 @@ mod shulker_lock_drop_tests {
                 "actual external source was removed"
             );
             let item_id = format!("minecraft:{kind}");
-            let drops: Vec<_> = lp.common.lv.entities.dropped[start..]
+            let drops: Vec<_> = lp
+                .common
+                .lv
+                .bodies
+                .items
                 .iter()
-                .filter(|d| *d.stack.item == item_id)
+                .filter(|(key, d)| !before.contains(key) && *d.stack.item == item_id)
+                .map(|(_, d)| d)
                 .collect();
             assert_eq!(drops.len(), 1, "actual one-item drop: {kind}/{route}");
             let stack = &drops[0].stack;
@@ -273,6 +278,10 @@ mod shulker_lock_drop_tests {
 #[cfg(test)]
 mod explicit_source_tests {
     use super::*;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
 
     #[test]
@@ -291,9 +300,15 @@ mod explicit_source_tests {
                 for mode in 0..5 {
                     let nested = mode == 4;
                     lp.pl.combat.0 = Default::default();
-                    lp.common.lv.entities.mobs.clear();
-                    lp.common.lv.entities.orbs.clear();
-                    lp.common.lv.entities.dropped.clear();
+                    let igniter = mod_api::EntityRef::new(
+                        game.native_lifecycle.epoch().unwrap(),
+                        mod_api::EntityId::new(43).unwrap(),
+                        mod_api::Incarnation::ENTITY,
+                    );
+                    game.entity_remove(lp, igniter, mod_api::RemovalReason::Discarded);
+                    game.native_removals_flush(lp);
+                    lp.common.lv.bodies.orbs = Default::default();
+                    lp.common.lv.bodies.items = Default::default();
                     lp.common
                         .pl
                         .player
@@ -301,12 +316,15 @@ mod explicit_source_tests {
                     let kind = game.res.mob_types().get("minecraft:husk").unwrap().clone();
                     let species = kind.species;
                     if mode == 2 || nested {
-                        lp.common.lv.entities.mobs.push(Mob::new(
-                            43,
-                            kind,
+                        let mob = Mob::new(kind, 0.0);
+                        let base = EntityBase::new(
+                            mod_api::EntityId::new(43).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, 43],
                             Vec3::new(40.0, 64.0, 40.0),
-                            0.0,
-                        ));
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     }
                     // An enclosing blast must not leak its owner into an explicit source.
                     lp.pl.combat.0.explosion_owner = Some(99);

@@ -191,21 +191,23 @@ impl ServerGame<'_> {
     pub(in crate::game) fn play_mob_bound_sound(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         event: &str,
         source: usize,
         volume: f32,
         pitch: f32,
         except_actor: bool,
     ) {
-        let mob = &lp.common.lv.entities.mobs[index];
+        let (Some(base), Some(mob)) = (
+            lp.common.lv.store.base(key),
+            lp.common.lv.bodies.mobs.get(key),
+        ) else {
+            return;
+        };
+        let position = base.position();
         let (at, id, silent) = (
-            [
-                mob.core.position.x,
-                mob.core.position.y,
-                mob.core.position.z,
-            ],
-            mob.core.id,
+            [position.x, position.y, position.z],
+            base.id.get(),
             mob.silent,
         );
         let except = except_actor.then(|| self.native_acting_entity(lp));

@@ -53,7 +53,7 @@ pub(crate) mod tests {
                     }));
                 // Publish behind the callback while the first packet is still being handled.
                 (self.publish)(C::RemoveEntities(play::RemoveEntities {
-                    ids: vec![entity.id() as i32],
+                    ids: vec![entity.id().get() as i32],
                 }));
             }
         }

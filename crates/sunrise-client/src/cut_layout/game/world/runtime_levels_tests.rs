@@ -817,7 +817,7 @@ fn the_idle_close_keeps_a_runtime_level_open_until_its_unload() {
             game.set_root_dim(lp, dim).unwrap();
             assert_eq!(lp.common.lv.world.block(1, 64, 1), stone);
             assert!(lp.common.lv.world.modified.contains(&(0, 0)));
-            assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+            assert_eq!(lp.common.lv.bodies.mobs.iter().len(), 1);
             lp.lv.save.0 = save.clone();
             game.set_root_dim(lp, Dim::Overworld).unwrap();
 

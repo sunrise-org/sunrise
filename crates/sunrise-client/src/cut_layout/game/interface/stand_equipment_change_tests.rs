@@ -8,6 +8,10 @@ use sunrise_core::geometry::Vec3;
 use sunrise_items::equipment::{BODY, HEAD, MAINHAND, SADDLE};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ArmorStand;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 use sunrise_gameplay::game::native_entity_refs::tests::{fixture_resident_column, with_game};
 
@@ -28,7 +32,7 @@ impl Hooks for Counter {
         event: &mut LivingEquipmentChangeEvent<'_>,
     ) {
         self.0.lock().unwrap().push((
-            event.entity.id(),
+            event.entity.id().get(),
             event.slot,
             event.from.as_ref().and_then(|stack| stack.project()),
             event.to.as_ref().and_then(|stack| stack.project()),
@@ -49,23 +53,37 @@ fn a_stands_body_and_saddle_writes_are_told_once_each() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(16, Vec3::ZERO, 0.0));
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(16).unwrap(),
+                    mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap(),
+                    [0, 0, 0, 16],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let key = game.admit_new_armor_stand(
+                    lp,
+                    base,
+                    ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let body = ItemStack::new("minecraft:diamond_horse_armor", 1);
                 let saddle = ItemStack::new("minecraft:saddle", 1);
                 let helmet = ItemStack::new("minecraft:iron_helmet", 1);
-                let stand = &mut lp.common.lv.entities.armor_stands[0];
+                let stand = lp.common.lv.bodies.armor_stands.get_mut(key).unwrap();
                 stand.equipment[BODY] = Some(body.clone());
                 stand.equipment[SADDLE] = Some(saddle.clone());
                 stand.equipment[HEAD] = Some(helmet.clone());
-                game.armor_stand_location_effects(lp, 0, false);
+                game.armor_stand_location_effects(lp, key, false);
                 // Moving or landing later copies nothing unreported.
-                game.armor_stand_location_effects(lp, 0, true);
-                lp.common.lv.entities.armor_stands[0].equipment[BODY] = None;
-                game.armor_stand_location_effects(lp, 0, false);
+                game.armor_stand_location_effects(lp, key, true);
+                lp.common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .get_mut(key)
+                    .unwrap()
+                    .equipment[BODY] = None;
+                game.armor_stand_location_effects(lp, key, false);
                 let heard = heard.lock().unwrap();
                 assert_eq!(
                     *heard,
@@ -114,7 +132,7 @@ impl Hooks for Rewriter {
         event: &mut LivingEquipmentChangeEvent<'_>,
     ) {
         self.heard.lock().unwrap().push((
-            event.entity.id(),
+            event.entity.id().get(),
             event.slot,
             event.from.as_ref().and_then(|stack| stack.project()),
             event.to.as_ref().and_then(|stack| stack.project()),
@@ -155,22 +173,36 @@ fn listener_edits_to_later_slots_take_effect_in_the_same_pass() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(17).unwrap(),
+                    mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap(),
+                    [0, 0, 0, 17],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let key = game.admit_new_armor_stand(
+                    lp,
+                    base,
+                    ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .armor_stands
-                    .push(ArmorStand::new(17, Vec3::ZERO, 0.0));
-                lp.common.lv.entities.armor_stands[0].equipment[HEAD] = Some(old_helmet.clone());
-                game.armor_stand_location_effects(lp, 0, false);
+                    .get_mut(key)
+                    .unwrap()
+                    .equipment[HEAD] = Some(old_helmet.clone());
+                game.armor_stand_location_effects(lp, key, false);
                 heard.lock().unwrap().clear();
 
                 // Change MainHand and Head, leaving Chest untouched. When MainHand
                 // fires, Rewriter restores Head back to `old_helmet` and equips
                 // `chestplate` in Chest.
-                let stand = &mut lp.common.lv.entities.armor_stands[0];
+                let stand = lp.common.lv.bodies.armor_stands.get_mut(key).unwrap();
                 stand.equipment[MAINHAND] = Some(sword.clone());
                 stand.equipment[HEAD] = Some(new_helmet.clone());
-                game.armor_stand_location_effects(lp, 0, false);
+                game.armor_stand_location_effects(lp, key, false);
 
                 // Only MainHand and Chest fire; Head is skipped instead of firing
                 // a bogus identical `(old_helmet, old_helmet)` transition.
@@ -194,7 +226,7 @@ fn listener_edits_to_later_slots_take_effect_in_the_same_pass() {
 
                 // A follow-up pass sees everything synchronized and emits nothing.
                 heard.lock().unwrap().clear();
-                game.armor_stand_location_effects(lp, 0, false);
+                game.armor_stand_location_effects(lp, key, false);
                 assert!(heard.lock().unwrap().is_empty());
             });
         })

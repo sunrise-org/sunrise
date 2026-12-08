@@ -1,8 +1,12 @@
 //! Raid handles for native server mods (`Raid`, `Raids`). Reads use the raid
 //! data of the current or parked server level without moving either level.
-use super::commands::Target;
+use super::commands::{Target, entity_key_of};
 use core::ops::ControlFlow;
-use mod_api::{EntityRef, LevelReadError, LevelRef, MobRef, RaidReadError, RaidRef, RaidStatus};
+use mod_api::{
+    EntityId, EntityRef, Incarnation, LevelReadError, LevelRef, MobRef, RaidReadError, RaidRef,
+    RaidStatus,
+};
+use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_sim::{
     lan::playerdata::ints_uuid,
     mobs::Mob,
@@ -16,10 +20,10 @@ impl crate::game::ServerGame<'_> {
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
-    ) -> Result<(&'a Raids, &'a [Mob]), LevelReadError> {
+    ) -> Result<(&'a Raids, &'a CommonLevel), LevelReadError> {
         self.native_level_world_result(lp, level)?;
-        let (raids, mobs) = if level.dimension() == lp.common.lv.dim().key() {
-            (self.raids_in_place(lp), lp.common.lv.entities.mobs.as_ref())
+        let (raids, common) = if level.dimension() == lp.common.lv.dim().key() {
+            (self.raids_in_place(lp), &*lp.common.lv)
         } else {
             let parked = self
                 .server
@@ -29,10 +33,10 @@ impl crate::game::ServerGame<'_> {
                 .ok_or(LevelReadError::Stale)?;
             (
                 parked.server.raiding.raids(level.dimension_id()),
-                parked.common.entities.mobs.as_ref(),
+                &*parked.common,
             )
         };
-        Ok((raids.ok_or(LevelReadError::Unavailable)?, mobs))
+        Ok((raids.ok_or(LevelReadError::Unavailable)?, common))
     }
     pub fn native_level_raids_mut<'a>(
         &'a mut self,
@@ -56,17 +60,23 @@ impl crate::game::ServerGame<'_> {
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         raid: RaidRef,
-    ) -> Result<(&'a Raid, &'a [Mob]), RaidReadError> {
-        let (raids, mobs) = self.native_level_raid_collections(lp, raid.level())?;
-        Ok((raids.get(raid.id()).ok_or(RaidReadError::Stale)?, mobs))
+    ) -> Result<(&'a Raid, &'a CommonLevel), RaidReadError> {
+        let (raids, common) = self.native_level_raid_collections(lp, raid.level())?;
+        Ok((raids.get(raid.id()).ok_or(RaidReadError::Stale)?, common))
     }
     fn native_raid_members<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         raid: RaidRef,
-    ) -> Result<impl Iterator<Item = &'a Mob>, RaidReadError> {
-        let (_, mobs) = self.native_raid_collections(lp, raid)?;
-        Ok(super::raids::members(mobs, raid.id()))
+    ) -> Result<impl Iterator<Item = (EntityId, &'a Mob)>, RaidReadError> {
+        let (_, common) = self.native_raid_collections(lp, raid)?;
+        let raid_id = raid.id();
+        Ok(common.bodies.mobs.iter().filter_map(move |(key, m)| {
+            let base = common.store.base(key).filter(|b| !b.is_removed())?;
+            (m.alive()
+                && sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.raid_id == Some(raid_id)))
+            .then_some((base.id, m))
+        }))
     }
     /// The raid a handle names now, or None for a stale or foreign one.
     fn native_raid_data<'a>(
@@ -131,13 +141,10 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let raider = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)?;
+        let lv = &lp.common.lv;
+        let key = entity_key_of(&lv.store, id)?;
+        lv.store.base(key).filter(|b| !b.is_removed())?;
+        let raider = lv.bodies.mobs.get(key)?;
         let id = sunrise_sim::mobs::raider::state(raider)?.raid_id?;
         let level = self.entity_level(lp, mob.entity())?;
         self.level_raid(lp, level, id)
@@ -251,7 +258,7 @@ impl crate::game::ServerGame<'_> {
         Some(
             self.native_raid_members(lp, raid)
                 .ok()?
-                .fold(0.0, |a, m| a + m.health),
+                .fold(0.0, |a, (_, m)| a + m.health),
         )
     }
 
@@ -274,7 +281,7 @@ impl crate::game::ServerGame<'_> {
         let epoch = raid.level().epoch();
         Ok(self
             .native_raid_members(lp, raid)?
-            .map(|m| EntityRef::new(epoch, m.core.id))
+            .map(|(id, _)| EntityRef::new(epoch, id, Incarnation::ENTITY))
             .try_for_each(visit))
     }
 
@@ -289,8 +296,8 @@ impl crate::game::ServerGame<'_> {
         let epoch = raid.level().epoch();
         Ok(self
             .native_raid_members(lp, raid)?
-            .filter(|m| sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.wave == wave))
-            .map(|m| EntityRef::new(epoch, m.core.id))
+            .filter(|(_, m)| sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.wave == wave))
+            .map(|(id, _)| EntityRef::new(epoch, id, Incarnation::ENTITY))
             .try_for_each(visit))
     }
 

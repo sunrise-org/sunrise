@@ -1,177 +1,106 @@
-//! Falling block entities (`FallingBlockEntity.tick`): one block's tick (`tick_one_falling`), its move
-//! (`fall_step`) and the item entity it leaves as a drop (`drop_falling_block`, `Entity.spawnAtLocation`).
+//! Falling block entities (`FallingBlockEntity.tick`): the move (`fall_step`), its landing's end (`finish_falling_step`) and the drop (`drop_falling_block`).
 use super::*;
-use crate::game::{server_side::levels::LevelId, state_seam::EntitiesWrite};
+use sunrise_sim::store::{
+    base::{EntityBase, RemovalReason},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+    family::Family,
+    key::EntityKey,
+};
 
 impl crate::game::ServerGame<'_> {
-    /// The end of a piston's `Entity.move(MoverType.PISTON, …)` for falling
-    /// block `i` after a step of `moved`: `checkFallDamage` adds the drop and,
-    /// on the ground, runs fallOn and posts HIT_GROUND after a fall, then
-    /// forgets it, so its own next tick does not land again.
-    pub(in crate::game::server_side) fn finish_falling_piston_move(
+    /// The end of a piston's `Entity.move(MoverType.PISTON, …)` for falling block `key` after a step of `moved`: `checkFallDamage`.
+    pub(in crate::game) fn finish_falling_piston_move(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
         moved: Vec3,
     ) {
-        let mut f = lp.common.lv.entities.falling[i].clone();
+        let Some(mut f) = lp.common.lv.bodies.falling.get(key).cloned() else {
+            return;
+        };
+        let Some(at) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+            return;
+        };
         if moved.y < 0.0 {
             f.fall_distance -= f64::from(moved.y as f32);
         }
         if f.ground.on_ground {
-            self.falling_block_impact(lp, &mut f);
+            self.falling_block_impact(lp, key, &mut f);
             if f.fall_distance > 0.0 {
-                let bounds = f.bounds();
-                self.post_landing_event(lp, f.core.position, bounds, false);
+                self.post_landing_event(lp, at, f.bounds_at(at), false);
             }
             f.fall_distance = 0.0;
         }
-        lp.common.lv.entities.falling.update(i, |block| *block = f);
-    }
-    /// FallingBlockEntity.tick: fall with 0.04 gravity and 0.98F drag, then land.
-    /// One falling block's `tick`: places or drops its block in its own tick,
-    /// so a block falling onto one that just landed lands on top of it. `i` is
-    /// its place in the list; the caller has checked it is ticking.
-    /// `entities` are the boxes that stop its move.
-    pub fn tick_one_falling(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
-        entities: &[Aabb],
-    ) -> Result<()> {
-        let entity_drops = self
-            .common
-            .ui
-            .rules
-            .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS);
-        // Like boats, tick an unbound state clone while the resident owner keeps
-        // its slot. Extracting and reinserting every airborne block shifts the
-        // whole list tail twice per entity, making a sand-filled cobweb O(n^2).
-        let mut f = lp.common.lv.entities.falling[i].clone();
-        let from = f.core.position;
-        let (id, join) = (f.core.id, f.core.join);
-        self.with_entity_held_out(lp, id, |game, lp| {
-            let step = game.fall_step(lp, &mut f, entity_drops, entities)?;
-            // Its move is filed at once, also for one that lands or drops.
-            let to = f.core.position;
-            game.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
-            if matches!(step, FallStep::Falling) {
-                let state = f.state;
-                if !lp
-                    .common
-                    .lv
-                    .persist
-                    .removals
-                    .contains(&super::commands::Target::Falling(id))
-                    && lp.common.lv.entities.falling.store_back(i, f)
-                {
-                    game.note_falling_tick(id, join, state);
-                }
-                return Ok(());
-            }
-            if game.server.ordered.defer_landings {
-                if let Some(mut kept) = game.finish_falling_step(lp, step, f) {
-                    // Entity.scale(getAirDrag()) ends the tick of a block that stays.
-                    kept.core.velocity =
-                        sunrise_sim::entity_rules::scale_air_drag(kept.core.velocity);
-                    let state = kept.state;
-                    if !lp
-                        .common
-                        .lv
-                        .persist
-                        .removals
-                        .contains(&super::commands::Target::Falling(id))
-                        && lp.common.lv.entities.falling.store_back(i, kept)
-                    {
-                        game.note_falling_tick(id, join, state);
-                    }
-                    return Ok(());
-                }
-                // Only other falling blocks run before compaction, and their
-                // collision search excludes falling blocks. Finish this entity
-                // now so subsequent falls see its placed block.
-                game.server.ordered.landed.insert(join);
-                crate::game::record_departure!(
-                    lp.common.lv.dim(),
-                    id,
-                    "minecraft:falling_block",
-                    Some("discarded")
-                );
-                return Ok(());
-            }
-            // Only terminal owners leave storage. Carry the original lifetime
-            // into the final state until placement, drops or travel finish.
-            if let Some(state) =
-                game.with_extracted_falling(lp, i, id, join, |game, lp, mut owner| {
-                    sunrise_sim::join_seq::store_back(&mut owner, f);
-                    let mut kept = game.finish_falling_step(lp, step, owner)?;
-                    if lp
-                        .common
-                        .lv
-                        .persist
-                        .removals
-                        .contains(&super::commands::Target::Falling(id))
-                    {
-                        return None;
-                    }
-                    // Entity.scale(getAirDrag()) ends the tick of a block that stays.
-                    kept.core.velocity =
-                        sunrise_sim::entity_rules::scale_air_drag(kept.core.velocity);
-                    let state = kept.state;
-                    Some((kept, state))
-                })
-            {
-                game.note_falling_tick(id, join, state);
-            }
-            Ok(())
-        })
-    }
-    /// Runs the block's own continuation with its row held out of its level. The row goes back to that exact
-    /// level, wherever the continuation left the installed one; a level that closed meanwhile takes nothing.
-    #[inline(always)]
-    pub(in crate::game) fn with_extracted_falling<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
-        id: u32,
-        join: sunrise_sim::join_seq::JoinSeq,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            FallingBlock,
-        ) -> Option<(FallingBlock, R)>,
-    ) -> Option<R> {
-        let level = LevelId::loaded(lp, self, lp.common.lv.dim())?;
-        let owner = EntitiesWrite::resolve(lp, self, level)?
-            .entities
-            .falling
-            .extract(join)?;
-        match work(self, lp, owner) {
-            Some((kept, result)) => {
-                let falling = &mut EntitiesWrite::resolve(lp, self, level)?.entities.falling;
-                falling.put_back(index.min(falling.len()), kept);
-                Some(result)
-            }
-            None => {
-                if let Some(store) = EntitiesWrite::resolve(lp, self, level) {
-                    store.entities.falling.retire_extracted(id, join);
-                }
-                crate::game::record_departure!(
-                    level.dim,
-                    id,
-                    "minecraft:falling_block",
-                    Some("discarded")
-                );
-                None
-            }
+        self.put_falling_state(lp, key, &f);
+        if let Some(slot) = lp.common.lv.bodies.falling.get_mut(key) {
+            *slot = f;
         }
     }
-    /// The landing work of a falling block's tick: nothing for one gone, its item for one
-    /// that dropped, or the landing decision for one on the ground (returning the block when
-    /// it stays).
-    pub(in crate::game::server_side) fn finish_falling_step(
+
+    /// Admits a falling block the server built into the level's store, with its body in the falling column.
+    pub fn admit_new_falling(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        base: EntityBase,
+        cold: ColdBase,
+        body: FallingBlock,
+    ) -> EntityKey {
+        let bounds = body.bounds_at(base.position());
+        let kind = base.kind;
+        crate::game::server_side::entity_io::admit_loaded_body(
+            self,
+            lp,
+            base,
+            cold,
+            bounds,
+            FamilyBody::for_kind(kind),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.falling.insert(key, body);
+            },
+        )
+        .expect("a new falling block's id and UUID are free in its pinned level")
+    }
+
+    /// Files the base state a falling block's body owns (fall distance, fire, ground) into its store row.
+    pub(in crate::game) fn put_falling_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        f: &FallingBlock,
+    ) {
+        let mut edit = self.edit_server(lp);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_fall_distance(f.fall_distance);
+            actor.set_fire_ticks(f.fire_ticks);
+            actor.set_on_ground(f.ground.on_ground);
+        }
+    }
+
+    /// `Entity.discard` of the falling block `key`: its departure, its store row and its body.
+    pub(in crate::game) fn discard_falling(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        id: u32,
+    ) {
+        crate::game::record_departure!(
+            lp.common.lv.dim(),
+            id,
+            "minecraft:falling_block",
+            Some("discarded")
+        );
+        self.edit_server(lp).remove(key, RemovalReason::Discarded);
+        lp.common.lv.bodies.remove(Family::Falling, key);
+    }
+
+    /// The landing work of a falling block's tick: nothing for one gone, its item for one that dropped, or the landing decision for one on the ground (returning the block when it stays).
+    pub(in crate::game) fn finish_falling_step(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
         step: FallStep,
         owner: FallingBlock,
     ) -> Option<FallingBlock> {
@@ -182,46 +111,47 @@ impl crate::game::ServerGame<'_> {
                 None
             }
             FallStep::Landed(pos) => {
-                let sample = sunrise_level::spans::SpanTotal::start();
-                let kept = self.finish_falling_block(lp, owner, pos);
-                self.server.ordered.landing_time.add(sample);
-                kept
+                let _span = sunrise_level::spans::guard("falling_landing");
+                self.finish_falling_block(lp, key, owner, pos)
             }
             FallStep::Falling => unreachable!(),
         }
     }
-    /// One `FallingBlockEntity.tick` move of `f`.
+
+    /// One `FallingBlockEntity.tick` move of `f`, the block `key`, which files its position at once and leaves its new motion in `velocity`.
     pub(in crate::game) fn fall_step(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
         f: &mut FallingBlock,
-        entity_drops: bool,
+        velocity: &mut Vec3,
         entities: &[Aabb],
     ) -> Result<FallStep> {
+        let Some(base) = lp.common.lv.store.base(key) else {
+            return Ok(FallStep::Gone);
+        };
+        let (id, from) = (base.id.get(), base.position());
         if self.common.res.facts().is_air(f.state) {
             return Ok(FallStep::Gone);
         }
-        f.previous = f.core.position;
+        f.previous = from;
         f.age = f.age.wrapping_add(1);
-        f.core.velocity.y -= sunrise_sim::entity_rules::EntityRules::get_gravity(f);
-        let wanted = f.core.velocity;
-        // The falling block's Entity.move goes through the move gate (#2414),
-        // armed before the stuck multiplier of the move itself; PR 1a records
-        // the movement unchanged.
+        velocity.y -= sunrise_sim::entity_rules::EntityRules::get_gravity(f);
+        let wanted = *velocity;
+        // The falling block's Entity.move goes through the move gate (#2414), armed before the stuck multiplier.
         let mut gate = sunrise_sim::move_gate::armed(
             &self.common.loop_context,
-            f.core.id,
+            id,
             "minecraft:falling_block",
             MoverType::SelfMovement,
             wanted,
         );
         let mut wanted = gate.delta();
-        // Entity.move: a cobweb it was in scales this move, which then
-        // starts from rest.
+        // Entity.move: a cobweb it was in scales this move, which then starts from rest.
         if f.stuck.length_squared() > 1.0e-7 {
             wanted = wanted.multiply(f.stuck);
             f.stuck = Vec3::ZERO;
-            f.core.velocity = Vec3::ZERO;
+            *velocity = Vec3::ZERO;
         }
         let scene = collisions::SceneCollisions {
             world: &lp.common.lv.world,
@@ -232,49 +162,40 @@ impl crate::game::ServerGame<'_> {
                 ..Default::default()
             }),
         };
-        // Entity.isDescending: only sneaking entities descend through
-        // scaffolding. Falling blocks do not sneak, so descending is always
-        // false (Entity.isDescending returns isShiftKeyDown, fixes #7553).
+        // Entity.isDescending is isShiftKeyDown, which a falling block never is.
         let context = CollisionContext::for_entity(
             CollisionEntity {
-                identity: EntityIdentity(u64::from(f.core.id)),
+                identity: EntityIdentity(u64::from(id)),
                 kind: sunrise_world::collision_context::EntityContextKind::Other,
-                y: f.core.position.y,
+                y: from.y,
                 descending: false,
                 main_hand: None,
             },
             false,
         );
-        // On an error the caller keeps the block as it was before this tick.
-        // Entity.collide: the world border's walls and the entities that
-        // `canBeCollidedWith` it (a boat, a shulker) stop it too.
+        // Entity.collide: the world border's walls and the entities that `canBeCollidedWith` it stop it too.
         let mut collisions = collisions::EntityCollisions {
             blocks: scene,
             entities,
-            border: Some((
-                lp.common.lv.border.geometry(),
-                [f.core.position.x, f.core.position.z],
-            )),
+            border: Some((lp.common.lv.border.geometry(), [from.x, from.z])),
         };
         let movement = sunrise_sim::move_gate::entities_resolve_with_context(
             &mut gate,
             &mut collisions,
-            f.bounds(),
+            f.bounds_at(from),
             wanted,
             0.0,
             false,
             context,
         )?;
         let next = Vec3::new(
-            f.core.position.x + movement.x,
-            f.core.position.y + movement.y,
-            f.core.position.z + movement.z,
+            from.x + movement.x,
+            from.y + movement.y,
+            from.z + movement.z,
         );
         if movement.y < 0.0 {
             f.fall_distance -= f64::from(movement.y as f32);
         }
-        let from = f.core.position;
-        f.core.position = next;
         let body = sunrise_sim::motion::BodyMotion {
             world: &lp.common.lv.world,
             collision: self.common.collision,
@@ -286,7 +207,7 @@ impl crate::game::ServerGame<'_> {
         if !gate.skipped() {
             body.record_move(
                 sunrise_sim::motion::BodyCollision {
-                    footprint: (f.core.position, f.bounds()),
+                    footprint: (next, f.bounds_at(next)),
                     movement: (wanted, movement),
                     authoritative: true,
                     context,
@@ -299,15 +220,17 @@ impl crate::game::ServerGame<'_> {
                 &mut f.ground,
             );
         }
-        let effect = body.legacy_contact(f.core.position, &f.ground);
+        let effect = body.legacy_contact(next, &f.ground);
+        // Its move is filed at once, also for one that lands or drops.
+        self.put_body_position(lp, key, next);
         if f.ground.on_ground {
-            self.falling_block_impact(lp, f);
+            self.falling_block_impact(lp, key, f);
             if f.fall_distance > 0.0 {
-                self.post_landing_event(lp, f.core.position, f.bounds(), false);
+                self.post_landing_event(lp, next, f.bounds_at(next), false);
             }
             f.fall_distance = 0.0;
         }
-        let entity = (f.core.id, "minecraft:falling_block");
+        let entity = (id, "minecraft:falling_block");
         let response = self
             .common
             .body_motion(&lp.common, &game_side!(lp; self))
@@ -320,31 +243,22 @@ impl crate::game::ServerGame<'_> {
                 },
                 sunrise_sim::entity_rules::EntityRules::get_gravity(f),
                 0.98_f32,
-                f.core.velocity,
+                *velocity,
                 f.fall_distance,
             );
-        f.core.velocity = self.finish_body_restitution(lp, entity, f.core.position, response);
+        *velocity = self.finish_body_restitution(lp, entity, next, response);
         let side = game_side!(lp; self);
         let body = self.common.body_motion(&lp.common, &side);
-        body.apply_block_speed(f.core.position, &mut f.core.velocity);
-        let writes = self.body_step_on(
-            lp,
-            entity,
-            (f.core.position, f.bounds()),
-            &f.ground,
-            &mut f.core.velocity,
-        );
+        body.apply_block_speed(next, velocity);
+        let writes = self.body_step_on(lp, entity, (next, f.bounds_at(next)), &f.ground, velocity);
         super::entity::apply_contact_writes(
             writes,
-            &mut f.core.velocity,
+            velocity,
             Some(&mut f.fall_distance),
             Some(&mut f.stuck),
             Some(&mut f.fire_ticks),
         );
-        // applyEffectsFromBlocks: WebBlock.entityInside makes it stuck
-        // (Entity.makeStuckInBlock), BubbleColumnBlock.entityInside lifts or
-        // drags it. Entity.move records the move unless it was blocked short
-        // of a tiny one.
+        // applyEffectsFromBlocks: a cobweb makes it stuck, a bubble column lifts or drags it; the move is recorded unless it was blocked short of a tiny one.
         let moved = movement.length_squared();
         let recorded = moved > 1.0e-7 || wanted.length_squared() - moved < 1.0e-7;
         let world = &lp.common.lv.world;
@@ -353,9 +267,9 @@ impl crate::game::ServerGame<'_> {
         let mut tops = Vec::new();
         let stuck = sunrise_sim::falling_block::apply_effects_from_blocks(
             from,
-            f.core.position,
+            next,
             recorded.then_some(wanted),
-            &mut f.core.velocity,
+            velocity,
             &mut f.fall_distance,
             &mut tops,
             |p| {
@@ -374,16 +288,12 @@ impl crate::game::ServerGame<'_> {
         if let Some(multiplier) = stuck {
             f.stuck = multiplier;
         }
-        // The same walk's fluids: LavaFluid.entityInside's LAVA_IGNITE, then
-        // its lavaHurt, whose `FallingBlockEntity.hurtServer` harms nothing but
-        // marks the block hurt (`markHurt`, below); then WaterFluid's EXTINGUISH
-        // (`clearFire`). A block not on fire that nothing ignited is put at
-        // `-getFireImmuneTicks()`, 0.
+        // The same walk's fluids: lava ignites and `markHurt`s, water extinguishes; a block not on fire that nothing ignited is put at 0.
         let fluids = &self.common.res.motion().fluids;
         let touches = |family| {
             sunrise_sim::entities::fluid_contacts(
                 from,
-                f.core.position,
+                next,
                 recorded.then_some(wanted),
                 sunrise_sim::falling_block::bounds,
                 |p| sunrise_sim::entities::fluid_height(world, fluids, p, family),
@@ -402,40 +312,29 @@ impl crate::game::ServerGame<'_> {
             fire = 0;
         }
         f.fire_ticks = fire;
-        // lavaHurt runs on the server alone; `isInvulnerableToBase` reads the
-        // saved `Invulnerable`.
+        // lavaHurt runs on the server alone; `isInvulnerableToBase` reads the saved `Invulnerable`.
         if in_lava {
-            let vanilla = self.saved_refuses_damage(lp, f.core.id, "minecraft:lava", false);
-            if !self.refuses_lava_hurt(lp, f.core.id, "minecraft:falling_block", vanilla) {
+            let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lava", false);
+            if !self.refuses_lava_hurt(lp, id, "minecraft:falling_block", vanilla) {
                 f.sync_velocity = true;
             }
         }
         for pos in tops {
             self.bubble_column_particles(lp, pos);
         }
-        self.entity_powder_snow_particles(
-            lp,
-            from,
-            f.core.position,
-            f.bounds(),
-            f.core.velocity,
-            false,
-        );
-        // FallingBlockEntity.tick handles its portal after the move's block
-        // effects, before placing/dropping on the floor under an End portal.
-        let teleported = self.falling_through_portal(lp, f);
-        // FallingBlockEntity.forceTickAfterTeleportToDuplicate: crossing
-        // either way through the End deliberately keeps the source's final
-        // placement/drop branch, even though the source entity was removed.
-        if let Some(target) = teleported
-            && lp.common.lv.dim() != Dim::End
-            && target != Dim::End
-        {
-            return Ok(FallStep::Gone);
+        self.entity_powder_snow_particles(lp, from, next, f.bounds_at(next), *velocity, false);
+        // FallingBlockEntity.tick handles its portal after the move's block effects; a crossing it records keeps the block falling in its level until the transfer drains.
+        if self.falling_through_portal(lp, key, f).is_some() {
+            return Ok(FallStep::Falling);
         }
         let y = next.y.floor() as i32;
         let outside = y <= lp.common.lv.world.bottom_y() || y >= lp.common.lv.world.top_y();
         if !f.ground.on_ground && (f.age > 100 && outside || f.age > 600) {
+            let entity_drops = self
+                .common
+                .ui
+                .rules
+                .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS);
             return Ok(if f.drop_item && entity_drops {
                 FallStep::Dropped(next)
             } else {
@@ -444,24 +343,20 @@ impl crate::game::ServerGame<'_> {
         }
         if f.ground.on_ground {
             let pos = [
-                f.core.position.x.floor() as i32,
-                f.core.position.y.floor() as i32,
-                f.core.position.z.floor() as i32,
+                next.x.floor() as i32,
+                next.y.floor() as i32,
+                next.z.floor() as i32,
             ];
             // On the ground, before the landing decision.
-            f.core.velocity = f.core.velocity.multiply(Vec3::new(0.7, -0.5, 0.7));
+            *velocity = velocity.multiply(Vec3::new(0.7, -0.5, 0.7));
             let at = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             if &*self.common.res.facts().get(at).name != "minecraft:moving_piston" {
                 return Ok(FallStep::Landed(pos));
             }
         }
         // Entity.scale(getAirDrag()): 0.98F, widened before it scales motion.
-        f.core.velocity = sunrise_sim::entity_rules::scale_air_drag(f.core.velocity);
-        Ok(if teleported.is_some() {
-            FallStep::Gone
-        } else {
-            FallStep::Falling
-        })
+        *velocity = sunrise_sim::entity_rules::scale_air_drag(*velocity);
+        Ok(FallStep::Falling)
     }
     /// `Entity.spawnAtLocation`: an item entity where the block was.
     pub(in crate::game::server_side) fn drop_falling_block(
@@ -470,11 +365,9 @@ impl crate::game::ServerGame<'_> {
         state: BlockStateId,
         at: Vec3,
     ) {
-        // Entity.spawnAtLocation: an item entity where the block was.
         let item = self.common.res.facts().get(state).item.clone();
         if &*item != "minecraft:air" {
-            // new ItemEntity(level, x, y, z, stack): the motion is from the
-            // item's own random, not the level's.
+            // new ItemEntity(level, x, y, z, stack): the motion is from the item's own random, not the level's.
             let stack = ItemStack {
                 item,
                 count: 1,
@@ -487,5 +380,3 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::entity_common::EntityCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;

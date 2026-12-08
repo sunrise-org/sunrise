@@ -3,6 +3,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::FallingBlock;
 use sunrise_level::collisions;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::{
     collision_context::{CollisionContext, CollisionEntity},
     entity_move::MoverType,
@@ -15,18 +16,40 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_fall_step(
         &mut self,
         lp: &mut crate::game::ClientTurn,
+        key: EntityKey,
         f: &mut FallingBlock,
     ) -> Result<()> {
         if self.common.res.facts().is_air(f.state) {
             return Ok(());
         }
-        f.previous = f.core.position;
+        let Some(base) = self.client.replica_store.base(key).copied() else {
+            return Ok(());
+        };
+        let (mut at, mut velocity) = (base.position(), base.velocity);
+        let result = self.client_fall_motion(lp, base.id.get(), f, &mut at, &mut velocity);
+        let mut edit = self.client.replica_store.edit();
+        let _ = edit.set_position(sunrise_sim::store::occupant::ClientOccupant(key), at);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_velocity(velocity);
+        }
+        result
+    }
+
+    fn client_fall_motion(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+        f: &mut FallingBlock,
+        at: &mut Vec3,
+        velocity: &mut Vec3,
+    ) -> Result<()> {
+        f.previous = *at;
         f.age = f.age.wrapping_add(1);
-        f.core.velocity.y -= sunrise_sim::entity_rules::EntityRules::get_gravity(f);
-        let wanted = f.core.velocity;
+        velocity.y -= sunrise_sim::entity_rules::EntityRules::get_gravity(f);
+        let wanted = *velocity;
         let mut gate = sunrise_sim::move_gate::armed(
             &self.common.loop_context,
-            f.core.id,
+            id,
             "minecraft:falling_block",
             MoverType::SelfMovement,
             wanted,
@@ -35,7 +58,7 @@ impl crate::game::ClientGame<'_> {
         if f.stuck.length_squared() > 1.0e-7 {
             wanted = wanted.multiply(f.stuck);
             f.stuck = Vec3::ZERO;
-            f.core.velocity = Vec3::ZERO;
+            *velocity = Vec3::ZERO;
         }
         let scene = collisions::SceneCollisions {
             world: &lp.common.lv.world,
@@ -48,9 +71,9 @@ impl crate::game::ClientGame<'_> {
         };
         let context = CollisionContext::for_entity(
             CollisionEntity {
-                identity: EntityIdentity(u64::from(f.core.id)),
+                identity: EntityIdentity(u64::from(id)),
                 kind: sunrise_world::collision_context::EntityContextKind::Other,
-                y: f.core.position.y,
+                y: at.y,
                 descending: false,
                 main_hand: None,
             },
@@ -59,30 +82,23 @@ impl crate::game::ClientGame<'_> {
         let mut collisions = collisions::EntityCollisions {
             blocks: scene,
             entities: &[],
-            border: Some((
-                lp.common.lv.border.geometry(),
-                [f.core.position.x, f.core.position.z],
-            )),
+            border: Some((lp.common.lv.border.geometry(), [at.x, at.z])),
         };
         let movement = sunrise_sim::move_gate::entities_resolve_with_context(
             &mut gate,
             &mut collisions,
-            f.bounds(),
+            f.bounds_at(*at),
             wanted,
             0.0,
             false,
             context,
         )?;
-        let next = Vec3::new(
-            f.core.position.x + movement.x,
-            f.core.position.y + movement.y,
-            f.core.position.z + movement.z,
-        );
+        let next = Vec3::new(at.x + movement.x, at.y + movement.y, at.z + movement.z);
         if movement.y < 0.0 {
             f.fall_distance -= f64::from(movement.y as f32);
         }
-        let from = f.core.position;
-        f.core.position = next;
+        let from = *at;
+        *at = next;
         let body = sunrise_sim::motion::BodyMotion {
             world: &lp.common.lv.world,
             collision: self.common.collision,
@@ -94,7 +110,7 @@ impl crate::game::ClientGame<'_> {
         if !gate.skipped() {
             body.record_move(
                 sunrise_sim::motion::BodyCollision {
-                    footprint: (f.core.position, f.bounds()),
+                    footprint: (*at, f.bounds_at(*at)),
                     movement: (wanted, movement),
                     authoritative: false,
                     context,
@@ -107,8 +123,8 @@ impl crate::game::ClientGame<'_> {
                 &mut f.ground,
             );
         }
-        let effect = body.legacy_contact(f.core.position, &f.ground);
-        let entity = (f.core.id, "minecraft:falling_block");
+        let effect = body.legacy_contact(*at, &f.ground);
+        let entity = (id, "minecraft:falling_block");
         let side_server = self.client_side_meta(&lp.common, &lp.pl);
         let response = self
             .common
@@ -122,20 +138,14 @@ impl crate::game::ClientGame<'_> {
                 },
                 sunrise_sim::entity_rules::EntityRules::get_gravity(f),
                 0.98_f32,
-                f.core.velocity,
+                *velocity,
                 f.fall_distance,
             );
-        f.core.velocity = response.velocity;
+        *velocity = response.velocity;
         let side = client_game_side!(lp; self, side_server);
         let body = self.common.body_motion(&lp.common, &side);
-        body.apply_block_speed(f.core.position, &mut f.core.velocity);
-        let _ = self.body_step_on(
-            lp,
-            entity,
-            (f.core.position, f.bounds()),
-            &f.ground,
-            &mut f.core.velocity,
-        );
+        body.apply_block_speed(*at, velocity);
+        let _ = self.body_step_on(lp, entity, (*at, f.bounds_at(*at)), &f.ground, velocity);
         let moved = movement.length_squared();
         let recorded = moved > 1.0e-7 || wanted.length_squared() - moved < 1.0e-7;
         let world = &lp.common.lv.world;
@@ -144,9 +154,9 @@ impl crate::game::ClientGame<'_> {
         let mut tops = Vec::new();
         let stuck = sunrise_sim::falling_block::apply_effects_from_blocks(
             from,
-            f.core.position,
+            *at,
             recorded.then_some(wanted),
-            &mut f.core.velocity,
+            velocity,
             &mut f.fall_distance,
             &mut tops,
             |p| {
@@ -166,10 +176,11 @@ impl crate::game::ClientGame<'_> {
             f.stuck = multiplier;
         }
         let fluids = &self.common.res.motion().fluids;
+        let here = *at;
         let touches = |family| {
             sunrise_sim::entities::fluid_contacts(
                 from,
-                f.core.position,
+                here,
                 recorded.then_some(wanted),
                 sunrise_sim::falling_block::bounds,
                 |p| sunrise_sim::entities::fluid_height(world, fluids, p, family),
@@ -187,7 +198,7 @@ impl crate::game::ClientGame<'_> {
             fire = 0;
         }
         f.fire_ticks = fire;
-        f.core.velocity = sunrise_sim::entity_rules::scale_air_drag(f.core.velocity);
+        *velocity = sunrise_sim::entity_rules::scale_air_drag(*velocity);
         Ok(())
     }
 

@@ -98,10 +98,15 @@ pub(crate) fn intern_full_id(id: &str) -> &'static str {
     id
 }
 
-pub fn ambient(m: &mut super::Mob, w: &super::MobWorld, events: &mut Vec<super::MobEvent>) {
+pub fn ambient(
+    m: &mut super::Mob,
+    base: &super::EntityBase,
+    w: &super::MobWorld,
+    events: &mut Vec<super::MobEvent>,
+) {
     match m.kind.sound_overrides.ambient {
-        Selection::Inherit => super::ai::play_ambient(m, w, events),
-        Selection::Id(id) => m.voice(id, events),
+        Selection::Inherit => super::ai::play_ambient(m, base, w, events),
+        Selection::Id(id) => m.voice(base, id, events),
         Selection::Mute => {}
     }
 }
@@ -116,12 +121,13 @@ pub fn voices(m: &super::Mob) -> [&'static str; 3] {
 }
 pub fn step(
     m: &super::Mob,
+    base: &super::EntityBase,
     w: &super::MobWorld,
     pos: [i32; 3],
     state: sunrise_world::registry::BlockStateId,
 ) -> Option<(Cow<'static, str>, f32, f32)> {
     declared_step(&m.kind.sound_overrides)
-        .unwrap_or_else(|| super::ai::inherited_step_sound(m, w, pos, state))
+        .unwrap_or_else(|| super::ai::inherited_step_sound(m, base, w, pos, state))
 }
 /// The step a content type declares (`playSound(step, volume, pitch)`, or
 /// silence), or `None` when the slot inherits the template's.

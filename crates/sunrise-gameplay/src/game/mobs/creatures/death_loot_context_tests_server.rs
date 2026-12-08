@@ -1,5 +1,46 @@
 use super::*;
 use std::sync::{Arc, Mutex};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
+
+fn base_of(id: u32, ty: &sunrise_sim::mobs::MobType) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        ty.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    )
+}
+
+fn admit(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    ty: &Arc<sunrise_sim::mobs::MobType>,
+    mob: Mob,
+) -> EntityKey {
+    game.admit_new_mob(lp, base_of(id, ty), ColdBase::new(), mob)
+}
+
+fn load_loot(game: &crate::game::ServerGame<'_>) -> sunrise_world::loot::LootData {
+    let tags = crate::game::server_side::world_entry_server::bind_tag_generation(
+        game.items(),
+        &game.common.health_resources.damage,
+        &game.common.res.behaviours().table,
+    )
+    .unwrap();
+    sunrise_world::loot::LootData::load(
+        &game.options.resources,
+        &Default::default(),
+        game.res.item_defaults(),
+        |_| {},
+        &crate::game::loot_facts::generation_sources(&tags),
+    )
+    .unwrap()
+}
 
 pub(in crate::game) type Observation = (String, i32, i32, Option<u32>);
 pub(in crate::game) struct Probe(pub(in crate::game) Arc<Mutex<Vec<Observation>>>);
@@ -129,12 +170,7 @@ fn death_loot_killer_is_not_the_acting_guest() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             game.server.next_entity = 1000;
-            let loot = sunrise_world::loot::LootData::load(
-                &game.options.resources,
-                &Default::default(),
-                game.res.item_defaults(),
-            )
-            .unwrap();
+            let loot = load_loot(game);
             game.server.server_loot.0.set(Some(Arc::new(loot)));
             game.build_registries();
             let mut hand = ItemStack::new("minecraft:diamond_sword", 1);
@@ -161,19 +197,20 @@ fn death_loot_killer_is_not_the_acting_guest() {
                         lp.common.pl.inventory[lp.common.pl.selected] = Some(hand.clone());
                     })
                     .unwrap();
-                    let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
+                    let mut victim = Mob::new(ty.clone(), 0.0);
                     victim.ai.last_hurt_by_player = 100;
                     victim.last_damage = Some((Damage::player([0.0; 3]), 0));
+                    let base = base_of(id, &ty);
                     game.server.last_hurt_by_player.insert(
                         id,
                         sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
                     );
                     if let Some(conn) = acting {
-                        game.as_player(lp, conn, |g, lp| g.mob_die(lp, &victim))
+                        game.as_player(lp, conn, |g, lp| g.mob_die(lp, &victim, &base))
                             .unwrap();
                     } else {
                         assert!(game.server.players.actor_conn().is_none());
-                        game.mob_die(lp, &victim);
+                        game.mob_die(lp, &victim, &base);
                     }
                 }
             });
@@ -195,12 +232,7 @@ fn death_loot_nested_death_keeps_outer_context() {
     use sunrise_sim::mobs::{Damage, DamageKind, Who};
     with_game(|game| {
         game.with_turn(|game, lp| {
-            let loot = sunrise_world::loot::LootData::load(
-                &game.options.resources,
-                &Default::default(),
-                game.res.item_defaults(),
-            )
-            .unwrap();
+            let loot = load_loot(game);
             game.server.server_loot.0.set(Some(Arc::new(loot)));
             let ty = game
                 .res
@@ -217,12 +249,12 @@ fn death_loot_nested_death_keeps_outer_context() {
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             assert!(game.run_command(lp, "summon pig 5.5 64 8.5 {NoAI:1b,NoGravity:1b}"));
 
-            let mut killer = Mob::new(41, ty.clone(), Vec3::ZERO, 0.0);
+            let mut killer = Mob::new(ty.clone(), 0.0);
             killer
                 .extra
                 .set_main_hand_stack(Some(ItemStack::new("minecraft:diamond_sword", 7)));
-            lp.common.lv.entities.mobs.push(killer);
-            let mut victim = Mob::new(90, ty, Vec3::ZERO, 0.0);
+            admit(game, lp, 41, &ty, killer);
+            let mut victim = Mob::new(ty.clone(), 0.0);
             let mut damage = Damage::of(DamageKind::MobAttack);
             damage.attacker = Some(Who::Mob(41));
             victim.last_damage = Some((damage, 0));
@@ -232,7 +264,8 @@ fn death_loot_nested_death_keeps_outer_context() {
                 mod_api::ModEntry::new("nested_probe", Box::new(Probe(seen.clone()))),
             ]
             .into();
-            mod_platform::testing::with_mods(mods, || game.mob_die(lp, &victim));
+            let victim_base = base_of(90, &ty);
+            mod_platform::testing::with_mods(mods, || game.mob_die(lp, &victim, &victim_base));
             assert_eq!(
                 *seen.lock().unwrap(),
                 [
@@ -258,12 +291,7 @@ fn death_loot_uses_call_scoped_source_and_hand() {
     }
     with_resident_game(|game| {
         game.with_turn(|game, lp| {
-            let loot = sunrise_world::loot::LootData::load(
-                &game.options.resources,
-                &Default::default(),
-                game.res.item_defaults(),
-            )
-            .unwrap();
+            let loot = load_loot(game);
             game.server.server_loot.0.set(Some(Arc::new(loot)));
             let seen = Arc::new(Mutex::new(Vec::new()));
             let mods = vec![mod_api::ModEntry::new(
@@ -289,7 +317,7 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                     lp.common.pl.inventory[lp.common.pl.selected] =
                         Some(ItemStack::new("minecraft:iron_sword", 2));
                     for (id, environmental) in [(68, false), (69, true)] {
-                        let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
+                        let mut victim = Mob::new(ty.clone(), 0.0);
                         victim.ai.last_hurt_by_player = 100;
                         game.remember_mob_player_credit(lp, id);
                         victim.last_damage = Some((
@@ -300,30 +328,30 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                             },
                             0,
                         ));
-                        game.mob_die(lp, &victim);
+                        game.mob_die(lp, &victim, &base_of(id, &ty));
                     }
-                    let mut killer = Mob::new(41, ty.clone(), Vec3::ZERO, 0.0);
+                    let mut killer = Mob::new(ty.clone(), 0.0);
                     killer
                         .extra
                         .set_main_hand_stack(Some(ItemStack::new("minecraft:diamond_sword", 7)));
-                    lp.common.lv.entities.mobs.push(killer);
+                    admit(game, lp, 41, &ty, killer);
                     for (id, kind, attacker) in [
                         (70, DamageKind::MobAttack, Some(Who::Mob(41))),
                         (71, DamageKind::Arrow, Some(Who::Mob(41))),
                         (72, DamageKind::Fall, None),
                     ] {
-                        let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
+                        let mut victim = Mob::new(ty.clone(), 0.0);
                         let mut damage = Damage::of(kind);
                         damage.attacker = attacker;
                         victim.last_damage = Some((damage, 0));
-                        game.mob_die(lp, &victim);
+                        game.mob_die(lp, &victim, &base_of(id, &ty));
                     }
                     // Predicate attempts cannot become the source of a later unrelated death.
                     for (id, refused) in [(76, false), (77, true)] {
-                        let mut victim = Mob::new(id, ty.clone(), Vec3::ZERO, 0.0);
+                        let mut victim = Mob::new(ty.clone(), 0.0);
                         victim.invulnerable_flag = refused;
                         victim.last_damage = Some((Damage::fall(), 0));
-                        lp.common.lv.entities.mobs.push(victim);
+                        let victim_key = admit(game, lp, id, &ty, victim);
                         let landed = game.mob_hits_mob(
                             lp,
                             id,
@@ -333,14 +361,7 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                         if refused {
                             assert!(!landed);
                         }
-                        let victim = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == id)
-                            .unwrap();
+                        let victim = lp.common.lv.bodies.mobs.get_mut(victim_key).unwrap();
                         victim.invulnerable_flag = false;
                         victim.invulnerable = 0;
                         let before = seen.lock().unwrap().len();
@@ -351,12 +372,12 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                         );
                     }
                     // IDs belong to the killing blow, not a lookup of a surviving mob.
-                    lp.common.lv.entities.mobs.retain(|m| m.core.id != 41);
-                    let mut victim = Mob::new(73, ty.clone(), Vec3::ZERO, 0.0);
+                    game.remove_mob_now(lp, 41, false);
+                    let mut victim = Mob::new(ty.clone(), 0.0);
                     let mut damage = Damage::of(DamageKind::Arrow);
                     damage.attacker = Some(Who::Mob(41));
                     victim.last_damage = Some((damage, 0));
-                    game.mob_die(lp, &victim);
+                    game.mob_die(lp, &victim, &base_of(73, &ty));
                     let mods = vec![
                         mod_api::ModEntry::new(
                             "cancel_once",
@@ -371,18 +392,10 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                     .into();
                     mod_platform::testing::with_mods(mods, || {
                         let before = seen.lock().unwrap().len();
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(78, ty.clone(), Vec3::ZERO, 0.0));
+                        admit(game, lp, 78, &ty, Mob::new(ty.clone(), 0.0));
                         assert!(game.mob_hits_mob(lp, 78, 1000.0, Damage::fall()));
                         assert_eq!(seen.lock().unwrap().len(), before);
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(79, ty, Vec3::ZERO, 0.0));
+                        admit(game, lp, 79, &ty, Mob::new(ty.clone(), 0.0));
                         assert!(game.mob_hits_mob(lp, 79, 1000.0, Damage::fall()));
                         assert_eq!(seen.lock().unwrap().len(), before + 1);
                     });

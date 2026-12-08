@@ -55,21 +55,24 @@ pub(crate) mod tests {
         let camera = glam::DVec3::new(0.5, 64.0, 0.5);
         let start = Vec3::new(0.5, 64.0, 4.5);
         game.with_here(|game, lp| {
-            lp.common.lv.entities.rockets.push(
-                sunrise_gameplay_common::game::fireworks::Rocket::remote(77, start, Vec3::ZERO),
+            let key = game.admit_object_replica(
+                lp,
+                77,
+                mod_api::__private::entity_types::FIREWORK_ROCKET,
+                start,
+                [0.0; 2],
+                sunrise_gameplay_common::game::fireworks::Rocket::bounds_at(start),
+            );
+            lp.common.lv.bodies.rockets.insert(
+                key,
+                sunrise_gameplay_common::game::fireworks::Rocket::remote(start),
             );
             let id = sunrise_gameplay_common::game::MOTION_OBJECT | 77;
             // One frame's motion runs: the rocket's vertices open a run under its own id, and
             // a camera-only run (id 0) closes it so nothing drawn after takes its motion.
             game.client.entity_motion.borrow_mut().clear();
             let mut out = Vec::new();
-            game.rocket_geometry(
-                lp,
-                camera,
-                1.0,
-                &mut out,
-                0..lp.common.lv.entities.rockets.len(),
-            );
+            game.rocket_geometry(lp, camera, 1.0, &mut out, &[key]);
             let marks = game.client.entity_motion.borrow().clone();
             let at = marks
                 .iter()
@@ -99,21 +102,24 @@ pub(crate) mod tests {
                         Vec3::new(2.5, 200.0, 2.5),
                     ));
                 let (quiet_at, loud_at) = ([6.5, 201.5, 10.5], [12.5, 201.5, 10.5]);
-                let mut quiet = sunrise_gameplay_common::game::fireworks::Rocket::remote(
-                    101,
-                    Vec3::new(quiet_at[0], quiet_at[1], quiet_at[2]),
-                    Vec3::ZERO,
-                );
+                let quiet_pos = Vec3::new(quiet_at[0], quiet_at[1], quiet_at[2]);
+                let mut quiet = sunrise_gameplay_common::game::fireworks::Rocket::remote(quiet_pos);
                 quiet.silent = true;
                 quiet.explosions = vec![explosion.clone()].into();
-                let mut loud = sunrise_gameplay_common::game::fireworks::Rocket::remote(
-                    102,
-                    Vec3::new(loud_at[0], loud_at[1], loud_at[2]),
-                    Vec3::ZERO,
-                );
+                let loud_pos = Vec3::new(loud_at[0], loud_at[1], loud_at[2]);
+                let mut loud = sunrise_gameplay_common::game::fireworks::Rocket::remote(loud_pos);
                 loud.explosions = vec![explosion].into();
-                lp.common.lv.entities.rockets.push(quiet);
-                lp.common.lv.entities.rockets.push(loud);
+                for (id, at, rocket) in [(101, quiet_pos, quiet), (102, loud_pos, loud)] {
+                    let key = game.admit_object_replica(
+                        lp,
+                        id,
+                        mod_api::__private::entity_types::FIREWORK_ROCKET,
+                        at,
+                        [0.0; 2],
+                        sunrise_gameplay_common::game::fireworks::Rocket::bounds_at(at),
+                    );
+                    lp.common.lv.bodies.rockets.insert(key, rocket);
+                }
                 for id in [101, 102] {
                     game.apply_packet(
                         lp,

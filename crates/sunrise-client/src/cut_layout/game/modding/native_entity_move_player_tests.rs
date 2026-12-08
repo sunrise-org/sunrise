@@ -244,10 +244,11 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
             assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(lp, "tick freeze"));
             assert!(game.run_command(lp, "summon minecraft:oak_boat 0.5 100 0.5"));
-            let (boat, start) = (
-                lp.common.lv.entities.boats[0].core.id,
-                lp.common.lv.entities.boats[0].core.position,
-            );
+            let (boat_key, _) = lp.common.lv.bodies.boats.iter().next().unwrap();
+            let (boat, start) = {
+                let base = lp.common.lv.store.base(boat_key).unwrap();
+                (base.id.get(), base.position())
+            };
             game.lan_host(
                 lp,
                 sunrise_gameplay::game::lan::LanSettings {
@@ -344,7 +345,8 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
             game.tick_lan_ingress(lp);
             // The cancelled move left the boat where it was.
             assert_eq!(
-                lp.common.lv.entities.boats[0].core.position, start,
+                lp.common.lv.store.base(boat_key).unwrap().position(),
+                start,
                 "the cancelled packet did not move the boat"
             );
             // The hook heard the move with the player cause.

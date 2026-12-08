@@ -9,10 +9,13 @@
 //! draw them from each mob's own random in `mobs::spawning::finalize`; this
 //! is that divergence removed.
 
+use super::natural_spawning::NewMob;
 use crate::game::ServerGame;
-use crate::game::server_side::lan_entities::advance_entity_id_counter;
+use crate::game::server_side::lan_entities::commit_next_entity_id;
+use mod_api::EntityId;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_sim::mobs::{Mob, Species, finalize, spawn_rules::Reason, spawning};
+use sunrise_sim::store::{base::EntityBase, cold::ColdBase};
 use sunrise_world::food::Difficulty;
 
 /// `Game` seen by a finalizeSpawn `Ctx`.
@@ -97,21 +100,13 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
             self.game.live_spawn_mob_collision(self.lp, query)
         })
     }
-    fn free_chicken(&self, bounds: Aabb) -> Option<u32> {
+    fn free_chicken(&self, bounds: Aabb) -> Option<EntityId> {
         self.game.finalize_free_chicken(self.lp, bounds)
     }
-    fn ride_chicken(&mut self, chicken: u32, rider: u32) {
-        if let Some(c) = self
-            .lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == chicken)
-        {
+    fn ride_chicken(&mut self, chicken: EntityId, rider: EntityId) {
+        if let Some(c) = self.game.mob_object_mut(self.lp, chicken.get()) {
             c.extra.jockey = true;
-            c.extra.rider = Some(rider);
+            c.extra.rider = Some(rider.get());
         }
     }
     fn game_time(&self) -> i64 {
@@ -122,11 +117,16 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     }
     /// `EntityType.create(level, reason)` over the live level: a new id and
     /// the type's own table entry, or None where the type cannot exist.
-    fn spawn_event(&mut self, mob: &mut Mob, reason: Reason) -> finalize::SpawnEvent {
+    fn spawn_event(
+        &mut self,
+        base: &mut EntityBase,
+        mob: &mut Mob,
+        reason: Reason,
+    ) -> finalize::SpawnEvent {
         self.game
-            .finalize_spawn_event_result(&*self.lp, mob, reason)
+            .finalize_spawn_event_result(&*self.lp, base, mob, reason)
     }
-    fn create(&mut self, kind: &str, _: Reason) -> Option<Mob> {
+    fn create(&mut self, kind: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
         let t = self.game.res.mob_types().get(kind)?;
         if self.game.level_data.health_rules.difficulty == Difficulty::Peaceful
             && !t.allowed_in_peaceful()
@@ -134,8 +134,13 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
             return None;
         }
         let t = t.clone();
-        advance_entity_id_counter(&mut self.game.server.next_entity);
-        Some(Mob::new(self.game.server.next_entity, t, Vec3::ZERO, 0.0))
+        let id = commit_next_entity_id(&mut self.game.server.next_entity);
+        // `LivingEntity.<init>`: the mob's own random draws its UUID first.
+        let (own, uuid) = sunrise_sim::mobs::living_random();
+        let created =
+            ServerGame::unadmitted_mob(id, uuid, Vec3::ZERO, Mob::with_random(t, 0.0, own))?;
+        self.lp.common.lv.persist.uuids.insert(id, uuid);
+        Some((created.base, created.cold, created.mob))
     }
     fn spawn_data(&self) -> finalize::SpawnData<'_> {
         self.game.finalize_spawn_data()
@@ -163,20 +168,18 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         bounds: Aabb,
-    ) -> Option<u32> {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|c| {
-                c.species() == Species::Chicken
-                    && c.alive()
-                    && c.extra.rider.is_none()
-                    && c.extra.mount.is_none()
-                    && c.bounds().intersects(bounds)
-            })
-            .map(|c| c.core.id)
+    ) -> Option<EntityId> {
+        let lv = &lp.common.lv;
+        lv.bodies.mobs.iter().find_map(|(key, c)| {
+            let base = lv.store.base(key)?;
+            (c.species() == Species::Chicken
+                && c.alive()
+                && !base.is_removed()
+                && c.extra.rider.is_none()
+                && c.extra.mount.is_none()
+                && c.bounds(base).intersects(bounds))
+            .then_some(base.id)
+        })
     }
     /// `Fallable.isHalloween` at the level's clock.
     pub(in crate::game::server_side) fn finalize_halloween(&self) -> bool {
@@ -213,12 +216,13 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn finalize_spawn_event_result(
         &self,
         lp: &crate::game::server_side::ServerTurn,
+        base: &mut EntityBase,
         mob: &mut Mob,
         reason: Reason,
     ) -> finalize::SpawnEvent {
-        // A mob finalization makes starts without group data, and the
-        // finalization that follows reads none.
-        self.finalize_spawn_event(lp, mob, reason, None, &mut None)
+        // A finalization this makes starts without group data.
+        let mut cold = ColdBase::new();
+        self.finalize_spawn_event(lp, base, &mut cold, mob, reason, None, &mut None)
             .0
     }
     /// The game's own finalization of a mob, with no event: the same
@@ -228,23 +232,23 @@ impl ServerGame<'_> {
     pub fn finalize_plain(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mob: &mut Mob,
+        new_mob: &mut NewMob,
         difficulty: &spawning::LocalDifficulty,
         reason: Reason,
     ) {
-        self.finalize_grouped(lp, mob, difficulty, reason, None);
+        self.finalize_grouped(lp, new_mob, difficulty, reason, None);
     }
     /// [`Game::finalize_plain`] with the pack's group data, as a listener of
     /// `finalize_spawn` left it.
     pub(in crate::game) fn finalize_grouped(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mob: &mut Mob,
+        new_mob: &mut NewMob,
         difficulty: &spawning::LocalDifficulty,
         reason: Reason,
         group: Option<finalize::Group>,
     ) {
-        let mut random = lp.common.lv.world.random.clone();
+        let mut random = lp.common.lv.world.random.get().clone();
         let mut level = FinalizeGame {
             game: self,
             lp: &mut *lp,
@@ -256,13 +260,18 @@ impl ServerGame<'_> {
             created: Vec::new(),
             jockey_rider: None,
         };
-        finalize::finalize(&mut cx, mob, reason, group);
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
+        finalize::finalize(
+            &mut cx,
+            &mut new_mob.base,
+            &mut new_mob.cold,
+            &mut new_mob.mob,
+            reason,
+            group,
+        );
         let created = std::mem::take(&mut cx.created);
-        lp.common.lv.world.random = random;
-        for m in created {
-            lp.common.lv.entities.mobs.push(m);
-            self.admit_new_mobs(lp, lp.common.lv.entities.mobs.len() - 1);
+        *lp.common.lv.world.random.get_mut() = random;
+        for (base, cold, mob) in created {
+            self.admit_new_mob(lp, base, cold, mob);
         }
     }
 }

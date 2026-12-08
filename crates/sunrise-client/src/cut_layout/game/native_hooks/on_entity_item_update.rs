@@ -36,9 +36,11 @@ pub(crate) mod on_entity_item_update_tests {
                 .with_view(|view| view.handle())
                 .expect("live resident item entity");
             ORDER.with(|order| {
-                order.borrow_mut().push((handle.entity().id(), "update"));
+                order
+                    .borrow_mut()
+                    .push((handle.entity().id().get(), "update"));
             });
-            self.heard.lock().unwrap().push(handle.entity().id());
+            self.heard.lock().unwrap().push(handle.entity().id().get());
             if self.remove {
                 assert!(
                     handle
@@ -52,7 +54,7 @@ pub(crate) mod on_entity_item_update_tests {
                 event.subject.with_view(|mut view| view.set_pickup_delay(7)),
                 Some(true)
             );
-            if self.cancels && (!self.mixed || handle.entity().id().is_multiple_of(2)) {
+            if self.cancels && (!self.mixed || handle.entity().id().get().is_multiple_of(2)) {
                 Flow::Cancel
             } else {
                 Flow::Continue
@@ -125,7 +127,34 @@ pub(crate) mod on_entity_item_update_tests {
                 lp.common.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        lp.common.lv.entities.dropped.clear();
+        assert_eq!(lp.common.lv.bodies.items.iter().len(), 0);
+    }
+
+    fn rows(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> impl Iterator<
+        Item = (
+            &sunrise_sim::store::base::EntityBase,
+            &sunrise_sim::entities::ItemEntity,
+        ),
+    > {
+        let store = &lp.common.lv.store;
+        lp.common
+            .lv
+            .bodies
+            .items
+            .iter()
+            .filter_map(move |(key, item)| Some((store.base(key)?, item)))
+    }
+
+    fn row(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> (
+        &sunrise_sim::store::base::EntityBase,
+        &sunrise_sim::entities::ItemEntity,
+    ) {
+        rows(lp).find(|(base, _)| base.id.get() == id).unwrap()
     }
 
     #[allow(unused_imports)]
@@ -136,13 +165,9 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         ids: &[u32],
     ) -> Vec<u32> {
-        lp.common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .filter(|item| ids.contains(&item.core.id))
-            .map(|item| item.stack.count)
+        rows(lp)
+            .filter(|(base, _)| ids.contains(&base.id.get()))
+            .map(|(_, item)| item.stack.count)
             .collect()
     }
 
@@ -214,7 +239,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
 
                     ORDER.with(|order| order.borrow_mut().clear());
                     STACK_PROJECTIONS.set(0);
-                    game.tick_items(lp);
+                    game.tick_entities_walk(lp, true).unwrap();
                     assert_eq!(
                         STACK_PROJECTIONS.get(),
                         0,
@@ -232,55 +257,30 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                         );
                     }
                     for id in irons {
-                        let held = lp
-                            .common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .find(|item| item.core.id == id)
-                            .unwrap();
+                        let (base, held) = row(lp, id);
                         // Nothing of the entity's own tick ran: not its age, nor its delay's
                         // countdown; only the part's write is there.
-                        assert_eq!((held.age, held.ticks, held.pickup_delay), (0, 0, 7));
+                        assert_eq!((held.age, base.tick_count, held.pickup_delay), (0, 0, 7));
                     }
                     for id in diamonds {
-                        let ticked = lp
-                            .common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .find(|item| item.core.id == id)
-                            .unwrap();
+                        let ticked = row(lp, id).1;
                         assert_eq!((ticked.age, ticked.pickup_delay), (1, 19));
                     }
-                    let gold_item = lp
-                        .common
-                        .lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .find(|item| item.core.id == gold_id)
-                        .unwrap();
+                    let gold_item = row(lp, gold_id).1;
                     // The part wrote 7, and then the item's own tick counted down.
                     assert_eq!((gold_item.age, gold_item.pickup_delay), (1, 6));
 
                     // A resting item merges within 40 ticks (`ItemEntity.tick`): the part-less
                     // pair does, the pair held by its part never does.
                     for _ in 0..40 {
-                        game.tick_items(lp);
+                        game.tick_entities_walk(lp, true).unwrap();
                     }
                     assert_eq!(counts(game, lp, &irons), [1, 1]);
                     assert_eq!(counts(game, lp, &diamonds), [2]);
                     assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .filter(|item| irons.contains(&item.core.id))
-                            .all(|item| item.age == 0)
+                        rows(lp)
+                            .filter(|(base, _)| irons.contains(&base.id.get()))
+                            .all(|(_, item)| item.age == 0)
                     );
 
                     // Told once per tick of each item of its own: 41 ticks, two iron items; 41, one gold item.
@@ -291,7 +291,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                     assert_eq!(heard, expected);
                     assert_eq!(*gold.heard.lock().unwrap(), vec![gold_id; 41]);
                     let removed = rest(game, lp, "minecraft:emerald", 12.5, 12.5);
-                    game.tick_items(lp);
+                    game.tick_entities_walk(lp, true).unwrap();
                     assert_eq!(
                         ORDER.with(|order| order
                             .borrow()
@@ -303,20 +303,13 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                     );
                     assert!(game.entity(lp, removed).is_none());
                     game.native_removals_flush(lp);
-                    assert!(
-                        !lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .any(|item| item.core.id == removed)
-                    );
+                    assert!(!rows(lp).any(|(base, _)| base.id.get() == removed));
                     let pair = [
                         rest(game, lp, "minecraft:copper_ingot", 8.5, 8.5),
                         rest(game, lp, "minecraft:copper_ingot", 8.7, 8.5),
                     ];
                     for _ in 0..80 {
-                        game.tick_items(lp);
+                        game.tick_entities_walk(lp, true).unwrap();
                     }
                     assert_eq!(counts(game, lp, &pair), [2]);
                 });
@@ -334,18 +327,18 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                     game.with_turn(|game, lp| {
                         floor(game, lp);
                         let item = rest(game, lp, "minecraft:iron_ingot", 2.5, 2.5);
-                        let peer = rest(game, lp, "minecraft:stick", 6.5, 2.5);
+                        let peer_id = rest(game, lp, "minecraft:stick", 6.5, 2.5);
                         let subject = game
                             .item_entity(lp, game.entity(lp, item).unwrap())
                             .unwrap();
                         let peer = game
-                            .item_entity(lp, game.entity(lp, peer).unwrap())
+                            .item_entity(lp, game.entity(lp, peer_id).unwrap())
                             .unwrap();
                         let earlier = test_snapshot(&ItemStack::new("minecraft:iron_ingot", 2));
                         let later = test_snapshot(&ItemStack::new("minecraft:iron_ingot", 3));
                         let peer_stack = test_snapshot(&ItemStack::new("minecraft:stick", 4));
                         for commit in [false, true] {
-                            let mut access = ItemEntityTickAccess::new(lp, &mut *game, subject, 0);
+                            let mut access = ItemEntityTickAccess::new(lp, &mut *game, subject);
                             let mut scope = mod_api::ItemEntityServerScope::new(
                                 &mut access,
                                 "minecraft:iron_ingot",
@@ -395,14 +388,14 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                                     .then_some(())
                                     .ok_or(mod_api::TransactionError::Aborted(()))
                             );
-                            let item = &lp.common.lv.entities.dropped[0];
+                            let (base, item) = row(lp, item);
                             assert_eq!(
                                 (
                                     item.stack.count,
                                     item.pickup_delay,
                                     item.target,
-                                    item.core.velocity.components(),
-                                    lp.common.lv.entities.dropped[1].stack.count
+                                    base.velocity.components(),
+                                    row(lp, peer_id).1.stack.count
                                 ),
                                 if commit {
                                     (3, 7, Some([0, 0, 0, 8]), [9.0; 3], 4)
@@ -433,7 +426,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                         let subject = game
                             .item_entity(lp, game.entity(lp, subject).unwrap())
                             .unwrap();
-                        let mut access = ItemEntityTickAccess::new(lp, game, subject, 1);
+                        let mut access = ItemEntityTickAccess::new(lp, game, subject);
                         let mut scope = mod_api::ItemEntityServerScope::new(
                             &mut access,
                             "minecraft:iron_ingot",
@@ -453,14 +446,9 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                         );
                         assert!(subject.entity().discard(scope.host()));
                         assert!(scope.with_view(|_| ()).is_none());
-                        assert_eq!(access.at.lp.common.lv.entities.dropped[0].pickup_delay, 7);
-                        assert_eq!(
-                            (
-                                access.at.lp.common.lv.entities.dropped[1].core.id,
-                                access.at.lp.common.lv.entities.dropped[1].pickup_delay
-                            ),
-                            (behind, 20)
-                        );
+                        let subject_id = subject.entity().id().get();
+                        assert_eq!(row(&*access.at.lp, subject_id).1.pickup_delay, 7);
+                        assert_eq!(row(&*access.at.lp, behind).1.pickup_delay, 20);
                     });
                 })
             },
@@ -479,18 +467,11 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::on_enti
                     rest(game, lp, "minecraft:iron_ingot", 2.7, 2.5),
                 ];
                 STACK_PROJECTIONS.set(0);
-                game.tick_items(lp);
+                game.tick_entities_walk(lp, true).unwrap();
                 assert_eq!(STACK_PROJECTIONS.get(), 0);
-                assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .all(|item| (item.age, item.pickup_delay) == (1, 19))
-                );
+                assert!(rows(lp).all(|(_, item)| (item.age, item.pickup_delay) == (1, 19)));
                 for _ in 0..40 {
-                    game.tick_items(lp);
+                    game.tick_entities_walk(lp, true).unwrap();
                 }
                 assert_eq!(counts(game, lp, &ids), [2]);
             });

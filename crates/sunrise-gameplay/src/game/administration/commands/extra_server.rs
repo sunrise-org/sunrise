@@ -4,6 +4,7 @@ use crate::game::commands::extra::filename_date_time;
 use crate::game::commands::extra::num;
 use crate::game::commands::extra::tr_error;
 use crate::game::commands::extra::two_places;
+use crate::game::server_side::acting_state::mob_key_of;
 use std::time::Instant;
 use sunrise_game_data::text::{Style, Text};
 use sunrise_level::profile_lookup::{NameOrId, Resolve, ResolvedProfile};
@@ -621,13 +622,9 @@ impl crate::game::ServerGame<'_> {
         // A mob's is in its own store, an Invisibility effect's stored
         // modifier among the others (`Mob::set_effect_modifiers`).
         if let Target::Mob(id) = t {
-            return lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id && !m.removed)
+            return mob_key_of(lp, id)
+                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+                .filter(|m| !m.removed)
                 .map_or(0.0, |m| {
                     sunrise_sim::mobs::finalize::value(
                         m,

@@ -6,10 +6,15 @@ use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mod_api::SelectorSort;
+    use mod_api::{EntityId, SelectorSort};
     use std::sync::{Arc, Mutex};
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::commands::Target;
+    use sunrise_gameplay::game::server_side::ServerAtRef;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     struct Teammates(Arc<Mutex<Vec<(mod_api::CommandSource, u32)>>>);
     impl mod_api::EntitySelectorType for Teammates {
@@ -22,8 +27,11 @@ mod tests {
             source: &mod_api::CommandSource,
             entity: mod_api::EntityRef,
         ) -> bool {
-            self.0.lock().unwrap().push((source.clone(), entity.id()));
-            matches!(entity.id(), 112 | 115)
+            self.0
+                .lock()
+                .unwrap()
+                .push((source.clone(), entity.id().get()));
+            matches!(entity.id().get(), 112 | 115)
         }
     }
     struct PanickingMatches(Arc<Mutex<Vec<u32>>>);
@@ -37,8 +45,8 @@ mod tests {
             _: &mod_api::CommandSource,
             entity: mod_api::EntityRef,
         ) -> bool {
-            self.0.lock().unwrap().push(entity.id());
-            match entity.id() {
+            self.0.lock().unwrap().push(entity.id().get());
+            match entity.id().get() {
                 112 | 115 => true,
                 113 => panic!("fixture predicate failure"),
                 _ => false,
@@ -90,12 +98,15 @@ mod tests {
                         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                         for (id, x) in [(111, 1.0), (112, 2.0), (113, 1.5), (114, 0.5), (115, 3.0)]
                         {
-                            lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                                id,
-                                kind.clone(),
+                            let mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
+                            let base = EntityBase::new(
+                                EntityId::new(id).unwrap(),
+                                mob.kind.type_key,
+                                [0, 0, 0, id as i32],
                                 Vec3::new(x, 0.0, 0.0),
-                                0.0,
-                            ));
+                                DEFAULT_MAX_AIR,
+                            );
+                            game.admit_new_mob(lp, base, ColdBase::new(), mob);
                         }
                         let selector = |token: &str| Selector {
                             kind: 'e',
@@ -110,6 +121,7 @@ mod tests {
                         assert_eq!(game.select(lp, &selector("allies")), [Target::Mob(112)]);
                         {
                             let calls = allies_calls.lock().unwrap();
+                            let at = ServerAtRef { g: &*game, lp: &*lp };
                             for id in [111, 112, 113, 114, 115] {
                                 let (source, _) = calls
                                     .iter()
@@ -119,7 +131,7 @@ mod tests {
                                     panic!("expected the acting player source");
                                 };
                                 assert_eq!(player.uuid(), 12);
-                                assert_eq!(player.entity().id(), 12);
+                                assert_eq!(player.body(&at).unwrap().entity().id().get(), 12);
                             }
                         }
 

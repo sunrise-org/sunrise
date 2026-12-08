@@ -14,6 +14,7 @@ use super::{
     },
 };
 use crate::projectiles::{Projectile, ProjectileKind};
+use crate::store::base::EntityBase;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 /// `Enemy` monsters an iron golem goes after (never creepers).
@@ -53,7 +54,7 @@ impl Goal for ResetUniversalAnger {
         self.timestamp = m.ai.last_hurt_by_time;
         // setLastHurtByMob(null) also stamps the time.
         m.ai.forget_hurt_by(m.age as i32);
-        m.set_ai_target(cx.w, None);
+        m.set_ai_target(cx.base, cx.w, None);
         m.extra.angry_at = None;
         // `TimeUtil.rangeOfSeconds(20, 39)`.
         m.extra.anger = 400 + m.random.next_int_bound(381).unwrap_or(0);
@@ -99,7 +100,7 @@ pub fn register_iron(m: &mut Mob) {
         3,
         NearestTarget::player(true)
             .interval(10)
-            .when(super::tame::angry_at_player),
+            .when(|m, _, w| super::tame::angry_at_player(m, w)),
     );
     m.ai.targets.add(
         3,
@@ -126,20 +127,21 @@ fn section_center(s: [i32; 3]) -> [f64; 3] {
 /// `MoveBackToVillageGoal.canUse`: only a golem outside the village
 /// (`ServerLevel.isVillage` at its feet, at most 1 section from a village
 /// section) goes back to it.
-fn outside_village(m: &Mob, w: &MobWorld) -> bool {
-    sections_to_village(&village_sections(m, w), section_of(m.core.position)) > 1
+fn outside_village(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+    sections_to_village(&village_sections(m, w), section_of(base.position())) > 1
 }
 /// `MoveBackToVillageGoal.getPosition`: toward the section within 2 that
 /// is closest to a village, a quarter turn either side; none when the
 /// golem's own section already is.
 fn back_to_village_position(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]> {
     let villages = village_sections(m, cx.w);
-    let here = section_of(m.core.position);
+    let here = section_of(cx.base.position());
     let best = closest_section(&villages, here, 2);
     if best == here {
         return None;
     }
     m.default_random_pos_towards(
+        cx.base,
         cx.w,
         10,
         7,
@@ -152,21 +154,25 @@ fn back_to_village_position(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]> {
 /// a village section (7 in 10 the villager first), and anywhere if neither
 /// is found. The picks draw from the level's random.
 fn village_stroll_position(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]> {
-    if cx.level.random().next_float() < 0.3 {
-        return m.land_random_pos(cx.w, 10, 7);
+    let Ok(random) = cx.level.random() else {
+        return None;
+    };
+    if random.next_float() < 0.3 {
+        return m.land_random_pos(cx.base, cx.w, 10, 7);
     }
-    let target = if cx.level.random().next_float() < 0.7 {
+    let towards_villager = random.next_float() < 0.7;
+    let target = if towards_villager {
         towards_villager_who_wants_golem(m, cx).or_else(|| towards_poi(m, cx))
     } else {
         towards_poi(m, cx).or_else(|| towards_villager_who_wants_golem(m, cx))
     };
-    target.or_else(|| m.land_random_pos(cx.w, 10, 7))
+    target.or_else(|| m.land_random_pos(cx.base, cx.w, 10, 7))
 }
 /// `GolemRandomStrollInVillageGoal.getPositionTowardsVillagerWhoWantsGolem`:
 /// one of the villagers within 32 blocks that want a golem, picked from
 /// the level's random.
 fn towards_villager_who_wants_golem(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]> {
-    let area = m.bounds().inflate(Vec3::new(32.0, 32.0, 32.0));
+    let area = m.bounds(cx.base).inflate(Vec3::new(32.0, 32.0, 32.0));
     let now = cx.w.game_time;
     let villagers: Vec<Vec3> =
         cx.w.others_near(area)
@@ -180,12 +186,11 @@ fn towards_villager_who_wants_golem(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]
     if villagers.is_empty() {
         return None;
     }
-    let at = villagers[cx
-        .level
-        .random()
-        .next_int_bound(villagers.len() as i32)
-        .unwrap_or(0) as usize];
-    m.land_random_pos_towards(cx.w, 10, 7, [at.x, at.y, at.z])
+    let Ok(random) = cx.level.random() else {
+        return None;
+    };
+    let at = villagers[random.next_int_bound(villagers.len() as i32).unwrap_or(0) as usize];
+    m.land_random_pos_towards(cx.base, cx.w, 10, 7, [at.x, at.y, at.z])
 }
 /// `GolemRandomStrollInVillageGoal.getPositionTowardsPoi`: a taken point of
 /// interest within 8 blocks of the centre of a random village section
@@ -193,7 +198,7 @@ fn towards_villager_who_wants_golem(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]
 /// within 2 sections of the golem.
 fn towards_poi(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]> {
     let villages = village_sections(m, cx.w);
-    let here = section_of(m.core.position);
+    let here = section_of(cx.base.position());
     let mut sections = Vec::new();
     for z in here[2] - 2..=here[2] + 2 {
         for y in here[1] - 2..=here[1] + 2 {
@@ -207,12 +212,11 @@ fn towards_poi(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]> {
     if sections.is_empty() {
         return None;
     }
-    let s = sections[cx
-        .level
-        .random()
-        .next_int_bound(sections.len() as i32)
-        .unwrap_or(0) as usize];
-    let taken = others_tickets(m, cx.w);
+    let Ok(random) = cx.level.random() else {
+        return None;
+    };
+    let s = sections[random.next_int_bound(sections.len() as i32).unwrap_or(0) as usize];
+    let taken = others_tickets(cx.base, cx.w);
     let pois = occupied_pois_in_range(
         cx.w,
         &taken,
@@ -222,12 +226,9 @@ fn towards_poi(m: &mut Mob, cx: &mut Cx) -> Option<[f64; 3]> {
     if pois.is_empty() {
         return None;
     }
-    let p = pois[cx
-        .level
-        .random()
-        .next_int_bound(pois.len() as i32)
-        .unwrap_or(0) as usize];
+    let p = pois[random.next_int_bound(pois.len() as i32).unwrap_or(0) as usize];
     m.land_random_pos_towards(
+        cx.base,
         cx.w,
         10,
         7,
@@ -257,9 +258,11 @@ impl Goal for DefendVillage {
             return false;
         }
         // The box around the golem: 10 across, 8 up and down.
-        let b = m.bounds().inflate(Vec3::new(10.0, 8.0, 10.0));
+        let b = m.bounds(cx.base).inflate(Vec3::new(10.0, 8.0, 10.0));
         let range = (64.0 * p.visibility_percent(m.species())).max(2.0);
-        if !b.intersects(p.bounds) || m.core.position.distance_squared(p.position) > range * range {
+        if !b.intersects(p.bounds)
+            || cx.base.position().distance_squared(p.position) > range * range
+        {
             return false;
         }
         // A position inside `b` puts the box's bottom face there (one block
@@ -276,10 +279,10 @@ impl Goal for DefendVillage {
                     .as_ref()
                     .is_some_and(|v| v.gossips.reputation(p.uuid) <= -100)
                 && b.contains(s.position)
-                && s.position.distance_squared(m.core.position) <= 64.0 * 64.0
-                && m.sees(cx.w, Who::Mob(s.id))
+                && s.position.distance_squared(cx.base.position()) <= 64.0 * 64.0
+                && m.sees(cx.base, cx.w, Who::Mob(s.id))
         });
-        bad && m.sees(cx.w, Who::Player)
+        bad && m.sees(cx.base, cx.w, Who::Player)
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
@@ -287,16 +290,16 @@ impl Goal for DefendVillage {
         m.target_info(cx.w).is_some_and(|t| {
             t.alive
                 && !(t.is_player && (t.creative || spares))
-                && m.core.position.distance_squared(t.position) <= 64.0 * 64.0
+                && cx.base.position().distance_squared(t.position) <= 64.0 * 64.0
         })
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.w, Some(Who::Player));
+        m.set_ai_target(cx.base, cx.w, Some(Who::Player));
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.w, None);
+        m.set_ai_target(cx.base, cx.w, None);
     }
 }
 /// `MoveTowardsTargetGoal`: close in on a target within range.
@@ -318,12 +321,13 @@ impl Goal for MoveTowardsTarget {
         let Some(t) = m.ai.target.and_then(|t| cx.w.target_info(t)) else {
             return false;
         };
-        if m.distance_sqr(t.position) > self.within * self.within {
+        if m.distance_sqr(cx.base, t.position) > self.within * self.within {
             return false;
         }
         // MoveTowardsTargetGoal.canUse: a spot up to 16 blocks out and 7 up or
         // down, within a quarter turn of the target's own position.
         let Some(p) = m.default_random_pos_towards(
+            cx.base,
             cx.w,
             16,
             7,
@@ -338,7 +342,7 @@ impl Goal for MoveTowardsTarget {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         // MoveTowardsTargetGoal.start: `PathNavigation.moveTo(x, y, z, speed)`.
-        m.nav_move_to(cx.w, self.wanted, self.speed);
+        m.nav_move_to(cx.base, cx.w, self.wanted, self.speed);
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
@@ -346,7 +350,9 @@ impl Goal for MoveTowardsTarget {
             && m.ai
                 .target
                 .and_then(|t| cx.w.target_info(t))
-                .is_some_and(|t| t.alive && m.distance_sqr(t.position) < self.within * self.within)
+                .is_some_and(|t| {
+                    t.alive && m.distance_sqr(cx.base, t.position) < self.within * self.within
+                })
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
@@ -368,8 +374,8 @@ fn bright_outside(w: &MobWorld) -> bool {
 /// #candidate_for_iron_golem_gift (villagers and copper golems) in the golem's
 /// box inflated by (6, 2, 6) that passes `forNonCombat().range(6.0)`: within
 /// six blocks and in sight.
-fn gift_candidate(m: &mut Mob, w: &MobWorld) -> Option<u32> {
-    let area = m.bounds().inflate(Vec3::new(6.0, 2.0, 6.0));
+fn gift_candidate(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<u32> {
+    let area = m.bounds(base).inflate(Vec3::new(6.0, 2.0, 6.0));
     let mut best: Option<(f64, u32)> = None;
     for s in w.others_near(area) {
         if !matches!(s.species, Species::Villager | Species::CopperGolem)
@@ -378,8 +384,8 @@ fn gift_candidate(m: &mut Mob, w: &MobWorld) -> Option<u32> {
         {
             continue;
         }
-        let d = s.position.distance_squared(m.core.position);
-        if d > 36.0 || best.is_some_and(|(b, _)| d >= b) || !m.sees(w, Who::Mob(s.id)) {
+        let d = s.position.distance_squared(base.position());
+        if d > 36.0 || best.is_some_and(|(b, _)| d >= b) || !m.sees(base, w, Who::Mob(s.id)) {
             continue;
         }
         best = Some((d, s.id));
@@ -403,7 +409,7 @@ impl Goal for OfferFlower {
         if !bright_outside(cx.w) || m.random.next_int_bound(8000).unwrap_or(1) != 0 {
             return false;
         }
-        self.villager = gift_candidate(m, cx.w);
+        self.villager = gift_candidate(m, cx.base, cx.w);
         self.villager.is_some()
     }
     #[inline]
@@ -416,20 +422,20 @@ impl Goal for OfferFlower {
         self.ticks = reduced(400);
         m.extra.counter = 400;
         // IronGolem.offerFlower(true): entity event 11.
-        entity_event(m, 11, cx);
+        entity_event(11, cx);
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         m.extra.counter = 0;
         // IronGolem.offerFlower(false): entity event 34.
-        entity_event(m, 34, cx);
+        entity_event(34, cx);
         // A copper golem the offer ran out beside takes the poppy on its
         // antenna (#accepts_iron_golem_gift) when it has none.
         if self.ticks == 0
             && let Some(v) = self.villager.and_then(|v| cx.w.seen(v))
             && v.species == Species::CopperGolem
         {
-            let b = m.bounds();
+            let b = m.bounds(cx.base);
             let (lo, hi) = (b.min_position(), b.max_position());
             let (vlo, vhi) = (v.bounds.min_position(), v.bounds.max_position());
             if lo.x - 6.0 < vhi.x
@@ -459,34 +465,37 @@ impl Goal for OfferFlower {
 /// the target is thrown upward.
 pub fn iron_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
     m.extra.anim_ticks = 10;
-    entity_event(m, 4, cx);
+    entity_event(4, cx);
     let attack = m.attrs.attack_damage;
     let amount = if attack as i32 > 0 {
         attack / 2.0 + m.random.next_int_bound(attack as i32).unwrap_or(0) as f32
     } else {
         attack
     };
-    let from = [m.core.position.x, m.core.position.y, m.core.position.z];
+    let at = cx.base.position();
+    let from = [at.x, at.y, at.z];
+    let id = cx.base.id.get();
     // The hit, then the toss only if it landed (game/creatures.rs).
     cx.events
         .push(cx.w.route_player_event(MobEvent::IronGolemHit {
             target: who,
             amount,
-            source: super::Damage::mob(m.core.id, from),
+            source: super::Damage::mob(id, from),
         }));
     cx.events.push(MobEvent::Sound(
         "entity.iron_golem.attack",
-        m.center(),
+        m.center(cx.base).components(),
         1.0,
         1.0,
     ));
 }
 /// `Level.broadcastEntityEvent` for an iron golem (guests run `client_event`).
-fn entity_event(m: &Mob, event: i8, cx: &mut Cx) {
+fn entity_event(event: i8, cx: &mut Cx) {
+    let at = cx.base.position();
     cx.events.push(MobEvent::EntityEvent {
-        mob: m.core.id,
+        mob: cx.base.id.get(),
         event,
-        at: [m.core.position.x, m.core.position.y, m.core.position.z],
+        at: [at.x, at.y, at.z],
     });
 }
 /// `IronGolem.handleEntityEvent` on a client: 4 the swing, 11 and 34 the
@@ -511,14 +520,14 @@ pub fn client_tick(m: &mut Mob) {
 /// `IronGolem.aiStep` timers and anger: `updatePersistentAnger(level, true)`,
 /// as a wolf's, so any target (a monster too) restarts the anger timer with a
 /// draw of the golem's random every tick it is held.
-pub fn iron_ai_step(m: &mut Mob, w: &MobWorld) {
+pub fn iron_ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
     if m.extra.anim_ticks > 0 {
         m.extra.anim_ticks -= 1;
     }
     if m.extra.counter > 0 {
         m.extra.counter -= 1;
     }
-    super::tame::update_persistent_anger(m, w);
+    super::tame::update_persistent_anger(m, base, w);
 }
 /// `Crackiness.GOLEM` texture for the health left.
 pub fn crackiness(m: &Mob) -> Option<&'static str> {
@@ -590,49 +599,64 @@ fn snowball_attack(m: &mut Mob, who: Who, _power: f32, cx: &mut Cx) {
     };
     // ThrowableItemProjectile starts at getEyeY() - 0.1F; the aim uses 1.1F
     // and 0.2F: all floats widened.
-    let start = Vec3::new(
-        m.core.position.x,
-        m.eye_y() - f64::from(0.1_f32),
-        m.core.position.z,
-    );
-    let xd = t.position.x - m.core.position.x;
+    let at = cx.base.position();
+    let start = Vec3::new(at.x, m.eye_y(cx.base) - f64::from(0.1_f32), at.z);
+    let xd = t.position.x - at.x;
     let yd = t.eye_y - f64::from(1.1_f32);
-    let zd = t.position.z - m.core.position.z;
+    let zd = t.position.z - at.z;
     let yo = (xd * xd + zd * zd).sqrt() * f64::from(0.2_f32);
-    let mut p = Projectile::new(ProjectileKind::Snowball, start, Some(Who::Mob(m.core.id)));
+    let mut p = Projectile::new(
+        ProjectileKind::Snowball,
+        start,
+        Some(Who::Mob(cx.base.id.get())),
+    );
     // SnowGolem.rangedAttackUncertainty: 12 on every difficulty.
-    p.shoot_own([xd, yd + yo - start.y, zd], 1.6, 12.0);
-    cx.events.push(MobEvent::Projectile(p));
+    let mut velocity = Vec3::ZERO;
+    let mut random = crate::random_source::fresh_entity_random();
+    p.shoot(
+        &mut velocity,
+        &mut random,
+        [xd, yd + yo - start.y, zd],
+        1.6,
+        12.0,
+    );
+    cx.events.push(MobEvent::Projectile {
+        projectile: p,
+        velocity,
+        random,
+    });
     let pitch = 0.4 / (m.random.next_float() * 0.4 + 0.8);
     cx.events.push(MobEvent::Sound(
         "entity.snow_golem.shoot",
-        m.center(),
+        m.center(cx.base).components(),
         1.0,
         pitch,
     ));
 }
 /// `SnowGolem.aiStep`: melting in hot biomes, the snow trail.
-pub fn snow_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn snow_ai_step(_m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+    let feet = base.position();
+    let id = base.id.get();
     let (x, y, z) = (
-        m.core.position.x.floor() as i32,
-        m.core.position.y.floor() as i32,
-        m.core.position.z.floor() as i32,
+        feet.x.floor() as i32,
+        feet.y.floor() as i32,
+        feet.z.floor() as i32,
     );
     // EnvironmentAttributes.SNOW_GOLEM_MELTS: the hot biomes and the Nether.
     if w.dimension_type.snow_golem_melts || w.temperature(x, y, z) > 1.0 {
         events.push(MobEvent::HurtSelf {
-            mob: m.core.id,
+            mob: id,
             kind: super::DamageKind::OnFire,
             amount: 1.0,
         });
     }
-    if !w.can_grief(m.core.id) {
+    if !w.can_grief(id) {
         return;
     }
     let mut placed = Vec::new();
     for i in 0..4 {
-        let xx = (m.core.position.x + f64::from((i % 2 * 2 - 1) as f32 * 0.25)).floor() as i32;
-        let zz = (m.core.position.z + f64::from((i / 2 % 2 * 2 - 1) as f32 * 0.25)).floor() as i32;
+        let xx = (feet.x + f64::from((i % 2 * 2 - 1) as f32 * 0.25)).floor() as i32;
+        let zz = (feet.z + f64::from((i / 2 % 2 * 2 - 1) as f32 * 0.25)).floor() as i32;
         let below_state = w.world.block(xx, y - 1, zz);
         let below = w.facts.get(below_state);
         // SnowLayerBlock.canSurvive: the two snow-layer tags decide first,
@@ -657,7 +681,7 @@ pub fn snow_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         {
             placed.push([xx, y, zz]);
             events.push(MobEvent::PlaceBlock {
-                mob: m.core.id,
+                mob: id,
                 pos: [xx, y, zz],
                 state,
             });
@@ -665,7 +689,7 @@ pub fn snow_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
                 events.push(MobEvent::GameEvent {
                     event: "minecraft:block_place",
                     at: [f64::from(xx) + 0.5, f64::from(y) + 0.5, f64::from(zz) + 0.5],
-                    source: m.core.id,
+                    source: id,
                     state,
                 });
             }
@@ -677,22 +701,24 @@ pub fn snow_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mobs::TestMob;
     use crate::mobs::world::{test_player, with_test_world};
     use std::sync::Arc;
 
-    fn mob(id: u32, species: Species, at: Vec3) -> Mob {
+    fn mob(id: u32, species: Species, at: Vec3) -> TestMob {
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.species = species;
-        Mob::new(id, Arc::new(kind), at, 0.0)
+        TestMob::new(id, Arc::new(kind), at, 0.0)
     }
 
     fn villager_at(id: u32, at: Vec3) -> crate::mobs::Seen {
-        mob(id, Species::Villager, at).seen(None, &crate::items::Items::empty())
+        let v = mob(id, Species::Villager, at);
+        v.seen(None, &crate::items::Items::empty())
     }
 
     fn pick(w: &MobWorld) -> Option<u32> {
         let mut golem = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
-        gift_candidate(&mut golem, w)
+        gift_candidate(&mut golem.mob, &golem.base, w)
     }
 
     fn with_chunks(world: &mut crate::world::World, _: &sunrise_world::registry::BlockRegistry) {
@@ -776,7 +802,7 @@ mod tests {
             |w, _| {
                 let mut golem = mob(42, Species::SnowGolem, Vec3::new(1.5, 1.0, 1.5));
                 let mut events = Vec::new();
-                snow_ai_step(&mut golem, w, &mut events);
+                snow_ai_step(&mut golem.mob, &golem.base, w, &mut events);
                 let snow = w.registry.default_state("minecraft:snow").unwrap();
                 let posted: Vec<_> = events
                     .iter()
@@ -797,7 +823,7 @@ mod tests {
                 events.clear();
                 let mut denied = w.clone();
                 denied.mob_griefing = false;
-                snow_ai_step(&mut golem, &denied, &mut events);
+                snow_ai_step(&mut golem.mob, &golem.base, &denied, &mut events);
                 assert!(
                     events
                         .iter()
@@ -885,14 +911,14 @@ mod tests {
                 |w, _| {
                     let mut golem = mob(7, Species::SnowGolem, Vec3::new(1.5, 1.0, 1.5));
                     let mut events = Vec::new();
-                    snow_ai_step(&mut golem, w, &mut events);
+                    snow_ai_step(&mut golem.mob, &golem.base, w, &mut events);
                     let placed = events
                         .iter()
                         .filter(|event| {
                             let MobEvent::PlaceBlock { mob, pos, state } = event else {
                                 return false;
                             };
-                            assert_eq!(*mob, golem.core.id);
+                            assert_eq!(*mob, golem.base.id.get());
                             assert_eq!(*pos, [1, 1, 1]);
                             assert_eq!(&*w.facts.get(*state).name, "minecraft:snow");
                             true
@@ -952,28 +978,27 @@ mod tests {
                 let mut test_level = crate::health::TestLevel::new(0);
                 let level = &mut test_level.level();
                 let mut cx = Cx {
+                    base: &mut m.base,
                     w: &w,
                     level,
                     events: &mut events,
                 };
-                if goal.can_use(&mut m, &mut cx) {
+                if goal.can_use(&mut m.mob, &mut cx) {
                     found = Some((m, goal));
                     break;
                 }
             }
             let (m, goal) = found.expect("a spot among ten candidates");
             let wanted = goal.wanted;
-            let (dx, dz) = (wanted[0] - m.core.position.x, wanted[2] - m.core.position.z);
+            let at = m.base.position();
+            let (dx, dz) = (wanted[0] - at.x, wanted[2] - at.z);
             assert!((dx * dx + dz * dz).sqrt() <= 16.0, "within 16 blocks");
-            assert!(
-                (wanted[1] - m.core.position.y).abs() <= 7.0,
-                "within 7 up or down"
-            );
+            assert!((wanted[1] - at.y).abs() <= 7.0, "within 7 up or down");
             // `DefaultRandomPos.getPosTowards` only accepts a spot within a
             // quarter turn of the target, so the horizontal step to the spot
             // is at most 90 degrees off the step to the target.
-            let to_target = (8.5 - m.core.position.x, 0.5 - m.core.position.z);
-            let to_spot = (wanted[0] - m.core.position.x, wanted[2] - m.core.position.z);
+            let to_target = (8.5 - at.x, 0.5 - at.z);
+            let to_spot = (wanted[0] - at.x, wanted[2] - at.z);
             assert!(
                 to_target.0 * to_spot.0 + to_target.1 * to_spot.1 >= 0.0,
                 "the spot is toward the target"
@@ -992,7 +1017,8 @@ mod tests {
                 with_test_world(&[], |w, _| {
                     let mut w = w.clone();
                     w.universal_anger = rule;
-                    let mut golem = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                    let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                    let TestMob { mob: golem, base } = &mut t;
                     golem.age = 50;
                     golem.ai.target = Some(Who::Mob(2));
                     golem.extra.anger = 5;
@@ -1002,23 +1028,24 @@ mod tests {
                     let mut events = Vec::new();
                     let mut test_level = crate::health::TestLevel::new(0);
                     let mut cx = Cx {
+                        base,
                         w: &w,
                         level: &mut test_level.level(),
                         events: &mut events,
                     };
-                    assert_eq!(goal.can_use(&mut golem, &mut cx), rule);
+                    assert_eq!(goal.can_use(golem, &mut cx), rule);
                     if !rule {
                         return;
                     }
-                    goal.start(&mut golem, &mut cx);
+                    goal.start(golem, &mut cx);
                     assert_eq!(golem.ai.target, None);
                     assert_eq!(golem.ai.last_hurt_by, None);
                     assert!((400..=780).contains(&golem.extra.anger));
-                    assert!(!goal.can_use(&mut golem, &mut cx), "not again");
+                    assert!(!goal.can_use(golem, &mut cx), "not again");
                     // Hurt again: a newer hit by the player.
                     golem.ai.last_hurt_by = Some(Who::Player);
                     golem.ai.last_hurt_by_time = 60;
-                    assert!(goal.can_use(&mut golem, &mut cx));
+                    assert!(goal.can_use(golem, &mut cx));
                 }),
                 "vanilla data is missing"
             );
@@ -1057,12 +1084,14 @@ mod tests {
                     zombie.seen(None, &crate::items::Items::empty()),
                 ],
                 |w, _| {
-                    let mut golem = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                    let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                    let TestMob { mob: golem, base } = &mut t;
                     let mut goal = HurtByTarget::new();
                     let mut events = Vec::new();
                     let mut test_level = crate::health::TestLevel::new(0);
                     let level = &mut test_level.level();
                     let mut cx = Cx {
+                        base,
                         w,
                         level,
                         events: &mut events,
@@ -1070,13 +1099,13 @@ mod tests {
 
                     golem.ai.last_hurt_by = Some(Who::Mob(2));
                     golem.ai.last_hurt_by_time = 1;
-                    assert!(!goal.can_use(&mut golem, &mut cx));
+                    assert!(!goal.can_use(golem, &mut cx));
                     assert_eq!(golem.ai.target, None, "a creeper is refused");
 
                     golem.ai.last_hurt_by = Some(Who::Mob(3));
                     golem.ai.last_hurt_by_time = 2;
-                    assert!(goal.can_use(&mut golem, &mut cx));
-                    goal.start(&mut golem, &mut cx);
+                    assert!(goal.can_use(golem, &mut cx));
+                    goal.start(golem, &mut cx);
                     assert_eq!(golem.ai.target, Some(Who::Mob(3)));
                 },
             ),
@@ -1093,22 +1122,24 @@ mod tests {
             with_test_world(&[], |w, _| {
                 let mut w = w.clone();
                 w.player = Some(test_player(Vec3::new(3.5, 64.0, 0.5)));
-                let mut golem = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                let TestMob { mob: golem, base } = &mut t;
                 golem.extra.anger = 100;
                 golem.extra.angry_at = Some(Who::Player);
                 let mut events = Vec::new();
                 let mut test_level = crate::health::TestLevel::new(0);
                 let level = &mut test_level.level();
                 let mut cx = Cx {
+                    base,
                     w: &w,
                     level,
                     events: &mut events,
                 };
                 let mut goal = NearestTarget::player(true)
                     .interval(0)
-                    .when(super::super::tame::angry_at_player);
-                assert!(goal.can_use(&mut golem, &mut cx));
-                goal.start(&mut golem, &mut cx);
+                    .when(|m, _, w| super::super::tame::angry_at_player(m, w));
+                assert!(goal.can_use(golem, &mut cx));
+                goal.start(golem, &mut cx);
                 assert_eq!(golem.ai.target, Some(Who::Player));
             }),
             "vanilla data is missing"
@@ -1142,17 +1173,19 @@ mod tests {
                     others: &seen,
                     ..world
                 };
-                let mut golem = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                let TestMob { mob: golem, base } = &mut t;
                 golem.ai.targets.add(1, DefendVillage);
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
+                let mut goals = std::mem::take(&mut golem.ai.targets);
                 let mut cx = Cx {
+                    base,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
                 };
-                let mut goals = std::mem::take(&mut golem.ai.targets);
-                goals.tick(&mut golem, &mut cx);
+                goals.tick(golem, &mut cx);
                 outcomes.push(goals.is_running("DefendVillage"));
                 golem.ai.targets = goals;
             }
@@ -1170,36 +1203,39 @@ mod tests {
 #[cfg(test)]
 mod created_golem_tests {
     use super::*;
+    use crate::mobs::TestMob;
     use crate::mobs::world::{test_player, with_test_world};
     use std::sync::Arc;
 
     /// The target `m`'s target goals pick over `ticks` ticks in `w`.
-    fn target(m: &mut Mob, w: &MobWorld<'_>, ticks: u32) -> Option<Who> {
+    fn target(t: &mut TestMob, w: &MobWorld<'_>, ticks: u32) -> Option<Who> {
         let mut events = Vec::new();
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        let mut goals = std::mem::take(&mut m.ai.targets);
+        let TestMob { mob, base } = t;
+        let mut goals = std::mem::take(&mut mob.ai.targets);
         {
             let mut cx = Cx {
+                base,
                 w,
                 level,
                 events: &mut events,
             };
             for _ in 0..ticks {
-                goals.tick(m, &mut cx);
+                goals.tick(mob, &mut cx);
             }
         }
-        m.ai.targets = goals;
-        m.ai.target
+        mob.ai.targets = goals;
+        mob.ai.target
     }
     /// A player-built and a village iron golem, both angry at a player, and a
     /// zombie; `None` without the extracted vanilla data.
-    fn angry_golems() -> Option<(Mob, Mob, crate::mobs::Seen)> {
+    fn angry_golems() -> Option<(TestMob, TestMob, crate::mobs::Seen)> {
         let mut out = None;
         with_test_world(&[], |_, types| {
             let golem = |id: u32, created: bool| {
                 let kind = Arc::new(types.types["minecraft:iron_golem"].clone());
-                let mut m = Mob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                let mut m = TestMob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 // `CarvedPumpkinBlock.trySpawnGolem`: setPlayerCreated(true).
                 m.extra.player_created = created;
                 // The anger at the player who hit it (`updatePersistentAnger`).
@@ -1207,7 +1243,7 @@ mod created_golem_tests {
                 m.extra.angry_at = Some(Who::Player);
                 m
             };
-            let zombie = Mob::new(
+            let zombie = TestMob::new(
                 3,
                 Arc::new(types.types["minecraft:zombie"].clone()),
                 Vec3::new(0.5, 64.0, 2.5),
@@ -1265,17 +1301,17 @@ mod created_golem_tests {
 #[cfg(test)]
 mod crack_sound_tests {
     use super::*;
-    use crate::mobs::Damage;
+    use crate::mobs::{Damage, TestMob};
     use std::sync::Arc;
 
     /// An iron golem of its 100 health, from a made-up type.
-    fn golem() -> Mob {
+    fn golem() -> TestMob {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:iron_golem".into();
         k.species = Species::IronGolem;
         k.max_health = 100.0;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
     /// `LivingEntity.actuallyHurt`: absorbed damage from a player is credited in
     /// tenths; other attackers and a hit with nothing absorbed credit nothing.
@@ -1287,26 +1323,41 @@ mod crack_sound_tests {
         // Absorption I: max_absorption 4, which a hit clamps the amount to.
         m.add_effect("absorption", 600, 0);
         m.absorption = 4.0;
-        assert!(m.damage(level, 1.5, Damage::player([0.0, 0.0, 1.0])));
+        assert!(
+            m.mob
+                .damage(&mut m.base, level, 1.5, Damage::player([0.0, 0.0, 1.0]))
+        );
         assert_eq!(m.dealt_absorbed, 15);
         m.invulnerable = 0;
-        assert!(m.damage(level, 10.0, Damage::player([0.0, 0.0, 1.0])));
+        assert!(
+            m.mob
+                .damage(&mut m.base, level, 10.0, Damage::player([0.0, 0.0, 1.0]))
+        );
         assert_eq!(m.dealt_absorbed, 15 + 25);
         m.invulnerable = 0;
-        m.damage(level, 2.0, Damage::player([0.0, 0.0, 1.0]));
+        m.mob
+            .damage(&mut m.base, level, 2.0, Damage::player([0.0, 0.0, 1.0]));
         assert_eq!(m.dealt_absorbed, 40);
         let mut other = golem();
         other.add_effect("absorption", 600, 0);
         other.absorption = 4.0;
-        other.damage(level, 1.5, Damage::of(crate::mobs::DamageKind::Generic));
+        other.mob.damage(
+            &mut other.base,
+            level,
+            1.5,
+            Damage::of(crate::mobs::DamageKind::Generic),
+        );
         assert_eq!(other.dealt_absorbed, 0);
     }
     /// One hit of `amount` past the golem's hurt frames: how often it played
     /// `entity.iron_golem.damage`.
-    fn cracks(level: &mut crate::health::DamageLevel<'_>, m: &mut Mob, amount: f32) -> usize {
+    fn cracks(level: &mut crate::health::DamageLevel<'_>, m: &mut TestMob, amount: f32) -> usize {
         m.outbox.clear();
         m.invulnerable = 0;
-        assert!(m.damage(level, amount, Damage::player([0.0, 0.0, 1.0])));
+        assert!(
+            m.mob
+                .damage(&mut m.base, level, amount, Damage::player([0.0, 0.0, 1.0]))
+        );
         m.outbox
             .iter()
             .filter(|e| matches!(e, MobEvent::Sound("entity.iron_golem.damage", ..)))
@@ -1340,13 +1391,14 @@ mod crack_sound_tests {
 #[cfg(test)]
 mod snow_golem_stroll_tests {
     use super::*;
+    use crate::mobs::TestMob;
     use std::sync::Arc;
 
     /// A snow golem of a made-up type: only its goals matter here.
-    fn snow_golem() -> Mob {
+    fn snow_golem() -> TestMob {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         Arc::make_mut(&mut kind).id = "minecraft:snow_golem".into();
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
 
     /// `SnowGolem.registerGoals` adds `new WaterAvoidingRandomStrollGoal(this, 1.0, 1.0000001E-5F)`

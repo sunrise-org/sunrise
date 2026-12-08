@@ -50,14 +50,14 @@ fn default_drop_rng_continues_identically_with_table_sequence_or_level_fallback(
             );
             source(game, lp, 4, 4, "gravel");
             game.level.seed = 116;
-            lp.common.lv.world.random.set_seed(116);
+            lp.common.lv.world.random.get_mut().set_seed(116);
             game.server.rand_sequences = Default::default();
             game.with_level(lp, |b, level, ticks| {
                 level.items = items;
                 assert!(b.destroy_block(level, ticks, BlockPos::new(4, 200, 4), true));
             });
             game.server_process_level_events(lp).unwrap();
-            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
             let pool = game.server.rand_sequences.to_nbt();
             let sequence_words = match pool
                 .get("sequences")
@@ -72,13 +72,13 @@ fn default_drop_rng_continues_identically_with_table_sequence_or_level_fallback(
                 named,
                 "actual selected random source"
             );
-            let mut random = lp.common.lv.world.random.clone();
+            let mut random = lp.common.lv.world.random.get().clone();
             let continuation: Vec<i64> = (0..4).map(|_| random.next_long()).collect();
             let drops: Vec<_> = lp.common.lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
-                .map(|d| (d.stack.item.to_string(), d.stack.count))
+                .map(|(_, d)| (d.stack.item.to_string(), d.stack.count))
                 .collect();
             println!(
                 "h116-continuation {}",

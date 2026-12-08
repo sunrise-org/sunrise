@@ -3,7 +3,7 @@
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::game::server_side::native_living_effects::tests::collect_effects;
-    use mod_api::{EntityRef, LivingRef, WorldEpoch};
+    use mod_api::{EntityId, EntityRef, Incarnation, LivingRef, WorldEpoch};
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
 
@@ -193,7 +193,11 @@ pub(crate) mod tests {
                 // Another entity and a stale handle read nothing.
 
                 let epoch = me.entity().epoch();
-                let other = LivingRef::new(EntityRef::new(epoch, 8));
+                let other = LivingRef::new(EntityRef::new(
+                    epoch,
+                    EntityId::new(8).unwrap(),
+                    Incarnation::ENTITY,
+                ));
                 assert_eq!(
                     other.effect_blend_factor(
                         &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -205,7 +209,11 @@ pub(crate) mod tests {
                     ),
                     None
                 );
-                let stale = LivingRef::new(EntityRef::new(WorldEpoch::new(epoch.get() + 1), 7));
+                let stale = LivingRef::new(EntityRef::new(
+                    WorldEpoch::new(epoch.get() + 1),
+                    EntityId::new(7).unwrap(),
+                    Incarnation::ENTITY,
+                ));
                 assert_eq!(
                     stale.effect_blend_factor(
                         &sunrise_client_gameplay::game::client_side::ClientAtRef {

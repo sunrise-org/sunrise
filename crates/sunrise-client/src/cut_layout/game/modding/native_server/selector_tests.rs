@@ -7,6 +7,10 @@ use sunrise_gameplay_common::game::native_server::{
     ArgType, Dispatcher, HashMap, command_tree, json, register_dispatcher,
 };
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 pub(crate) struct SelectorCommands(pub(crate) Arc<Mutex<Vec<CommandInvocation>>>);
 
@@ -147,14 +151,17 @@ fn entity_selection_has_no_additional_count_cap() {
                                 &mut lp.common.lv.world,
                                 ((x >> 4) as i32, 0),
                             );
-                            lp.common.lv.entities.mobs.push(Mob::new(
-                                id,
-                                cow.clone(),
+                            let mob = Mob::new(cow.clone(), 0.0);
+                            let base = EntityBase::new(
+                                mod_api::EntityId::new(id).unwrap(),
+                                mob.kind.type_key,
+                                [0, 0, 0, id as i32],
                                 Vec3::new(f64::from(x), 64.0, 5.0),
-                                0.0,
-                            ));
+                                DEFAULT_MAX_AIR,
+                            );
+                            game.admit_new_mob(lp, base, ColdBase::new(), mob);
                         }
-                        let epoch = game.player(lp, 12).unwrap().entity().epoch();
+                        let epoch = game.player(lp, 12).unwrap().epoch();
                         game.as_player(lp, 12, |game, lp| {
                             assert_eq!(
                                 game.perform_native_command(
@@ -173,7 +180,13 @@ fn entity_selection_has_no_additional_count_cap() {
                             calls[0].argument("targets"),
                             Some(&Value::Entities(
                                 (1000..1300)
-                                    .map(|id| mod_api::EntityRef::new(epoch, id))
+                                    .map(|id| {
+                                        mod_api::EntityRef::new(
+                                            epoch,
+                                            mod_api::EntityId::new(id).unwrap(),
+                                            mod_api::Incarnation::ENTITY,
+                                        )
+                                    })
                                     .collect()
                             ))
                         );

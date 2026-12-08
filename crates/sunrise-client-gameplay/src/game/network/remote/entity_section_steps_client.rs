@@ -1,5 +1,7 @@
 use crate::game::ClientGame;
 use sunrise_core::geometry::Vec3;
+#[cfg(feature = "client")]
+use sunrise_sim::store::{base::EntityBase, key::EntityKey, occupant::ClientOccupant};
 
 #[cfg(feature = "client")]
 pub(in crate::game) fn player_teleport(
@@ -20,59 +22,82 @@ pub(in crate::game) fn tick_items(
     game: &mut crate::game::ClientGame<'_>,
     entered: &mut Vec<sunrise_sim::entities::ItemSplash>,
 ) {
-    game.with_lifted_dropped(lp, |game, lp, items| {
-        let mut i = 0;
-        while i < items.len() {
-            let (_, discarded) = game.tick_item_with_block_contacts(
-                lp,
-                &mut items[i],
-                None,
-                &[],
-                true,
-                None,
-                &mut |splash| entered.push(splash),
-            );
-            let from = items[i].previous;
-            let to = items[i].core.position;
-            if !discarded {
-                let live = game.entity_section_step_visible(
-                    lp,
-                    items[i].core.id,
-                    [from.x, from.y, from.z],
-                    [to.x, to.y, to.z],
-                );
-                if !live {
-                    items.remove(i);
-                    continue;
-                }
-            }
-            if discarded {
-                items.remove(i);
-            } else {
-                i += 1;
+    let keys: Vec<EntityKey> = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in keys {
+        let Some(id) = game.client.replicas.wire_of_key(key) else {
+            continue;
+        };
+        let Some(mut item) = lp.common.lv.bodies.items.remove(key) else {
+            continue;
+        };
+        let base = *game
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .expect("a live item has a base");
+        let (mut pos, mut vel, mut fall, mut fire, mut ticks) = (
+            base.position(),
+            base.velocity,
+            base.fall_distance,
+            base.fire_ticks,
+            base.tick_count,
+        );
+        let (_, discarded) = game.tick_item_with_block_contacts(
+            lp,
+            &mut item,
+            id.get(),
+            (&mut pos, &mut vel, &mut fall, &mut fire, &mut ticks),
+            None,
+            &[],
+            true,
+            &mut |splash| entered.push(splash),
+        );
+        let on_ground = item.ground.on_ground;
+        lp.common.lv.bodies.items.insert(key, item);
+        {
+            let mut edit = game.client.replica_store.edit();
+            let _ = edit.set_position(ClientOccupant(key), pos);
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_velocity(vel);
+                actor.set_fall_distance(fall);
+                actor.set_fire_ticks(fire);
+                actor.set_on_ground(on_ground);
             }
         }
-    });
+        if discarded {
+            game.retire_replica(lp, id.wire());
+            continue;
+        }
+        let from = game.client.replicas.live_pose(key).map(|pose| pose.old_pos);
+        let to = game
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(EntityBase::position);
+        if let (Some(from), Some(to)) = (from, to)
+            && !game.entity_section_step_visible(
+                lp,
+                id.get(),
+                [from.x, from.y, from.z],
+                [to.x, to.y, to.z],
+            )
+        {
+            game.retire_replica(lp, id.wire());
+        }
+    }
 }
 
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
-    #[inline(always)]
-    fn with_lifted_dropped<R>(
-        &mut self,
-        lp: &mut crate::game::ClientTurn,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::ClientTurn,
-            &mut sunrise_sim::join_seq::JoinList<sunrise_sim::entities::ItemEntity>,
-        ) -> R,
-    ) -> R {
-        let mut items = lp.common.lv.entities.dropped.lift();
-        let result = work(self, lp, &mut items);
-        self.put_back_dropped(&mut lp.common, items);
-        result
-    }
-
     /// `ClientLevel.isTickingEntity`: players always tick; other entities tick while their chunk is loaded.
     pub(in crate::game::client_side) fn remote_entity_is_ticking(
         &self,
@@ -85,41 +110,19 @@ impl ClientGame<'_> {
         if r.entity_id == id || r.level_players.contains_key(&id) {
             return true;
         }
-        let pos = if let Some(m) = self
-            .common
-            .mob_index
-            .get_ref(&lp.common.lv.entities.mobs, id as u32)
-        {
-            [m.core.position.x, m.core.position.z]
+        let stored = self
+            .client
+            .replicas
+            .key_by_wire_i32(id)
+            .and_then(|key| self.client.replica_store.view().base(key))
+            .map(|base| {
+                let at = base.position();
+                [at.x, at.z]
+            });
+        let pos = if let Some(at) = stored {
+            at
         } else if let Some(i) = self.client.interactions.get(&id) {
             [i.position.x, i.position.z]
-        } else if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == id as u32)
-        {
-            [a.core.position.x, a.core.position.z]
-        } else if let Some(b) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == id as u32)
-        {
-            [b.core.position.x, b.core.position.z]
-        } else if let Some(c) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id as u32)
-        {
-            [c.core.position.x, c.core.position.z]
         } else if let Some(t) = r.entities.get(&id) {
             [t.position[0], t.position[2]]
         } else {
@@ -151,16 +154,25 @@ impl ClientGame<'_> {
         self.move_entity(lp, id, path, rotation, on_ground, super::MovePacket::Move);
         self.entity_section_moved_id(lp, id as u32);
     }
-    /// The driven vehicle put at `position` with `rotation`, its section crossing filed.
+    /// The driven vehicle put at `position` with `rotation`, its interpolation cancelled and its section crossing filed.
     pub(in crate::game::client_side) fn remote_move_vehicle_and_file(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         position: [f64; 3],
         rotation: (f32, f32),
     ) {
-        self.remote_move_vehicle(lp, position, rotation);
-        let boat = lp.common.pl.riding.filter(|&id| self.controls_boat(lp, id));
-        if let Some(id) = self.driven_mount(lp).map(|m| m.core.id).or(boat) {
+        let Some(root) = self.remote_move_vehicle(position, rotation) else {
+            return;
+        };
+        if let Some(interp) = self
+            .client
+            .replicas
+            .live_pose_mut(root)
+            .and_then(|pose| pose.interp.as_mut())
+        {
+            interp.cancel();
+        }
+        if let Some(id) = self.client.replicas.wire_of_key(root).map(|w| w.get()) {
             self.entity_section_moved_id(lp, id);
         }
     }

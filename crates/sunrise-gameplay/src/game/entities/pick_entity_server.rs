@@ -1,7 +1,9 @@
 use crate::game::ServerGame;
+use mod_api::EntityId;
 use sunrise_gameplay_common::game::pick_entity_common::{
     CrosshairDecision, CrosshairEntityHit, PickKind,
 };
+use sunrise_sim::store::{classes_generated::kind_spec, family::Family, key::EntityKey};
 
 fn hanging_center((lo, hi): ([f64; 3], [f64; 3])) -> [f64; 3] {
     [
@@ -16,88 +18,61 @@ fn knot_position(block: [i32; 3]) -> [f64; 3] {
     [p.x, p.y, p.z]
 }
 
-/// Server-only entity section walk without client stores (`remote`, `client.remote_knots`, `client.interactions`).
+fn pick_kind(family: Family) -> Option<PickKind> {
+    Some(match family {
+        Family::Mob => PickKind::Mob,
+        Family::Boat => PickKind::Boat,
+        Family::Cart => PickKind::Cart,
+        Family::ArmorStand => PickKind::ArmorStand,
+        Family::Tnt => PickKind::Tnt,
+        Family::Falling => PickKind::Falling,
+        Family::Projectile => PickKind::Projectile,
+        Family::Trident => PickKind::Trident,
+        Family::Rocket => PickKind::Rocket,
+        Family::General => PickKind::General,
+        Family::Painting => PickKind::Painting,
+        Family::ItemFrame => PickKind::ItemFrame,
+        Family::Cushion => PickKind::Cushion,
+        Family::Knot => PickKind::LocalKnot,
+        Family::Crystal => PickKind::Crystal,
+        Family::Item => PickKind::Item,
+        Family::Orb => PickKind::Orb,
+        Family::Dragon => PickKind::Dragon,
+        _ => return None,
+    })
+}
+
+/// Server-only walk of the level store's live entities, in slot order, by pick kind.
 pub(in crate::game) fn visit_server_section_members(
     lp: &crate::game::server_side::ServerTurn,
     _game: &crate::game::ServerGame<'_>,
-    visit: &mut impl FnMut(PickKind, usize, u32, [f64; 3]),
+    visit: &mut impl FnMut(PickKind, EntityKey, u32, [f64; 3]),
 ) {
-    use sunrise_gameplay_common::game::entity::Entity as _;
-    for (slot, e) in lp.common.lv.entities.mobs.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Mob, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.boats.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Boat, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.carts.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Cart, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.armor_stands.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::ArmorStand, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.tnts.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Tnt, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.falling.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Falling, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.projectiles.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Projectile, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.tridents.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Trident, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.rockets.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::Rocket, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, e) in lp.common.lv.entities.general.rows.iter().enumerate() {
-        let p = e.position();
-        visit(PickKind::General, slot, e.id(), [p.x, p.y, p.z]);
-    }
-    for (slot, p) in lp.common.lv.entities.paintings.iter().enumerate() {
-        visit(PickKind::Painting, slot, p.id, hanging_center(p.bounds()));
-    }
-    for (slot, f) in lp.common.lv.entities.item_frames.iter().enumerate() {
-        visit(PickKind::ItemFrame, slot, f.id, hanging_center(f.bounds()));
-    }
-    for (slot, c) in lp.common.lv.entities.cushions.iter().enumerate() {
-        visit(
-            PickKind::Cushion,
-            slot,
-            c.id,
-            [c.position.x, c.position.y, c.position.z],
-        );
-    }
-    for (slot, k) in lp.common.lv.entities.knots.iter().enumerate() {
-        visit(PickKind::LocalKnot, slot, k.id, knot_position(k.fence));
-    }
-    for (slot, c) in lp.common.lv.entities.crystals.iter().enumerate() {
-        if c.id != 0 {
-            visit(
-                PickKind::Crystal,
-                slot,
-                c.id,
-                [c.position.x, c.position.y, c.position.z],
-            );
-        }
-    }
-    for (slot, e) in lp.common.lv.entities.dropped.iter().enumerate() {
-        visit(PickKind::Item, slot, e.id(), e.position().components());
-    }
-    for (slot, e) in lp.common.lv.entities.orbs.iter().enumerate() {
-        visit(PickKind::Orb, slot, e.id(), e.position().components());
-    }
-    if let Some(d) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id != 0) {
-        visit(PickKind::Dragon, 0, d.id, d.position.components());
+    let lv = &lp.common.lv;
+    for (key, base) in lv.store.iter_live_bases() {
+        let Some(family) = kind_spec(base.kind).map(|spec| spec.family) else {
+            continue;
+        };
+        let Some(kind) = pick_kind(family) else {
+            continue;
+        };
+        let at = match family {
+            Family::Painting | Family::ItemFrame => {
+                let Some(bounds) = lv.store.bounds(key) else {
+                    continue;
+                };
+                hanging_center((
+                    bounds.min_position().components(),
+                    bounds.max_position().components(),
+                ))
+            }
+            Family::Knot => match lv.bodies.knots.get(key) {
+                Some(knot) => knot_position(knot.fence),
+                None => continue,
+            },
+            _ => base.position().components(),
+        };
+        visit(kind, key, base.id.get(), at);
     }
 }
 
@@ -110,16 +85,18 @@ impl ServerGame<'_> {
         let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision(lp) else {
             return None;
         };
-        let is_synthetic_dragon_part = (sunrise_gameplay_common::game::dragon_common::SPECIAL
-            ..sunrise_gameplay_common::game::dragon_common::SPECIAL + 8)
-            .contains(&hit.id);
         let id = hit.id as i32;
-        let pickable = !is_synthetic_dragon_part
-            && sunrise_gameplay_common::game::pick_entity_common::has_pick_result(
-                self.level_entity(lp, id),
-            );
-        let suggest_uuid =
-            !is_synthetic_dragon_part && self.resident_dragon_part(lp, hit.id).is_none();
+        let pickable = sunrise_gameplay_common::game::pick_entity_common::has_pick_result(
+            self.level_entity(lp, id),
+        );
+        let suggest_uuid = !EntityId::new(hit.id).is_some_and(|id| {
+            lp.common
+                .lv
+                .store
+                .dragon_parts()
+                .iter()
+                .any(|part| part.part_id == id)
+        });
         Some(CrosshairEntityHit {
             id,
             distance: hit.distance_sq.sqrt(),
@@ -129,17 +106,6 @@ impl ServerGame<'_> {
         })
     }
 
-    pub(in crate::game) fn server_entity_is_taken(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        id: u32,
-    ) -> bool {
-        matches!(
-            self.server_resident_entity(lp, id),
-            sunrise_sim::join_seq::residency::table::EntityLookup::Taken
-        )
-    }
-
     /// The fence of a natural knot or an explicitly summoned/loaded leash knot.
     pub(in crate::game) fn server_pick_knot_fence(
         &self,
@@ -147,21 +113,20 @@ impl ServerGame<'_> {
         id: u32,
     ) -> Option<[i32; 3]> {
         self.natural_knot(lp, id).or_else(|| {
-            let knot = lp
-                .lv
+            let lv = &lp.common.lv;
+            let key = lv.store.by_id(EntityId::new(id)?)?.entity_key()?;
+            lv.bodies
                 .others
-                .0
-                .iter()
-                .find(|o| o.id == id && o.knot_check.is_some())?;
+                .get(key)
+                .filter(|other| other.knot_check.is_some())?;
             if self.level_entity(lp, id as i32) != Some(super::commands::Target::Other(id)) {
                 return None;
             }
-            let block = sunrise_core::position::BlockPos::containing(knot.position);
+            let block =
+                sunrise_core::position::BlockPos::containing(lv.store.base(key)?.position());
             Some([block.x, block.y, block.z])
         })
     }
 }
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
-
-use sunrise_gameplay_common::game::dragon_common::DragonCommonGameExt1 as _;

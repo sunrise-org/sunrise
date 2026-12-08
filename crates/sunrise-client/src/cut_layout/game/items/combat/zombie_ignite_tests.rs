@@ -2,6 +2,10 @@
 //! real resources: it rides a blow that hurt, on the local difficulty's chance.
 use sunrise_core::random::LegacyRandom;
 use sunrise_sim::mobs::{Who, ai::do_hurt_target, goals::Cx};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use sunrise_world::food::Difficulty;
 use {
     crate::game::*,
@@ -35,11 +39,15 @@ type Case = (
 /// The fresh player starts with zero fire ticks, and each blow records its fire and the mob’s next random float.
 fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
     let mut out = Vec::new();
+    let mut previous = None;
     with_game(|g| {
         g.with_turn(|g, lp| {
             for &(kind, hand, burning, seed, landed, difficulty) in cases {
                 g.level_data.health_rules.difficulty = difficulty;
-                lp.common.lv.entities.mobs.clear();
+                if let Some(previous) = previous.take().and_then(|id| g.entity(lp, id)) {
+                    assert!(g.entity_remove(lp, previous, mod_api::RemovalReason::Discarded));
+                    g.native_removals_flush(lp);
+                }
                 // A whole player each blow: the earlier ones took health away.
                 lp.common
                     .pl
@@ -52,13 +60,23 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
                     p.health.hurt.last_hurt = 100.0;
                 }
                 let type_ = g.res.mob_types().get(kind).unwrap().clone();
-                let mut m = Mob::new(41, type_, Vec3::new(2.5, 64.0, 0.5), 0.0);
+                let mut m = Mob::new(type_, 0.0);
                 m.fire_ticks = if burning { 100 } else { 0 };
                 m.extra.set_main_hand(hand.map(Arc::from));
                 m.random = LegacyRandom::new(seed);
-                lp.common.lv.entities.mobs.push(m);
+                let id = g.take_entity_id();
+                previous = Some(id);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    m.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(2.5, 64.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                let key = g.admit_new_mob(lp, base, ColdBase::new(), m);
                 // The mob out of the level while its own blow runs, as in its tick.
-                let mut mobs = std::mem::take(&mut lp.common.lv.entities.mobs);
+                let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
+                let mut mob_base = *lp.common.lv.store.base(key).unwrap();
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
@@ -66,17 +84,25 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
                     let at = sunrise_gameplay::game::server_side::ServerAtRef { g: &*g, lp: &*lp };
                     let w = at.mob_world_base(&[]);
                     let mut cx = Cx {
+                        base: &mut mob_base,
                         w: &w,
                         level: &mut level,
                         events: &mut events,
                     };
-                    do_hurt_target(&mut mobs[0], Who::Player, &mut cx);
+                    do_hurt_target(&mut mob, Who::Player, &mut cx);
                 }
-                lp.common.lv.entities.mobs = mobs;
+                lp.common.lv.bodies.mobs.insert(key, mob);
                 g.handle_mob_events(lp, events).unwrap();
                 out.push((
                     lp.common.pl.player.as_ref().unwrap().fire_ticks,
-                    lp.common.lv.entities.mobs[0].random.next_float(),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(key)
+                        .unwrap()
+                        .random
+                        .next_float(),
                 ));
             }
         })
@@ -151,3 +177,4 @@ fn a_burning_zombies_burn_rides_a_blow_that_landed() {
 }
 
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

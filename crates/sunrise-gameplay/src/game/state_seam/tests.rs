@@ -5,6 +5,7 @@ use crate::game::native_entity_refs::tests::{
     with_game_role,
 };
 use crate::game::native_guest_turn_tests::open_fixture_hub;
+use crate::game::server_side::server_travel::TravelCause;
 use mod_api::{
     BlockPart, CommandSource, Flow, Hooks, HostSide, InteractionResult, ModEntry, PermissionLevel,
     Registrar, RegistrationContext, ServerHost, TriState,
@@ -296,7 +297,7 @@ impl Hooks for TravelListener {
         assert_eq!(event.dimension, Dim::End.id());
         assert_eq!(host.dimension(), Dim::Overworld.id());
         let player = host.player(A_UUID).unwrap();
-        assert_eq!(event.entity, player.entity());
+        assert_eq!(event.entity, player.body(host).unwrap().entity());
         assert_eq!(
             player.level(host).unwrap().dimension(),
             Dim::Overworld.key()
@@ -636,11 +637,12 @@ impl Hooks for BlockListener {
                     assert_eq!(command.position, [4.5, 64.0, 6.5]);
                     assert_eq!(command.dimension, Dim::Nether.key());
                     assert_eq!(host.players().acting_player(), Some(player));
-                    let displaced = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(player.entity().epoch(), A),
-                        A_UUID,
+                    let displaced = mod_api::EntityRef::new(
+                        player.epoch(),
+                        mod_api::EntityId::new(A).unwrap(),
+                        mod_api::Incarnation::ENTITY,
                     );
-                    assert!(!displaced.entity().run_command(
+                    assert!(!displaced.run_command(
                         host,
                         "checknested",
                         PermissionLevel::Owners,
@@ -671,7 +673,8 @@ impl Hooks for BlockListener {
         );
         self.events.lock().unwrap().push("click");
         let b = host.player(B_UUID).unwrap();
-        assert!(b.entity().run_command(
+        let b_body = b.body(host).unwrap().entity();
+        assert!(b_body.run_command(
             host,
             "execute in minecraft:the_nether positioned 4 64 6 run checknested",
             PermissionLevel::Owners,
@@ -684,7 +687,8 @@ impl Hooks for BlockListener {
         if self.suppress.load(Ordering::Relaxed) {
             *event.use_item = TriState::False;
         } else {
-            host.living(actor.entity())
+            let actor_body = actor.body(host).unwrap().entity();
+            host.living(actor_body)
                 .unwrap()
                 .set_hand_item(
                     host,
@@ -951,38 +955,33 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
             let id = game
                 .spawn_falling_block_entity(lp, sand, at, Default::default(), true, damage)
                 .unwrap();
-            let join = lp.common.lv.entities.falling[0].core.join;
-            let outcome = game.with_extracted_falling(lp, 0, id, join, |game, lp, owner| {
-                game.set_root_dim(lp, Dim::Nether).unwrap();
-                if level_closes {
-                    game.native_level_closed(lp, Dim::Overworld);
-                    game.native_level_opened(lp, Dim::Overworld);
-                }
-                Some((owner, 7))
-            });
-            let home = &game
-                .server
-                .levels
-                .0
-                .home(Dim::Overworld)
-                .unwrap()
-                .common
-                .entities
-                .falling;
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            if level_closes {
+                game.native_level_closed(lp, Dim::Overworld);
+                game.native_level_opened(lp, Dim::Overworld);
+            }
+            let home = &game.server.levels.0.home(Dim::Overworld).unwrap().common;
             assert_eq!(lp.common.lv.dim(), Dim::Nether);
-            assert!(
-                lp.common.lv.entities.falling.is_empty(),
+            assert_eq!(
+                lp.common.lv.bodies.falling.iter().len(),
+                0,
                 "nothing lands in the installed level"
             );
             if level_closes {
-                assert_eq!(outcome, None);
-                assert!(home.is_empty(), "a closed incarnation takes no late write");
-            } else {
-                assert_eq!(outcome, Some(7));
                 assert_eq!(
-                    home.iter().map(|f| f.core.id).collect::<Vec<_>>(),
+                    home.bodies.falling.iter().len(),
+                    0,
+                    "a closed incarnation takes no late write"
+                );
+            } else {
+                assert_eq!(
+                    home.bodies
+                        .falling
+                        .iter()
+                        .map(|(key, _)| home.store.base(key).unwrap().id.get())
+                        .collect::<Vec<_>>(),
                     [id],
-                    "it goes back to the level it was held out of"
+                    "it stays in the level it was spawned in"
                 );
             }
         });
@@ -1069,6 +1068,15 @@ fn a_falling_block_returns_to_the_level_it_was_held_out_of() {
     });
 }
 
+fn has_cart(level: &sunrise_gameplay_common::game::CommonLevel, id: u32) -> bool {
+    level.bodies.carts.iter().any(|(key, _)| {
+        level
+            .store
+            .base(key)
+            .is_some_and(|base| base.id.get() == id)
+    })
+}
+
 fn mounted_vehicle_arrival(stale_source: bool) {
     with_game_role(fixture_root(), ExecutionRole::IntegratedServer, |game| {
         game.with_turn(|game, lp| {
@@ -1078,9 +1086,20 @@ fn mounted_vehicle_arrival(stale_source: bool) {
             game.server_lifecycle_world_ready(lp);
             let id = game.server.next_entity + 1;
             game.server.next_entity += 2;
-            lp.common.lv.entities.carts.push(
+            let cart_kind =
+                mod_api::__private::resolved_entity_type_key("minecraft:minecart").unwrap();
+            let cart_base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(id).unwrap(),
+                cart_kind,
+                [0, 0, 0, id as i32],
+                sunrise_core::geometry::Vec3::ZERO,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            game.admit_new_cart(
+                lp,
+                cart_base,
+                sunrise_sim::store::cold::ColdBase::new(),
                 sunrise_gameplay_common::game::minecarts::Minecart::new(
-                    id,
                     sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
                     sunrise_core::geometry::Vec3::ZERO,
                 ),
@@ -1099,48 +1118,55 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                     other.with_turn(|other, other_lp| {
                         other.set_root_dim(other_lp, Dim::Nether).unwrap();
                         assert!(LevelId::loaded(other_lp, game, Dim::Nether).is_none());
-                        game.arrive_vehicle(other_lp, departure, arrival, id, at, 0.0);
-                        assert!(other_lp.common.lv.entities.carts.is_empty());
+                        game.arrive_vehicle(
+                            other_lp,
+                            departure,
+                            arrival,
+                            id,
+                            at,
+                            0.0,
+                            TravelCause::NetherPortal,
+                            &[],
+                        );
+                        assert_eq!(other_lp.common.lv.bodies.carts.iter().len(), 0);
                         std::mem::swap(&mut lp.lv, &mut other_lp.lv);
                         assert!(LevelId::loaded(other_lp, game, Dim::Nether).is_none());
-                        game.arrive_vehicle(other_lp, departure, arrival, id, at, 0.0);
-                        assert!(other_lp.common.lv.entities.carts.is_empty());
+                        game.arrive_vehicle(
+                            other_lp,
+                            departure,
+                            arrival,
+                            id,
+                            at,
+                            0.0,
+                            TravelCause::NetherPortal,
+                            &[],
+                        );
+                        assert_eq!(other_lp.common.lv.bodies.carts.iter().len(), 0);
                         std::mem::swap(&mut lp.lv, &mut other_lp.lv);
                     });
                 });
-                assert!(
-                    game.server
-                        .levels
-                        .0
-                        .home(Dim::Overworld)
-                        .unwrap()
-                        .common
-                        .entities
-                        .carts
-                        .iter()
-                        .any(|cart| cart.core.id == id)
-                );
+                assert!(has_cart(
+                    &game.server.levels.0.home(Dim::Overworld).unwrap().common,
+                    id
+                ));
             }
-            game.arrive_vehicle(lp, departure, arrival, id, at, 0.0);
-            let arrived = lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .any(|cart| cart.core.id == id);
+            game.arrive_vehicle(
+                lp,
+                departure,
+                arrival,
+                id,
+                at,
+                0.0,
+                TravelCause::NetherPortal,
+                &[],
+            );
+            let arrived = has_cart(&lp.common.lv, id);
             assert_eq!(arrived, !stale_source);
             assert!(
-                game.server
-                    .levels
-                    .0
-                    .home(Dim::Overworld)
-                    .unwrap()
-                    .common
-                    .entities
-                    .carts
-                    .iter()
-                    .all(|cart| cart.core.id != id || stale_source)
+                !has_cart(
+                    &game.server.levels.0.home(Dim::Overworld).unwrap().common,
+                    id
+                ) || stale_source
             );
         });
     });

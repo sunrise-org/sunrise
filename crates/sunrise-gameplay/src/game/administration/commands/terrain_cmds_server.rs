@@ -1,11 +1,20 @@
 use super::{Arg, Context, R, Target, err, items::Owner};
+use crate::game::commands::compute::{command_facts, loan_failed, loot_failed};
 use crate::game::commands::terrain_cmds::holder;
 use crate::game::commands::terrain_cmds::num;
+use crate::game::loot_facts::{level_id_for_loan, loot_operands};
+use crate::game::server_side::level_loan::LevelLoanScope;
 use sunrise_command::CommandError;
+use sunrise_core::identifier::Identifier;
 use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::Text;
 use sunrise_items::items::ItemStack;
+use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::scoreboard_cmd::Tracker;
+use sunrise_world::loot::LootToolAccess;
+use sunrise_world::loot::access::{LootOps, LootStreams};
+use sunrise_world::loot::bind::{InlineKind, InlineRoot};
+use sunrise_world::loot::eval::roll_root;
 
 impl crate::game::ServerGame<'_> {
     /// `LootCommand.dropBlockLoot`: copy the actual block entity's components
@@ -23,77 +32,88 @@ impl crate::game::ServerGame<'_> {
                 let Some(Arg::Resource(table)) = ctx.get("loot_table").cloned() else {
                     return Ok(0);
                 };
+                let fishing = id == "loot.fish";
+                let inline = table.starts_with('{');
+                let named;
+                let bound;
                 // An inline table (ResourceOrIdArgument) keeps its random sequence.
-                if table.starts_with('{') {
+                let (generation, table_id) = if inline {
                     let (tag, _) = sunrise_core::nbt::parse_snbt(&table)
                         .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
                     let json = sunrise_game_data::scoreboard::tag_to_json(&tag);
-                    sunrise_world::loot::validate_loot_table(&json)
+                    bound = self
+                        .bind_command_loot(lp, InlineKind::Table, &json, "loot_table")
                         .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-                    let prepared = server_world_items!(self)
-                        .prepare_inline_loot_table(&json)
-                        .map_err(|e| err("argument.nbt.invalid", &[&e.to_string()]))?;
-                    // LootCommand's omitted fishing tool is EMPTY, not mainhand.
-                    let held = if id == "loot.fish"
-                        && (ctx.get("tool").is_some() || ctx.has("mainhand") || ctx.has("offhand"))
-                    {
-                        self.tool_stack(lp, ctx)?
-                    } else {
-                        None
+                    let InlineRoot::Table(table_id) = bound.root else {
+                        return Err(err("argument.nbt.invalid", &[&"not a loot table"]));
                     };
-                    let drops = match json["random_sequence"].as_str() {
-                        Some(sequence) => {
-                            let random = self
-                                .server
-                                .rand_sequences
-                                .get(sequence, self.common.level.seed);
-                            server_world_items!(self).roll_prepared_inline_loot_table_for_command(
-                                &prepared,
-                                held.as_ref(),
-                                random,
-                                keep_empty,
-                            )
-                        }
-                        None => server_world_items!(self)
-                            .roll_prepared_inline_loot_table_for_command(
-                                &prepared,
-                                held.as_ref(),
-                                &mut lp.common.lv.world.random,
-                                keep_empty,
-                            ),
-                    };
-                    (drops, None)
+                    (&bound.generation, table_id)
                 } else {
-                    if !self.items().has_loot_table(&table) {
-                        return Err(err("argument.resource_or_id.failed_to_parse", &[&table]));
-                    }
-                    let held = if id == "loot.fish" {
-                        self.tool_stack(lp, ctx)?
+                    let name = if table.contains(':') {
+                        table.clone()
                     } else {
+                        format!("minecraft:{table}")
+                    };
+                    named = self.command_generation(lp).map_err(loot_failed)?;
+                    let table_id = Identifier::parse(&name)
+                        .ok()
+                        .and_then(|id| named.table_id(&id))
+                        .ok_or_else(|| err("argument.resource_or_id.failed_to_parse", &[&table]))?;
+                    (&*named, table_id)
+                };
+                // LootCommand's omitted fishing tool is EMPTY, not mainhand.
+                let held = match fishing {
+                    true if inline
+                        && !(ctx.get("tool").is_some()
+                            || ctx.has("mainhand")
+                            || ctx.has("offhand")) =>
+                    {
                         None
-                    };
-                    let drops = match server_world_items!(self).loot_sequence(&table) {
-                        Some(seq) => {
-                            let random =
-                                self.server.rand_sequences.get(&seq, self.common.level.seed);
-                            server_world_items!(self).loot_table_for_command(
-                                &table,
-                                false,
-                                held.as_ref(),
-                                random,
-                                keep_empty,
-                            )
-                        }
-                        None => server_world_items!(self).loot_table_for_command(
-                            &table,
-                            false,
-                            held.as_ref(),
-                            &mut lp.common.lv.world.random,
-                            keep_empty,
-                        ),
-                    };
-                    (drops, None)
-                }
+                    }
+                    true => self.tool_stack(lp, ctx)?,
+                    false => None,
+                };
+                let origin = if fishing && ctx.get("pos").is_some() {
+                    self.block_pos_arg(lp, ctx, "pos")?
+                        .map(|c| f64::from(c) + 0.5)
+                } else {
+                    self.source_position(lp)
+                };
+                let level = level_id_for_loan(self, lp)
+                    .ok_or_else(|| loan_failed("the level is not loaded"))?;
+                let mut scope =
+                    LevelLoanScope::<RandomLoan>::open(self, lp, level).map_err(loan_failed)?;
+                let rolled = scope
+                    .run(|game, lp, loan| {
+                        let mut ops = loot_operands(game, lp)
+                            .ok_or_else(|| loot_failed("the world's loot tables are not loaded"))?;
+                        let (reads, mut pool, mut effects, caps) = ops.split();
+                        let facts = command_facts(
+                            origin,
+                            None,
+                            held.as_ref().map(|stack| stack as &dyn LootToolAccess),
+                        );
+                        let root = roll_root(
+                            generation,
+                            table_id,
+                            LootStreams::Level {
+                                level: &mut loan.random,
+                                sequences: &mut pool,
+                            },
+                            LootOps {
+                                facts: &facts,
+                                reads: &reads,
+                                items: &caps,
+                                dynamic: None,
+                                effects: &mut effects,
+                            },
+                        )
+                        .map_err(|error| loot_failed(error.to_string()))?;
+                        Ok::<_, CommandError>(root.stacks)
+                    })
+                    .map_err(loan_failed)?;
+                scope.finish().map_err(loan_failed)?;
+                (rolled?, None)
             }
             "loot.kill" => {
                 let targets = self.entities(lp, ctx, "target", false)?;
@@ -109,9 +129,7 @@ impl crate::game::ServerGame<'_> {
                         &[&self.target_name(lp, t).plain()],
                     ));
                 }
-                // LootCommand.dropKillLoot: the source's entity is the killer.
-                // A connected player is the last damage player, and its own
-                // stack counts; it is in place only to read that stack.
+                // LootCommand.dropKillLoot: the source's entity is the killer and a connected player counts as last damage player.
                 let guest = match self.server.command_source.as_ref().map(|s| s.entity) {
                     Some(Some(Target::Guest(conn))) => {
                         self.for_player(lp, Target::Guest(conn), |g, lp| {
@@ -133,7 +151,6 @@ impl crate::game::ServerGame<'_> {
                 let drops = self.roll_kill_loot(
                     lp,
                     crate::game::loot_rolls::KillRoll {
-                        kind: &ty,
                         table: &table,
                         target: t,
                         killer: self
@@ -160,13 +177,15 @@ impl crate::game::ServerGame<'_> {
                     return Err(err("commands.drop.no_loot_table.block", &[&name]));
                 };
                 let tool = self.tool_stack(lp, ctx)?;
-                let mut pending = sunrise_gameplay_common::game::spill_common::Pending::default();
                 let key = (p[0], p[1], p[2]);
-                if !lp.common.lv.world.block_entities.contains_key(&key)
+                let recorded = if !lp.common.lv.world.block_entities.contains_key(&key)
                     && let Some(saved) = self.block_entity_nbt(lp, p)
                 {
-                    pending.record_saved(p, &saved);
-                }
+                    self.common.pending.record_saved(p, &saved);
+                    true
+                } else {
+                    false
+                };
                 // LootCommand: the source's entity is `this`, if it has one.
                 let entity = match self.server.command_source.as_ref().map(|s| s.entity) {
                     None | Some(Some(Target::Player)) => Some(self.native_clicker(lp).1 as u32),
@@ -185,10 +204,10 @@ impl crate::game::ServerGame<'_> {
                     breaker: entity.is_some(),
                     ..Default::default()
                 };
-                let source = pending.source(p);
-                let drops = sunrise_world::loot::copy::with_block_source(source.as_deref(), || {
-                    self.roll_block_loot(lp, p, state, entity, roll)
-                });
+                let drops = self.roll_block_loot(lp, p, state, entity, roll);
+                if recorded {
+                    self.common.pending.clear(p);
+                }
                 (drops, Some(table))
             }
         };
@@ -224,7 +243,7 @@ impl crate::game::ServerGame<'_> {
                 .position_arg(lp, ctx, "targetPos")
                 .unwrap_or_else(|| self.source_position(lp));
             for d in &drops {
-                let r = &mut lp.common.lv.world.random;
+                let r = lp.common.lv.world.random.get_mut();
                 let v = [
                     r.next_double() * 0.2 - 0.1,
                     0.2,

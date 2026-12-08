@@ -14,6 +14,17 @@ pub(crate) mod passenger_relation_tests {
     use sunrise_gameplay::game::server_side::commands::execute::passenger_relation_tests::vehicle;
     use sunrise_gameplay_common::game::commands_common::Target;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn h150_actual_registered_passengers_select_direct_live_mob_and_boat_children() {
@@ -93,10 +104,9 @@ pub(crate) mod passenger_relation_tests {
                 )));
                 assert_eq!(
                     lp.common.lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == ids[child - 1])
+                        .get(entity_key(lp, ids[child - 1]).unwrap())
                         .unwrap()
                         .extra
                         .mount,
@@ -163,10 +173,9 @@ pub(crate) mod passenger_relation_tests {
             assert!(game.run_command(lp, &format!("ride {} dismount", actor(2))));
             assert_eq!(
                 lp.common.lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == ids[1])
+                    .get(entity_key(lp, ids[1]).unwrap())
                     .unwrap()
                     .extra
                     .mount,

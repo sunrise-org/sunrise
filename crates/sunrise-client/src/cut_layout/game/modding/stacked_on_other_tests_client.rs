@@ -472,7 +472,11 @@ pub(crate) mod item_part_tests {
                     );
                     // Another player's menu answers nothing on this client (the local profile is 42).
                     let foreign = mod_api::__private::game::menu_ref(
-                        mod_api::__private::game::player_ref(player.entity(), 43),
+                        mod_api::__private::game::player_ref(
+                            player.epoch(),
+                            mod_api::PlayerRecord::new(player.record().get() + 1).unwrap(),
+                            43,
+                        ),
                         0,
                         inventory.fields().generation,
                     );

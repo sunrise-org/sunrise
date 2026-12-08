@@ -6,6 +6,7 @@ use super::lan_crafting::{
     NO_RECORD, conn_player, conn_player_mut, mode_record_view, progress_record_view, record_view,
 };
 use super::stacked_on_other::Pickup;
+use super::trading::{mob_key, mob_ref};
 use sunrise_gameplay_common::game::{
     lan_actions::guest_within_entity_range,
     lan_menu_data::GuestMerchant,
@@ -67,12 +68,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .find(|g| g.conn == conn && g.placed)?;
         let id = gm.merchant.mob?;
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && m.alive() && !m.removed)?;
+        mob_ref(lp, id).filter(|(m, _)| m.alive() && !m.removed)?;
         let stack = |s: &Option<ItemStack>| s.as_ref().map(|s| json!([s.item.as_ref(), s.count]));
         let session = &gm.merchant.session;
         Some((
@@ -364,8 +360,8 @@ impl crate::game::ServerGame<'_> {
         let opaque = gm
             .merchant
             .mob
-            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
-            .is_some_and(|m| {
+            .and_then(|id| mob_ref(lp, id))
+            .is_some_and(|(m, _)| {
                 opaque_villager(
                     &self.stations().professions,
                     m.species(),
@@ -409,15 +405,7 @@ impl crate::game::ServerGame<'_> {
         op: impl FnOnce(&mut Menu, &Env),
     ) -> Option<(Menu, super::trading::MadeMaps)> {
         let mut session = gm.merchant.session.clone();
-        Self::merchant_sync_in(
-            &mut session,
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| Some(m.core.id) == gm.merchant.mob),
-        );
+        Self::merchant_sync_in(&mut session, gm.merchant.mob.and_then(|id| mob_ref(lp, id)));
         let next_map = self.peek_map_id();
         let tag = |t: &str| self.structure_tag(t);
         let maps = super::trading::GameMaps {
@@ -683,10 +671,7 @@ impl crate::game::ServerGame<'_> {
         }
         let carried = self.close_guest_menu_cursor(lp, gi, gm.window);
         let [a, b, _] = gm.slots;
-        let mob = gm
-            .merchant
-            .mob
-            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id));
+        let mob = gm.merchant.mob.and_then(|id| mob_ref(lp, id));
         Self::merchant_sync_in(&mut gm.merchant.session, mob);
         self.merchant_closed(lp, &mut gm.merchant);
         if removal == super::lan_crafting::MenuRemoval::Live {
@@ -729,21 +714,15 @@ impl crate::game::ServerGame<'_> {
         g: &sunrise_sim::lan::guest::Guest,
         id: u32,
     ) -> bool {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-            .is_some_and(|m| {
-                m.alive()
-                    && !opaque_villager(
-                        &self.stations().professions,
-                        m.species(),
-                        &m.extra.profession,
-                    )
-                    && guest_within_entity_range(&self.live_guest_view(lp, g), &m.bounds(), 4.0)
-            })
+        mob_ref(lp, id).is_some_and(|(m, base)| {
+            m.alive()
+                && !opaque_villager(
+                    &self.stations().professions,
+                    m.species(),
+                    &m.extra.profession,
+                )
+                && guest_within_entity_range(&self.live_guest_view(lp, g), &m.bounds(base), 4.0)
+        })
     }
 
     /// `ServerPlayer.tick`: broadcast menu changes before checking `stillValid` for one guest.
@@ -917,21 +896,18 @@ impl crate::game::ServerGame<'_> {
             self.journal_guest_merchant(lp, conn);
             self.journal_merchant_mob(lp, id);
             let items = server_world_items!(self);
+            let mob_slot = mob_key(lp, id);
             let host = self.server.lan.as_ref().expect("the buyer's host");
             let Some(gm) = conn_player_mut(&mut self.server.players, &mut lp.pl, host, conn)
                 .and_then(|player| player.menus.merchant.as_mut())
             else {
                 continue;
             };
-            let mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id);
+            let lv = &mut lp.common.lv;
+            let base = mob_slot.and_then(|key| lv.store.base(key));
+            let mob = mob_slot.and_then(|key| lv.bodies.mobs.get_mut(key));
             let session = &mut gm.merchant.session;
-            Self::merchant_sync_in(session, mob.as_deref());
+            Self::merchant_sync_in(session, mob.as_deref().zip(base));
             session.reputation = reputation;
             session.update_special_prices();
             let [a, b, result] = &mut gm.slots;
@@ -1197,15 +1173,22 @@ pub mod tests {
         lan.hub.guests.push(guest, &mut game.server.players);
 
         let villager = spawn(game, lp, 40, "minecraft:villager");
-        lp.common.lv.entities.mobs[0].extra.profession =
-            sunrise_sim::mobs::villager::ProfessionState::from_index(5);
-        let profession = "minecraft:farmer".to_owned();
+        let key = mob_key(lp, 40).expect("the villager");
         let first = offer("minecraft:wheat", "minecraft:emerald");
-        lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+        let body = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get_mut(key)
+            .expect("the villager's body");
+        body.extra.profession = sunrise_sim::mobs::villager::ProfessionState::from_index(5);
+        body.extra.trade = Some(Box::new(Trader {
             offers: vec![first.clone()],
             ..Trader::default()
         }));
-        lp.common.lv.entities.mobs[0].extra.flag2 = true;
+        body.extra.flag2 = true;
+        let profession = "minecraft:farmer".to_owned();
         let mut session = merchant::Session::new(vec![first.clone()], true);
         session.level = level;
         session.profession = profession;

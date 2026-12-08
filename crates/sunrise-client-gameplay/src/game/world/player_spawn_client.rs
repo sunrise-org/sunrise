@@ -25,11 +25,10 @@ impl crate::game::ClientGame<'_> {
             // level (Minecraft.setLevel), which stops every sound.
             self.stop_sounds_for_new_level();
         }
-        lp.common.pl.hook.discard();
+        self.discard_own_hook(lp);
         lp.pl.attachments.retire();
-        self.common.resident_entities.local_player.renew();
         lp.common.pl.player.set_live(player);
-        self.bind_local_player_residency(lp);
+        self.client_bind_local_player_residency(lp);
         self.client.sway = Default::default();
         self.apply_equipment(lp);
         lp.common.pl.eye = 1.62;

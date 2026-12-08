@@ -2,6 +2,7 @@ use crate::game::ServerGame;
 use sunrise_core::random::RandomSource;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Mob, Species, Who, sniffer};
+use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 impl ServerGame<'_> {
     /// A snifflet where the egg was.
@@ -16,35 +17,31 @@ impl ServerGame<'_> {
             f64::from(pos[2]) + 0.5,
         ];
         if let Some(id) = self.spawn_mob_raw(lp, "minecraft:sniffer", at, true)
-            && let Some(m) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
+            && let Some(key) = self.mob_key_by_id(lp, id)
+            && let Some(mut base) = lp.common.lv.store.base(key).copied()
+            && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
         {
             m.extra.age = sniffer::BABY_START_AGE;
-            let yaw = lp.common.lv.world.random.next_float() * 360.0 - 180.0;
+            let yaw = lp.common.lv.world.random.get_mut().next_float() * 360.0 - 180.0;
             m.yaw = yaw;
             m.body_yaw = yaw;
             m.head_yaw = yaw;
+            base.yaw = yaw;
+            self.commit_base(lp, key, &base);
         }
     }
-    /// The egg item at the parent (`Sniffer.spawnChildFromBreeding`; the
-    /// brain already played the plop and dropped the experience).
-    pub fn lay_sniffer_egg(&mut self, lp: &mut crate::game::server_side::ServerTurn, parent: &Mob) {
-        let at = [
-            parent.core.position.x,
-            parent.core.position.y,
-            parent.core.position.z,
-        ];
-        // new ItemEntity(level, x, y, z, stack): the little push is the item's
-        // own random's, not the level's.
+    /// The egg item at the parent (`Sniffer.spawnChildFromBreeding`).
+    pub fn lay_sniffer_egg(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        _m: &Mob,
+        base: &EntityBase,
+    ) {
+        let at = base.position().components();
+        // new ItemEntity(level, x, y, z, stack): the push is the item's own random's.
         self.spawn_item_own(lp, ItemStack::new("minecraft:sniffer_egg", 1), at, 10);
     }
-    /// The sniffer's server-side digging effects: `Sniffer.onDiggingStart`
-    /// entity event 63 and periodic `minecraft:entity_action` vibrations.
+    /// The sniffer's server-side digging effects: entity event 63 and `entity_action` vibrations.
     pub fn tick_sniffer_server(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         assert!(
             self.is_logical_server(),
@@ -57,21 +54,31 @@ impl ServerGame<'_> {
             return;
         }
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            for i in 0..lp.common.lv.entities.mobs.len() {
-                let m = &lp.common.lv.entities.mobs[i];
-                if m.species() != Species::Sniffer
-                    || !m.alive()
+            let sniffers: Vec<EntityKey> = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .iter()
+                .filter(|(_, m)| m.species() == Species::Sniffer)
+                .map(|(key, _)| key)
+                .collect();
+            for key in sniffers {
+                let lv = &lp.common.lv;
+                let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+                    continue;
+                };
+                let pos = base.position();
+                if !m.alive()
                     || !players
                         .iter()
-                        .any(|p| m.core.position.distance_squared(p.position) <= 32.0 * 32.0)
+                        .any(|p| pos.distance_squared(p.position) <= 32.0 * 32.0)
+                    || !sniffer::digging(m)
                 {
                     continue;
                 }
-                if !sniffer::digging(m) {
-                    continue;
-                }
-                let id = m.core.id;
-                let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+                let id = base.id.get();
+                let at = pos.components();
                 let age = m.age;
                 if let Some(ms) = m.anim.states[3].millis(age as f32)
                     && ms == 0
@@ -81,7 +88,12 @@ impl ServerGame<'_> {
                 }
                 // GameEvent.ENTITY_ACTION for the whole dig, outside the dust window.
                 if age.is_multiple_of(10) {
-                    let head = sniffer::head_block(&lp.common.lv.entities.mobs[i]);
+                    let lv = &lp.common.lv;
+                    let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key))
+                    else {
+                        continue;
+                    };
+                    let head = sniffer::head_block(m, base);
                     self.post_block_game_event(
                         lp,
                         "minecraft:entity_action",

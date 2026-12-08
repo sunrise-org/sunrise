@@ -748,6 +748,7 @@ mod tests {
     use crate::gfx::entity_skin::expand;
     use crate::mobs::{Mob, MobTypes, render};
     use crate::mobs_render::{ClientMobData, ClientMobModels, ClientMobRender};
+    use sunrise_sim::store::base::EntityBase;
 
     #[test]
     fn rotation_cache_can_be_bypassed_between_frames() {
@@ -968,7 +969,15 @@ mod tests {
                 let kind = Arc::new(types.types[id].clone());
                 for (age, yaw) in [(0u32, 0.0f32), (37, 123.0), (412, -71.5)] {
                     let at = sunrise_core::geometry::Vec3::new(1.5 + n as f64 % 5.0, 64.0, 3.25);
-                    let mut m = Mob::new(n as u32 + 1, kind.clone(), at, yaw);
+                    let mut m = Mob::new(kind.clone(), yaw);
+                    let mut base = EntityBase::new(
+                        mod_api::EntityId::new(n as u32 + 1).expect("a test mob's id is not zero"),
+                        kind.type_key,
+                        [0; 4],
+                        at,
+                        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                    );
+                    base.yaw = yaw;
                     m.previous = sunrise_core::geometry::Vec3::new(at.x - 0.1, at.y, at.z + 0.05);
                     m.age = age;
                     m.limb_speed = 0.6;
@@ -989,6 +998,7 @@ mod tests {
                     let mut cpu = Vec::new();
                     render::render_with(
                         &m,
+                        &base,
                         0.4,
                         camera,
                         &atlas,
@@ -1003,6 +1013,7 @@ mod tests {
                     let mut skin = Skin::new(&mut models, &mut frame);
                     render::render_skinned(
                         &m,
+                        &base,
                         0.4,
                         camera,
                         &atlas,

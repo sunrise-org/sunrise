@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::acting_state::entity_key_of;
 
 /// The hook points. Each does nothing in Sunrise.
 impl crate::game::ServerGame<'_> {
@@ -16,7 +17,8 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<u32> {
         self.push_item_entity(lp, thrown, at, Some(v), 40, None);
         let id = self.server.next_entity;
-        if let Some(item) = lp.common.lv.entities.dropped.last_mut() {
+        let key = entity_key_of(lp, id).filter(|&key| lp.common.lv.bodies.items.contains(key));
+        if let Some(item) = key.and_then(|key| lp.common.lv.bodies.items.get_mut(key)) {
             item.thrower = thrower;
         }
         if mod_api::__private::listened(mod_api::HookId::ItemToss)
@@ -29,15 +31,10 @@ impl crate::game::ServerGame<'_> {
             self.common.native_lifecycle.held_joins.pop();
             if canceled {
                 // A canceled toss never enters the world; what was thrown is gone.
-                if let Some(at) = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .rposition(|d| d.core.id == id)
+                if let Some(key) =
+                    entity_key_of(lp, id).filter(|&key| lp.common.lv.bodies.items.contains(key))
                 {
-                    self.remove_dropped(lp, at);
+                    self.remove_dropped(lp, key);
                 }
                 self.forget_entity(lp, id);
                 // What the listeners spawned waited behind the toss.
@@ -46,13 +43,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let _ = self.join_item_entity(lp, id, at);
-        lp.common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .rev()
-            .any(|d| d.core.id == id)
+        entity_key_of(lp, id)
+            .is_some_and(|key| lp.common.lv.bodies.items.contains(key))
             .then_some(id)
     }
 }

@@ -5,7 +5,9 @@ use sunrise_core::geometry::Direction;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::game_tests::tests::server_game;
+use sunrise_gameplay::game::server_side::ServerAt;
 use sunrise_gameplay::game::server_side::potions_server::PotionOwner;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::{effects::EffectInstance, particle_options::ParticleType};
 use sunrise_sim::motion::PlayerMotion;
@@ -144,11 +146,19 @@ fn a_lingering_potion_of_custom_effects_makes_its_cloud() {
             Vec3::ZERO,
         );
         assert_eq!(
-            lp.common.lv.entities.breath_clouds.len(),
+            lp.common.lv.bodies.clouds.iter().len(),
             1,
             "a cloud for custom-only contents"
         );
-        let cloud = lp.common.lv.entities.breath_clouds[0]
+        let cloud = lp
+            .common
+            .lv
+            .bodies
+            .clouds
+            .iter()
+            .next()
+            .unwrap()
+            .1
             .potion
             .as_ref()
             .unwrap();
@@ -186,7 +196,15 @@ fn a_water_potion_refills_an_axolotl_once() {
             lp,
             "summon minecraft:axolotl 0.5 64 0.5 {NoAI:1b,PersistenceRequired:1b,Silent:1b}"
         ));
-        lp.common.lv.entities.mobs[0].air = 0;
+        let axolotl_id = {
+            let (key, _) = lp.common.lv.bodies.mobs.iter().next().unwrap();
+            lp.common.lv.store.base(key).unwrap().id.get()
+        };
+        assert!(
+            game.entity(lp, axolotl_id)
+                .unwrap()
+                .set_air_supply(&mut ServerAt { g: game, lp }, 0)
+        );
         let water = ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:water");
         game.splash(
             lp,
@@ -200,8 +218,18 @@ fn a_water_potion_refills_an_axolotl_once() {
             true,
             Vec3::ZERO,
         );
+        let axolotl = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(k, _)| k)
+            .next()
+            .unwrap();
         assert_eq!(
-            lp.common.lv.entities.mobs[0].air, 1800,
+            lp.common.lv.store.base(axolotl).unwrap().synced().air,
+            1800,
             "one rehydrate, capped at the max"
         );
     });

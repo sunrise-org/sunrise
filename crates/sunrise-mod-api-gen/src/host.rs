@@ -148,7 +148,7 @@ const GOAL_VIEW_ENTITY_ARGS: &[&str] = &[
     "EntityRef",
     "LivingRef",
     "MobRef",
-    "PlayerRef",
+    "PlayerBodyRef",
     "ItemEntityRef",
     "ExperienceOrbRef",
     "MerchantRef",
@@ -2256,8 +2256,8 @@ fn goal_view(
                 let name = pat.ident.to_string();
                 match ty.as_str() {
                     "EntityRef" => Some(name),
-                    "LivingRef" | "PlayerRef" | "MobRef" | "ItemEntityRef" | "ExperienceOrbRef"
-                    | "MerchantRef" => Some(format!("{name}.entity()")),
+                    "LivingRef" | "PlayerBodyRef" | "MobRef" | "ItemEntityRef"
+                    | "ExperienceOrbRef" | "MerchantRef" => Some(format!("{name}.entity()")),
                     _ => None,
                 }
             })

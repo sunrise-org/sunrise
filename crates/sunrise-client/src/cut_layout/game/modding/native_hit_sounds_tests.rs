@@ -4,7 +4,8 @@
 //! the level's random does not.
 use super::native_entity_refs::tests::{bind_local_player, with_resident_game};
 use mod_api::{
-    EntityRef, Flow, HitHost, Hooks, LivingIncomingDamageEvent, SoundSource, WorldEpoch,
+    EntityId, EntityRef, Flow, HitHost, Hooks, Incarnation, LivingIncomingDamageEvent, SoundSource,
+    WorldEpoch,
 };
 use std::sync::{Arc, Mutex};
 use sunrise_command::args::GameMode;
@@ -14,6 +15,18 @@ use sunrise_core::{
 };
 use sunrise_sim::mobs::{Damage, DamageKind, Mob, Who};
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
+
+/// The live entity `id` names in this level.
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 /// The handles the listener draws on, and what it saw of those it is not lent.
 #[derive(Default)]
@@ -45,7 +58,7 @@ impl Hooks for Probe {
         event: &mut LivingIncomingDamageEvent<'_>,
     ) -> Flow {
         let mut handles = self.0.lock().unwrap();
-        handles.causing = level.causing().map(|view| view.id());
+        handles.causing = level.causing().map(|view| view.id().get());
         let attacker = handles.attacker.unwrap();
         let (roll, zero_bound) = attacker
             .with_random(level, |rng| {
@@ -150,21 +163,27 @@ fn check(
                     game.set_game_mode(lp, GameMode::Survival);
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     for id in [300, 301, 302] {
-                        lp.common.lv.entities.mobs.push(Mob::new(
-                            id,
-                            kind.clone(),
+                        let mob = Mob::new(kind.clone(), 0.0);
+                        let base = EntityBase::new(
+                            EntityId::new(id).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, id as i32],
                             Vec3::ZERO,
-                            0.0,
-                        ));
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     }
                     if attacker != 7 && !(300..=302).contains(&(attacker as u32)) {
                         // The level allocates unsigned ids; one above `i32::MAX` still names this body.
-                        lp.common.lv.entities.mobs.push(Mob::new(
-                            attacker as u32,
-                            kind.clone(),
+                        let mob = Mob::new(kind.clone(), 0.0);
+                        let base = EntityBase::new(
+                            EntityId::new(attacker as u32).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, attacker],
                             Vec3::ZERO,
-                            0.0,
-                        ));
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     }
                     let epoch = game.entity(lp, 7).unwrap().epoch();
                     {
@@ -173,24 +192,35 @@ fn check(
                         // lookup: the epoch and the unsigned id are all a handle carries.
                         handles.attacker = Some(EntityRef::new(
                             WorldEpoch::new(epoch.get()),
-                            attacker as u32,
+                            EntityId::new(attacker as u32).unwrap(),
+                            Incarnation::ENTITY,
                         ));
-                        handles.other = Some(EntityRef::new(WorldEpoch::new(epoch.get()), 301));
-                        handles.stale = Some(EntityRef::new(WorldEpoch::new(epoch.get() + 1), 7));
+                        handles.other = Some(EntityRef::new(
+                            WorldEpoch::new(epoch.get()),
+                            EntityId::new(301).unwrap(),
+                            Incarnation::ENTITY,
+                        ));
+                        handles.stale = Some(EntityRef::new(
+                            WorldEpoch::new(epoch.get() + 1),
+                            EntityId::new(7).unwrap(),
+                            Incarnation::ENTITY,
+                        ));
                     }
                     // Independently seeded expectations.
                     let mut attacker_random = if attacker == 7 {
                         (*lp.common.pl.player.as_ref().unwrap().random).clone()
                     } else {
-                        lp.common
+                        let key = entity_key(lp, attacker as u32).unwrap();
+                        (**lp
+                            .common
                             .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id as i32 == attacker)
+                            .store
+                            .cold(key)
                             .unwrap()
                             .random
-                            .clone()
+                            .as_ref()
+                            .unwrap())
+                        .clone()
                     };
                     let expected_pitch = 0.8 + attacker_random.next_float() * 0.4;
                     let _ = attacker_random.next_double();
@@ -202,7 +232,7 @@ fn check(
                         .unwrap()
                         .hub
                         .set_sound_seeds(LegacyRandom::new(0x5eed));
-                    let level_random = lp.common.lv.world.random.clone();
+                    let level_random = lp.common.lv.world.random.get().clone();
                     game.server.pending_native_sounds.clear();
                     (
                         attacker_random,
@@ -231,19 +261,12 @@ fn check(
                 let after = if attacker == 7 {
                     lp.common.pl.player.as_mut().unwrap().random.next_int()
                 } else {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id as i32 == attacker)
-                        .unwrap()
-                        .random
-                        .next_int()
+                    let key = entity_key(lp, attacker as u32).unwrap();
+                    lp.common.lv.store.random_mut(key).unwrap().next_int()
                 };
                 assert_eq!(after, attacker_random.next_int());
                 assert_eq!(
-                    lp.common.lv.world.random.next_int(),
+                    lp.common.lv.world.random.get_mut().next_int(),
                     level_random.next_int()
                 );
                 // The hook view itself names the causer by the level's unsigned id, high bit intact.

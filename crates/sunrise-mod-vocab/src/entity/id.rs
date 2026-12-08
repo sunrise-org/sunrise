@@ -1,3 +1,4 @@
+use crate::wire::{Reader, Wire, WireError, WireSchema, Writer};
 use std::{
     fmt,
     num::{NonZeroU32, NonZeroU64},
@@ -59,6 +60,24 @@ macro_rules! nonzero_token {
 
             fn try_from(raw: $raw) -> Result<Self, ZeroId> {
                 Self::new(raw).ok_or(ZeroId)
+            }
+        }
+
+        impl Wire for $name {
+            const MIN: usize = std::mem::size_of::<$raw>();
+            fn describe(_: &mut WireSchema) -> u64 {
+                WireSchema::leaf(concat!(
+                    stringify!($name),
+                    ":",
+                    stringify!($raw),
+                    "-le-nonzero:v1"
+                ))
+            }
+            fn put(&self, out: &mut Writer) {
+                out.put(&self.get());
+            }
+            fn take(input: &mut Reader<'_>) -> Result<Self, WireError> {
+                Self::new(input.take::<$raw>()?).ok_or(WireError::Invalid(stringify!($name)))
             }
         }
     };

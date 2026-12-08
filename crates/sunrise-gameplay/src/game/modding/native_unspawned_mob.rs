@@ -6,16 +6,20 @@
 use super::living_attributes::{AttributeWrite, collect_equipment, write_unspawned_attribute};
 use crate::game::ServerGame;
 use mod_api::{
-    AgeableGroup, AttributeModifier, AttributeOperation, EntityRef, EquipmentSlot, Identifier,
-    ItemStack, SpawnGroup, TropicalVariant, UnspawnedMobError, UnspawnedMobRead, UnspawnedMobWrite,
-    WorldEpoch,
+    AgeableGroup, AttributeModifier, AttributeOperation, EntityId, EntityRef, EquipmentSlot,
+    Identifier, Incarnation, ItemStack, SpawnGroup, TropicalVariant, UnspawnedMobError,
+    UnspawnedMobRead, UnspawnedMobWrite, WorldEpoch,
 };
 use std::sync::Arc;
+use sunrise_core::geometry::Vec3;
+use sunrise_core::nbt::JavaString;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEngine};
 use sunrise_items::items::Items;
 use sunrise_sim::mobs::finalize::{Ageable, Group};
 use sunrise_sim::mobs::{Mob, equine, llama};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::attribute_map::ValueKind;
 use sunrise_world::attributes::{Operation, entity::Catalog};
 
@@ -39,10 +43,7 @@ impl UnspawnedMobRead for BorrowedUnspawnedMob<'_> {
     }
 
     fn position(&self) -> Result<[f64; 3], UnspawnedMobError> {
-        match self.mob {
-            Some(mob) => read_mob_position(mob),
-            None => Ok(self.position),
-        }
+        Ok(self.position)
     }
 
     fn equipment(&self, slot: EquipmentSlot) -> Result<Option<ItemStack>, UnspawnedMobError> {
@@ -92,10 +93,7 @@ impl UnspawnedMobRead for BorrowedUnspawnedMobMut<'_> {
     }
 
     fn position(&self) -> Result<[f64; 3], UnspawnedMobError> {
-        match self.mob.as_deref() {
-            Some(mob) => read_mob_position(mob),
-            None => Ok(self.position),
-        }
+        Ok(self.position)
     }
 
     fn equipment(&self, slot: EquipmentSlot) -> Result<Option<ItemStack>, UnspawnedMobError> {
@@ -259,14 +257,6 @@ impl BorrowedUnspawnedMobMut<'_> {
 
 pub(super) fn read_mob_kind(mob: &Mob) -> Result<Identifier, UnspawnedMobError> {
     Identifier::parse(&mob.kind.id).map_err(|_| UnspawnedMobError::Unsupported)
-}
-
-pub(super) fn read_mob_position(mob: &Mob) -> Result<[f64; 3], UnspawnedMobError> {
-    Ok([
-        mob.core.position.x,
-        mob.core.position.y,
-        mob.core.position.z,
-    ])
 }
 
 pub(super) fn read_mob_equipment(
@@ -493,7 +483,15 @@ pub(super) fn write_mob_set_baby(
     if baby && !sunrise_sim::mobs::finalize::supports_baby(mob.species()) {
         return Err(refused);
     }
-    sunrise_sim::mobs::finalize::set_baby(mob, baby);
+    // No level holds this mob yet; with no world lent, `set_baby` never reads the base.
+    let mut base = EntityBase::new(
+        EntityId::new(1).expect("non-zero entity id"),
+        mob.kind.type_key,
+        [0; 4],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    );
+    sunrise_sim::mobs::finalize::set_baby(mob, &mut base, baby);
     Ok(())
 }
 
@@ -555,27 +553,29 @@ impl ServerGame<'_> {
             .unwrap_or(WorldEpoch::new(0))
     }
 
-    /// The tags a mod gave the mobs from index `from` on before they joined
-    /// move to where the level keeps a joined entity's tags.
+    /// The tags a mod gave the mob before it joined move to where the level keeps a joined entity's tags.
     pub(in crate::game) fn join_spawn_tags(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        from: usize,
+        key: EntityKey,
     ) {
-        for i in from..lp.common.lv.entities.mobs.len() {
-            if lp.common.lv.entities.mobs[i].extra.spawn_tags.is_empty() {
-                continue;
-            }
-            let given = std::mem::take(&mut lp.common.lv.entities.mobs[i].extra.spawn_tags);
-            let target = super::commands::Target::Mob(lp.common.lv.entities.mobs[i].core.id);
-            let mut tags = self.tags_of(lp, target);
-            for tag in given {
-                if !tags.contains(&tag) {
-                    tags.push(tag);
-                }
-            }
-            self.set_entity_tags(lp, target, &tags);
+        let lv = &mut lp.common.lv;
+        let Some(mob) = lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
+        if mob.extra.spawn_tags.is_empty() {
+            return;
         }
+        let given = std::mem::take(&mut mob.extra.spawn_tags);
+        let Some(base) = lv.store.base(key) else {
+            return;
+        };
+        let target = super::commands::Target::Mob(base.id.get());
+        self.with_live_tags(lp, target, |live| {
+            for tag in given {
+                live.add(JavaString::from(tag.as_str()));
+            }
+        });
     }
 }
 
@@ -631,7 +631,7 @@ pub(in crate::game) fn native_spawn_group(
             variant: Identifier::parse(variants.wolf.id(*v)?).ok()?,
         },
         Group::School(leader, look) => SpawnGroup::School {
-            leader: EntityRef::new(epoch, *leader),
+            leader: EntityRef::new(epoch, EntityId::new(*leader)?, Incarnation::ENTITY),
             tropical: match look {
                 Some((pattern, base, color)) => Some(TropicalVariant::new(
                     named(&sunrise_sim::entity_nbt::TROPICAL_PATTERNS, *pattern)?,
@@ -706,7 +706,7 @@ pub(in crate::game) fn spawn_group(
             Group::Wolf(ageable(a), r)
         }
         SpawnGroup::School { leader, tropical } => Group::School(
-            leader.id(),
+            leader.id().get(),
             match tropical {
                 Some(look) => Some((
                     index(&sunrise_sim::entity_nbt::TROPICAL_PATTERNS, &look.pattern)?,
@@ -872,7 +872,11 @@ pub mod tests {
             (
                 Group::School(7, Some((0, 1, 0))),
                 SpawnGroup::School {
-                    leader: EntityRef::new(epoch, 7),
+                    leader: EntityRef::new(
+                        epoch,
+                        EntityId::new(7).expect("non-zero entity id"),
+                        Incarnation::ENTITY,
+                    ),
                     tropical: Some(TropicalVariant::new(
                         "kob".into(),
                         "orange".into(),
@@ -914,12 +918,7 @@ pub mod tests {
 
     #[cfg(test)]
     fn cow() -> Mob {
-        Mob::new(
-            1,
-            sunrise_sim::mobs::sensor_scan_tests::kind(),
-            sunrise_core::geometry::Vec3::ZERO,
-            0.0,
-        )
+        Mob::new(sunrise_sim::mobs::sensor_scan_tests::kind(), 0.0)
     }
 
     /// Writes match `Mob.setNoAi`, `Entity.setPermanentlyInvulnerable`, `setSilent`, `setBaby`, `setHealth`, `setRemainingFireTicks`.
@@ -974,7 +973,7 @@ pub mod tests {
         assert_eq!(mob.health, 0.0);
         let mut kind = (*sunrise_sim::mobs::sensor_scan_tests::kind()).clone();
         kind.species = sunrise_sim::mobs::Species::Creeper;
-        let mut creeper = Mob::new(2, Arc::new(kind), sunrise_core::geometry::Vec3::ZERO, 0.0);
+        let mut creeper = Mob::new(Arc::new(kind), 0.0);
         assert_eq!(
             write_mob_set_baby(&mut creeper, true, UnspawnedMobError::Unsupported),
             Err(UnspawnedMobError::Unsupported)

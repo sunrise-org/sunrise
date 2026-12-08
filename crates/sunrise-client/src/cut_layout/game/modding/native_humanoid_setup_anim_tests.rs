@@ -5,6 +5,7 @@ use mod_api::{Hooks, HumanoidPart, HumanoidSetupAnimEvent};
 use std::sync::{Arc, Mutex};
 use sunrise_client::mobs::{render, skin};
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 struct PoseMod(Arc<Mutex<Vec<(u32, String)>>>);
 #[mod_api::__subscriptions]
@@ -50,7 +51,14 @@ fn client_humanoid_setup_reaches_body_skinned_and_layer_routes() {
                     } else {
                         game.res.mob_types().get(kind).unwrap().clone()
                     };
-                    let mob = Mob::new(73, ty, sunrise_core::geometry::Vec3::ZERO, 0.0);
+                    let mob = Mob::new(ty, 0.0);
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(73).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, 73],
+                        sunrise_core::geometry::Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
                     let mut models = skin::SkinModels::default();
                     let mut frame = sunrise_client::gfx::entity_skin::SkinFrame::default();
                     let mut skin = skin::Skin::new(&mut models, &mut frame);
@@ -61,6 +69,7 @@ fn client_humanoid_setup_reaches_body_skinned_and_layer_routes() {
                         match route {
                             0 => render::render_with_frame(
                                 &mob,
+                                &base,
                                 0.5,
                                 glam::DVec3::ZERO,
                                 &lookup,
@@ -75,6 +84,7 @@ fn client_humanoid_setup_reaches_body_skinned_and_layer_routes() {
                             ),
                             1 => render::render_skinned(
                                 &mob,
+                                &base,
                                 0.5,
                                 glam::DVec3::ZERO,
                                 &lookup,
@@ -89,6 +99,7 @@ fn client_humanoid_setup_reaches_body_skinned_and_layer_routes() {
                             ),
                             _ => render::render_layers(
                                 &mob,
+                                &base,
                                 0.5,
                                 glam::DVec3::ZERO,
                                 &lookup,
@@ -113,6 +124,7 @@ fn client_humanoid_setup_reaches_body_skinned_and_layer_routes() {
                             let mut baseline = Vec::new();
                             render::render_with_frame(
                                 &mob,
+                                &base,
                                 0.5,
                                 glam::DVec3::ZERO,
                                 &lookup,

@@ -1,6 +1,7 @@
 use super::riding_authority::Side;
 use mod_api::EntityTypeKey;
 use sunrise_core::geometry::Vec3;
+use sunrise_core::mth::wrap_degrees_f64;
 use sunrise_core::position::BlockPos;
 use sunrise_items::items::ItemStack;
 
@@ -70,6 +71,23 @@ impl Interp {
         let next_pitch = cur_pitch + (self.target_pitch - cur_pitch) * inv_f;
         self.steps -= 1;
         (next_pos, next_yaw, next_pitch)
+    }
+
+    pub fn set_head_target(&mut self, head_yaw: f32, steps: u16) {
+        self.target_head_yaw = head_yaw;
+        self.head_steps = steps;
+    }
+
+    /// Vanilla `LivingEntity.lerpHeadRotationStep`: one wrapped step toward the head target.
+    pub fn step_head(&mut self, cur_head_yaw: f32) -> f32 {
+        if self.head_steps == 0 {
+            return cur_head_yaw;
+        }
+        let from = f64::from(cur_head_yaw);
+        let a = 1.0 / f64::from(self.head_steps);
+        let next = from + a * wrap_degrees_f64(f64::from(self.target_head_yaw) - from);
+        self.head_steps -= 1;
+        next as f32
     }
 }
 
@@ -161,6 +179,18 @@ pub type SharedSim<'a, S> = TurnCx<'a, S>;
 impl<'a, S: SideCap> TurnCx<'a, S> {
     pub const fn side(&self) -> Side {
         S::SIDE
+    }
+
+    pub const fn is_server(&self) -> bool {
+        matches!(S::SIDE, Side::Server)
+    }
+
+    pub const fn is_client(&self) -> bool {
+        matches!(S::SIDE, Side::Client)
+    }
+
+    pub fn is_retired(&self) -> bool {
+        self.retire.is_retired()
     }
 
     pub fn server(&mut self) -> Option<&mut S::Server<'a>> {

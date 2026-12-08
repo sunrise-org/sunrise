@@ -50,22 +50,13 @@ impl SideOps for crate::game::server_side::ServerState {
             &self.levels.0.home(dim).map(|l| &l.server.anims)?.shulkers,
         ))
     }
-    fn side_parked_mob(
-        &self,
-        dimension: mod_api::DimensionKey,
-        join: JoinSeq,
-    ) -> Option<(Dim, &Mob)> {
-        let (dim, parked) = self
-            .levels
-            .0
-            .iter_home()
-            .find(|(dim, _)| dim.key() == dimension)?;
-        let mob = parked
-            .common
-            .entities
-            .mobs
-            .get(parked.common.entities.mobs.locate(join)?)?;
-        Some((dim, mob))
+    fn side_parked_mob<'a>(
+        game: &'a Self::Game<'_>,
+        level: LevelInstance,
+        key: EntityKey,
+    ) -> Option<(Dim, &'a Mob)> {
+        let (common, _) = game.server.levels.0.parked_level_by_instance(level)?;
+        Some((common.dim(), common.bodies.mobs.get(key)?))
     }
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool> {
         self.levels.0.home_target_visible(dim, target)
@@ -75,14 +66,74 @@ impl SideOps for crate::game::server_side::ServerState {
         game: &Self::Game<'_>,
         target: Target,
     ) -> Option<u32> {
-        game.resident_target_id(lp, target)
+        match target {
+            Target::Player => game
+                .server
+                .players
+                .actor_entity()
+                .filter(|&id| id != 0)
+                .or_else(|| {
+                    game.server
+                        .players
+                        .identity(PlayerKey::CONSOLE)
+                        .and_then(|id| u32::try_from(id.entity_id).ok())
+                        .filter(|&id| id != 0)
+                })
+                .or_else(|| {
+                    let id = game.server_own_entity_id(lp);
+                    u32::try_from(id).ok().filter(|&id| id != 0)
+                }),
+            Target::Guest(conn) => game
+                .server
+                .lan
+                .as_ref()
+                .and_then(|host| game.server.players.locate(host, conn))
+                .and_then(|key| game.server.players.identity(key))
+                .and_then(|id| u32::try_from(id.entity_id).ok())
+                .filter(|&id| id != 0),
+            other => sunrise_gameplay_common::game::commands_common::target_id(other),
+        }
     }
     fn side_server_resident_entity(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
         id: u32,
-    ) -> EntityLookup<Target> {
-        game.server_resident_entity(lp, id)
+    ) -> Option<ServerResident> {
+        let target = game
+            .server
+            .levels
+            .0
+            .directory()
+            .resolve(mod_api::EntityId::new(id)?)?;
+        match target {
+            ServerTarget::Entity(entry) => {
+                let (store, dim) = level_store(lp, game, entry.level)?;
+                let target = match entry.occupant {
+                    ServerOccupant::Entity(key) => {
+                        let base = store.base(key).filter(|base| !base.is_removed())?;
+                        family_target(kind_spec(base.kind)?.family, id)
+                    }
+                    ServerOccupant::Player(body) => player_target(lp, game, body)?,
+                };
+                Some(ServerResident {
+                    level: entry.level,
+                    dim,
+                    occupant: entry.occupant,
+                    target,
+                })
+            }
+            ServerTarget::Part(alias) => {
+                let (store, dim) = level_store(lp, game, alias.level)?;
+                let key = alias.dragon_occupant.entity_key()?;
+                store.base(key).filter(|base| !base.is_removed())?;
+                Some(ServerResident {
+                    level: alias.level,
+                    dim,
+                    occupant: alias.dragon_occupant,
+                    target: Target::DragonPart(id),
+                })
+            }
+        }
     }
     fn side_remote_sea_level(&self) -> Option<i32> {
         None
@@ -165,13 +216,6 @@ impl SideOps for crate::game::server_side::ServerState {
     ) {
         game.server_give_experience_points(lp, points)
     }
-    fn side_journal_entity(
-        lp: &mut crate::game::server_side::ServerTurn,
-        game: &mut Self::Game<'_>,
-        id: u32,
-    ) {
-        game.server_journal_entity(lp, id)
-    }
     fn side_active_level_ref(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
@@ -181,12 +225,6 @@ impl SideOps for crate::game::server_side::ServerState {
     }
     fn side_recipes<'__side_g>(game: &'__side_g Self::Game<'_>) -> &'__side_g Recipes {
         game.server_recipes()
-    }
-    fn side_reset_entity_residency(
-        lp: &mut crate::game::server_side::ServerTurn,
-        game: &mut Self::Game<'_>,
-    ) {
-        game.server_reset_entity_residency(lp)
     }
     fn side_game_side_meta<'a>(
         common: &sunrise_gameplay_common::game::CommonTurn,
@@ -201,7 +239,7 @@ use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::GameLevel;
 use sunrise_gameplay_common::game::commands_common::Target;
-use sunrise_gameplay_common::game::side_ops::world::SideOps;
+use sunrise_gameplay_common::game::side_ops::world::{ServerResident, SideOps};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk_streamer::ChunkState;
 use sunrise_level::chunk_streamer::ChunkStreamer;
@@ -210,10 +248,83 @@ use sunrise_level::fast_hash::FxHashMap;
 use sunrise_level::shulker_box::Shulker;
 use sunrise_level::world::World;
 use sunrise_sim::crafting::Recipes;
-use sunrise_sim::join_seq::JoinSeq;
-use sunrise_sim::join_seq::residency::table::EntityLookup;
+use sunrise_sim::lan::PlayerKey;
+use sunrise_sim::lan::player_record::PlayerBody;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::classes_generated::kind_spec;
+use sunrise_sim::store::entity_store::EntityStore;
+use sunrise_sim::store::family::Family;
+use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::level_lifetime::LevelInstance;
+use sunrise_sim::store::occupant::ServerOccupant;
+use sunrise_sim::store::owner::ServerTarget;
 use sunrise_world::dimension_type::DimensionFacts;
 use sunrise_world::level::Behaviours;
 use sunrise_world::level::Ticks;
 use sunrise_world::registry::BlockStateId;
+
+fn level_store<'a>(
+    lp: &'a crate::game::server_side::ServerTurn,
+    game: &'a crate::game::ServerGame<'_>,
+    level: LevelInstance,
+) -> Option<(&'a EntityStore<ServerOccupant>, Dim)> {
+    let installed = &lp.common.lv;
+    if installed.store.instance() == level {
+        return Some((&installed.store, installed.dim()));
+    }
+    let (common, _) = game.server.levels.0.parked_level_by_instance(level)?;
+    Some((&common.store, common.dim()))
+}
+
+fn family_target(family: Family, id: u32) -> Target {
+    match family {
+        Family::Mob => Target::Mob(id),
+        Family::Item => Target::Item(id),
+        Family::Orb => Target::Orb(id),
+        Family::Projectile => Target::Projectile(id),
+        Family::Trident => Target::Trident(id),
+        Family::Rocket => Target::Rocket(id),
+        Family::Tnt => Target::Tnt(id),
+        Family::Falling => Target::Falling(id),
+        Family::Boat => Target::Boat(id),
+        Family::Cart => Target::Cart(id),
+        Family::ArmorStand => Target::Stand(id),
+        Family::ItemFrame => Target::Frame(id),
+        Family::Painting => Target::Painting(id),
+        Family::Cushion => Target::Cushion(id),
+        Family::Knot => Target::Knot(id),
+        Family::Hook => Target::Hook(id),
+        Family::Bolt => Target::Bolt(id),
+        Family::Crystal => Target::Crystal(id),
+        Family::Fangs => Target::Fangs(id),
+        Family::OminousSpawner => Target::Spawner(id),
+        Family::Cloud => Target::Cloud(id),
+        Family::Dragon => Target::Dragon(id),
+        Family::General => Target::General(id),
+        Family::EyeOfEnder | Family::Other => Target::Other(id),
+    }
+}
+
+fn player_target(
+    lp: &crate::game::server_side::ServerTurn,
+    game: &crate::game::ServerGame<'_>,
+    body: PlayerBody,
+) -> Option<Target> {
+    let players = &game.server.players;
+    let acting = match players.actor() {
+        Some(actor) => actor == body.key,
+        None => body.key == PlayerKey::CONSOLE,
+    };
+    let state = if acting {
+        &lp.common.pl.player
+    } else {
+        &players.get(body.key)?.common.player
+    };
+    if state.current_guard() != Some(body.guard) {
+        return None;
+    }
+    if acting {
+        return Some(Target::Player);
+    }
+    Some(Target::Guest(players.identity(body.key)?.conn))
+}

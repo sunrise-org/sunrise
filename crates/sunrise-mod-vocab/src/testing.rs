@@ -76,9 +76,10 @@ use crate::runtime::Installed;
 use crate::world::ticket_controller::{ControllerInfo, TEST_CONTROLLERS};
 use crate::{
     Backend, BackendMut, BackendMutRef, BackendRef, BlockEntityRef, BlockEntityTypeKey, BlockSide,
-    ClientHost, Commands, EntityRef, FluidStack, Host, InventoryView, ItemComponentEditor, ItemKey,
-    ItemPlace, ItemPlaceEditError, ItemStack, ItemStackView, LevelRef, Messages, Mods, PlayerRef,
-    Players, ScratchSlot, ServerHost, StackWriteError, TEST_MODS, Tag, Text, WorldEpoch,
+    ClientHost, Commands, EntityId, EntityRef, FluidStack, Host, Incarnation, InventoryView,
+    ItemComponentEditor, ItemKey, ItemPlace, ItemPlaceEditError, ItemStack, ItemStackView,
+    LevelRef, Messages, Mods, PlayerBodyRef, PlayerRef, Players, ScratchSlot, ServerHost,
+    StackWriteError, TEST_MODS, Tag, Text, WorldEpoch,
 };
 
 /// The world epoch of every fake's handles.
@@ -355,7 +356,10 @@ impl FakeHost {
             .to_owned(),
             at: queued.at,
             context: crate::GameEventContext {
-                source_entity: queued.player.map(PlayerRef::entity),
+                source_entity: queued
+                    .player
+                    .and_then(|player| self.players.resolve_body(player))
+                    .map(PlayerBodyRef::entity),
                 affected_state: None,
             },
         });
@@ -525,7 +529,12 @@ impl crate::prelude::EntitiesHost for FakeHost {
     }
     fn entity(&self, id: u32) -> Option<EntityRef> {
         let known = self.players.by_entity(id).is_some() || self.level.entity_at(id).is_some();
-        known.then(|| EntityRef::new(WorldEpoch::new(FAKE_EPOCH), id))
+        let id = EntityId::new(id).filter(|_| known)?;
+        Some(EntityRef::new(
+            WorldEpoch::new(FAKE_EPOCH),
+            id,
+            Incarnation::ENTITY,
+        ))
     }
 }
 impl crate::prelude::PlayersHost for FakeHost {
@@ -946,18 +955,18 @@ impl crate::prelude::FluidsEnergyBackend for FakeHost {
 }
 impl crate::prelude::EntityIdentityBackend for FakeHost {
     fn entity_kind(&self, entity: EntityRef) -> Option<crate::EntityTypeKey> {
-        let kind = if self.players.by_entity(entity.id()).is_some() {
+        let kind = if self.players.by_entity(entity.id().get()).is_some() {
             "minecraft:player"
         } else {
-            &self.level.entity_at(entity.id())?.kind
+            &self.level.entity_at(entity.id().get())?.kind
         };
         crate::content::registry_keys::resolved_entity_type_key(kind)
     }
     fn entity_level(&self, entity: EntityRef) -> Option<LevelRef> {
-        if let Some((_, player)) = self.players.by_entity(entity.id()) {
+        if let Some((_, player)) = self.players.by_entity(entity.id().get()) {
             return Some(player.level);
         }
-        Some(self.level.entity_at(entity.id())?.level)
+        Some(self.level.entity_at(entity.id().get())?.level)
     }
 }
 impl crate::prelude::KeysBackend for FakeHost {
@@ -1055,11 +1064,17 @@ crate::block::block_states::impl_block_states_without_tables!(FakeHost {
         Ok(self.registries.fluid_sound(fluid, false))
     }
 });
+impl crate::prelude::EntitiesBackend for FakeHost {
+    fn player_body(&self, player: PlayerRef) -> Option<PlayerBodyRef> {
+        self.players.resolve_body(player)
+    }
+}
 crate::impl_backend_areas!(
     FakeHost,
     except(
         block_entities,
         block_states,
+        entities,
         entity_identity,
         fluids_energy,
         items,
@@ -1375,10 +1390,10 @@ impl crate::prelude::FluidsEnergyBackendMut for FakeHost {
 }
 impl crate::prelude::EntityIdentityBackendMut for FakeHost {
     fn entity_uuid(&mut self, entity: EntityRef) -> Option<u128> {
-        if let Some((uuid, _)) = self.players.by_entity(entity.id()) {
+        if let Some((uuid, _)) = self.players.by_entity(entity.id().get()) {
             return Some(uuid);
         }
-        Some(self.level.entity_at(entity.id())?.uuid)
+        Some(self.level.entity_at(entity.id().get())?.uuid)
     }
 }
 impl crate::prelude::PlayerMessagesBackendMut for FakeHost {

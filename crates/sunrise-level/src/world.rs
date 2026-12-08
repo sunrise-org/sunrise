@@ -303,7 +303,8 @@ pub struct World {
     pub border: crate::fast_hash::FxHashMap<(i32, i32), crate::light_border::Border>,
     /// Published section support of proto neighbours of saved columns.
     pub(crate) proto_light_support: crate::fast_hash::FxHashMap<(i32, i32), SectionMask>,
-    pub random: LevelRandom,
+    /// `Level.random`, read through `get`/`get_mut` and lent whole to one loan at a time.
+    pub random: loan::Lendable<LevelRandom, loan::RandomField>,
     pub revision: u64,
     pub air: BlockStateId,
     /// Sections whose geometry changed and need remeshing.
@@ -552,7 +553,7 @@ impl World {
             chunks: Default::default(),
             border: Default::default(),
             proto_light_support: Default::default(),
-            random: LevelRandom::for_level(LegacyRandom::new(seed)),
+            random: loan::Lendable::new(LevelRandom::for_level(LegacyRandom::new(seed))),
             revision: 0,
             air,
             fast_lava: false,

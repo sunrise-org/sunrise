@@ -5,7 +5,10 @@ impl crate::game::ServerGame<'_> {
     /// `tickDeath`: rising for 200 ticks, explosions, experience, then the
     /// exit portal, the egg and a gateway.
     pub fn tick_dragon_death(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let Some(d) = lp.common.lv.entities.dragon.as_mut() else {
+        let Some(key) = dragon_key(lp) else {
+            return;
+        };
+        let Some(d) = dragon_mut(lp) else {
             return;
         };
         d.death_time += 1;
@@ -24,7 +27,7 @@ impl crate::game::ServerGame<'_> {
                     "minecraft:ender_dragon",
                     Some("killed")
                 );
-                self.discard_resident_dragon(lp);
+                self.discard_resident_dragon(lp, key);
             }
             return;
         }
@@ -56,7 +59,7 @@ impl crate::game::ServerGame<'_> {
             let at = [p.x, p.y, p.z].map(|v| v.floor() as i32);
             self.global_level_event(lp, 1028, at, 0);
         }
-        if let Some(d) = lp.common.lv.entities.dragon.as_mut() {
+        if let Some(d) = dragon_mut(lp) {
             // deathMove is new Vec3(0.0, 0.1F, 0.0): the float widened.
             let rise = f64::from(0.1_f32);
             d.position.y += rise;
@@ -64,17 +67,12 @@ impl crate::game::ServerGame<'_> {
                 part.0.y += rise;
             }
         }
+        self.sync_dragon_pose(lp);
         if t >= 200 {
             if drops {
                 self.spawn_orbs(lp, [p.x, p.y, p.z], (xp as f32 * 0.2) as u32);
             }
-            let (id, at) = lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .map_or((0, p), |d| (d.id, d.position));
+            let (id, at) = dragon_ref(lp).map_or((0, p), |d| (d.id, d.position));
             #[cfg(feature = "state-digest")]
             if id != 0 {
                 crate::game::record_departure!(
@@ -84,7 +82,7 @@ impl crate::game::ServerGame<'_> {
                     Some("killed")
                 );
             }
-            self.discard_resident_dragon(lp);
+            self.discard_resident_dragon(lp, key);
             if fight {
                 self.dragon_killed(lp);
             }

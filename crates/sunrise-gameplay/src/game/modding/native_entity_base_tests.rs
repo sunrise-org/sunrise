@@ -3,7 +3,10 @@
 use crate::game::{ServerGame, native_entity_refs::tests::with_game, server_side::ServerTurn};
 use mod_api::EntityRef;
 use std::sync::Arc;
-use sunrise_core::{geometry::Vec3, nbt::Tag};
+use sunrise_core::{
+    geometry::{Aabb, Vec3},
+    nbt::Tag,
+};
 use sunrise_gameplay_common::game::{
     SideGame as _,
     boats_common::Boat,
@@ -11,9 +14,19 @@ use sunrise_gameplay_common::game::{
     fishing_common::Hook,
     minecarts::{CartKind, Minecart},
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
+    resident_state::LevelBodies,
 };
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+use sunrise_sim::{
+    projectiles::{Projectile, ProjectileKind},
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+        key::EntityKey,
+    },
+    thrown_trident::ThrownTrident,
+};
 
 fn open_chunk(lp: &mut ServerTurn) {
     lp.common
@@ -21,6 +34,40 @@ fn open_chunk(lp: &mut ServerTurn) {
         .world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+}
+
+fn admit_parts(id: u32, kind: &str, at: Vec3) -> EntityBase {
+    let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+    EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    )
+}
+
+fn admit_body(
+    game: &mut ServerGame<'_>,
+    lp: &mut ServerTurn,
+    base: EntityBase,
+    insert: impl FnOnce(&mut LevelBodies, EntityKey),
+) -> EntityKey {
+    let at = base.position();
+    let bounds = Aabb::new(at, Vec3::new(at.x + 1.0, at.y + 1.0, at.z + 1.0));
+    let body = FamilyBody::for_kind(base.kind);
+    crate::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        body,
+        &[],
+        true,
+        insert,
+    )
+    .unwrap()
 }
 
 /// Writes every base value through `entity`, and checks the reads answer them.
@@ -50,12 +97,9 @@ fn a_boat_keeps_its_base_state() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             open_chunk(lp);
-            lp.common.lv.entities.boats.push(Boat::new(
-                31,
-                "oak".into(),
-                Vec3::new(8.5, 65.0, 8.5),
-                0.0,
-            ));
+            let at = Vec3::new(8.5, 65.0, 8.5);
+            let base = admit_parts(31, "minecraft:oak_boat", at);
+            game.admit_new_boat(lp, base, ColdBase::new(), Boat::new("oak".into(), at, 0.0));
             let entity = game.entity(lp, 31).unwrap();
             write_and_read_back(game, lp, entity);
             let raw = lp.common.lv.persist.raw.get(&31).unwrap();
@@ -71,11 +115,14 @@ fn a_minecart_keeps_its_base_state() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             open_chunk(lp);
-            lp.common.lv.entities.carts.push(Minecart::new(
-                32,
-                CartKind::Rideable,
-                Vec3::new(8.5, 65.0, 8.5),
-            ));
+            let at = Vec3::new(8.5, 65.0, 8.5);
+            let base = admit_parts(32, "minecraft:minecart", at);
+            game.admit_new_cart(
+                lp,
+                base,
+                ColdBase::new(),
+                Minecart::new(CartKind::Rideable, at),
+            );
             let entity = game.entity(lp, 32).unwrap();
             write_and_read_back(game, lp, entity);
             let raw = lp.common.lv.persist.raw.get(&32).unwrap();
@@ -91,11 +138,13 @@ fn a_projectile_keeps_its_base_state() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             open_chunk(lp);
-            let mut shot =
-                Projectile::new(ProjectileKind::Trident, Vec3::new(8.5, 65.0, 8.5), None);
-            shot.core.id = game.take_entity_id();
-            let id = shot.core.id;
-            lp.common.lv.entities.projectiles.push(shot);
+            let at = Vec3::new(8.5, 65.0, 8.5);
+            let trident = ThrownTrident::remote(at, 0.0, 0.0);
+            let id = game.take_entity_id();
+            let base = admit_parts(id, "minecraft:trident", at);
+            admit_body(game, lp, base, |bodies, key| {
+                bodies.tridents.insert(key, trident);
+            });
             let entity = game.entity(lp, id).unwrap();
             write_and_read_back(game, lp, entity);
             assert_eq!(entity.fire_immune(&game.at_ref(lp)), Some(false));
@@ -109,19 +158,24 @@ fn a_marker_keeps_its_base_state_in_its_saved_tags() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             open_chunk(lp);
-            lp.lv.others.0.push(OtherEntity {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                knot_check: None,
-                eye: None,
-                join: Default::default(),
-                id: 33,
-                kind: "minecraft:marker".into(),
-                position: Vec3::new(8.5, 65.0, 8.5),
-                yaw: 0.0,
-                pitch: 0.0,
-                display: None,
-                interaction: None,
+            let at = Vec3::new(8.5, 65.0, 8.5);
+            let base = admit_parts(33, "minecraft:marker", at);
+            admit_body(game, lp, base, |bodies, key| {
+                bodies.others.insert(
+                    key,
+                    OtherEntity {
+                        size_answer: None,
+                        attachment_lifetime: Default::default(),
+                        knot_check: None,
+                        eye: None,
+                        id: 33,
+                        kind: "minecraft:marker".into(),
+                        position: at,
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        interaction: None,
+                    },
+                );
             });
             let entity = game.entity(lp, 33).unwrap();
             write_and_read_back(game, lp, entity);
@@ -140,7 +194,10 @@ fn a_fishing_hook_keeps_its_base_state_in_memory() {
             open_chunk(lp);
             game.common.options.dedicated = Some(Vec::new());
             let id = game.take_entity_id();
-            game.install_fishing_hook(lp, Hook::remote(id, Vec3::ZERO, [1, 2, 3, 4]));
+            let base = admit_parts(id, "minecraft:fishing_bobber", Vec3::ZERO);
+            admit_body(game, lp, base, |bodies, key| {
+                bodies.hooks.insert(key, Hook::remote(Vec3::ZERO));
+            });
             let entity = game.entity(lp, id).unwrap();
             write_and_read_back(game, lp, entity);
             assert_eq!(entity.fire_immune(&game.at_ref(lp)), Some(false));
@@ -178,10 +235,12 @@ fn an_end_crystal_keeps_the_fire_ticks_it_was_given() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             open_chunk(lp);
-            game.summon_with_nbt(lp, "minecraft:end_crystal", [8.5, 65.0, 8.5], "{}")
-                .unwrap();
-            game.lan_assign_ids(lp);
-            let id = lp.common.lv.entities.crystals[0].id;
+            let Some(Target::Crystal(id)) = game
+                .summon_with_nbt(lp, "minecraft:end_crystal", [8.5, 65.0, 8.5], "{}")
+                .unwrap()
+            else {
+                panic!("the summon answers the crystal");
+            };
             let entity = game.entity(lp, id).unwrap();
             assert!(entity.set_remaining_fire_ticks(&mut game.at(lp), 40_000));
             assert_eq!(entity.fire_ticks(&game.at_ref(lp)), Some(40_000));
@@ -206,13 +265,19 @@ fn a_skull_and_a_bullet_never_burn_but_are_not_fire_immune_and_a_crystal_is() {
                     dir: None,
                     steps: 0,
                     delta: [0.0; 3],
-                    seed: 0,
                 },
             ] {
-                let mut shot = Projectile::new(kind, Vec3::new(8.5, 65.0, 8.5), None);
-                shot.core.id = game.take_entity_id();
-                let id = shot.core.id;
-                lp.common.lv.entities.projectiles.push(shot);
+                let at = Vec3::new(8.5, 65.0, 8.5);
+                let name = match kind {
+                    ProjectileKind::WitherSkull { .. } => "minecraft:wither_skull",
+                    _ => "minecraft:shulker_bullet",
+                };
+                let shot = Projectile::new(kind, at, None);
+                let id = game.take_entity_id();
+                let base = admit_parts(id, name, at);
+                admit_body(game, lp, base, |bodies, key| {
+                    bodies.projectiles.insert(key, shot);
+                });
                 let entity = game.entity(lp, id).unwrap();
                 assert!(entity.set_remaining_fire_ticks(&mut game.at(lp), 60));
                 let at = game.at_ref(lp);
@@ -220,10 +285,12 @@ fn a_skull_and_a_bullet_never_burn_but_are_not_fire_immune_and_a_crystal_is() {
                 assert_eq!(entity.fire_immune(&at), Some(false));
                 assert_eq!(entity.is_on_fire(&at), Some(false));
             }
-            game.summon_with_nbt(lp, "minecraft:end_crystal", [8.5, 65.0, 8.5], "{}")
-                .unwrap();
-            game.lan_assign_ids(lp);
-            let id = lp.common.lv.entities.crystals[0].id;
+            let Some(Target::Crystal(id)) = game
+                .summon_with_nbt(lp, "minecraft:end_crystal", [8.5, 65.0, 8.5], "{}")
+                .unwrap()
+            else {
+                panic!("the summon answers the crystal");
+            };
             let crystal = game.entity(lp, id).unwrap();
             assert_eq!(crystal.fire_immune(&game.at_ref(lp)), Some(true));
         });

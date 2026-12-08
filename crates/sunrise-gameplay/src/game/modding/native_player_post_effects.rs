@@ -29,16 +29,11 @@ impl ServerGame<'_> {
         if !self.is_logical_server() {
             return Err(PlayerWorldRefusal::Client);
         }
-        if self.common.native_lifecycle.epoch() != Some(player.entity().epoch()) {
-            return Err(PlayerWorldRefusal::Stale);
-        }
-        if let Some(host) = self.server.lan.as_ref() {
-            if let Some(index) = host
-                .hub
-                .guests
-                .identity_index(player.uuid(), player.entity().id())
-            {
-                let guest = &host.hub.guests[index];
+        let key = self
+            .server_player_key(lp, player)
+            .ok_or(PlayerWorldRefusal::Stale)?;
+        if self.server.lan.is_some() {
+            if let Some(guest) = self.player_key_row(key) {
                 if (guest.joined() && guest.participates_online())
                     || (guest.placed && guest.is_fake())
                 {
@@ -54,12 +49,10 @@ impl ServerGame<'_> {
                 .player_uuid
                 .map(sunrise_sim::lan::playerdata::ints_uuid)
                 == Some(player.uuid())
-            && lp
-                .common
-                .pl
-                .player
-                .as_ref()
-                .is_some_and(|body| body.entity_id as u32 == player.entity().id())
+            && lp.common.pl.player.as_ref().is_some_and(|body| {
+                self.server_player_body(lp, player)
+                    .is_some_and(|handle| body.entity_id as u32 == handle.id().get())
+            })
         {
             return Ok(PostEffectsTarget::Local);
         }

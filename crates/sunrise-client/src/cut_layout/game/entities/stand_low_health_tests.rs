@@ -1,8 +1,14 @@
+use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 fn load_witness_26_3() -> String {
     let path = std::env::var("SUNRISE_STAND_LOW_HEALTH_WITNESS").unwrap_or_else(|_| {
@@ -102,11 +108,12 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                     assert_eq!(rows[end].nbt, nbt, "case {case} changed summon NBT");
                     end += 1;
                 }
-                lp.common.lv.entities.armor_stands.clear();
-                lp.common.lv.entities.dropped.clear();
+                lp.common.lv.bodies.armor_stands = Default::default();
+                lp.common.lv.bodies.items = Default::default();
                 game.summon_with_nbt(lp, "minecraft:armor_stand", [0.5, 64.0, 0.5], nbt)
                     .unwrap();
-                let id = lp.common.lv.entities.armor_stands[0].core.id;
+                let key = lp.common.lv.bodies.armor_stands.iter().next().unwrap().0;
+                let id = lp.common.lv.store.base(key).unwrap().id.get();
                 let mut elapsed_ticks = 0u32;
                 for row in &rows[i..end] {
                     if let Some(tick) = row.step.strip_prefix("tick:") {
@@ -121,13 +128,8 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                     } else {
                         panic!("unknown witness step {} in {case}", row.step);
                     }
-                    let stand = lp
-                        .common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .find(|a| a.core.id == id);
+                    let stand_key = entity_key(lp, id);
+                    let stand = stand_key.and_then(|key| lp.common.lv.bodies.armor_stands.get(key));
                     assert_eq!(
                         stand.is_some(),
                         row.alive,
@@ -135,9 +137,12 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                         row.step
                     );
                     if let Some(a) = stand {
+                        let base = stand_key
+                            .and_then(|key| lp.common.lv.store.base(key))
+                            .unwrap();
                         let saved = sunrise_sim::entity_nbt::armor_stand_to_nbt(
                             a,
-                            [1, 2, 3, 4],
+                            base,
                             None,
                             game.res.items(),
                         );
@@ -171,7 +176,7 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                         assert_eq!(row.death_time, None, "{case} at {}", row.step);
                     }
                     assert_eq!(
-                        lp.common.lv.entities.dropped.len(),
+                        lp.common.lv.bodies.items.iter().len(),
                         row.drop_count,
                         "vanilla 26.3 {case} at {}: drop count mismatch",
                         row.step
@@ -179,10 +184,11 @@ pub(crate) fn run_a_stand_breaks_on_low_health_only_through_damage_and_a_dead_on
                     assert_eq!(
                         lp.common
                             .lv
-                            .entities
-                            .dropped
-                            .first()
-                            .map(|item| &*item.stack.item),
+                            .bodies
+                            .items
+                            .iter()
+                            .next()
+                            .map(|(_, item)| &*item.stack.item),
                         row.drop_item,
                         "vanilla 26.3 {case} at {}: drop item mismatch",
                         row.step

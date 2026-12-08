@@ -1,4 +1,5 @@
 use self::block_entity_tick::ResidentBlockEntityAccess;
+use crate::game::server_side::acting_state::{entity_key_of, mob_key_of};
 #[cfg(test)]
 use crate::game::server_side::server_lifecycle::interrupted_turn_tests::landing_probe;
 use mod_api::BlockPlacement;
@@ -6,6 +7,7 @@ pub use sunrise_gameplay_common::game::native_hooks::mob_kind;
 pub use sunrise_gameplay_common::game::native_hooks::*;
 use sunrise_level::containers::ModBlockEntity as EngineBlockEntity;
 use sunrise_sim::block_contact::Pending;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::level::PlaceContext;
 use {
     sunrise_level::containers::ModContainer, sunrise_level::containers::ModEnergyBuffer,
@@ -98,21 +100,24 @@ pub mod world_helpers;
 
 /// The hook points. Each does nothing in Sunrise.
 impl crate::game::ServerGame<'_> {
-    /// `AnimalTameEvent` for the mob at `index`, whose taming roll by the
+    /// `AnimalTameEvent` for the mob `key` names, whose taming roll by the
     /// player `tamer` (`tamer_entity_id`) succeeded: true when a mod cancels
     /// it, and the taming fails.
     pub(in crate::game) fn animal_tame_cancelled(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         tamer: u128,
         tamer_entity_id: i32,
     ) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::AnimalTame) {
             return false;
         }
-        let m = &lp.common.lv.entities.mobs[index];
-        let (entity, kind) = (m.core.id, mob_kind(m));
+        let lv = &lp.common.lv;
+        let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+            return false;
+        };
+        let (entity, kind) = (base.id.get(), mob_kind(m));
         let mut cancel = false;
         self.native_animal_tame(lp, tamer, tamer_entity_id, entity, &kind, &mut cancel);
         cancel
@@ -151,12 +156,9 @@ impl crate::game::ServerGame<'_> {
                 main(self.common.stack_in(&lp.common, lp.common.pl.selected)),
                 listens.then(|| lp.common.pl.offhand.clone()).flatten(),
             ]
-        } else if let Some(index) = self
-            .common
-            .mob_index
-            .find_ref(&lp.common.lv.entities.mobs, attacker as u32)
+        } else if let Some(mob) =
+            mob_key_of(lp, attacker as u32).and_then(|key| lp.common.lv.bodies.mobs.get(key))
         {
-            let mob = &lp.common.lv.entities.mobs[index];
             [main(mob.extra.main_hand_stack()), None]
         } else if let Some(guest) = self
             .server
@@ -220,57 +222,49 @@ impl crate::game::ServerGame<'_> {
         kind: &str,
         post: std::sync::Arc<sunrise_sim::health::DamagePost>,
     ) {
-        use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
         use sunrise_sim::health::{HitLend, LivingBody, PlayerBody, PlayerHealthRead};
         let (source, state, original_lend) = post.view();
         // Check removal before borrowing the victim and the lent attacker.
-        let dragon_victim = lp
-            .common
-            .lv
-            .entities
-            .dragon
-            .as_ref()
-            .filter(|d| d.id as i32 == entity)
-            .is_some_and(|d| {
-                !self.target_removed(lp, &crate::game::commands::Target::Dragon(d.id))
+        let dragon_victim = u32::try_from(entity)
+            .ok()
+            .and_then(|id| entity_key_of(lp, id))
+            .filter(|&key| {
+                lp.common.lv.bodies.dragons.contains(key)
+                    && lp
+                        .common
+                        .lv
+                        .store
+                        .base(key)
+                        .is_some_and(|base| !base.is_removed())
             });
-        let victim_mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id as i32 == entity);
+        let victim_mob = u32::try_from(entity).ok().and_then(|id| mob_key_of(lp, id));
         // The Post record exists only for a Post subscriber, and names an attacker only if the hit
         // lent one: it carries the setup's decision.
         let hit_dim = lp.common.lv.dim();
         let lend_mob = original_lend
-            .and_then(|id| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id as i32 == id)
-            })
-            .filter(|&index| Some(index) != victim_mob);
+            .and_then(|id| u32::try_from(id).ok())
+            .and_then(|id| mob_key_of(lp, id))
+            .filter(|&key| Some(key) != victim_mob);
         // A parked guest the hit lent, lent again if its reads still answer from its record.
         let parked = original_lend
             .filter(|_| lend_mob.is_none())
             .and_then(|id| self.native_parked_causer(lp, id));
+        let lend_key = lend_mob;
+        let mut lend_base = lend_mob.and_then(|key| lp.common.lv.store.base(key).copied());
+        let victim_base = victim_mob.and_then(|key| lp.common.lv.store.base(key));
         let (victim_mob, lend_mob) = match (victim_mob, lend_mob) {
             (Some(v), Some(l)) => {
-                let [v, l] = lp
+                let (v, l) = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .get_disjoint_mut([v, l])
+                    .get_pair_mut(v, l)
                     .expect("two different mobs");
                 (Some(&*v), Some(l))
             }
-            (None, Some(l)) => (None, Some(&mut lp.common.lv.entities.mobs[l])),
-            (Some(v), None) => (Some(&lp.common.lv.entities.mobs[v]), None),
+            (None, Some(l)) => (None, lp.common.lv.bodies.mobs.get_mut(l)),
+            (Some(v), None) => (lp.common.lv.bodies.mobs.get(v), None),
             (None, None) => (None, None),
         };
         let player_victim = lp
@@ -293,10 +287,16 @@ impl crate::game::ServerGame<'_> {
                 equipment: acting_equipment!(lp.common.pl),
                 attachments: None,
             });
-            (Some(body), lend_mob.and_then(HitLend::mob).or_else(parked))
+            (
+                Some(body),
+                lend_mob
+                    .zip(lend_base.as_mut())
+                    .and_then(|(mob, base)| HitLend::mob(mob, base))
+                    .or_else(parked),
+            )
         } else {
-            let lend = match lend_mob {
-                Some(mob) => HitLend::mob(mob),
+            let lend = match lend_mob.zip(lend_base.as_mut()) {
+                Some((mob, base)) => HitLend::mob(mob, base),
                 None => original_lend
                     .and_then(|id| {
                         HitLend::attacking_player(
@@ -308,12 +308,14 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(parked),
             };
-            let victim = victim_mob.map(LivingBody::Mob).or_else(|| {
-                dragon_victim
-                    .then(|| lp.common.lv.entities.dragon.as_ref())
-                    .flatten()
-                    .map(sunrise_gameplay_common::game::native_living_body::dragon_body)
-            });
+            let victim = victim_mob
+                .zip(victim_base)
+                .map(|(mob, base)| LivingBody::Mob(mob, base))
+                .or_else(|| {
+                    dragon_victim
+                        .and_then(|key| lp.common.lv.bodies.dragons.get(key))
+                        .map(sunrise_gameplay_common::game::native_living_body::dragon_body)
+                });
             (victim, lend)
         };
         let level = crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
@@ -333,6 +335,9 @@ impl crate::game::ServerGame<'_> {
             &source,
             mod_api::DamageContainerView::new(&live),
         );
+        if let (Some(key), Some(base)) = (lend_key, lend_base) {
+            self.commit_base(lp, key, &base);
+        }
     }
     /// `MobEvent::PlaceBlock`: a mob sets `state` at `pos` unless a mod
     /// cancels `entity_place`. Enderman attempts use `enderman_place_block`.
@@ -345,13 +350,8 @@ impl crate::game::ServerGame<'_> {
     ) -> sunrise_game_data::Result<()> {
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         let against = lp.common.lv.world.block(pos[0], pos[1] - 1, pos[2]);
-        let kind = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == mob)
+        let kind = mob_key_of(lp, mob)
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
             .map(|m| m.kind.id.clone());
         if self.place_canceled(lp, mob, at, state, against, None) {
             return Ok(());
@@ -559,19 +559,16 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    /// The mobs from index `from` on are new in the world.
-    pub fn admit_new_mobs(&mut self, lp: &mut crate::game::server_side::ServerTurn, from: usize) {
-        // Preserve saved or constructed UUIDs. Insertion paths without an
-        // identity still need one before their join listeners run.
-        for mob in lp.common.lv.entities.mobs.iter().skip(from) {
-            lp.common
-                .lv
-                .persist
-                .uuids
-                .get_or_insert_with(mob.core.id, sunrise_sim::save::random_uuid);
+    /// The mob `key` names is new in the world.
+    pub fn admit_new_mob_parts(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        if let Some(id) = lp.common.lv.store.base(key).map(|base| base.id.get()) {
+            self.flush_resident_mob_parts(lp, id);
         }
-        self.flush_pending_mob_parts(lp);
-        self.join_spawn_tags(lp, from);
+        self.join_spawn_tags(lp, key);
         self.native_joins_flush(lp, false, 0);
     }
     pub(in crate::game) fn placement_canceled(
@@ -830,18 +827,21 @@ impl crate::game::ServerGame<'_> {
         }
         out
     }
-    /// The acting player's hit landed on mob `index`, holding `stack`.
+    /// The acting player's hit landed on the mob `key` names, holding `stack`.
     pub(in crate::game) fn native_hurt_enemy_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
-        index: usize,
+        key: EntityKey,
     ) {
         if !mod_api::__private::item_listens(mod_api::HookId::HurtEnemy, &stack.item) {
             return;
         }
-        let mob = &lp.common.lv.entities.mobs[index];
-        let entity = mob.core.id;
+        let lv = &lp.common.lv;
+        let (Some(mob), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+            return;
+        };
+        let entity = base.id.get();
         // MobTypes retains the canonical registry id for vanilla and content types alike.
         let kind = mob.kind.clone();
         sunrise_gameplay_common::game::api_values::with_stack_view(Some(stack), |view| {
@@ -892,14 +892,17 @@ impl crate::game::ServerGame<'_> {
             *stack = None;
         }
     }
-    /// `entity_tame` for the pet at `index`, just tamed by its owner.
+    /// `entity_tame` for the pet `key` names, just tamed by its owner.
     pub(in crate::game) fn pet_tamed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
     ) {
-        let m = &lp.common.lv.entities.mobs[index];
-        let (entity, kind) = (m.core.id, mob_kind(m));
+        let lv = &lp.common.lv;
+        let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+            return;
+        };
+        let (entity, kind) = (base.id.get(), mob_kind(m));
         let owner = m.extra.owner.map(sunrise_sim::lan::playerdata::ints_uuid);
         self.native_entity_tame(lp, entity, &kind, owner);
     }

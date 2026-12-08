@@ -5,7 +5,7 @@ use crate::game::{
         native_guest_turn_tests::with_resident_guests,
     },
 };
-use mod_api::{EntityRef, WorldEpoch};
+use mod_api::{EntityId, EntityRef, Incarnation, WorldEpoch};
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::game::{
     commands_common::target_id, native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
@@ -209,7 +209,11 @@ fn replica_nbt_matches_synced_fields_and_keeps_client_defaults() {
                 client
                     .handle_packet(lp, add(id, kind, uuid, *data))
                     .unwrap();
-                let entity = EntityRef::new(local.epoch(), id as u32);
+                let entity = EntityRef::new(
+                    local.epoch(),
+                    EntityId::new(id as u32).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 if *kind == "minecraft:item" {
                     assert_eq!(
                         entity.client_nbt(
@@ -435,7 +439,12 @@ fn replica_nbt_matches_synced_fields_and_keeps_client_defaults() {
                 .unwrap();
             let part = sunrise_gameplay_common::game::dragon_common::dragon_part_id(120, 0);
             assert_eq!(
-                EntityRef::new(local.epoch(), part).client_nbt(
+                EntityRef::new(
+                    local.epoch(),
+                    EntityId::new(part).unwrap(),
+                    Incarnation::ENTITY,
+                )
+                .client_nbt(
                     &sunrise_client_gameplay::game::client_side::ClientAtRef {
                         g: client,
                         lp: &*lp
@@ -451,7 +460,12 @@ fn replica_nbt_matches_synced_fields_and_keeps_client_defaults() {
                 None
             );
             assert_eq!(
-                EntityRef::new(WorldEpoch::new(local.epoch().get() + 1), 100).client_nbt(
+                EntityRef::new(
+                    WorldEpoch::new(local.epoch().get() + 1),
+                    EntityId::new(100).unwrap(),
+                    Incarnation::ENTITY,
+                )
+                .client_nbt(
                     &sunrise_client_gameplay::game::client_side::ClientAtRef {
                         g: client,
                         lp: &*lp

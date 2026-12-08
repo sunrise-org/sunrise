@@ -12,6 +12,8 @@ use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, 
 use sunrise_items::items::ItemStack;
 use sunrise_sim::first_person_sim::Hand;
 use sunrise_sim::mobs::{Mob, Species, armadillo, equine, llama, nautilus, panda, villager};
+use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::key::EntityKey;
 
 /// `Mob.checkAndHandleImportantInteractions`: a lead, a named name tag, a spawn egg of the
 /// mob's own kind.
@@ -28,10 +30,10 @@ impl ClientGame<'_> {
     pub fn remote_mob_takes(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
         hand: Hand,
     ) -> bool {
-        self.remote_mob_answers(lp, i, hand, true)
+        self.remote_mob_answers(lp, key, hand, true)
     }
 
     /// The same answer, changing nothing: an allay's and a dyed sheep's answer is the
@@ -39,20 +41,20 @@ impl ClientGame<'_> {
     pub fn remote_mob_would_take(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
         hand: Hand,
     ) -> bool {
-        self.remote_mob_answers(lp, i, hand, false)
+        self.remote_mob_answers(lp, key, hand, false)
     }
 
     fn remote_mob_answers(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
         hand: Hand,
         act: bool,
     ) -> bool {
-        let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
+        let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
             return false;
         };
         let stack = match hand {
@@ -117,24 +119,15 @@ impl ClientGame<'_> {
             // Pig / Strider.mobInteract: a saddled one nobody rides is ridden
             // (`!isVehicle()`).
             Species::Pig | Species::Strider => {
-                m.extra.saddled()
-                    && !sneaking
-                    && lp.common.pl.riding != Some(m.core.id)
-                    && !lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|o| o.extra.mount == Some(m.core.id))
+                m.extra.saddled() && !sneaking && !self.client.riding.has_passengers(key)
             }
             // HappyGhast.mobInteract: a harnessed adult is ridden.
             Species::HappyGhast => !baby && m.extra.body_id().is_some(),
             // TamableAnimal (wolf, cat, parrot) on a client: CONSUME once tame.
             Species::Wolf | Species::Cat | Species::Parrot => m.extra.tame,
             // Allay.mobInteract: gives an item or takes it back.
-            Species::Allay if !act => self.allay_would_take(lp, i, hand, stack.cloned()),
-            Species::Allay => self.predict_allay_interaction(lp, i, hand, stack.cloned()),
+            Species::Allay if !act => self.allay_would_take(lp, key, hand, stack.cloned()),
+            Species::Allay => self.predict_allay_interaction(lp, key, hand, stack.cloned()),
             Species::Cow | Species::Goat => item == "minecraft:bucket" && !baby,
             Species::Mooshroom => {
                 !baby
@@ -143,8 +136,8 @@ impl ClientGame<'_> {
                         || m.extra.variant == 1
                             && self.items().suspicious_stew_effects(item).is_some())
             }
-            Species::Sheep if !act => shears || self.sheep_would_take_dye(lp, i, hand),
-            Species::Sheep => shears || self.client_interact_sheep_dye(lp, i, hand),
+            Species::Sheep if !act => shears || self.sheep_would_take_dye(lp, key, hand),
+            Species::Sheep => shears || self.client_interact_sheep_dye(lp, key, hand),
             // SnowGolem.mobInteract: shears take the pumpkin off.
             Species::SnowGolem => shears && !m.extra.sheared,
             // AbstractNautilus.mobInteract: an untamed adult only answers its
@@ -176,7 +169,7 @@ impl ClientGame<'_> {
                 item,
                 shears,
                 m.extra.main_hand_stack().is_some(),
-                self.common.golem_shearable(&lp.common, i),
+                self.common.golem_shearable(&lp.common, key),
             ),
             // Bucketable.bucketMobPickup.
             Species::Cod
@@ -239,10 +232,10 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn remote_mob_swings(
         &self,
         lp: &crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
         hand: Hand,
     ) -> bool {
-        let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
+        let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
             return false;
         };
         let stack = match hand {
@@ -280,10 +273,19 @@ impl ClientGame<'_> {
     pub(in crate::game::client_side) fn remote_feed_particles(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
         hand: Hand,
     ) {
-        let Some(m) = lp.common.lv.entities.mobs.get(i).filter(|m| m.alive()) else {
+        let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+            return;
+        };
+        let Some(at) = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(EntityBase::position)
+        else {
             return;
         };
         let stack = match hand {
@@ -294,7 +296,7 @@ impl ClientGame<'_> {
         if !ages_on_food(m, item) {
             return;
         }
-        let feet = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let feet = [at.x, at.y, at.z];
         let (width, height) = (f64::from(m.width()), f64::from(m.height()));
         let options = sunrise_level::particle_options::ParticleOptions::simple(
             sunrise_level::particle_options::ParticleType::HappyVillager,
@@ -335,12 +337,7 @@ mod tests {
         }
         let data = sunrise_sim::mobs::MobTypes::load(&root).ok()?;
         let kind = Arc::new(data.types.get(kind)?.clone());
-        Some(Mob::new(
-            1,
-            kind,
-            sunrise_core::geometry::Vec3::new(0.0, 4.0, 0.0),
-            0.0,
-        ))
+        Some(Mob::new(kind, 0.0))
     }
 
     /// Tamables' and horses' own `mobInteract` answer before `Animal.mobInteract`'s

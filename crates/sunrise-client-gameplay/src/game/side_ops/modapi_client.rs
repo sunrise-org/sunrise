@@ -30,17 +30,27 @@ impl ClientGame<'_> {
         if self.common.native_lifecycle.epoch() != Some(holder.epoch()) {
             return Residence::Missing;
         }
-        let Ok(id) = i32::try_from(holder.id()) else {
+        let Ok(id) = i32::try_from(holder.id().get()) else {
             return Residence::Missing;
         };
         if (id == remote.entity_id && lp.common.pl.player.is_some())
-            || lp.common.lv.entities.dragon.as_ref().is_some_and(|dragon| {
-                sunrise_gameplay_common::game::dragon_common::dragon_part_index(
-                    dragon.id,
-                    holder.id(),
-                )
-                .is_some()
-            })
+            || lp
+                .common
+                .lv
+                .bodies
+                .dragons
+                .iter()
+                .next()
+                .is_some_and(|(key, _)| {
+                    let Some(dragon) = self.client.replica_store.base(key) else {
+                        return false;
+                    };
+                    sunrise_gameplay_common::game::dragon_common::dragon_part_index(
+                        dragon.id.get(),
+                        holder.id().get(),
+                    )
+                    .is_some()
+                })
             || remote.tracked(id).is_some()
         {
             Residence::Found

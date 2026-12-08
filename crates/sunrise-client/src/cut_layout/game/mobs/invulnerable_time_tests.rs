@@ -6,8 +6,10 @@ use crate::game::load_resources;
 use crate::settings::Settings;
 use std::sync::Arc;
 use sunrise_core::position::ChunkPos;
+use sunrise_gameplay_common::game::commands_common::entity_key_of;
 use sunrise_gameplay_common::game::{Options, Progress, execution_role};
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::key::EntityKey;
 
 const EDIT: &str = "00006095-0000-0000-0000-000000000002";
 
@@ -76,14 +78,8 @@ fn health(
         .unwrap();
     match target {
         sunrise_gameplay_common::game::commands_common::Target::Mob(id) => {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap()
-                .health
+            let key = entity_key_of(&lp.common.lv.store, id).unwrap();
+            lp.common.lv.bodies.mobs.get(key).unwrap().health
         }
         other => panic!("{other:?}"),
     }
@@ -132,16 +128,11 @@ use sunrise_core::nbt::Tag;
 fn mob(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-) -> usize {
+) -> EntityKey {
     match game.target_with_uuid(lp, sunrise_sim::save::uuid_from_text(EDIT).unwrap()) {
-        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-            .unwrap(),
+        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => {
+            entity_key_of(&lp.common.lv.store, id).unwrap()
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -173,8 +164,8 @@ fn the_hurt_cooldown_and_invulnerable_time_are_separate_fields() {
         assert!(game.run_command(lp, &format!("damage {EDIT} 2 minecraft:generic")));
         assert_eq!(
             (
-                lp.common.lv.entities.mobs[i].invulnerable,
-                lp.common.lv.entities.mobs[i].invulnerable_time
+                lp.common.lv.bodies.mobs.get(i).unwrap().invulnerable,
+                lp.common.lv.bodies.mobs.get(i).unwrap().invulnerable_time
             ),
             (20, 0),
             "a hit"
@@ -192,8 +183,8 @@ fn the_hurt_cooldown_and_invulnerable_time_are_separate_fields() {
         let i = mob(game, lp);
         assert_eq!(
             (
-                lp.common.lv.entities.mobs[i].invulnerable,
-                lp.common.lv.entities.mobs[i].invulnerable_time
+                lp.common.lv.bodies.mobs.get(i).unwrap().invulnerable,
+                lp.common.lv.bodies.mobs.get(i).unwrap().invulnerable_time
             ),
             (20, 3),
             "both positive"
@@ -206,22 +197,24 @@ fn the_hurt_cooldown_and_invulnerable_time_are_separate_fields() {
         // Both positive: even a stronger hit is refused (the cooldown alone would let 2 through).
         assert!(!game.run_command(lp, &format!("damage {EDIT} 4 minecraft:generic")));
         assert_eq!(
-            lp.common.lv.entities.mobs[i].health, 18.0,
+            lp.common.lv.bodies.mobs.get(i).unwrap().health,
+            18.0,
             "refused while invulnerable_time > 0"
         );
         // The NoAI mob's invulnerable_time counts down with the ticks, then ends.
         step(game, lp, 1);
         assert_eq!(
             (
-                lp.common.lv.entities.mobs[i].invulnerable,
-                lp.common.lv.entities.mobs[i].invulnerable_time
+                lp.common.lv.bodies.mobs.get(i).unwrap().invulnerable,
+                lp.common.lv.bodies.mobs.get(i).unwrap().invulnerable_time
             ),
             (19, 2),
             "one tick"
         );
         step(game, lp, 2);
         assert_eq!(
-            lp.common.lv.entities.mobs[i].invulnerable_time, 0,
+            lp.common.lv.bodies.mobs.get(i).unwrap().invulnerable_time,
+            0,
             "expired"
         );
         assert_eq!(
@@ -232,7 +225,8 @@ fn the_hurt_cooldown_and_invulnerable_time_are_separate_fields() {
         // At 0 the cooldown rules alone: a stronger hit deals the difference.
         assert!(game.run_command(lp, &format!("damage {EDIT} 4 minecraft:generic")));
         assert_eq!(
-            lp.common.lv.entities.mobs[i].health, 16.0,
+            lp.common.lv.bodies.mobs.get(i).unwrap().health,
+            16.0,
             "the cooldown alone"
         );
         // A bypassing source passes invulnerable_time.

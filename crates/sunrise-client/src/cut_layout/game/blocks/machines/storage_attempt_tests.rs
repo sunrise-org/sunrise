@@ -499,7 +499,7 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
             lp.common.lv.world.block_log = Some(Vec::new());
             let before = (
                 lp.common.lv.world.modified.clone(),
-                lp.common.lv.world.random.state(),
+                lp.common.lv.world.random.get().state(),
                 lp.common.lv.world.chunks.len(),
             );
             let cases = [
@@ -537,7 +537,7 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                 assert_eq!(
                     (
                         lp.common.lv.world.modified.clone(),
-                        lp.common.lv.world.random.state(),
+                        lp.common.lv.world.random.get().state(),
                         lp.common.lv.world.chunks.len()
                     ),
                     before
@@ -574,7 +574,7 @@ fn item_capability_presence_does_not_open_loot_or_load_chunks() {
                 assert_eq!(
                     (
                         lp.common.lv.world.modified.clone(),
-                        lp.common.lv.world.random.state(),
+                        lp.common.lv.world.random.get().state(),
                         lp.common.lv.world.chunks.len()
                     ),
                     before
@@ -962,6 +962,111 @@ fn block_capabilities_contain_panics_under_the_provider_owner() {
     assert!(!home.path().join("crash-reports").exists());
 }
 
+/// Registry rows of the game's live `Items` for a loot bind.
+struct LiveSources {
+    rows: [std::collections::HashMap<String, u32>; 4],
+    block_tags: std::collections::HashSet<String>,
+}
+
+impl LiveSources {
+    fn of(items: &sunrise_items::items::Items) -> Self {
+        let ordered = |ids: Vec<&str>| {
+            ids.into_iter()
+                .enumerate()
+                .map(|(row, id)| (id.to_owned(), row as u32))
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        let mut blocks: Vec<&str> = items.block_items.keys().map(String::as_str).collect();
+        blocks.sort_unstable();
+        let mut damage: Vec<&str> = items
+            .damage_type_tag_order
+            .values()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        damage.sort_unstable();
+        damage.dedup();
+        let entities = items.entity_type_tags.registry_source();
+        let rows = [
+            ordered(
+                entities
+                    .ids
+                    .iter()
+                    .map(sunrise_core::identifier::Identifier::as_str)
+                    .collect(),
+            ),
+            ordered(damage),
+            ordered(blocks),
+            ordered(items.registry_order.iter().map(|id| &**id).collect()),
+        ];
+        Self {
+            rows,
+            block_tags: items.block_tags.keys().cloned().collect(),
+        }
+    }
+}
+
+impl sunrise_world::rows::RegistryRows for LiveSources {
+    fn row(
+        &self,
+        registry: sunrise_world::rows::RowRegistry,
+        id: &sunrise_core::identifier::Identifier,
+    ) -> Option<u32> {
+        self.rows
+            .get(usize::from(registry.0))?
+            .get(id.as_str())
+            .copied()
+    }
+
+    fn has_tag(
+        &self,
+        _registry: sunrise_world::rows::RowRegistry,
+        _tag: &sunrise_core::identifier::Identifier,
+        _row: u32,
+    ) -> bool {
+        false
+    }
+}
+
+impl sunrise_world::loot::bind::GenerationSources for LiveSources {
+    fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+        self
+    }
+
+    fn has_entry(
+        &self,
+        _registry: sunrise_world::loot::kinds::RegistryKind,
+        _id: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        true
+    }
+
+    fn has_tag(
+        &self,
+        _registry: sunrise_world::loot::kinds::RegistryKind,
+        _tag: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        true
+    }
+
+    fn has_row_tag(
+        &self,
+        registry: sunrise_world::rows::RowRegistry,
+        tag: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        registry == sunrise_world::rows::RowRegistry::BLOCK
+            && self.block_tags.contains(tag.as_str())
+    }
+
+    fn has_param_set(&self, _id: &sunrise_core::identifier::Identifier) -> bool {
+        false
+    }
+
+    fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+        None
+    }
+}
+
 #[test]
 #[ignore = "daily"]
 fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
@@ -994,6 +1099,7 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                         .unwrap(),
                     ],
                 )];
+                let sources = LiveSources::of(game.res.items());
                 let loot = LootData::load(
                     &game.options.resources,
                     &PackOverlay {
@@ -1001,6 +1107,8 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                         ..PackOverlay::default()
                     },
                     game.res.item_defaults(),
+                    |_| {},
+                    &sources,
                 )
                 .unwrap();
                 assert_eq!(loot.random_sequence(TABLE), Some(SEQUENCE));
@@ -1020,7 +1128,7 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                 // position, not merely removal of a newly created sequence.
                 game.server.rand_sequences.get(SEQUENCE, game.level.seed);
                 let before = game.server.rand_sequences.to_nbt();
-                let level_before = lp.common.lv.world.random.state();
+                let level_before = lp.common.lv.world.random.get().state();
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let items = level
                     .capability(
@@ -1056,7 +1164,7 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                     );
                     let materialized = spill::saved_entity(&lp.common.lv.world, pos).unwrap();
                     assert!(materialized.get("LootTable").is_none());
-                    assert_eq!(lp.common.lv.world.random.state(), level_before);
+                    assert_eq!(lp.common.lv.world.random.get().state(), level_before);
                     let after = game.server.rand_sequences.to_nbt();
                     assert_ne!(after, before);
                     (materialized, after)
@@ -1073,7 +1181,7 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                     .unwrap_err();
                 assert_eq!(spill::saved_entity(&lp.common.lv.world, pos), Some(tag));
                 assert_eq!(game.server.rand_sequences.to_nbt(), before);
-                assert_eq!(lp.common.lv.world.random.state(), level_before);
+                assert_eq!(lp.common.lv.world.random.get().state(), level_before);
 
                 assert_eq!(
                     game.storage_transaction(lp, |game, lp, tx| Ok::<_, ()>(insert(game, lp, tx))),
@@ -1690,7 +1798,7 @@ fn vanilla_container_provider_and_entity_never_ask_their_storage() {
                     lp.lv.hoppers.clear();
                     place(game, lp, ABOVE, target);
                     lp.common.lv.world.block_entities.remove(&ABOVE);
-                    lp.common.lv.entities.carts.clear();
+                    lp.common.lv.bodies.carts = Default::default();
                     match target {
                         "minecraft:chest" => {
                             lp.common.lv.world.block_entities.insert(
@@ -1708,9 +1816,21 @@ fn vanilla_container_provider_and_entity_never_ask_their_storage() {
                         }
                         _ => {
                             let mut cart =
-                                Minecart::new(700, CartKind::Chest, Vec3::new(8.5, 65.0, 8.5));
+                                Minecart::new(CartKind::Chest, Vec3::new(8.5, 65.0, 8.5));
                             cart.items[0] = Some(ItemStack::new("minecraft:stone", 1));
-                            lp.common.lv.entities.carts.push(cart);
+                            let base = sunrise_sim::store::base::EntityBase::new(
+                                EntityId::new(700).unwrap(),
+                                sunrise_gameplay_common::game::minecarts::cart_key(CartKind::Chest),
+                                [0, 0, 0, 700],
+                                Vec3::new(8.5, 65.0, 8.5),
+                                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                            );
+                            game.admit_new_cart(
+                                lp,
+                                base,
+                                sunrise_sim::store::cold::ColdBase::new(),
+                                cart,
+                            );
                         }
                     }
                     game.tick_hopper(lp, HOPPER);
@@ -1754,12 +1874,26 @@ fn failed_block_pull_stops_but_minecart_falls_back_to_item_entities() {
                     0,
                 );
                 game.tick_hopper(lp, HOPPER);
-                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
                 assert_eq!(count(game, lp, HOPPER, 0), 0);
                 assert_eq!(trace(&probe), ["face:Down", "open", "extract:0", "abort"]);
-                let mut cart = Minecart::new(701, CartKind::Hopper, Vec3::new(8.5, 64.0, 8.5));
-                game.hopper_cart_suck(lp, &mut cart);
-                assert!(lp.common.lv.entities.dropped.is_empty());
+                let at = Vec3::new(8.5, 64.0, 8.5);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    EntityId::new(701).unwrap(),
+                    sunrise_gameplay_common::game::minecarts::cart_key(CartKind::Hopper),
+                    [0, 0, 0, 701],
+                    at,
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                let cart_key = game.admit_new_cart(
+                    lp,
+                    base,
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    Minecart::new(CartKind::Hopper, at),
+                );
+                let mut cart = lp.common.lv.bodies.carts.get(cart_key).unwrap().clone();
+                game.hopper_cart_suck(lp, cart_key, &mut cart);
+                assert!(lp.common.lv.bodies.items.iter().len() == 0);
                 assert_eq!(cart.items[0], Some(ItemStack::new("minecraft:stone", 1)));
                 assert_eq!(trace(&probe), ["face:Down", "open", "extract:0", "abort"]);
             });
@@ -2307,7 +2441,7 @@ fn dropper_routes_saved_pot_directly_even_with_a_storage_provider() {
                         ),
                     ]),
                 );
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 game.dispense_from(lp, BlockPos::new(8, 64, 8), state)
                     .unwrap();
                 let saved = spill::saved_entity(&lp.common.lv.world, pot).unwrap();
@@ -2318,7 +2452,7 @@ fn dropper_routes_saved_pot_directly_even_with_a_storage_provider() {
                     64
                 );
                 assert_eq!(count(game, lp, HOPPER, 0), 1);
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
                 assert!(
                     trace(&probe).is_empty(),
                     "the pot's provider was never asked"
@@ -2330,7 +2464,7 @@ fn dropper_routes_saved_pot_directly_even_with_a_storage_provider() {
                     1,
                     "a full pot refuses on its direct path"
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
                 assert!(trace(&probe).is_empty());
             });
         },

@@ -35,7 +35,7 @@ impl mod_api::Hooks for LocalTuner {
         self.0.lock().unwrap().push(Request {
             sound: sound.clone(),
             source: *e.source,
-            emitter: Some(e.entity.id()),
+            emitter: Some(e.entity.id().get()),
             position: None,
         });
         if sound == "minecraft:block.honey_block.slide" {

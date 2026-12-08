@@ -91,7 +91,6 @@ pub(crate) fn with_command_game(
             .pl
             .player
             .set_live(PlayerMotion::new(game.motion, Vec3::new(10.5, 200.0, 0.5)));
-        game.reset_entity_residency(lp);
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);

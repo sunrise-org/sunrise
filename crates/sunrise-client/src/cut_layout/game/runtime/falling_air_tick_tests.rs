@@ -2,6 +2,8 @@ use std::sync::Arc;
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::column::OccupantKey as _;
+use sunrise_sim::store::key::EntityKey;
 use {crate::game::*, sunrise_gameplay_common::game::Vec3};
 
 #[test]
@@ -30,24 +32,30 @@ fn loaded_air_is_discarded_on_first_actual_game_tick() {
             )));
         }
         assert_eq!(
-            lp.common.lv.entities.falling.len(),
+            lp.common.lv.bodies.falling.iter().len(),
             2,
             "both actual command loads must be admitted"
         );
         let keys = [(0, 0)].into_iter().collect();
-        let ids: Vec<_> = lp.common.lv.entities.falling.iter().map(|f| f.core.id).collect();
+        let falling_keys: Vec<EntityKey> = lp.common.lv.bodies.falling.iter().map(|(key, _)| key).collect();
+        let ids: Vec<u32> = falling_keys
+            .iter()
+            .map(|&key| lp.common.lv.store.base(key).unwrap().id.get())
+            .collect();
         for (i, state) in ["minecraft:air", "minecraft:sand"].into_iter().enumerate() {
-            let f = &lp.common.lv.entities.falling[i];
+            let key = falling_keys[i];
+            let f = lp.common.lv.bodies.falling.get(key).unwrap();
+            let base = lp.common.lv.store.base(key).unwrap();
             assert_eq!(&*game.res.facts().get(f.state).name, state);
             assert_eq!(f.age, 0);
             assert!(f.no_gravity);
-            assert_eq!(f.core.velocity, Vec3::ZERO);
+            assert_eq!(base.velocity, Vec3::ZERO);
             assert_eq!(
-                f.core.position,
+                base.position(),
                 Vec3::new(if i == 0 { 4.5 } else { 8.5 }, 204.0, 4.5)
             );
             assert_eq!(game.uuid_for(lp, ids[i]), [97, 0, 0, i as i32 + 1]);
-            let (_, saved) = game.save_falling(lp, i, &keys).expect("actual saved state");
+            let (_, saved) = game.save_falling(lp, key, &keys).expect("actual saved state");
             assert_eq!(saved.get("BlockState"), Some(&Tag::String(state.into())));
             assert_eq!(saved.get("Time"), Some(&Tag::Int(0)));
         }
@@ -55,19 +63,16 @@ fn loaded_air_is_discarded_on_first_actual_game_tick() {
         let clock = game.level_data.game_time;
         game.tick(lp).unwrap();
         assert_eq!(game.level_data.game_time, clock + 1);
-        let sand = lp.common.lv
-            .entities
-            .falling
-            .iter()
-            .find(|f| f.core.id == ids[1])
-            .expect("nonair control survives");
+        let sand_key = entity_key(lp, ids[1]).expect("nonair control survives");
+        let sand = lp.common.lv.bodies.falling.get(sand_key).unwrap();
+        let sand_base = lp.common.lv.store.base(sand_key).unwrap();
         assert_eq!(&*game.res.facts().get(sand.state).name, "minecraft:sand");
         assert_eq!(sand.age, 1);
         assert!(sand.no_gravity);
-        assert_eq!(sand.core.position, Vec3::new(8.5, 204.0, 4.5));
-        assert_eq!(sand.core.velocity, Vec3::ZERO);
+        assert_eq!(sand_base.position(), Vec3::new(8.5, 204.0, 4.5));
+        assert_eq!(sand_base.velocity, Vec3::ZERO);
         assert!(
-            !lp.common.lv.entities.falling.iter().any(|f| f.core.id == ids[0]),
+            !lp.common.lv.bodies.falling.contains(falling_keys[0]),
             "admitted air must disappear on its first tick"
         );
     });
@@ -75,3 +80,11 @@ fn loaded_air_is_discarded_on_first_actual_game_tick() {
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}

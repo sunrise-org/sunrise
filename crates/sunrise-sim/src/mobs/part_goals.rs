@@ -13,6 +13,7 @@ use super::{
     Mob, MobWorld,
     goals::{Cx, Goal as EngineGoal, GoalSelector},
 };
+use crate::store::base::EntityBase;
 use mod_api::WorldEpoch;
 
 /// The native side a mod goal runs against (the `mob_hooks` pattern): the
@@ -26,11 +27,19 @@ pub trait GoalHost {
     /// Whether a merchant lent to this tick remains available to server hooks.
     fn merchant_is_live(&self, mob: &Mob) -> bool;
     /// Read the current offers, including a guest's more recent trade session.
-    fn merchant_offers_lent(&self, mob: &Mob) -> Option<Vec<mod_api::MerchantOffer>>;
+    fn merchant_offers_lent(
+        &self,
+        mob: &Mob,
+        base: &EntityBase,
+    ) -> Option<Vec<mod_api::MerchantOffer>>;
     /// Resolve the player currently trading with the lent merchant.
-    fn merchant_trading_player_lent(&self, mob: &Mob) -> Option<mod_api::PlayerRef>;
+    fn merchant_trading_player_lent(
+        &self,
+        mob: &Mob,
+        base: &EntityBase,
+    ) -> Option<mod_api::PlayerRef>;
     /// Current XP and level, including an open guest's trading session.
-    fn merchant_trade_state_lent(&self, mob: &Mob) -> (i32, i32);
+    fn merchant_trade_state_lent(&self, mob: &Mob, base: &EntityBase) -> (i32, i32);
     /// Lend a vehicle's player seats in source order. True if the visitor stopped the visit.
     fn visit_player_passenger_seats(
         &self,
@@ -46,21 +55,21 @@ pub trait GoalHost {
     /// Dismount location using a mob lent out of the game list.
     fn mob_dismount_location(
         &self,
-        vehicle: Option<&Mob>,
+        vehicle: Option<(&Mob, &EntityBase)>,
         vehicle_id: u32,
-        rider: Option<&Mob>,
+        rider: Option<(&Mob, &EntityBase)>,
         passenger: mod_api::EntityRef,
     ) -> Option<[f64; 3]>;
     /// The game's complete portal eligibility, including player passengers.
-    fn mob_can_use_portal(&self, mob: &Mob) -> bool;
+    fn mob_can_use_portal(&self, mob: &Mob, base: &EntityBase) -> bool;
     /// Compute climbing from the game's collision and climbing registry.
-    fn mob_is_climbing(&self, mob: &Mob) -> bool;
+    fn mob_is_climbing(&self, mob: &Mob, base: &EntityBase) -> bool;
     /// The raw `setLastHurtMob` record (target id, holder tick) of a living holder that
     /// resolves in the ordinary game view during the tick: a player, or an armor stand or the
     /// dragon of this level. Its target is resolved in the tick's view, where a lent mob is visible.
     fn living_last_hurt_record(&self, living: mod_api::LivingRef) -> Option<(u32, i32)>;
     /// Player credit for a mob, distinguishing absent credit from an unresolved player.
-    fn mob_player_credit(&self, mob: &Mob) -> Option<Option<u32>>;
+    fn mob_player_credit(&self, mob: &Mob, base: &EntityBase) -> Option<Option<u32>>;
     /// The mob `attacker` that hurt a lent mob, when it is not in this level
     /// under that id: in another loaded level, or under the id a dimension
     /// change gave it.
@@ -72,29 +81,39 @@ pub trait GoalHost {
     fn mob_target(
         &self,
         mob: &Mob,
+        base: &EntityBase,
         actor: &Mob,
+        actor_base: &EntityBase,
         world: &MobWorld<'_>,
     ) -> Option<mod_api::LivingRef>;
     /// Saved tags borrowed from the host for a mob currently lent to the tick.
-    fn mob_tags(&self, mob: &Mob) -> Option<mod_api::EntityTags<'_>>;
+    fn mob_tags(&self, mob: &Mob, base: &EntityBase) -> Option<mod_api::EntityTags<'_>>;
     /// Display name of a mob currently lent to the tick.
-    fn mob_name(&self, mob: &Mob, actor: &Mob, world: &MobWorld<'_>) -> String;
+    fn mob_name(
+        &self,
+        mob: &Mob,
+        base: &EntityBase,
+        actor: &Mob,
+        actor_base: &EntityBase,
+        world: &MobWorld<'_>,
+    ) -> String;
     /// Whether a mob currently lent to the tick has joined its level.
-    fn mob_added_to_level(&self, mob: &Mob) -> bool;
+    fn mob_added_to_level(&self, mob: &Mob, base: &EntityBase) -> bool;
     /// Portal cooldown of a mob currently lent to the tick.
-    fn mob_portal_cooldown(&self, mob: &Mob) -> i32;
+    fn mob_portal_cooldown(&self, mob: &Mob, base: &EntityBase) -> i32;
     /// Whether a mob currently lent to the tick refuses a damage type.
-    fn mob_invulnerable_to_damage(&self, mob: &Mob, damage_type: &str) -> bool;
+    fn mob_invulnerable_to_damage(&self, mob: &Mob, base: &EntityBase, damage_type: &str) -> bool;
     /// A lent mob's supporting block, or the block just below its feet.
-    fn mob_on_block(&self, mob: &Mob) -> [i32; 3];
+    fn mob_on_block(&self, mob: &Mob, base: &EntityBase) -> [i32; 3];
     /// Whether two validated entities may damage each other through teams.
     fn entities_team_damage_allowed(
         &self,
         entity: mod_api::EntityRef,
-        entity_mob: Option<&Mob>,
+        entity_mob: Option<(&Mob, &EntityBase)>,
         source: mod_api::EntityRef,
-        source_mob: Option<&Mob>,
+        source_mob: Option<(&Mob, &EntityBase)>,
         actor: &Mob,
+        actor_base: &EntityBase,
         world: &MobWorld<'_>,
     ) -> Option<bool>;
     /// Run `goal`'s `op` on the mob in hand with the tick's `MobWorld`, naming
@@ -103,6 +122,7 @@ pub trait GoalHost {
         &self,
         goal: &mut Box<dyn mod_api::Goal>,
         m: &mut Mob,
+        base: &mut EntityBase,
         w: &MobWorld<'_>,
         op: GoalOp,
         mod_id: &'static str,
@@ -115,6 +135,7 @@ pub trait GoalHost {
         &self,
         behavior: &mut Box<dyn mod_api::Behavior>,
         m: &mut Mob,
+        base: &mut EntityBase,
         w: &MobWorld<'_>,
         op: BehaviorOp,
         mod_id: &'static str,
@@ -274,7 +295,7 @@ impl ModGoal {
     fn run(&mut self, m: &mut Mob, cx: &mut Cx, op: GoalOp) -> Option<bool> {
         let goal = self.goal.as_mut()?;
         cx.w.goal_host?
-            .run_goal(goal, m, cx.w, op, self.mod_id, self.part)
+            .run_goal(goal, m, cx.base, cx.w, op, self.mod_id, self.part)
     }
 }
 

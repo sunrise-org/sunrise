@@ -3,7 +3,7 @@
 /// `in_block` is its `inBlockState`, `raw` the compound it was loaded with.
 pub fn arrow_to_nbt(
     p: &Projectile,
-    uuid: [i32; 4],
+    base: &EntityBase,
     owner: Option<[i32; 4]>,
     in_block: Option<Tag>,
     raw: Option<&Tag>,
@@ -24,9 +24,9 @@ pub fn arrow_to_nbt(
     };
     let base = Base {
         id: p.kind.id(),
-        uuid,
-        position: p.core.position,
-        motion: p.core.velocity,
+        uuid: base.uuid,
+        position: base.position(),
+        motion: base.velocity,
         rotation: [p.yaw, p.pitch],
         on_ground: p.ground.on_ground,
         fall_distance: a.fall_distance,
@@ -120,11 +120,10 @@ pub fn arrow_from_nbt(
         }
     };
     let mut p = Projectile::new(kind, position, from_player.then_some(Who::Player));
-    p.core.velocity = motion(tag);
     [p.yaw, p.pitch] = loaded_rotation(tag);
-    p.set_old_pos_and_rot();
+    p.set_old_pos_and_rot(position);
     p.left_owner = flag(tag, "LeftOwner");
-    p.owner_uuid = owner;
+    p.owner_ref = owner_ref(owner);
     p.no_gravity = flag(tag, "NoGravity");
     p.ground.on_ground = flag(tag, "OnGround");
     projectile_fields::load_arrow_entity_fields(&mut p, tag);
@@ -162,7 +161,7 @@ pub fn arrow_from_nbt(
 /// and a skull's `dangerous`.
 pub fn fireball_to_nbt(
     p: &Projectile,
-    uuid: [i32; 4],
+    base: &EntityBase,
     owner: Option<[i32; 4]>,
     raw: Option<&Tag>,
     items: &crate::items::Items,
@@ -178,9 +177,9 @@ pub fn fireball_to_nbt(
     };
     let base = Base {
         id: p.kind.id(),
-        uuid,
-        position: p.core.position,
-        motion: p.core.velocity,
+        uuid: base.uuid,
+        position: base.position(),
+        motion: base.velocity,
         rotation: [p.yaw, p.pitch],
         on_ground: p.ground.on_ground,
         fall_distance: p.fall_distance,
@@ -386,9 +385,6 @@ pub fn saved_with_chunk(p: &Projectile) -> bool {
         | ProjectileKind::ShulkerBullet { .. }
         | ProjectileKind::Thrown(_) => true,
         ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. } => p.arrow.is_some(),
-        // Not written yet: tridents save from their own list. Wither skulls and
-        // bullets are written now.
-        ProjectileKind::Trident => false,
     }
 }
 
@@ -396,7 +392,7 @@ pub fn saved_with_chunk(p: &Projectile) -> bool {
 /// the `Item` it flies as.
 pub fn throwable_to_nbt(
     p: &Projectile,
-    uuid: [i32; 4],
+    base: &EntityBase,
     owner: Option<[i32; 4]>,
     raw: Option<&Tag>,
     items: &crate::items::Items,
@@ -404,9 +400,9 @@ pub fn throwable_to_nbt(
     let stack = p.thrown_item_stack()?;
     let base = Base {
         id: p.kind.id(),
-        uuid,
-        position: p.core.position,
-        motion: p.core.velocity,
+        uuid: base.uuid,
+        position: base.position(),
+        motion: base.velocity,
         rotation: [p.yaw, p.pitch],
         on_ground: p.ground.on_ground,
         fall_distance: p.fall_distance,
@@ -454,14 +450,14 @@ pub fn throwable_from_nbt_with_items(
     let kind = throwable_kind(&kind(tag)?)?;
     let owner = owner_uuid(tag);
     let from_player = player.is_some() && owner == player;
-    let mut p = Projectile::new(kind, position(tag)?, from_player.then_some(Who::Player));
+    let at = position(tag)?;
+    let mut p = Projectile::new(kind, at, from_player.then_some(Who::Player));
     p.set_thrown_item(decode_throwable_item_field(tag, items));
-    p.core.velocity = motion(tag);
     [p.yaw, p.pitch] = loaded_rotation(tag);
-    p.set_old_pos_and_rot();
+    p.set_old_pos_and_rot(at);
     p.left_owner = flag(tag, "LeftOwner");
     p.has_been_shot = flag(tag, "HasBeenShot");
-    p.owner_uuid = owner;
+    p.owner_ref = owner_ref(owner);
     p.no_gravity = flag(tag, "NoGravity");
     load_projectile_entity_fields(&mut p, tag);
     p.ground.on_ground = flag(tag, "OnGround");
@@ -499,19 +495,14 @@ pub fn spit_or_bullet_from_nbt(
                 float(tag.get("TYD")).unwrap_or(0.0),
                 float(tag.get("TZD")).unwrap_or(0.0),
             ],
-            // `Entity.random` is not saved: a loaded bullet gets a stream of
-            // its own from where it is, as `Projectile::new` does for an
-            // arrow.
-            seed: (at.x.to_bits() ^ at.z.to_bits().rotate_left(17)) | 1,
         },
         _ => return None,
     };
     let owner = owner_uuid(tag);
     let from_player = player.is_some() && owner == player;
     let mut p = Projectile::new(kind, at, from_player.then_some(Who::Player));
-    p.core.velocity = motion(tag);
     [p.yaw, p.pitch] = rotation(tag);
-    p.owner_uuid = owner;
+    p.owner_ref = owner_ref(owner);
     projectile_fields::load_projectile_flags_and_entity_fields(&mut p, tag);
     p.ground.on_ground = flag(tag, "OnGround");
     Some(p)
@@ -521,7 +512,7 @@ pub fn spit_or_bullet_from_nbt(
 /// for a bullet the `Target`, `Dir`, `Steps` and target deltas vanilla writes.
 pub fn spit_or_bullet_to_nbt(
     p: &Projectile,
-    uuid: [i32; 4],
+    base: &EntityBase,
     owner: Option<[i32; 4]>,
     target: Option<[i32; 4]>,
     raw: Option<&Tag>,
@@ -534,9 +525,9 @@ pub fn spit_or_bullet_to_nbt(
     }
     let base = Base {
         id: p.kind.id(),
-        uuid,
-        position: p.core.position,
-        motion: p.core.velocity,
+        uuid: base.uuid,
+        position: base.position(),
+        motion: base.velocity,
         rotation: [p.yaw, p.pitch],
         on_ground: p.ground.on_ground,
         fall_distance: p.fall_distance,
@@ -580,6 +571,10 @@ pub fn owner_uuid(tag: &Tag) -> Option<[i32; 4]> {
     uuid_from_tag(tag.get("Owner"))
 }
 
+fn owner_ref(owner: Option<[i32; 4]>) -> Option<crate::store::owner::EntityOwner> {
+    owner.map(|u| crate::store::owner::EntityOwner::new(crate::store::base::uuid_to_u128(u)))
+}
+
 /// `Fireball.readAdditionalSaveData` (and, around it, `Projectile`'s Owner and
 /// LeftOwner and `AbstractHurtingProjectile`'s acceleration power): a fireball
 /// also reads the item it is drawn as through `setItem`, whose default is the
@@ -601,13 +596,13 @@ pub fn fireball_from_nbt(tag: &Tag, player: Option<[i32; 4]>) -> Option<Projecti
     };
     let owner = uuid_from_tag(tag.get("Owner"));
     let from_player = player.is_some() && owner == player;
-    let mut p = Projectile::new(kind, position(tag)?, from_player.then_some(Who::Player));
-    p.core.velocity = motion(tag);
+    let at = position(tag)?;
+    let mut p = Projectile::new(kind, at, from_player.then_some(Who::Player));
     [p.yaw, p.pitch] = loaded_rotation(tag);
-    p.set_old_pos_and_rot();
+    p.set_old_pos_and_rot(at);
     p.left_owner = flag(tag, "LeftOwner");
     p.has_been_shot = flag(tag, "HasBeenShot");
-    p.owner_uuid = owner;
+    p.owner_ref = owner_ref(owner);
     p.no_gravity = flag(tag, "NoGravity");
     if projectile_fields::keeps_entity_fields(&p) {
         load_projectile_entity_fields(&mut p, tag);

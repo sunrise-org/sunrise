@@ -4,6 +4,7 @@ use sunrise_client::mesher::Vertex;
 use sunrise_sim::{
     mobs::leash::{self, Holder},
     pose::Pose,
+    store::key::EntityKey,
 };
 
 /// `Vec3.yRot(angle)`.
@@ -84,11 +85,23 @@ impl ClientGame<'_> {
                 .to_radians()
         };
         let mut ropes: Vec<Rope> = Vec::new();
-        for m in &lp.common.lv.entities.mobs {
+        let replicas = &self.client.replicas;
+        let view = self.client.replica_store.view();
+        let live = |key: EntityKey| {
+            Some((
+                replicas.wire_of_key(key)?,
+                view.base(key)?,
+                replicas.live_pose(key)?,
+            ))
+        };
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
             if let Some(holder) = m.extra.leash {
+                let Some((wire, base, pose)) = live(key) else {
+                    continue;
+                };
                 // A mob a mod's pre hook canceled draws no lead (it is part of the mob's own
                 // render), but the fence knot it hangs from is an entity of its own.
-                if self.render_canceled(m.core.id) || self.hides_as_camera(lp, m.core.id) {
+                if self.render_canceled(wire.get()) || self.hides_as_camera(lp, wire.get()) {
                     if let Holder::Knot(p) = holder
                         && !knots.contains(&p)
                     {
@@ -98,7 +111,7 @@ impl ClientGame<'_> {
                 }
                 ropes.push(Rope {
                     holder,
-                    here: lerp3(m.previous, m.core.position),
+                    here: lerp3(pose.old_pos, base.position()),
                     body: body_of(m.previous_body_yaw, m.body_yaw),
                     offset: leash::leash_offset(m),
                     quad: leash::supports_quad_leash(m.species())
@@ -106,9 +119,12 @@ impl ClientGame<'_> {
                 });
             }
         }
-        for b in &lp.common.lv.entities.boats {
+        for (key, b) in lp.common.lv.bodies.boats.iter() {
             if let Some(holder) = b.leash {
-                if self.hides_as_camera(lp, b.core.id) {
+                let Some((wire, base, pose)) = live(key) else {
+                    continue;
+                };
+                if self.hides_as_camera(lp, wire.get()) {
                     if let Holder::Knot(p) = holder
                         && !knots.contains(&p)
                     {
@@ -118,9 +134,9 @@ impl ClientGame<'_> {
                 }
                 ropes.push(Rope {
                     holder,
-                    here: lerp3(b.previous, b.core.position),
+                    here: lerp3(pose.old_pos, base.position()),
                     // Entity.getPreciseBodyRotation: the boat's yaw.
-                    body: body_of(b.previous_yaw, b.yaw),
+                    body: body_of(pose.old_yaw, base.yaw),
                     offset: leash::boat_leash_offset(),
                     quad: Some(leash::boat_quad_leash_offsets()),
                 });
@@ -139,20 +155,19 @@ impl ClientGame<'_> {
             // supports a quad lead, four from `getQuadLeashOffsets` to
             // `getQuadLeashHolderOffsets`.
             let mut ends: Vec<(glam::DVec3, glam::DVec3, bool)> = Vec::new();
+            let holder_mob = |id: u32| {
+                let key = replicas.key_by_wire_i32(id as i32)?;
+                let mob = lp.common.lv.bodies.mobs.get(key)?;
+                Some((mob, live(key)?))
+            };
             let quad = match (holder, quad) {
-                (Holder::Mob(id), Some(offsets)) => lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|o| o.core.id == id)
-                    .and_then(|o| leash::quad_holder_offsets(o).map(|h| (o, h, offsets))),
+                (Holder::Mob(id), Some(offsets)) => holder_mob(id)
+                    .and_then(|(o, at)| leash::quad_holder_offsets(o).map(|h| (o, at, h, offsets))),
                 _ => None,
             };
-            if let Some((roper, holder_points, own)) = quad {
+            if let Some((roper, (_, roper_base, roper_pose), holder_points, own)) = quad {
                 let roper_body = body_of(roper.previous_body_yaw, roper.body_yaw);
-                let holder_pos = lerp3(roper.previous, roper.core.position);
+                let holder_pos = lerp3(roper_pose.old_pos, roper_base.position());
                 for (mine, theirs) in own.iter().zip(holder_points) {
                     let start = here + rot_y(glam::DVec3::from_array(*mine), -body);
                     let end = holder_pos + rot_y(glam::DVec3::from_array(theirs), -roper_body);
@@ -173,19 +188,21 @@ impl ClientGame<'_> {
                         )
                     }
                     Holder::Mob(id) => {
-                        let Some(o) = lp.common.lv.entities.mobs.iter().find(|o| o.core.id == id)
-                        else {
+                        let Some((o, (_, base, pose))) = holder_mob(id) else {
                             continue;
                         };
-                        lerp3(o.previous, o.core.position)
+                        lerp3(pose.old_pos, base.position())
                             + glam::DVec3::new(0.0, o.eye_height() * 0.7, 0.0)
                     }
                     Holder::Boat(id) => {
-                        let Some(o) = lp.common.lv.entities.boats.iter().find(|o| o.core.id == id)
+                        let Some((_, base, pose)) = replicas
+                            .key_by_wire_i32(id as i32)
+                            .filter(|&key| lp.common.lv.bodies.boats.contains(key))
+                            .and_then(live)
                         else {
                             continue;
                         };
-                        lerp3(o.previous, o.core.position) + boat_hold()
+                        lerp3(pose.old_pos, base.position()) + boat_hold()
                     }
                     Holder::Player => {
                         let Some(p) = lp.common.pl.player.as_ref() else {

@@ -38,12 +38,8 @@ impl crate::game::CommonGame<'_> {
         id: u32,
         edit: impl FnOnce(&mut Minecart) -> R,
     ) -> Option<R> {
-        let i = lp
-            .lv
-            .entities
-            .carts
-            .iter()
-            .position(|c| c.core.id == id && c.kind == CartKind::CommandBlock)?;
-        Some(lp.lv.entities.carts.update(i, edit))
+        let key = crate::game::commands_common::entity_key_of(&lp.lv.store, id)?;
+        let cart = lp.lv.bodies.carts.get_mut(key)?;
+        (cart.kind == CartKind::CommandBlock).then(|| edit(cart))
     }
 }

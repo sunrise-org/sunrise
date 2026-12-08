@@ -13,6 +13,7 @@ use super::{
     nav::NavKind,
 };
 use crate::projectiles::{Projectile, ProjectileKind};
+use crate::store::base::EntityBase;
 use sunrise_core::geometry::trig::Mth;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
@@ -40,7 +41,7 @@ pub fn register(m: &mut Mob) {
                     t.position.z,
                 ];
                 let dangerous = m.random.next_float() < 0.001;
-                shoot(m, 0, at, dangerous, cx.events);
+                shoot(m, cx.base, 0, at, dangerous, cx.events);
             }
         }),
     );
@@ -111,66 +112,73 @@ pub fn make_invulnerable(m: &mut Mob) {
 pub fn powered(m: &Mob) -> bool {
     m.health <= m.attrs.max_health / 2.0
 }
-pub fn head_pos(m: &Mob, i: usize) -> [f64; 3] {
+pub fn head_pos(m: &Mob, base: &EntityBase, i: usize) -> [f64; 3] {
+    let p = base.position();
     if i == 0 {
-        return [
-            m.core.position.x,
-            m.core.position.y + 3.0,
-            m.core.position.z,
-        ];
+        return [p.x, p.y + 3.0, p.z];
     }
     let a = (m.body_yaw + 180.0 * (i as f32 - 1.0)).to_radians();
     [
-        m.core.position.x + f64::from(a.mcos()) * 1.3,
-        m.core.position.y + 2.2,
-        m.core.position.z + f64::from(a.msin()) * 1.3,
+        p.x + f64::from(a.mcos()) * 1.3,
+        p.y + 2.2,
+        p.z + f64::from(a.msin()) * 1.3,
     ]
 }
 /// `performRangedAttack`: a skull from a head toward a point.
-fn shoot(m: &mut Mob, head: usize, at: [f64; 3], dangerous: bool, events: &mut Vec<MobEvent>) {
-    let h = head_pos(m, head);
+fn shoot(
+    m: &mut Mob,
+    base: &EntityBase,
+    head: usize,
+    at: [f64; 3],
+    dangerous: bool,
+    events: &mut Vec<MobEvent>,
+) {
+    let h = head_pos(m, base, head);
     // Level event 1024: the shoot sound (the client's pitch).
     if !m.silent {
         events.push(MobEvent::LevelEventSound {
             sound: "entity.wither.shoot",
-            at: [m.core.position.x, m.core.position.y, m.core.position.z],
+            at: [base.position().x, base.position().y, base.position().z],
             volume: 2.0,
             spread: 0.2,
         });
     }
     let dir = [at[0] - h[0], at[1] - h[1], at[2] - h[2]];
-    let p = Projectile::fireball(
+    let mut velocity = Vec3::ZERO;
+    let projectile = Projectile::fireball(
         ProjectileKind::WitherSkull { dangerous },
         Vec3::new(h[0], h[1], h[2]),
-        Some(Who::Mob(m.core.id)),
+        Some(Who::Mob(base.id.get())),
         dir,
+        &mut velocity,
     )
     .facing_shooter(m.yaw, m.head_pitch);
-    events.push(MobEvent::Projectile(p));
+    events.push(MobEvent::Projectile {
+        projectile,
+        velocity,
+        random: crate::random_source::fresh_entity_random(),
+    });
 }
 /// `WitherBoss.aiStep` before travel: climb above and close in on the
 /// main target.
-pub fn steer(m: &mut Mob) {
-    let mut v = Vec3::new(
-        m.core.velocity.x,
-        m.core.velocity.y * 0.6,
-        m.core.velocity.z,
-    );
+pub fn steer(m: &mut Mob, base: &mut EntityBase) {
+    let mut v = Vec3::new(base.velocity.x, base.velocity.y * 0.6, base.velocity.z);
     if let (Some(t), Some(_)) = (m.extra.point, m.ai.target) {
         let mut yd = v.y;
-        if m.core.position.y < t[1] || !powered(m) && m.core.position.y < t[1] + 5.0 {
+        let pos = base.position();
+        if pos.y < t[1] || !powered(m) && pos.y < t[1] + 5.0 {
             yd = yd.max(0.0);
             yd += 0.3 - yd * f64::from(0.6_f32);
         }
         v.y = yd;
-        let (dx, dz) = (t[0] - m.core.position.x, t[2] - m.core.position.z);
+        let (dx, dz) = (t[0] - pos.x, t[2] - pos.z);
         if dx * dx + dz * dz > 9.0 {
             let len = (dx * dx + dz * dz).sqrt();
             v.x += dx / len * 0.3 - v.x * 0.6;
             v.z += dz / len * 0.3 - v.z * 0.6;
         }
     }
-    m.core.velocity = v;
+    base.velocity = v;
     if v.x * v.x + v.z * v.z > 0.05 {
         // (float)Mth.atan2(z, x) * (180.0F / (float)Math.PI) - 90.0F
         m.yaw = (sunrise_core::geometry::trig::atan2(v.z, v.x) as f32)
@@ -194,9 +202,9 @@ fn target_pos(w: &MobWorld, id: i32) -> Option<([f64; 3], f64, bool)> {
 }
 /// `WitherBoss.aiStep` on a client of a server: the smoke about each head
 /// (`radius` 0.3 of the wither's scale, which is 1 here).
-pub fn client_smoke(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn client_smoke(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     for i in 0..3 {
-        let h = head_pos(m, i);
+        let h = head_pos(m, base, i);
         let r = &mut m.random;
         let at = [
             h[0] + r.next_gaussian() * 0.3,
@@ -217,11 +225,11 @@ fn head_rotlerp(a: f32, b: f32, max: f32) -> f32 {
 }
 /// The side heads turn toward their targets, else back to the body. `find`
 /// gives the position and eye height of the entity a head's target id names.
-fn turn_heads(m: &mut Mob, find: impl Fn(i32) -> Option<([f64; 3], f64)>) {
+fn turn_heads(m: &mut Mob, base: &EntityBase, find: impl Fn(i32) -> Option<([f64; 3], f64)>) {
     for i in 0..2 {
         match find(m.extra.ints[i]) {
             Some((p, eye)) => {
-                let h = head_pos(m, i + 1);
+                let h = head_pos(m, base, i + 1);
                 let (xd, yd, zd) = (p[0] - h[0], eye - h[1], p[2] - h[2]);
                 let sd = (xd * xd + zd * zd).sqrt();
                 let y_rot = sunrise_core::geometry::trig::atan2_degrees(zd, xd) - 90.0;
@@ -236,25 +244,26 @@ fn turn_heads(m: &mut Mob, find: impl Fn(i32) -> Option<([f64; 3], f64)>) {
 /// `WitherBoss.aiStep` on a client that is not the server: the side heads
 /// turn toward the targets of the synched data (`DATA_TARGET_B` and `_C`,
 /// kept in `ints[0]` and `ints[1]` as network entity ids).
-pub fn client_tick(m: &mut Mob, find: impl Fn(i32) -> Option<([f64; 3], f64)>) {
+pub fn client_tick(m: &mut Mob, base: &EntityBase, find: impl Fn(i32) -> Option<([f64; 3], f64)>) {
     m.anim.vo = m.anim.v;
-    turn_heads(m, find);
+    turn_heads(m, base, find);
 }
 /// `WitherBoss.aiStep` after `super.aiStep()`: the side heads turn, then
 /// smoke and (while powered) the dim entity-effect particles at each head.
 pub fn ai_step(
     m: &mut Mob,
+    base: &EntityBase,
     w: &MobWorld,
     level_random: &mut impl RandomSource,
     events: &mut Vec<MobEvent>,
 ) {
-    turn_heads(m, |id| target_pos(w, id).map(|(p, eye, _)| (p, eye)));
-    head_particles(m, level_random, events);
+    turn_heads(m, base, |id| target_pos(w, id).map(|(p, eye, _)| (p, eye)));
+    head_particles(m, base, level_random, events);
 }
 /// `WitherBoss.getHeadX/Y/Z`: the centre head is 3 blocks up, the side heads
 /// 2.2 up and 1.3 out, all scaled.
-fn particle_head(m: &Mob, index: usize, scale: f64) -> [f64; 3] {
-    let p = m.core.position;
+fn particle_head(m: &Mob, base: &EntityBase, index: usize, scale: f64) -> [f64; 3] {
+    let p = base.position();
     if index == 0 {
         return [p.x, p.y + 3.0 * scale, p.z];
     }
@@ -273,6 +282,7 @@ fn particle_head(m: &Mob, index: usize, scale: f64) -> [f64; 3] {
 /// so a window following a server runs this on its own copy too.
 pub fn head_particles(
     m: &mut Mob,
+    base: &EntityBase,
     level_random: &mut impl RandomSource,
     events: &mut Vec<MobEvent>,
 ) {
@@ -280,7 +290,7 @@ pub fn head_particles(
     let scale = super::riders::scale(m);
     let radius = 0.3 * scale;
     for i in 0..3 {
-        let h = particle_head(m, i, scale);
+        let h = particle_head(m, base, i, scale);
         let at = [
             h[0] + m.random.next_gaussian() * radius,
             h[1] + m.random.next_gaussian() * radius,
@@ -304,24 +314,25 @@ pub fn head_particles(
         }
     }
     if m.extra.counter > 0 {
-        charging_particles(m, events);
+        charging_particles(m, base, events);
     }
 }
 /// `WitherBoss.aiStep`'s entity-effect particles while the wither is still
 /// charging (`getInvulnerableTicks() > 0`): three a tick in the
 /// (0.7, 0.7, 0.9) colour, a gaussian away from the body on x and z and up to
 /// `3.3 * getScale()` above its feet on y, all from the wither's own random.
-pub fn charging_particles(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn charging_particles(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if m.extra.counter <= 0 {
         return;
     }
     let spread = 3.3 * super::riders::scale(m);
+    let p = base.position();
     for _ in 0..3 {
         // `this.random`: a gaussian for x, a float for y, a gaussian for z.
         let at = [
-            m.core.position.x + m.random.next_gaussian(),
-            m.core.position.y + f64::from(m.random.next_float()) * spread,
-            m.core.position.z + m.random.next_gaussian(),
+            p.x + m.random.next_gaussian(),
+            p.y + f64::from(m.random.next_float()) * spread,
+            p.z + m.random.next_gaussian(),
         ];
         events.push(MobEvent::ParticleColored {
             at,
@@ -331,7 +342,13 @@ pub fn charging_particles(m: &mut Mob, events: &mut Vec<MobEvent>) {
 }
 /// `WitherBoss.customServerAiStep`: charging, then the side heads' targets
 /// and volleys, block breaking and healing.
-pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn custom_server_ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    let p = base.position();
     if m.extra.counter > 0 {
         let left = m.extra.counter - 1;
         if left <= 0 {
@@ -342,14 +359,14 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                 None => crate::text::Text::translate("entity.minecraft.wither", &[]),
             };
             events.push(MobEvent::ExplosionSource {
-                mob: m.core.id,
+                mob: base.id.get(),
                 charged: false,
                 name,
                 in_water: m.fluids.in_water,
                 kind: m.kind.id.clone(),
             });
             events.push(MobEvent::Explode(
-                [m.core.position.x, m.eye_y(), m.core.position.z],
+                [p.x, m.eye_y(base), p.z],
                 7.0,
                 m.species(),
                 m.silent,
@@ -358,7 +375,7 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
             if !m.silent {
                 events.push(MobEvent::LevelEventSound {
                     sound: "entity.wither.spawn",
-                    at: [m.core.position.x, m.core.position.y, m.core.position.z],
+                    at: [p.x, p.y, p.z],
                     volume: 1.0,
                     spread: 0.0,
                 });
@@ -366,7 +383,7 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
         }
         m.extra.counter = left;
         if m.age.is_multiple_of(10) {
-            m.heal(w.loop_context, &|| w.side.hit_reads(), 10.0);
+            m.heal(base, w.loop_context, &|| w.side.hit_reads(), 10.0);
         }
         return;
     }
@@ -390,7 +407,6 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
         }
         if idle_volleys && m.extra.ints[4 + k] > 16 {
             // Mth.nextDouble(random, min, max) = nextDouble * (max - min) + min.
-            let p = m.core.position;
             let r = &mut m.random;
             let mut between = |lo: f64, hi: f64| r.next_double() * (hi - lo) + lo;
             let at = [
@@ -398,19 +414,18 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                 between(p.y - 5.0, p.y + 5.0),
                 between(p.z - 10.0, p.z + 10.0),
             ];
-            shoot(m, i + 1, at, true, events);
+            shoot(m, base, i + 1, at, true, events);
             m.extra.ints[4 + k] = 0;
         }
         let id = m.extra.ints[k];
         if id != 0 {
             match target_pos(w, id) {
                 // `hasLineOfSight` too: no volley through a wall.
-                Some((p, eye, _))
-                    if (p[0] - m.core.position.x).powi(2)
-                        + (p[1] - m.core.position.y).powi(2)
-                        + (p[2] - m.core.position.z).powi(2)
+                Some((q, eye, _))
+                    if (q[0] - p.x).powi(2) + (q[1] - p.y).powi(2) + (q[2] - p.z).powi(2)
                         <= 900.0
                         && m.sees(
+                            base,
                             w,
                             if id == -1 {
                                 Who::Player
@@ -419,8 +434,8 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                             },
                         ) =>
                 {
-                    let at = [p[0], p[1] + (eye - p[1]) * 0.5, p[2]];
-                    shoot(m, i + 1, at, false, events);
+                    let at = [q[0], q[1] + (eye - q[1]) * 0.5, q[2]];
+                    shoot(m, base, i + 1, at, false, events);
                     m.extra.ints[2 + k] = age + 40 + m.random.next_int_bound(20).unwrap_or(0);
                     m.extra.ints[4 + k] = 0;
                 }
@@ -428,7 +443,6 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
             }
         } else {
             // A random living thing within 20 (8 up or down), no undead.
-            let p = m.core.position;
             let near = |q: Vec3| {
                 (q.x - p.x).abs() <= 20.0 && (q.y - p.y).abs() <= 8.0 && (q.z - p.z).abs() <= 20.0
             };
@@ -437,10 +451,10 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                 .iter()
                 .filter(|s| {
                     s.alive
-                        && s.id != m.core.id
+                        && s.id != base.id.get()
                         && !undead(s.species)
                         && near(s.position)
-                        && m.sees(w, Who::Mob(s.id))
+                        && m.sees(base, w, Who::Mob(s.id))
                 })
                 .map(|s| s.id as i32)
                 .collect();
@@ -449,7 +463,7 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                 && !pl.creative
                 && !pl.spectator
                 && near(pl.position)
-                && m.sees(w, Who::Player)
+                && m.sees(base, w, Who::Player)
             {
                 found.push(-1);
             }
@@ -461,14 +475,10 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
     }
     if m.extra.counter2 > 0 {
         m.extra.counter2 -= 1;
-        if m.extra.counter2 == 0 && w.can_grief(m.core.id) {
+        if m.extra.counter2 == 0 && w.can_grief(base.id.get()) {
             let width = (m.width() / 2.0 + 1.0).floor() as i32;
             let height = m.height().floor() as i32;
-            let b = [
-                m.core.position.x.floor() as i32,
-                m.core.position.y.floor() as i32,
-                m.core.position.z.floor() as i32,
-            ];
+            let b = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
             let mut destroyed = false;
             for x in b[0] - width..=b[0] + width {
                 for y in b[1]..=b[1] + height {
@@ -481,12 +491,12 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                         // WitherBoss.canDestroy, or what the block's parts answer.
                         if name != "minecraft:air"
                             && !name.ends_with("_air")
-                            && w.can_entity_destroy(m.core.id, [x, y, z], !immune)
+                            && w.can_entity_destroy(base.id.get(), [x, y, z], !immune)
                         {
                             events.push(MobEvent::BreakBlock {
                                 pos: [x, y, z],
                                 drop: true,
-                                by: Some(m.core.id),
+                                by: Some(base.id.get()),
                                 breaker: None,
                             });
                             // destroyBlock is true when setBlock changed the
@@ -502,22 +512,23 @@ pub fn custom_server_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEven
                 let start = events.len();
                 events.push(MobEvent::LevelEventSound {
                     sound: "entity.wither.break_block",
-                    at: [m.core.position.x, m.core.position.y, m.core.position.z],
+                    at: [p.x, p.y, p.z],
                     volume: 1.0,
                     spread: 0.0,
                 });
-                super::after_break(events, w.asks_living_destroy_block, m.core.id, start);
+                super::after_break(events, w.asks_living_destroy_block, base.id.get(), start);
             }
         }
     }
     if m.age.is_multiple_of(20) {
-        m.heal(w.loop_context, &|| w.side.hit_reads(), 1.0);
+        m.heal(base, w.loop_context, &|| w.side.hit_reads(), 1.0);
     }
 }
 /// `WitherBoss.hurtServer` filter: not while charging, no direct AbstractArrow
 /// (including ThrownTrident) once powered, nothing from the undead.
 pub fn accepts(
     m: &mut Mob,
+    base: &EntityBase,
     source: &super::Damage,
     attack: &crate::health::Attack,
     others_undead: bool,
@@ -528,7 +539,7 @@ pub fn accepts(
     if powered(m) && attack.direct_is_arrow(source) {
         return false;
     }
-    if others_undead || matches!(source.attacker, Some(Who::Mob(id)) if id == m.core.id) {
+    if others_undead || matches!(source.attacker, Some(Who::Mob(id)) if id == base.id.get()) {
         return false;
     }
     if m.extra.counter2 <= 0 {
@@ -610,11 +621,12 @@ mod tests {
                 let mut world = world.clone();
                 for asks in [false, true] {
                     world.asks_living_destroy_block = asks;
-                    let mut m = Mob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    let mut m =
+                        crate::mobs::TestMob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
                     m.extra.counter = 0;
                     m.extra.counter2 = 1;
                     let mut events = Vec::new();
-                    custom_server_ai_step(&mut m, &world, &mut events);
+                    custom_server_ai_step(&mut m.mob, &m.base, &world, &mut events);
                     assert!(events.iter().any(|e| matches!(
                         e,
                         MobEvent::BreakBlock {
@@ -695,11 +707,12 @@ mod tests {
             |world, types| {
                 let kind = Arc::new(types.types.get("minecraft:wither").unwrap().clone());
                 let broken = |world: &MobWorld| {
-                    let mut m = Mob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    let mut m =
+                        crate::mobs::TestMob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
                     m.extra.counter = 0;
                     m.extra.counter2 = 1;
                     let mut events = Vec::new();
-                    custom_server_ai_step(&mut m, world, &mut events);
+                    custom_server_ai_step(&mut m.mob, &m.base, world, &mut events);
                     let mut at: Vec<[i32; 3]> = events
                         .iter()
                         .filter_map(|e| match e {
@@ -737,18 +750,18 @@ mod upstream_sync_tests {
                 let mut world = w.clone();
                 world.difficulty = LocalDifficulty::new(base, 0, 0, 0.0);
                 let kind = Arc::new(types.types["minecraft:wither"].clone());
-                let mut m = Mob::new(1, kind, Vec3::new(0.5, 80.0, 0.5), 0.0);
+                let mut m = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 80.0, 0.5), 0.0);
                 let mut events = Vec::new();
                 for age in 0..600 {
                     m.age = age;
-                    custom_server_ai_step(&mut m, &world, &mut events);
+                    custom_server_ai_step(&mut m.mob, &m.base, &world, &mut events);
                 }
                 volleys.push(
                     events
                         .iter()
                         .filter(|e| {
-                            matches!(e, MobEvent::Projectile(p)
-                                if p.kind == ProjectileKind::WitherSkull { dangerous: true })
+                            matches!(e, MobEvent::Projectile { projectile, .. }
+                                if projectile.kind == ProjectileKind::WitherSkull { dangerous: true })
                         })
                         .count(),
                 );
@@ -799,7 +812,7 @@ mod upstream_sync_tests {
         let mob = |species, health: f32| {
             let mut kind = kind();
             Arc::make_mut(&mut kind).species = species;
-            let mut m = Mob::new(1, kind, Vec3::ZERO, 0.0);
+            let mut m = crate::mobs::TestMob::new(1, kind, Vec3::ZERO, 0.0);
             m.attrs.max_health = 300.0;
             m.health = health;
             m
@@ -845,7 +858,7 @@ mod upstream_sync_tests {
         k.id = "minecraft:wither".into();
         k.species = Species::Wither;
         let wither = |model_scale: f32| {
-            let mut m = Mob::new(1, kind.clone(), Vec3::new(4.0, 64.0, -2.0), 0.0);
+            let mut m = crate::mobs::TestMob::new(1, kind.clone(), Vec3::new(4.0, 64.0, -2.0), 0.0);
             m.extra.counter = INVULNERABLE;
             m.extra.model_scale = model_scale;
             m
@@ -856,7 +869,7 @@ mod upstream_sync_tests {
             // does it, for the expected offsets.
             let mut probe = m.random.clone();
             let mut events = Vec::new();
-            charging_particles(&mut m, &mut events);
+            charging_particles(&mut m.mob, &m.base, &mut events);
             let mut want = Vec::new();
             for _ in 0..3 {
                 let (dx, dy, dz) = (
@@ -888,7 +901,7 @@ mod upstream_sync_tests {
         let mut m = wither(1.0);
         m.extra.counter = 0;
         let mut events = Vec::new();
-        charging_particles(&mut m, &mut events);
+        charging_particles(&mut m.mob, &m.base, &mut events);
         assert!(events.is_empty());
     }
     /// `WitherBoss.aiStep`: a powered wither (at or below half health) adds an
@@ -904,20 +917,21 @@ mod upstream_sync_tests {
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:wither".into();
         k.species = Species::Wither;
-        let mut healthy = Mob::new(1, kind.clone(), Vec3::new(4.0, 64.0, -2.0), 0.0);
+        let mut healthy =
+            crate::mobs::TestMob::new(1, kind.clone(), Vec3::new(4.0, 64.0, -2.0), 0.0);
         healthy.attrs.max_health = 300.0;
         healthy.health = 151.0;
         let mut untouched = LegacyRandom::new(7);
         let mut level = LegacyRandom::new(7);
         let mut events = Vec::new();
-        head_particles(&mut healthy, &mut level, &mut events);
+        head_particles(&mut healthy.mob, &healthy.base, &mut level, &mut events);
         assert!(events.iter().all(|e| !matches!(
             e,
             MobEvent::ParticleColored { color, .. } if *color == [0.7, 0.7, 0.5]
         )));
         assert_eq!(level.next_int(), untouched.next_int());
 
-        let mut powered = Mob::new(1, kind, Vec3::new(4.0, 64.0, -2.0), 0.0);
+        let mut powered = crate::mobs::TestMob::new(1, kind, Vec3::new(4.0, 64.0, -2.0), 0.0);
         powered.attrs.max_health = 300.0;
         powered.health = 150.0;
         powered.body_yaw = 0.0;
@@ -932,7 +946,7 @@ mod upstream_sync_tests {
         let mut level = LegacyRandom::new(1);
         let mut probe = powered.random.clone();
         let mut events = Vec::new();
-        head_particles(&mut powered, &mut level, &mut events);
+        head_particles(&mut powered.mob, &powered.base, &mut level, &mut events);
         let radius = 0.3;
         let mut smoke = Vec::new();
         let mut effect = Vec::new();
@@ -1030,11 +1044,20 @@ mod upstream_sync_tests {
                 |w, _| {
                     let mut wither_kind = (*kind()).clone();
                     wither_kind.species = Species::Wither;
-                    let mut wither =
-                        Mob::new(1, Arc::new(wither_kind), Vec3::new(0.5, 65.0, 0.5), 0.0);
+                    let mut wither = crate::mobs::TestMob::new(
+                        1,
+                        Arc::new(wither_kind),
+                        Vec3::new(0.5, 65.0, 0.5),
+                        0.0,
+                    );
                     let mut cow_kind = (*kind()).clone();
                     cow_kind.species = Species::Cow;
-                    let cow = Mob::new(2, Arc::new(cow_kind), Vec3::new(5.5, 65.0, 0.5), 0.0);
+                    let cow = crate::mobs::TestMob::new(
+                        2,
+                        Arc::new(cow_kind),
+                        Vec3::new(5.5, 65.0, 0.5),
+                        0.0,
+                    );
                     let seen = [cow.seen(None, &crate::items::Items::empty())];
                     let world = crate::mobs::MobWorld {
                         side: crate::motion::dry_side(),
@@ -1043,7 +1066,7 @@ mod upstream_sync_tests {
                         ..w.clone()
                     };
                     let mut events = Vec::new();
-                    custom_server_ai_step(&mut wither, &world, &mut events);
+                    custom_server_ai_step(&mut wither.mob, &wither.base, &world, &mut events);
                     found = Some(wither.extra.ints[0] != 0);
                 },
             ) {

@@ -15,7 +15,7 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         use sunrise_gameplay_common::game::commands_common::Target;
         let id = match self.native_client_entity_target(lp, entity) {
-            Some(Target::Player | Target::Mob(_)) => entity.id() as i32,
+            Some(Target::Player | Target::Mob(_)) => entity.id().get() as i32,
             _ => return false,
         };
         self.remote_set_camera(lp, id);
@@ -39,7 +39,7 @@ impl crate::game::ClientGame<'_> {
         let id = self
             .remote_camera_id()
             .unwrap_or_else(|| self.own_entity_id(lp) as u32);
-        Some(EntityRef::new(self.common.native_lifecycle.epoch()?, id))
+        self.client_entity_ref_by_wire(id)
     }
     /// `GameRenderer.projectPointToScreen` against this frame's camera; None behind the camera,
     /// for a non-finite point, outside a world and before the first frame.

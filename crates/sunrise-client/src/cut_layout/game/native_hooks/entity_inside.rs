@@ -41,7 +41,14 @@ pub(crate) mod entity_inside_tests {
                 lp.common.lv.world.set(3, 64, 1, stone).unwrap();
                 lp.common.lv.world.set(4, 64, 1, dirt).unwrap();
                 lp.common.lv.world.set(5, 64, 1, dirt).unwrap();
-                let drops_before = lp.common.lv.entities.dropped.len();
+                let drops_before: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .map(|(key, _)| key)
+                    .collect();
                 let at = |x| BlockPos::new(x, 64, 1);
                 let requested = vec![
                     mod_api::LandingWrite::SetBlock(stone.try_into_api().unwrap()),
@@ -83,14 +90,28 @@ pub(crate) mod entity_inside_tests {
                 assert_eq!(lp.common.lv.world.block(4, 64, 1), air);
                 assert_eq!(lp.common.lv.world.block(5, 64, 1), air);
                 assert_eq!(
-                    lp.common.lv.entities.dropped.len(),
-                    drops_before + 1,
+                    lp.common.lv.bodies.items.iter().len(),
+                    drops_before.len() + 1,
                     "only drop=true creates dirt resources"
                 );
-                let dropped = &lp.common.lv.entities.dropped[drops_before];
+                let (dropped_key, dropped) = lp
+                    .common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .find(|(key, _)| !drops_before.contains(key))
+                    .unwrap();
                 assert_eq!(dropped.stack.item.as_ref(), "minecraft:dirt");
                 assert_eq!(
-                    dropped.core.position.x.floor() as i32,
+                    lp.common
+                        .lv
+                        .store
+                        .base(dropped_key)
+                        .unwrap()
+                        .position()
+                        .x
+                        .floor() as i32,
                     4,
                     "resources came from drop=true, not the neighboring drop=false block"
                 );
@@ -123,7 +144,48 @@ pub(crate) mod sweep_tests {
         )
     }
 
+    use mod_api::EntityId;
+    use sunrise_core::geometry::Vec3;
+    use sunrise_core::random::{EntityRandom, LegacyRandom};
+    use sunrise_gameplay::game::server_side::entity_server::{ItemMotion, ProjectileMotion};
     use sunrise_gameplay_common::game::native_hooks::BLOCK_CONTACT_HOOKS;
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+    use sunrise_sim::store::cold::ColdBase;
+    use sunrise_sim::store::entity_store::FamilyBody;
+
+    fn fresh_random() -> EntityRandom {
+        EntityRandom::own(LegacyRandom::new(7))
+    }
+
+    fn item_motion<'a>(
+        id: u32,
+        vel: &'a mut Vec3,
+        fall: &'a mut f64,
+        fire: &'a mut i32,
+    ) -> ItemMotion<'a> {
+        ItemMotion {
+            id,
+            pos: Vec3::new(2.5, 100.0, 0.5),
+            vel,
+            fall,
+            fire,
+            ticks: 0,
+        }
+    }
+
+    fn shot_motion<'a>(
+        id: u32,
+        pos: Vec3,
+        vel: &'a mut Vec3,
+        random: &'a mut EntityRandom,
+    ) -> ProjectileMotion<'a> {
+        ProjectileMotion {
+            id,
+            pos,
+            vel,
+            random,
+        }
+    }
 
     use sunrise_gameplay_common::game::native_hooks::entity_inside::sweep_tests::InsidePart;
 
@@ -475,12 +537,17 @@ pub(crate) mod sweep_tests {
                 game.with_turn(|game, lp| {
                     let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                     let mut item = item_at_blocks(game, lp);
-                    let before = item.core.velocity.x;
+                    let (mut vel, mut fall, mut fire) = (Vec3::ZERO, 0.0, 0);
+                    let before = vel.x;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
                         || {
-                            game.sweep_item_inside(lp, &mut item, None);
+                            game.sweep_item_inside(
+                                lp,
+                                &mut item,
+                                item_motion(1, &mut vel, &mut fall, &mut fire),
+                            );
                         },
                     );
                     assert_eq!(
@@ -489,7 +556,7 @@ pub(crate) mod sweep_tests {
                         "one contact a block, in walk order"
                     );
                     assert!(
-                        (item.core.velocity.x - before - 1.0).abs() < 1e-9,
+                        (vel.x - before - 1.0).abs() < 1e-9,
                         "both pushes reached the item"
                     );
                     assert!(sunrise_sim::block_contact::take_pending().is_empty());
@@ -516,18 +583,47 @@ pub(crate) mod sweep_tests {
                 game.with_turn(|game, lp| {
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                 let item = item_at_blocks(game, lp);
-                lp.common.lv.entities.dropped.push(item);
-                let rows = lp.common.lv.entities.dropped.len();
-                let mut items = lp.common.lv.entities.dropped.lift();
-                let before = items[0].core.velocity.x;
+                let kind = mod_api::__private::resolved_entity_type_key("minecraft:item").unwrap();
+                let pos = Vec3::new(2.5, 100.0, 0.5);
+                let base = EntityBase::new(
+                    EntityId::new(7).unwrap(),
+                    kind,
+                    [0, 0, 0, 7],
+                    pos,
+                    DEFAULT_MAX_AIR,
+                );
+                let bounds = item.bounds_at(pos);
+                let key = sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+                    game,
+                    lp,
+                    base,
+                    ColdBase::new(),
+                    bounds,
+                    FamilyBody::for_kind(kind),
+                    &[],
+                    true,
+                    move |bodies, key| {
+                        bodies.items.insert(key, item);
+                    },
+                )
+                .unwrap();
+                let id = lp.common.lv.store.base(key).unwrap().id.get();
+                let rows = lp.common.lv.bodies.items.iter().len();
+                let mut item = lp.common.lv.bodies.items.remove(key).unwrap();
+                let (mut vel, mut fall, mut fire) = (Vec3::ZERO, 0.0, 0);
+                let before = vel.x;
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
                     || {
-                        game.sweep_item_inside(lp, &mut items[0], None);
+                        game.sweep_item_inside(
+                            lp,
+                            &mut item,
+                            item_motion(id, &mut vel, &mut fall, &mut fire),
+                        );
                     },
                 );
-                game.put_back_dropped(&mut lp.common, items);
+                lp.common.lv.bodies.items.insert(key, item);
                 assert_eq!(
                     part.contacts.lock().unwrap().len(),
                     1,
@@ -541,13 +637,16 @@ pub(crate) mod sweep_tests {
                     }]
                 );
                 assert_eq!(
-                    lp.common.lv.entities.dropped.len(),
+                    lp.common.lv.bodies.items.iter().len(),
                     rows,
                     "the lifted row returned"
                 );
-                let item = lp.common.lv.entities.dropped.first().unwrap();
+                assert!(
+                    lp.common.lv.bodies.items.contains(key),
+                    "the same row came back"
+                );
                 assert_eq!(
-                    item.core.velocity.x, before,
+                    vel.x, before,
                     "the failed part's staged writes never applied"
                 );
                 // The level went back: its blocks read as they were.
@@ -572,16 +671,21 @@ pub(crate) mod sweep_tests {
             game.with_turn(|game, lp| {
                 let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                 let mut item = item_at_blocks(game, lp);
-                let before = (item.core.velocity.x, item.health, item.fire_ticks);
+                let (mut vel, mut fall, mut fire) = (Vec3::ZERO, 0.0, 0);
+                let before = (vel.x, item.health, fire);
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
                     || {
-                        game.sweep_item_inside(lp, &mut item, None);
+                        game.sweep_item_inside(
+                            lp,
+                            &mut item,
+                            item_motion(1, &mut vel, &mut fall, &mut fire),
+                        );
                     },
                 );
                 assert_eq!(
-                    (item.core.velocity.x, item.health, item.fire_ticks),
+                    (vel.x, item.health, fire),
                     before,
                     "no writes without a part"
                 );
@@ -621,14 +725,19 @@ pub(crate) mod sweep_tests {
                         sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
                         None,
                     );
-                    shot.core.id = 9;
                     shot.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
-                    let before = shot.core.velocity.x;
+                    let mut vel = Vec3::ZERO;
+                    let mut random = fresh_random();
+                    let before = vel.x;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
                         || {
-                            game.sweep_projectile_inside(lp, &mut shot, None);
+                            game.sweep_projectile_inside(
+                                lp,
+                                &mut shot,
+                                shot_motion(9, Vec3::new(2.5, 100.0, 0.5), &mut vel, &mut random),
+                            );
                         },
                     );
                     assert_eq!(
@@ -637,7 +746,7 @@ pub(crate) mod sweep_tests {
                         "one contact a block, in walk order"
                     );
                     assert!(
-                        (shot.core.velocity.x - before - 1.0).abs() < 1e-9,
+                        (vel.x - before - 1.0).abs() < 1e-9,
                         "both pushes reached the projectile"
                     );
                     // A removed arrow's flush stops: nothing applies past its death.
@@ -651,26 +760,30 @@ pub(crate) mod sweep_tests {
                         sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
                         None,
                     );
-                    arrow.core.id = 10;
                     arrow.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
-                    arrow.core.velocity = sunrise_core::geometry::Vec3::ZERO;
+                    let mut vel = Vec3::ZERO;
+                    let mut random = fresh_random();
                     let arrow_state = &mut arrow.arrow;
                     if let Some(a) = arrow_state.as_mut() {
                         a.removed = true;
                     }
-                    let before = arrow.core.velocity.x;
+                    let before = vel.x;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
                         || {
-                            game.sweep_projectile_inside(lp, &mut arrow, None);
+                            game.sweep_projectile_inside(
+                                lp,
+                                &mut arrow,
+                                shot_motion(10, Vec3::new(2.5, 100.0, 0.5), &mut vel, &mut random),
+                            );
                         },
                     );
                     assert!(
                         part.contacts.lock().unwrap().is_empty(),
                         "a removed projectile is not walked"
                     );
-                    assert!((arrow.core.velocity.x - before).abs() < 1e-9);
+                    assert!((vel.x - before).abs() < 1e-9);
                 });
             });
         });
@@ -703,16 +816,22 @@ pub(crate) mod sweep_tests {
                     None,
                 );
                 shot.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);
-                let before = (shot.core.velocity.x, shot.fire_ticks, shot.fall_distance);
+                let mut vel = Vec3::ZERO;
+                let mut random = fresh_random();
+                let before = (vel.x, shot.fire_ticks, shot.fall_distance);
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
                     || {
-                        game.sweep_projectile_inside(lp, &mut shot, None);
+                        game.sweep_projectile_inside(
+                            lp,
+                            &mut shot,
+                            shot_motion(1, Vec3::new(1.5, 100.0, 0.5), &mut vel, &mut random),
+                        );
                     },
                 );
                 assert_eq!(
-                    (shot.core.velocity.x, shot.fire_ticks, shot.fall_distance),
+                    (vel.x, shot.fire_ticks, shot.fall_distance),
                     before,
                     "no writes without a part"
                 );
@@ -748,14 +867,19 @@ pub(crate) mod sweep_tests {
                     for x in [1, 2] {
                         lp.common.lv.world.set(x, 100, 0, stone).unwrap();
                     }
-                    let flying = arrow_shot(9, (0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
-                    let before = flying.core.velocity.x;
-                    let mut flying = flying;
+                    let mut flying = arrow_shot((0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
+                    let mut vel = Vec3::ZERO;
+                    let mut random = fresh_random();
+                    let before = vel.x;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
                         || {
-                            game.sweep_projectile_inside(lp, &mut flying, None);
+                            game.sweep_projectile_inside(
+                                lp,
+                                &mut flying,
+                                shot_motion(9, Vec3::new(2.5, 100.0, 0.5), &mut vel, &mut random),
+                            );
                         },
                     );
                     assert_eq!(
@@ -764,18 +888,22 @@ pub(crate) mod sweep_tests {
                         "the flying arrow meets its blocks in walk order, once each"
                     );
                     assert!(
-                        (flying.core.velocity.x - before - 1.0).abs() < 1e-9,
+                        (vel.x - before - 1.0).abs() < 1e-9,
                         "the part's pushes applied to the arrow"
                     );
                     part.contacts.lock().unwrap().clear();
                     // A stuck arrow: no move, the block it sits in still tells the part.
-                    let mut stuck = arrow_shot(10, (1.5, 100.0, 0.5), (1.5, 100.0, 0.5));
-                    stuck.core.velocity = sunrise_core::geometry::Vec3::ZERO;
+                    let mut stuck = arrow_shot((1.5, 100.0, 0.5), (1.5, 100.0, 0.5));
+                    let mut vel = Vec3::ZERO;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
                         || {
-                            game.sweep_projectile_inside(lp, &mut stuck, None);
+                            game.sweep_projectile_inside(
+                                lp,
+                                &mut stuck,
+                                shot_motion(10, Vec3::new(1.5, 100.0, 0.5), &mut vel, &mut random),
+                            );
                         },
                     );
                     assert_eq!(
@@ -819,24 +947,51 @@ pub(crate) mod sweep_tests {
                 for x in [1, 2] {
                     lp.common.lv.world.set(x, 100, 0, stone).unwrap();
                 }
-                // The arrow joins the level's own list: the batch's lifted row.
-                let shot = arrow_shot(11, (0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
-                let velocity = shot.core.velocity.x;
-                let id = shot.core.id;
-                lp.common.lv.entities.projectiles.push(shot);
-                let rows = lp.common.lv.entities.projectiles.len();
-                let mut projectiles = lp.common.lv.entities.projectiles.lift();
+                // The arrow joins the level's own column: the batch's lent row.
+                let shot = arrow_shot((0.5, 100.0, 0.5), (2.5, 100.0, 0.5));
+                let pos = Vec3::new(2.5, 100.0, 0.5);
+                let kind =
+                    mod_api::__private::resolved_entity_type_key(shot.entity_type()).unwrap();
+                let base = EntityBase::new(
+                    EntityId::new(11).unwrap(),
+                    kind,
+                    [0, 0, 0, 11],
+                    pos,
+                    DEFAULT_MAX_AIR,
+                );
+                let bounds = shot.bounds_at(pos);
+                let key = sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+                    game,
+                    lp,
+                    base,
+                    ColdBase::new(),
+                    bounds,
+                    FamilyBody::for_kind(kind),
+                    &[],
+                    true,
+                    move |bodies, key| {
+                        bodies.projectiles.insert(key, shot);
+                    },
+                )
+                .unwrap();
+                let id = lp.common.lv.store.base(key).unwrap().id.get();
+                let rows = lp.common.lv.bodies.projectiles.iter().len();
+                let mut shot = lp.common.lv.bodies.projectiles.remove(key).unwrap();
+                let mut vel = Vec3::ZERO;
+                let mut random = fresh_random();
+                let velocity = vel.x;
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
                     || {
-                        projectiles.update(0, |p| game.sweep_projectile_inside(lp, p, None));
+                        game.sweep_projectile_inside(
+                            lp,
+                            &mut shot,
+                            shot_motion(id, pos, &mut vel, &mut random),
+                        );
                     },
                 );
-                lp.common.lv.entities.projectiles.restore(
-                    projectiles,
-                    sunrise_sim::join_seq::RestoreOrder::SpawnsFirst,
-                );
+                lp.common.lv.bodies.projectiles.insert(key, shot);
                 assert_eq!(
                     part.contacts.lock().unwrap().len(),
                     1,
@@ -850,19 +1005,25 @@ pub(crate) mod sweep_tests {
                     }]
                 );
                 assert_eq!(
-                    lp.common.lv.entities.projectiles.len(),
+                    lp.common.lv.bodies.projectiles.iter().len(),
                     rows,
                     "the lifted row returned, exactly once"
                 );
-                let arrow = lp.common.lv
-                    .entities
+                let (arrow_key, _) = lp
+                    .common
+                    .lv
+                    .bodies
                     .projectiles
                     .iter()
                     .next()
                     .expect("the arrow is still in the list");
-                assert_eq!(arrow.core.id, id, "the same arrow, not lost nor duplicated");
+                assert_eq!(
+                    lp.common.lv.store.base(arrow_key).unwrap().id.get(),
+                    id,
+                    "the same arrow, not lost nor duplicated"
+                );
                 assert!(
-                    (arrow.core.velocity.x - velocity).abs() < 1e-9,
+                    (vel.x - velocity).abs() < 1e-9,
                     "the panicking callback's staged writes never applied"
                 );
                 assert!(sunrise_sim::block_contact::take_pending().is_empty());

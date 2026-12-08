@@ -1,39 +1,47 @@
-use crate::game::client_side::remote_client::Remote;
 use mod_api::{EntityReadError, EntityRef};
 use std::ops::ControlFlow;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::entity_type_rows::entity_type_rows;
-use sunrise_gameplay_common::game::remote::passengers::passenger_root;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
+use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 impl crate::game::ClientGame<'_> {
-    /// Resolve the client's packet-tracked riding state.
+    /// Resolve the client's riding key for a handle the riding gate accepts.
     fn riding_read(
         &self,
         lp: &crate::game::ClientTurn,
         entity: EntityRef,
-    ) -> Result<&Remote, EntityReadError> {
+    ) -> Result<EntityKey, EntityReadError> {
         let (remote, id) = self.native_client_entity_context(entity)?;
         if id == remote.entity_id
             || remote.tracked_entity(id).is_some()
-            || lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
-                d.id != 0
-                    && id != 0
-                    && sunrise_gameplay_common::game::dragon_common::dragon_part_index(
-                        d.id,
-                        entity.id(),
-                    )
-                    .is_some()
-                    && !lp
-                        .common
-                        .lv
-                        .persist
-                        .removals
-                        .contains(&Target::Dragon(d.id))
-                    && !self.target_removed(lp, &Target::DragonPart(entity.id()))
-            })
+            || lp
+                .common
+                .lv
+                .bodies
+                .dragons
+                .iter()
+                .next()
+                .and_then(|(key, _)| self.client.replicas.wire_of_key(key))
+                .is_some_and(|dragon| {
+                    dragon.get() != 0
+                        && id != 0
+                        && sunrise_gameplay_common::game::dragon_common::dragon_part_index(
+                            dragon.get(),
+                            entity.id().get(),
+                        )
+                        .is_some()
+                        && !lp
+                            .common
+                            .lv
+                            .persist
+                            .removals
+                            .contains(&Target::Dragon(dragon.get()))
+                        && !self.target_removed(lp, &Target::DragonPart(entity.id().get()))
+                })
         {
-            return Ok(remote);
+            return self.client_entity_key(entity).ok_or(EntityReadError::Stale);
         }
         Err(EntityReadError::Stale)
     }
@@ -44,8 +52,14 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<EntityRef> {
-        let remote = self.riding_read(lp, entity).ok()?;
-        self.entity(lp, remote.passenger_vehicle(entity.id())?)
+        let key = self.riding_read(lp, entity).ok()?;
+        let vehicle = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(ClientOccupant(key))?;
+        self.client_entity_ref(vehicle.key())
     }
 
     /// Whether the entity rides another object, even one without a handle.
@@ -54,9 +68,14 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<bool> {
-        let remote = self.riding_read(lp, entity).ok()?;
-        let vehicle = remote.passenger_vehicle(entity.id());
-        Some(vehicle.is_some())
+        let key = self.riding_read(lp, entity).ok()?;
+        Some(
+            self.client
+                .replica_store
+                .view()
+                .riding()
+                .is_passenger(ClientOccupant(key)),
+        )
     }
 
     /// Whether the HUD draws this entity's hearts while the local player rides it
@@ -86,9 +105,13 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<EntityRef> {
-        let remote = self.riding_read(lp, entity).ok()?;
-        let root = passenger_root(&remote.passenger_vehicles, entity.id()).ok()?;
-        self.entity(lp, root)
+        let key = self.riding_read(lp, entity).ok()?;
+        let riding = self.client.replica_store.view().riding();
+        let root = riding.root_of(ClientOccupant(key));
+        if riding.is_passenger(root) {
+            return None;
+        }
+        self.client_entity_ref(root.key())
     }
 
     /// `Entity.getPassengers`: resident handles in packet order on the client.
@@ -98,15 +121,13 @@ impl crate::game::ClientGame<'_> {
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let remote = self.riding_read(lp, entity)?;
-        let mut after = None;
-        let result = std::iter::from_fn(|| {
-            let (id, index) = remote.next_passenger_seat(entity.id(), after)?;
-            after = Some(index);
-            Some(id)
-        })
-        .filter_map(|id| self.entity(lp, id))
-        .try_for_each(visit);
+        let key = self.riding_read(lp, entity)?;
+        let riding = self.client.replica_store.view().riding();
+        let result = riding
+            .passengers_of(ClientOccupant(key))
+            .iter()
+            .filter_map(|rider| self.client_entity_ref(rider.key()))
+            .try_for_each(visit);
         Ok(result)
     }
 
@@ -116,8 +137,14 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         entity: EntityRef,
     ) -> Option<bool> {
-        let remote = self.riding_read(lp, entity).ok()?;
-        Some(remote.has_passengers(entity.id()))
+        let key = self.riding_read(lp, entity).ok()?;
+        Some(
+            self.client
+                .replica_store
+                .view()
+                .riding()
+                .has_passengers(ClientOccupant(key)),
+        )
     }
 }
 

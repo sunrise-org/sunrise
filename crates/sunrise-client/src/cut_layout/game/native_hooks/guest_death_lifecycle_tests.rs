@@ -35,11 +35,8 @@ impl Hooks for Probe {
             seen.ticks
         };
         if tick == 8 {
-            assert!(mod_api::EntityRef::from(event.player).teleport_to(
-                host,
-                [8.5, 80.0, 8.5],
-                None
-            ));
+            let body = event.player.body(host).unwrap().entity();
+            assert!(body.teleport_to(host, [8.5, 80.0, 8.5], None));
         }
     }
 }
@@ -117,7 +114,7 @@ fn lifecycle(heal: bool) {
                             record.common.carried,
                             Some(ItemStack::new("minecraft:diamond", 2))
                         );
-                        assert!(lp.common.lv.entities.dropped.is_empty());
+                        assert_eq!(lp.common.lv.bodies.items.iter().len(), 0);
                     }
                     assert_eq!(seen.lock().unwrap().ticks, 20);
                     let record = game.server.players.get_mut(key).unwrap();

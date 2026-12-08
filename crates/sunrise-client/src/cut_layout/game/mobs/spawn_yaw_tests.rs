@@ -3,11 +3,13 @@
 //! level-random draw (`SummonCommand.createEntity`), and `EntityType.create`
 //! (spawn eggs, a dispenser's eggs, mob buckets) wraps its draw with
 //! `Mth.wrapDegrees`.
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::creatures::SpawnReason;
 use sunrise_gameplay_common::game::creatures::SpawnSite;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::key::EntityKey;
 use {
     crate::game::*,
     sunrise_gameplay_common::game::{Options, Progress},
@@ -72,19 +74,21 @@ fn game<'a>(
     game
 }
 
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
+}
+
 fn yaw_of(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> f32 {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .expect("spawned")
-        .yaw
+    let key = entity_key(lp, id).expect("spawned");
+    lp.common.lv.bodies.mobs.get(key).expect("spawned").yaw
 }
 
 #[test]
@@ -93,9 +97,24 @@ fn a_summoned_mob_without_nbt_faces_south() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        let before = lp.common.lv.entities.mobs.len();
+        let before: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
         assert!(game.run_command(lp, "summon pig 4.5 100 8.5"));
-        let pig = &lp.common.lv.entities.mobs[before];
+        let pig = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .find(|(key, _)| !before.contains(key))
+            .map(|(_, mob)| mob)
+            .expect("summoned");
         assert_eq!(pig.yaw, 0.0);
     });
 }
@@ -109,7 +128,7 @@ fn a_spawn_eggs_yaw_is_the_wrapped_level_draw() {
     let mut checked = false;
     game.with_turn(|game, lp| {
         for _ in 0..32 {
-            let mut level = lp.common.lv.world.random.clone();
+            let mut level = lp.common.lv.world.random.get().clone();
             let draw = level.next_float() * 360.0;
             let id = game
                 .spawn_mob_spawned(
@@ -137,7 +156,7 @@ fn a_dispensed_mob_takes_the_wrapped_draw_too() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        let mut level = lp.common.lv.world.random.clone();
+        let mut level = lp.common.lv.world.random.get().clone();
         let draw = level.next_float() * 360.0;
         let id = game
             .spawn_mob_at(lp, "pig", (4, 100, 8), false)

@@ -1,4 +1,5 @@
 //! Production gameplay triggers, with one isolated game process per group of scenarios.
+use mod_api::EntityId;
 #[cfg(feature = "client")]
 use mod_api::LevelRandomHost as _;
 use std::sync::{Arc, Mutex};
@@ -6,18 +7,19 @@ use sunrise_core::{
     geometry::Vec3,
     nbt::Tag,
     position::BlockPos,
-    random::{LegacyRandom, RandomSource},
+    random::{LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::GameGameExt1;
-use sunrise_gameplay_common::game::container_loot_level::{LootTarget, place_fill, roll_fill};
+use sunrise_gameplay_common::game::container_loot_level::{
+    FillRoll, LootTarget, place_fill, roll_fill,
+};
+use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart, cart_key};
 use sunrise_gameplay_common::game::tables::GameItems;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::save::PendingContainerLoot;
-use sunrise_world::loot::{LootData, PackOverlay};
-use {
-    sunrise_gameplay_common::game::minecarts::CartKind,
-    sunrise_gameplay_common::game::minecarts::Minecart,
-};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 
 const POS: (i32, i32, i32) = (8, 64, 8);
 const TABLE: &str = "test:first_access";
@@ -172,7 +174,9 @@ fn run_group(scenarios: &[(&str, fn())]) {
 
 fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
+        let scratch = tempfile::tempdir().unwrap();
         game.with_turn(|game, lp| {
+            game.options.game_dir = Some(scratch.path().join("game"));
             game.build_registries();
             game.set_allow_commands(true);
             lp.common
@@ -181,24 +185,43 @@ fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
             let table = |item: &str, count: i32, bonus: i32| serde_json::json!({"pools":[{"rolls":1,"bonus_rolls":bonus,"entries":[{"type":"minecraft:item","name":item,"modifier":{"type":"minecraft:set_count","count":count}}]}]});
-            let files = [
-                ("loot_table/test:sequence_position".into(), vec![serde_json::to_vec(&serde_json::json!({"random_sequence":"test:seq","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]})).unwrap()]),
-                ("loot_table/test:first_access".into(), vec![serde_json::to_vec(&table("minecraft:diamond",1,1)).unwrap()]),
-                ("loot_table/test:left".into(), vec![serde_json::to_vec(&table("minecraft:diamond",1,0)).unwrap()]),
-                ("loot_table/test:right".into(), vec![serde_json::to_vec(&table("minecraft:emerald",2,0)).unwrap()]),
-                ("loot_table/test:entity".into(), vec![serde_json::to_vec(&serde_json::json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:emerald","condition":{"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:entity_type":"minecraft:player"}}}]}]})).unwrap()]),
+            let tables = [
+                ("test:sequence_position", serde_json::json!({"random_sequence":"test:seq","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]})),
+                ("test:first_access", table("minecraft:diamond", 1, 1)),
+                ("test:left", table("minecraft:diamond", 1, 0)),
+                ("test:right", table("minecraft:emerald", 2, 0)),
+                ("test:entity", serde_json::json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:emerald","condition":{"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:entity_type":"minecraft:player"}}}]}]})),
             ];
-            let loot = LootData::load(
-                &game.options.resources,
-                &PackOverlay {
-                    files: &files,
-                    ..PackOverlay::default()
-                },
-                game.res.item_defaults(),
+            let world_dir = scratch.path().join("world");
+            game.server.session.install_fixture_root(&world_dir);
+            let pack = world_dir.join("datapacks/context");
+            std::fs::create_dir_all(&pack).unwrap();
+            std::fs::write(
+                pack.join("pack.mcmeta"),
+                r#"{"pack":{"description":"container loot fixture"}}"#,
             )
             .unwrap();
-            assert!(loot.has_table(TABLE));
-            game.server.server_loot.0.set(Some(Arc::new(loot)));
+            for (id, json) in tables {
+                let (namespace, path) = id.split_once(':').unwrap();
+                let file = pack.join(format!("data/{namespace}/loot_table/{path}.json"));
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, serde_json::to_vec(&json).unwrap()).unwrap();
+            }
+            std::fs::write(
+                world_dir.join("datapacks.json"),
+                r#"{"enabled":["vanilla","file/context"],"disabled":[]}"#,
+            )
+            .unwrap();
+            let stack = game.reload_datapacks(lp, false, &[]).unwrap();
+            let tables = game
+                .stage_world_tables(lp, &stack, false, &game.options.resources.clone())
+                .unwrap()
+                .tables
+                .unwrap();
+            assert!(tables.loot.has_table(TABLE));
+            game.server.server_loot.0.set(Some(tables.loot.clone()));
+            game.server.world_tables.0 = Some(tables);
+            game.ensure_datapacks(lp);
         });
         test(game);
     });
@@ -286,6 +309,9 @@ fn count(
             .sum()
     })
 }
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 fn dropped(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -293,12 +319,31 @@ fn dropped(
 ) -> u32 {
     lp.common
         .lv
-        .entities
-        .dropped
+        .bodies
+        .items
         .iter()
-        .filter(|d| &*d.stack.item == item)
-        .map(|d| d.stack.count)
+        .filter(|(_, d)| &*d.stack.item == item)
+        .map(|(_, d)| d.stack.count)
         .sum()
+}
+fn clear_items(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+    let ids: Vec<u32> = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .collect();
+    for id in ids {
+        let item = game.entity(lp, id).unwrap();
+        assert!(game.entity_remove(lp, item, mod_api::RemovalReason::Discarded));
+    }
+    game.native_removals_flush(lp);
 }
 fn open(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -452,7 +497,7 @@ fn explosion_unpacks_before_contents_drop() {
             explode(g, lp);
             consumed(g, lp, POS);
             assert_eq!(dropped(g, lp, "minecraft:diamond"), 1);
-            lp.common.lv.entities.dropped.clear();
+            clear_items(g, lp);
             explode(g, lp);
             assert_eq!(dropped(g, lp, "minecraft:diamond"), 0);
         });
@@ -511,13 +556,21 @@ fn cart(
 ) -> u32 {
     g.server.next_entity += 1;
     let id = g.server.next_entity;
-    let mut c = Minecart::new(id, CartKind::Chest, Vec3::new(8.5, 64.0, 8.5));
+    let at = Vec3::new(8.5, 64.0, 8.5);
+    let mut c = Minecart::new(CartKind::Chest, at);
     c.loot = Some(PendingContainerLoot {
         table: Tag::String(TABLE.into()),
         seed: Some(Tag::Long(37)),
     });
     assert!(c.items.iter().all(Option::is_none));
-    lp.common.lv.entities.carts.push(c);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        cart_key(CartKind::Chest),
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    g.admit_new_cart(lp, base, ColdBase::new(), c);
     id
 }
 fn chest_minecart_open_uses_opener_once() {
@@ -531,25 +584,17 @@ fn chest_minecart_open_uses_opener_once() {
                 p.attributes
                     .edit(&h, |a, o| a.set_base_value(2.0, o))
                     .unwrap();
-                let i = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .position(|c| c.core.id == id)
-                    .unwrap();
-                g.open_cart_container(lp, i);
-                g.open_cart_container(lp, i);
+                let key = entity_key(lp, id).unwrap();
+                g.open_cart_container(lp, key);
+                g.open_cart_container(lp, key);
             })
             .unwrap();
             let c = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .carts
-                .iter()
-                .find(|c| c.core.id == id)
+                .get(entity_key(lp, id).unwrap())
                 .unwrap();
             assert!(c.loot.is_none());
             assert_eq!(
@@ -569,17 +614,10 @@ fn chest_minecart_break_unpacks_before_drop() {
         g.with_turn(|g, lp| {
             let id = cart(g, lp);
             for _ in 0..2 {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .position(|c| c.core.id == id)
-                {
+                if let Some(key) = entity_key(lp, id) {
                     g.hurt_cart(
                         lp,
-                        i,
+                        key,
                         100.0,
                         false,
                         false,
@@ -587,7 +625,7 @@ fn chest_minecart_break_unpacks_before_drop() {
                     );
                 }
             }
-            assert!(!lp.common.lv.entities.carts.iter().any(|c| c.core.id == id));
+            assert!(entity_key(lp, id).is_none());
             assert_eq!(dropped(g, lp, "minecraft:diamond"), 1);
         });
     });
@@ -597,8 +635,24 @@ fn hopper_minecart_pull_unpacks_source_once() {
     with_game(|g| {
         g.with_turn(|g, lp| {
             place(g, lp, POS, TABLE, 37);
-            let mut hopper = Minecart::new(900, CartKind::Hopper, Vec3::new(8.5, 62.5, 8.5));
-            g.hopper_cart_suck(lp, &mut hopper);
+            g.server.next_entity += 1;
+            let id = g.server.next_entity;
+            let at = Vec3::new(8.5, 62.5, 8.5);
+            let base = EntityBase::new(
+                EntityId::new(id).unwrap(),
+                cart_key(CartKind::Hopper),
+                [0, 0, 0, id as i32],
+                at,
+                DEFAULT_MAX_AIR,
+            );
+            let key = g.admit_new_cart(
+                lp,
+                base,
+                ColdBase::new(),
+                Minecart::new(CartKind::Hopper, at),
+            );
+            let mut hopper = lp.common.lv.bodies.carts.get(key).unwrap().clone();
+            g.hopper_cart_suck(lp, key, &mut hopper);
             consumed(g, lp, POS);
             assert_eq!(
                 hopper
@@ -610,7 +664,7 @@ fn hopper_minecart_pull_unpacks_source_once() {
                     .sum::<u32>(),
                 1
             );
-            g.hopper_cart_suck(lp, &mut hopper);
+            g.hopper_cart_suck(lp, key, &mut hopper);
             assert_eq!(
                 hopper
                     .items
@@ -695,30 +749,14 @@ fn detector_rail_comparator_unpacks_cart_once() {
             assert!(g.run_command(lp, "fill 7 63 7 10 63 9 minecraft:stone"));
             let id = cart(g, lp);
             assert!(g.run_command(lp, "setblock 8 64 8 minecraft:detector_rail[powered=true]"));
-            assert!(
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id)
-                    .unwrap()
-                    .loot
-                    .is_some()
-            );
+            let key = entity_key(lp, id).unwrap();
+            assert!(lp.common.lv.bodies.carts.get(key).unwrap().loot.is_some());
             assert!(g.run_command(lp, "setblock 9 64 8 minecraft:comparator[facing=west]"));
             for _ in 0..2 {
                 g.with_level(lp, |b, l, t| {
                     b.scheduled_block_tick(l, t, BlockPos::new(9, 64, 8))
                 });
-                let c = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id)
-                    .unwrap();
+                let c = lp.common.lv.bodies.carts.get(key).unwrap();
                 assert!(c.loot.is_none());
                 assert_eq!(
                     c.items
@@ -993,8 +1031,39 @@ fn clone_selection_modes_match_pending_payloads() {
 #[test]
 #[ignore = "daily"]
 fn random_selection_streams() {
+    use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
+    use sunrise_items::loot_caps::{ItemCaps, ItemRegistries};
     use sunrise_items::random_sequences::RandomSequences;
-    let root = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
+    use sunrise_world::loot::access::{ClockLayout, ClockValues, LootFacts, LootOps, ParamSet};
+    use sunrise_world::loot::bind::{GenerationSources, LootRegistry};
+    use sunrise_world::loot::{LootData, PackOverlay, kinds::RegistryKind};
+    use sunrise_world::proof::k_p1::{ProofEffects, ProofReads};
+    use sunrise_world::rows::{RegistryRows, RowRegistry};
+    struct DiamondRows(TagGeneration);
+    impl GenerationSources for DiamondRows {
+        fn rows(&self) -> &dyn RegistryRows {
+            &self.0
+        }
+        fn has_entry(&self, _: RegistryKind, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn has_tag(&self, _: RegistryKind, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn has_row_tag(&self, _: RowRegistry, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn registered(&self) -> Option<&dyn LootRegistry> {
+            None
+        }
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    std::fs::create_dir_all(root.join("data/minecraft/loot_table")).unwrap();
+    std::fs::write(root.join("items.json"), "{}").unwrap();
     let table = serde_json::json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]});
     let mut sequence_table = table.clone();
     sequence_table["random_sequence"] = "test:seq".into();
@@ -1008,25 +1077,74 @@ fn random_selection_streams() {
             vec![serde_json::to_vec(&sequence_table).unwrap()],
         ),
     ];
+    let tag_sources = TagSources {
+        item: RegistrySource {
+            ids: vec![sunrise_core::identifier::Identifier::parse("minecraft:diamond").unwrap()],
+            tags: Vec::new(),
+        },
+        ..Default::default()
+    };
+    let rows = DiamondRows(TagGeneration::bind_with_rows(
+        [(RowRegistry::ITEM, "minecraft:diamond", 0)],
+        &tag_sources,
+    ));
+    let defaults = sunrise_world::item_defaults::read(root).unwrap();
     let loot = LootData::load(
-        &root,
+        root,
         &PackOverlay {
             files: &files,
             ..PackOverlay::default()
         },
-        &sunrise_world::item_defaults::read(&root).unwrap(),
+        &defaults,
+        |_| {},
+        &rows,
     )
     .unwrap();
-    let roll = |table: &str, seed, random: &mut LegacyRandom, sequences: &mut RandomSequences| {
+    let catalog = sunrise_items::items::Items::for_tests(std::collections::HashMap::new());
+    let registries = ItemRegistries::bind(&rows.0);
+    let caps = ItemCaps::new(&catalog, &registries);
+    let layout = ClockLayout::builtin();
+    let totals: Arc<[i64]> = layout.ids().map(|_| 0).collect();
+    let reads = ProofReads::new(ClockValues::new(layout, totals).unwrap());
+    let facts = LootFacts {
+        set: ParamSet::default(),
+        origin: None,
+        this: None,
+        interacting: None,
+        attacker: None,
+        direct_attacker: None,
+        last_damage_player: None,
+        damage: None,
+        tool: None,
+        explosion_radius: None,
+        block: None,
+        enchantment_level: None,
+        luck: 0.0,
+    };
+    let roll = |table: &str, seed, random: &mut LevelRandom, sequences: &mut RandomSequences| {
         let pending = PendingContainerLoot {
             table: Tag::String(table.into()),
             seed,
         };
         let mut slots = vec![None; 27];
-        if let Some((items, source)) =
-            roll_fill(&pending, &loot, random, sequences, 123, Default::default())
+        let mut effects = ProofEffects::default();
+        let ops = LootOps {
+            facts: &facts,
+            reads: &reads,
+            items: &caps,
+            dynamic: None,
+            effects: &mut effects,
+        };
+        if let Some(FillRoll {
+            stacks,
+            random: drawn,
+        }) = roll_fill(loot.generation(), &pending, ops, random, sequences, 123).unwrap()
         {
-            place_fill(items, &mut slots, &loot, source, random, sequences, 123);
+            drawn
+                .with_stream(random, sequences, 123, |stream| {
+                    place_fill(stacks, &mut slots, stream)
+                })
+                .unwrap();
         }
         slots
             .iter()
@@ -1038,7 +1156,7 @@ fn random_selection_streams() {
         roll(
             "test:plain",
             None,
-            &mut LegacyRandom::new(seed),
+            &mut LevelRandom::for_level(LegacyRandom::new(seed)),
             &mut RandomSequences::default(),
         )
     };
@@ -1046,8 +1164,8 @@ fn random_selection_streams() {
     assert_eq!(first, vec![(24, "minecraft:diamond".to_owned(), 1)]);
     assert_eq!(first, plain(1));
     assert_ne!(first, plain(2));
-    let mut level = LegacyRandom::new(1);
-    let mut unchanged = level.clone();
+    let mut level = LevelRandom::for_level(LegacyRandom::new(1));
+    let mut unchanged = LegacyRandom::new(1);
     let mut sequences = RandomSequences::default();
     let before = sequences.get("test:seq", 123).state_words();
     let result = roll("test:sequence", None, &mut level, &mut sequences);
@@ -1058,7 +1176,7 @@ fn random_selection_streams() {
         roll(
             "test:sequence",
             Some(Tag::Long(0)),
-            &mut LegacyRandom::new(2),
+            &mut LevelRandom::for_level(LegacyRandom::new(2)),
             &mut RandomSequences::default()
         )
     );
@@ -1066,13 +1184,13 @@ fn random_selection_streams() {
         roll(
             "test:sequence",
             Some(Tag::Long(37)),
-            &mut LegacyRandom::new(1),
+            &mut LevelRandom::for_level(LegacyRandom::new(1)),
             &mut sequences
         ),
         roll(
             "test:sequence",
             Some(Tag::Long(37)),
-            &mut LegacyRandom::new(2),
+            &mut LevelRandom::for_level(LegacyRandom::new(2)),
             &mut RandomSequences::default()
         )
     );
@@ -1098,7 +1216,7 @@ fn explicit_seed_is_position_independent() {
                     lp,
                     "setblock 8 64 8 minecraft:chest{LootTable:\"test:left\"}"
                 ));
-                *lp.common.lv.world.random = LegacyRandom::new(seed);
+                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(seed);
                 g.unpack_loot(lp, LootTarget::Block(POS), None);
                 level_results.push(snapshot(g, lp, POS));
             }
@@ -1129,11 +1247,11 @@ fn explicit_seed_is_position_independent() {
             }
             assert_eq!(snapshot(g, lp, POS), snapshot(g, lp, other));
             place(g, lp, POS, TABLE, 37);
-            *lp.common.lv.world.random = LegacyRandom::new(1);
+            **lp.common.lv.world.random.get_mut() = LegacyRandom::new(1);
             g.unpack_loot(lp, LootTarget::Block(POS), None);
             let contents = lp.common.lv.world.block_entities[&POS].slots().to_vec();
             place(g, lp, other, TABLE, 37);
-            *lp.common.lv.world.random = LegacyRandom::new(2);
+            **lp.common.lv.world.random.get_mut() = LegacyRandom::new(2);
             g.unpack_loot(lp, LootTarget::Block(other), None);
             assert_eq!(contents, lp.common.lv.world.block_entities[&other].slots());
         });
@@ -1194,29 +1312,29 @@ fn container_fill_listener_contract() {
         g.with_turn(|g, lp| {
         g.options.dedicated = Some(Vec::new());
         place(g, lp, POS, TABLE, 37);
-        let initial_random = lp.common.lv.world.random.clone();
+        let initial_random = lp.common.lv.world.random.get().clone();
         open(g, lp, POS, 0.0);
         let baseline = lp.common.lv.world.block_entities[&POS].slots().to_vec();
-        let baseline_random = lp.common.lv.world.random.state();
+        let baseline_random = lp.common.lv.world.random.get().state();
 
         // ServerPlayer.openMenu closes the old menu before constructing its replacement.
         // ChestBlockEntity.playSound draws a pitch for the last close and the first open.
         place(g, lp, POS, TABLE, 37);
-        let mut reopened_random = lp.common.lv.world.random.clone();
+        let mut reopened_random = lp.common.lv.world.random.get().clone();
         reopened_random.next_float();
         reopened_random.next_float();
         open(g, lp, POS, 0.0);
-        assert_eq!(lp.common.lv.world.random.state(), reopened_random.state());
+        assert_eq!(lp.common.lv.world.random.get().state(), reopened_random.state());
         g.guest_close_all(lp, 12);
 
         place(g, lp, POS, TABLE, 37);
-        lp.common.lv.world.random = initial_random;
+        *lp.common.lv.world.random.get_mut() = initial_random;
         mod_platform::testing::with_mods(
             vec![mod_api::ModEntry::new("empty", Box::new(EmptyFillMod))].into(),
             || {
                 open(g, lp, POS, 0.0);
                 assert_eq!(lp.common.lv.world.block_entities[&POS].slots(), baseline);
-                assert_eq!(lp.common.lv.world.random.state(), baseline_random);
+                assert_eq!(lp.common.lv.world.random.get().state(), baseline_random);
             },
         );
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -1233,17 +1351,17 @@ fn container_fill_listener_contract() {
         // Compare the seedless roll from the same closed menu and RNG state too.
         g.guest_close_all(lp, 12);
         place(g, lp, POS, TABLE, 0);
-        *lp.common.lv.world.random = LegacyRandom::new(123);
+        **lp.common.lv.world.random.get_mut() = LegacyRandom::new(123);
         open(g, lp, POS, 0.0);
         let seedless_slots = lp.common.lv.world.block_entities[&POS].slots().to_vec();
-        let seedless_random = lp.common.lv.world.random.state();
+        let seedless_random = lp.common.lv.world.random.get().state();
         g.guest_close_all(lp, 12);
         place(g, lp, POS, TABLE, 0);
-        *lp.common.lv.world.random = LegacyRandom::new(123);
+        **lp.common.lv.world.random.get_mut() = LegacyRandom::new(123);
         mod_platform::testing::with_mods(mods(0), || {
             open(g, lp, POS, 0.0);
             assert_eq!(lp.common.lv.world.block_entities[&POS].slots(), seedless_slots);
-            assert_eq!(lp.common.lv.world.random.state(), seedless_random);
+            assert_eq!(lp.common.lv.world.random.get().state(), seedless_random);
         });
         seen.lock().unwrap().clear();
         mod_platform::testing::with_mods(mods(3), || {
@@ -1326,27 +1444,17 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             let cart_id = cart(game, lp);
-            let cart = lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .position(|cart| cart.core.id == cart_id)
-                .unwrap();
+            let cart = entity_key(lp, cart_id).unwrap();
             let resident = ItemStack::new("minecraft:stick", 4);
-            lp.common
-                .lv
-                .entities
-                .carts
-                .update(cart, |cart| cart.items[0] = Some(resident.clone()));
+            lp.common.lv.bodies.carts.get_mut(cart).unwrap().items[0] = Some(resident.clone());
             let (tag, _) = sunrise_core::nbt::parse_snbt(&format!(
                 r#"{{Pos:[8.5d,64d,8.5d],LootTable:"{TABLE}",LootTableSeed:37L}}"#
             ))
             .unwrap();
-            game.load_boat(lp, tag, None, "minecraft:oak_chest_boat");
-            let boat = lp.common.lv.entities.boats.len() - 1;
-            let boat_id = lp.common.lv.entities.boats[boat].core.id;
+            let boat_id = game
+                .load_boat(lp, tag, None, "minecraft:oak_chest_boat")
+                .unwrap();
+            let boat = entity_key(lp, boat_id).unwrap();
             assert!(
                 lp.common.lv.persist.raw[&boat_id]
                     .get("LootTable")
@@ -1356,11 +1464,7 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
                 lp.common.lv.persist.raw[&boat_id].get("LootTableSeed"),
                 Some(&Tag::Long(37))
             );
-            lp.common
-                .lv
-                .entities
-                .boats
-                .update(boat, |boat| boat.items[0] = Some(resident.clone()));
+            lp.common.lv.bodies.boats.get_mut(boat).unwrap().items[0] = Some(resident.clone());
 
             let seen = Arc::new(Mutex::new(Vec::new()));
             mod_platform::testing::with_mods(
@@ -1389,8 +1493,10 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
                                 Some(4)
                             );
                             let items = if entity == cart_id {
-                                assert!(lp.common.lv.entities.carts[cart].loot.is_none());
-                                &lp.common.lv.entities.carts[cart].items
+                                assert!(
+                                    lp.common.lv.bodies.carts.get(cart).unwrap().loot.is_none()
+                                );
+                                &lp.common.lv.bodies.carts.get(cart).unwrap().items
                             } else {
                                 assert!(
                                     lp.common.lv.persist.raw[&boat_id]
@@ -1402,7 +1508,7 @@ fn vehicle_slot_read_fills_without_opener_while_acting() {
                                         .get("LootTableSeed")
                                         .is_none()
                                 );
-                                &lp.common.lv.entities.boats[boat].items
+                                &lp.common.lv.bodies.boats.get(boat).unwrap().items
                             };
                             assert_eq!(items[0].as_ref(), Some(&resident));
                             let filled = items[1..].iter().flatten().collect::<Vec<_>>();
@@ -1469,11 +1575,12 @@ fn saved_carts_keep_a_loot_table_only_when_they_hold_a_container() {
                 let source =
                     format!(r#"{{Pos:[8.5d,64d,8.5d],LootTable:"{table}",LootTableSeed:73L}}"#);
                 let (tag, _) = sunrise_core::nbt::parse_snbt(&source).unwrap();
-                game.load_cart(lp, tag, Some([61, 0, 0, i as i32 + 1]), kind);
-                // The entity chunk's own writer, as a save writes it to disk.
-                let (_, saved) = game
-                    .save_cart(lp, lp.common.lv.entities.carts.len() - 1, &keys)
+                let id = game
+                    .load_cart(lp, tag, Some([61, 0, 0, i as i32 + 1]), kind)
                     .unwrap();
+                let key = entity_key(lp, id).unwrap();
+                // The entity chunk's own writer, as a save writes it to disk.
+                let (_, saved) = game.save_cart(lp, key, &keys).unwrap();
                 assert_eq!(
                     (
                         saved.get("LootTable").cloned(),

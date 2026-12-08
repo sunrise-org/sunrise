@@ -1,9 +1,11 @@
-use mod_api::ServerHost;
+use mod_api::{EntityId, ServerHost};
 use std::sync::Arc;
 use sunrise_gameplay_common::game::GuestUse;
 use sunrise_gameplay_common::game::Hit;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::first_person_sim::Hand;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 #[test]
 #[ignore = "daily"]
@@ -73,36 +75,45 @@ fn fence_ties_without_a_lead_only_on_main_hand() {
                 inside: false,
             };
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            let mut mob = sunrise_sim::mobs::Mob::new(
-                12,
-                kind,
-                sunrise_core::geometry::Vec3::new(1.0, 64.0, 1.0),
-                0.0,
-            );
+            let mut mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
             mob.extra.leash = Some(Holder::Player);
-            lp.common.lv.entities.mobs.push(mob);
+            let base = EntityBase::new(
+                EntityId::new(12).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 12],
+                sunrise_core::geometry::Vec3::new(1.0, 64.0, 1.0),
+                DEFAULT_MAX_AIR,
+            );
+            let mob_key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
             game.server.forced_hit = Some(hit);
             game.server.guest_use = Some(GuestUse::on_block(Hand::Off));
             game.with_hand(lp, Hand::Off, |game, lp| game.use_hand(lp, Some(&hit)))
                 .unwrap();
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.leash,
+                lp.common.lv.bodies.mobs.get(mob_key).unwrap().extra.leash,
                 Some(Holder::Player)
             );
             lp.common.pl.offhand = Some(ItemStack::new("minecraft:lead", 1));
             game.with_hand(lp, Hand::Off, |game, lp| game.use_hand(lp, Some(&hit)))
                 .unwrap();
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.leash,
+                lp.common.lv.bodies.mobs.get(mob_key).unwrap().extra.leash,
                 Some(Holder::Knot(hit.pos))
             );
-            lp.common.lv.entities.mobs[0].extra.leash = Some(Holder::Player);
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(mob_key)
+                .unwrap()
+                .extra
+                .leash = Some(Holder::Player);
             lp.common.pl.offhand = None;
             game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
             game.with_hand(lp, Hand::Main, |game, lp| game.use_hand(lp, Some(&hit)))
                 .unwrap();
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.leash,
+                lp.common.lv.bodies.mobs.get(mob_key).unwrap().extra.leash,
                 Some(Holder::Knot(hit.pos))
             );
         });
@@ -404,14 +415,16 @@ fn right_click_block_controls_cauldron_use() {
                 Ok(true)
             );
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            let mut mob = sunrise_sim::mobs::Mob::new(
-                12,
-                kind,
-                sunrise_core::geometry::Vec3::new(1.0, 64.0, 1.0),
-                0.0,
-            );
+            let mut mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
             mob.extra.leash = Some(sunrise_sim::mobs::leash::Holder::Player);
-            lp.common.lv.entities.mobs.push(mob);
+            let base = EntityBase::new(
+                EntityId::new(12).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 12],
+                sunrise_core::geometry::Vec3::new(1.0, 64.0, 1.0),
+                DEFAULT_MAX_AIR,
+            );
+            let mob_key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
             lp.common.pl.inventory[lp.common.pl.selected] =
                 Some(ItemStack::new("minecraft:lead", 1));
             game.server.guest_use = Some(GuestUse::on_block(Hand::Main));
@@ -421,7 +434,7 @@ fn right_click_block_controls_cauldron_use() {
             game.use_item_as_player(lp).unwrap();
             assert_eq!(calls.load(Ordering::SeqCst), before + 1);
             assert_eq!(
-                lp.common.lv.entities.mobs.last().unwrap().extra.leash,
+                lp.common.lv.bodies.mobs.get(mob_key).unwrap().extra.leash,
                 Some(sunrise_sim::mobs::leash::Holder::Player)
             );
 

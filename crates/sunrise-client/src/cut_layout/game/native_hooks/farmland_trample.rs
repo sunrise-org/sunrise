@@ -10,6 +10,10 @@ pub(crate) mod tests {
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_level::chunk::Chunk;
     use sunrise_protocol::packets::{Empty, play, play::Serverbound as S};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     use sunrise_sim::{lan::guest::InboxItem, motion::PlayerMotion};
     use {
         sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan,
@@ -77,11 +81,11 @@ pub(crate) mod tests {
                     .level(host)
                     .and_then(|level| level.block_state(host, FIELD));
                 self.0.lock().unwrap().push(Moment::Lift(
-                    event.entity.id(),
+                    event.entity.id().get(),
                     event.entity.position(host).unwrap()[1],
                     state,
                 ));
-                if event.entity.id() == LANDING {
+                if event.entity.id().get() == LANDING {
                     match self.1 {
                         Choice::ReplaceDuringLift => {
                             let level = event.entity.level(host).unwrap();
@@ -159,7 +163,7 @@ pub(crate) mod tests {
             event: &mut FarmlandTrampleEvent,
         ) -> Flow {
             let entity = event.entity.entity();
-            assert_eq!(entity.id(), LANDING);
+            assert_eq!(entity.id().get(), LANDING);
             assert_eq!([event.pos.x, event.pos.y, event.pos.z], FIELD);
             let level = entity.level(host).unwrap();
             assert_eq!(level.block_state(host, FIELD), Some(event.state));
@@ -240,6 +244,13 @@ pub(crate) mod tests {
             );
             Flow::Continue
         }
+    }
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
     }
 
     pub(crate) fn land(body: Body, choice: Choice) -> Vec<Moment> {
@@ -371,12 +382,7 @@ pub(crate) mod tests {
                         } else {
                             kind.clone()
                         };
-                        let mut mob = sunrise_sim::mobs::Mob::new(
-                            LANDING,
-                            mob_kind,
-                            Vec3::new(1.5, 64.125, 1.5),
-                            0.0,
-                        );
+                        let mut mob = sunrise_sim::mobs::Mob::new(mob_kind, 0.0);
                         // The subject falls vertically; no goal steers it off the field.
                         mob.ai.goals = Default::default();
                         mob.ai.targets = Default::default();
@@ -389,24 +395,33 @@ pub(crate) mod tests {
                             }
                         }
                         mob.fall_distance = 6.0;
-                        mob.core.velocity.y = -0.5;
+                        let mut base = EntityBase::new(
+                            EntityId::new(LANDING).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, LANDING as i32],
+                            Vec3::new(1.5, 64.125, 1.5),
+                            DEFAULT_MAX_AIR,
+                        );
+                        base.velocity.y = -0.5;
                         let health = mob.health;
-                        lp.common.lv.entities.mobs.push(mob);
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                         game.entity_section_joined(lp, LANDING, [1.5, 64.125, 1.5]);
                         health
                     };
                     for (id, x) in [(OTHER, 1.8), (OUTSIDE, 3.5)] {
-                        let mut other = sunrise_sim::mobs::Mob::new(
-                            id,
-                            kind.clone(),
-                            Vec3::new(x, LANDING_Y, 1.5),
-                            0.0,
-                        );
+                        let mut other = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
                         other.no_ai = true;
-                        lp.common.lv.entities.mobs.push(other);
+                        let base = EntityBase::new(
+                            EntityId::new(id).unwrap(),
+                            other.kind.type_key,
+                            [0, 0, 0, id as i32],
+                            Vec3::new(x, LANDING_Y, 1.5),
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), other);
                         game.entity_section_joined(lp, id, [x, LANDING_Y, 1.5]);
                     }
-                    let drops = lp.common.lv.entities.dropped.len();
+                    let drops: Vec<_> = lp.common.lv.bodies.items.iter().map(|(k, _)| k).collect();
                     if player {
                         game.tick_lan_ingress(lp);
                         let guest = game
@@ -440,16 +455,22 @@ pub(crate) mod tests {
                         game.tick_creature_entities(lp).unwrap();
                     }
                     if choice == Choice::Cancel {
-                        assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+                        assert_eq!(lp.common.lv.bodies.items.iter().len(), drops.len());
                     } else if choice == Choice::CancelAndBreakCrop {
                         assert!(
-                            lp.common.lv.entities.dropped.len() > drops,
+                            lp.common.lv.bodies.items.iter().len() > drops.len(),
                             "destroying the crop in a cancelling trample listener spawns its drops"
                         );
                         assert!(
-                            lp.common.lv.entities.dropped[drops..]
+                            lp.common
+                                .lv
+                                .bodies
+                                .items
                                 .iter()
-                                .any(|item| item.stack.item.as_ref() == "minecraft:wheat_seeds")
+                                .filter(|(key, _)| !drops.contains(key))
+                                .any(
+                                    |(_, item)| item.stack.item.as_ref() == "minecraft:wheat_seeds"
+                                )
                         );
                     }
                     let (landing_y, health) = if player {
@@ -463,8 +484,11 @@ pub(crate) mod tests {
                             .unwrap();
                         (g.body.body.position()[1], g.body.body.health())
                     } else {
-                        let m = game.mob_object(&lp.common, LANDING).unwrap();
-                        (m.core.position.y, m.health)
+                        let key = entity_key(lp, LANDING).unwrap();
+                        (
+                            lp.common.lv.store.base(key).unwrap().position().y,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                        )
                     };
                     let stone = reg.default_state("minecraft:stone").unwrap();
                     let floor = if converted {
@@ -503,14 +527,22 @@ pub(crate) mod tests {
                     }
                     assert_eq!(landing_y, y_after);
                     assert_eq!(
-                        game.mob_object(&lp.common, OTHER).unwrap().core.position.y,
+                        lp.common
+                            .lv
+                            .store
+                            .base(entity_key(lp, OTHER).unwrap())
+                            .unwrap()
+                            .position()
+                            .y,
                         y_after
                     );
                     assert_eq!(
-                        game.mob_object(&lp.common, OUTSIDE)
+                        lp.common
+                            .lv
+                            .store
+                            .base(entity_key(lp, OUTSIDE).unwrap())
                             .unwrap()
-                            .core
-                            .position
+                            .position()
                             .y,
                         LANDING_Y
                     );
@@ -850,18 +882,20 @@ pub(crate) mod tests {
                             lp.common.lv.world.set(x, y, z, farmland).unwrap();
                             lp.common.lv.world.set(x, y + 1, z, wheat).unwrap();
                             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                            let mut mob = sunrise_sim::mobs::Mob::new(
-                                LANDING,
-                                kind,
-                                Vec3::new(1.5, 64.125, 1.5),
-                                0.0,
-                            );
+                            let mut mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
                             mob.ai.goals = Default::default();
                             mob.ai.targets = Default::default();
                             mob.fall_distance = 6.0;
-                            mob.core.velocity.y = -0.5;
+                            let mut base = EntityBase::new(
+                                EntityId::new(LANDING).unwrap(),
+                                mob.kind.type_key,
+                                [0, 0, 0, LANDING as i32],
+                                Vec3::new(1.5, 64.125, 1.5),
+                                DEFAULT_MAX_AIR,
+                            );
+                            base.velocity.y = -0.5;
                             let initial_health = mob.health;
-                            lp.common.lv.entities.mobs.push(mob);
+                            game.admit_new_mob(lp, base, ColdBase::new(), mob);
                             game.entity_section_joined(lp, LANDING, [1.5, 64.125, 1.5]);
 
                             game.tick_creature_entities(lp).unwrap();
@@ -894,9 +928,12 @@ pub(crate) mod tests {
                             assert_eq!(lp.common.lv.world.block(x, y, z), dirt);
                             let [wx, wy, wz] = LISTENER_WRITE;
                             assert_eq!(lp.common.lv.world.block(wx, wy, wz), stone);
-                            let landed = game.mob_object(&lp.common, LANDING).unwrap();
-                            assert_eq!(landed.core.position.y, 64.0);
-                            assert_eq!(landed.health, initial_health - 3.0);
+                            let landed = entity_key(lp, LANDING).unwrap();
+                            assert_eq!(lp.common.lv.store.base(landed).unwrap().position().y, 64.0);
+                            assert_eq!(
+                                lp.common.lv.bodies.mobs.get(landed).unwrap().health,
+                                initial_health - 3.0
+                            );
                         });
                     })
                 })

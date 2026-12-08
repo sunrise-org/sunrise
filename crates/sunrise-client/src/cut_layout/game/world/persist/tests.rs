@@ -121,7 +121,7 @@ mod refused_entity_unload {
                         )
                         .unwrap()
                         .unwrap();
-                    let id = game.resident_target_id(lp, target).unwrap();
+                    let id = resident_target_id(game, lp, target).unwrap();
 
                     let fail = Arc::new(AtomicBool::new(false));
                     let map = game.entity_attachments.entry(id).or_default();
@@ -264,7 +264,7 @@ fn terrain_unload_keeps_entities_in_a_pending_entity_chunk() {
                     .unwrap()
                     .unwrap();
                 let display = game
-                    .entity(lp, game.resident_target_id(lp, target).unwrap())
+                    .entity(lp, resident_target_id(game, lp, target).unwrap())
                     .unwrap();
                 game.save_entities(lp, true).unwrap();
                 assert_eq!(lp.lv.save.0.load_entities(a.0, a.1).unwrap().len(), 1);
@@ -372,7 +372,7 @@ mod transient_entities {
             .summon_with_nbt(lp, "minecraft:text_display", [4.0, 64.0, 4.0], "{}")
             .unwrap()
             .unwrap();
-        game.entity(lp, game.resident_target_id(lp, target).unwrap())
+        game.entity(lp, resident_target_id(game, lp, target).unwrap())
             .unwrap()
     }
 
@@ -397,7 +397,7 @@ mod transient_entities {
                     ),
                     Ok(true)
                 );
-                assert_eq!(game.entity(lp, display.id()), Some(display));
+                assert_eq!(game.entity(lp, display.id().into()), Some(display));
                 let uuid =
                     sunrise_sim::lan::playerdata::uuid_ints(game.entity_uuid(lp, display).unwrap());
                 assert_eq!(
@@ -450,13 +450,13 @@ mod transient_entities {
                 lp.lv.save.0.save_entities_later(records).unwrap();
                 game.remove_unloading_entities(lp, &keys);
                 lp.lv.save.0.flush().unwrap();
-                assert_eq!(game.entity(lp, display.id()), None);
+                assert_eq!(game.entity(lp, display.id().into()), None);
                 let records = lp.lv.save.0.load_entities(0, 0).unwrap();
                 assert!(records.is_empty());
                 lp.common.lv.world.chunks.insert((0, 0), chunk);
                 lp.common.lv.world.queue_entity_nbt((0, 0), records);
                 game.spawn_loaded_entities(lp);
-                assert!(lp.lv.others.0.is_empty());
+                assert!(lp.common.lv.bodies.others.iter().next().is_none());
             });
         });
     }
@@ -476,9 +476,9 @@ mod transient_entities {
                     .unwrap()
                     .unwrap();
                 let root = game
-                    .entity(lp, game.resident_target_id(lp, root).unwrap())
+                    .entity(lp, resident_target_id(game, lp, root).unwrap())
                     .unwrap();
-                let rider = game.mob_passenger_ids(lp, root.id())[0];
+                let rider = game.mob_passenger_ids(lp, root.id().into())[0];
                 let chunks = HashSet::from([(0, 0)]);
                 assert_eq!(
                     game.entity(lp, rider).unwrap().set_persistent(
@@ -514,9 +514,9 @@ mod transient_entities {
                     vec![((0, 0), vec![])]
                 );
                 assert_eq!(game.snapshot_parent_vehicle(lp, rider, &[], false), None);
-                assert!(game.entity(lp, root.id()).is_some());
+                assert!(game.entity(lp, root.id().into()).is_some());
                 assert_eq!(game.snapshot_parent_vehicle(lp, rider, &[], true), None);
-                assert_eq!(game.entity(lp, root.id()), None);
+                assert_eq!(game.entity(lp, root.id().into()), None);
                 assert_eq!(game.entity(lp, rider), None);
             });
         });
@@ -573,6 +573,36 @@ mod transient_entities {
     }
 }
 
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn resident_target_id(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    target: sunrise_gameplay_common::game::commands_common::Target,
+) -> Option<u32> {
+    use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
+    sunrise_gameplay::game::server_side::ServerState::side_resident_target_id(lp, game, target)
+}
+
+fn sole_orb_fire_ticks(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> i32 {
+    let (key, _) = lp.common.lv.bodies.orbs.iter().next().unwrap();
+    lp.common.lv.store.base(key).unwrap().fire_ticks
+}
+
+fn sole_orb_id(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+    let (key, _) = lp.common.lv.bodies.orbs.iter().next().unwrap();
+    lp.common.lv.store.base(key).unwrap().id.get()
+}
+
 #[test]
 #[ignore = "daily"]
 fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() {
@@ -587,8 +617,10 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
             event: &mut mod_api::LivingChangeTargetEvent<'_>,
         ) -> mod_api::Flow {
             self.0.lock().unwrap().push((
-                event.mob.entity().id(),
-                event.original_target.map(|target| target.entity().id()),
+                event.mob.entity().id().get(),
+                event
+                    .original_target
+                    .map(|target| target.entity().id().get()),
             ));
             mod_api::Flow::Continue
         }
@@ -640,10 +672,9 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter()
-                .find(|mob| mob.core.id == live)
+                .get(entity_key(lp, live).unwrap())
                 .unwrap()
                 .ai
                 .target,
@@ -652,10 +683,9 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter()
-                .find(|mob| mob.core.id == absent)
+                .get(entity_key(lp, absent).unwrap())
                 .unwrap()
                 .ai
                 .target,
@@ -665,10 +695,9 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
         let enderman_state = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
-            .iter()
-            .find(|mob| mob.core.id == enderman)
+            .get(entity_key(lp, enderman).unwrap())
             .unwrap();
         assert_eq!(
             enderman_state.ai.target,
@@ -711,8 +740,8 @@ fn neutral_load_restores_only_the_saved_live_target_with_or_without_listeners() 
 fn resident_other_and_fangs_load_tick_and_reset() {
     super::super::native_entity_refs::tests::with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.lv.others.0.clear();
-            lp.common.lv.entities.fangs.list.clear();
+            lp.common.lv.bodies.others = Default::default();
+            lp.common.lv.bodies.fangs = Default::default();
             let tag = |kind| {
                 let mut tag = entity(kind);
                 if let Tag::Compound(c) = &mut tag {
@@ -731,10 +760,14 @@ fn resident_other_and_fangs_load_tick_and_reset() {
             let id = game
                 .load_other(lp, tag("minecraft:marker"), "minecraft:marker")
                 .unwrap();
-            assert_eq!(lp.lv.others.0[0].id, id);
-            let snapshot = lp.lv.others.0.to_vec();
-            lp.lv.others.0.update(0, |o| o.yaw = 90.0);
-            assert_eq!(snapshot[0].yaw, 0.0);
+            let other = lp
+                .common
+                .lv
+                .bodies
+                .others
+                .get(entity_key(lp, id).unwrap())
+                .unwrap();
+            assert_eq!(other.id, id);
             game.load_unlisted(
                 lp,
                 (0, 0),
@@ -743,19 +776,25 @@ fn resident_other_and_fangs_load_tick_and_reset() {
                 tag("minecraft:evoker_fangs"),
             )
             .unwrap();
-            let survivor = lp.common.lv.entities.fangs.list[0].id;
-            game.insert_fangs(&mut lp.common, survivor + 1, [0.0, 80.0, 0.0], 0.0, -30, 0);
-            lp.common.lv.entities.fangs.list.update(1, |f| {
-                f.life = 0;
-                f.started = true;
-            });
-            game.tick_fangs(lp);
-            assert_eq!(lp.common.lv.entities.fangs.list.len(), 1);
-            assert_eq!(lp.common.lv.entities.fangs.list[0].id, survivor);
-            assert_eq!(lp.common.lv.entities.fangs.list[0].warmup, 39);
-            lp.lv.others.0.clear();
-            lp.common.lv.entities.fangs.list.clear();
-            assert!(lp.lv.others.0.is_empty() && lp.common.lv.entities.fangs.list.is_empty());
+            let survivor = lp.common.lv.bodies.fangs.iter().next().unwrap().0;
+            game.add_fangs(lp, [0.0, 80.0, 0.0], 0.0, -30, 0);
+            let spent = lp
+                .common
+                .lv
+                .bodies
+                .fangs
+                .iter()
+                .map(|(key, _)| key)
+                .find(|&key| key != survivor)
+                .unwrap();
+            let fangs = lp.common.lv.bodies.fangs.get_mut(spent).unwrap();
+            fangs.life = 0;
+            fangs.started = true;
+            game.tick_fangs_now(lp).unwrap();
+            assert_eq!(lp.common.lv.bodies.fangs.iter().len(), 1);
+            let (key, fangs) = lp.common.lv.bodies.fangs.iter().next().unwrap();
+            assert_eq!(key, survivor);
+            assert_eq!(fangs.warmup, 39);
         });
     });
 }
@@ -1091,24 +1130,19 @@ fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure()
                 );
             }
             let id = game.load_mob(lp, tag, None).unwrap();
-            let zombie = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap();
+            let key = entity_key(lp, id).unwrap();
+            let zombie = lp.common.lv.bodies.mobs.get(key).unwrap();
+            let zombie_base = *lp.common.lv.store.base(key).unwrap();
             assert_eq!(zombie.extra.profession.id(), "example:engineer");
             let saved = entity_nbt::mob_to_nbt(
                 zombie,
-                [0; 4],
+                &zombie_base,
                 None,
                 Some(game.pack.assets.registry),
                 |_| None,
                 &Default::default(),
             );
-            let restored = entity_nbt::mob_from_nbt(
+            let (_, restored) = entity_nbt::mob_from_nbt(
                 &saved,
                 game.res.mob_types(),
                 id,
@@ -1116,17 +1150,26 @@ fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure()
             )
             .unwrap();
             let mut cured = sunrise_sim::mobs::Mob::new(
-                id + 1,
                 game.res
                     .mob_types()
                     .get("minecraft:villager")
                     .unwrap()
                     .clone(),
-                restored.core.position,
                 0.0,
             );
+            let mut cured_base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(id + 1).unwrap(),
+                cured.kind.type_key,
+                [0, 0, 0, 1],
+                Vec3::ZERO,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
             sunrise_gameplay::game::server_side::zombie_villagers::convert_to_villager(
-                &restored, &mut cured, false,
+                &restored,
+                &zombie_base,
+                &mut cured,
+                &mut cured_base,
+                false,
             );
             assert_eq!(cured.extra.profession.id(), "example:engineer");
         });
@@ -1459,11 +1502,9 @@ fn an_older_save_loads_its_entities_attachments_back_onto_them() {
             .iter()
             .find(|(_, u)| **u == zombie)
             .map(|(id, _)| *id);
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .retain(|mob| Some(mob.core.id) != zombie_id);
+        let zombie_ref = game.entity(lp, zombie_id.unwrap()).unwrap();
+        assert!(game.entity_remove(lp, zombie_ref, mod_api::RemovalReason::Discarded));
+        game.native_removals_flush(lp);
         game.prune_entity_attachments(lp);
         for (kind, uuid, _) in uuids {
             let kept = lp
@@ -1536,10 +1577,10 @@ fn a_lingering_cloud_leaves_with_its_chunk() {
                       lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             lp.common
                 .lv
-                .entities
-                .breath_clouds
+                .bodies
+                .clouds
                 .iter()
-                .filter(|c| c.potion.is_some())
+                .filter(|(_, c)| c.potion.is_some())
                 .count()
         };
         lp.common.lv.world.queue_entity_nbt((0, 0), vec![cloud]);
@@ -1661,24 +1702,41 @@ fn anger_at_a_mob_not_saved_yet_names_it() {
     .unwrap();
     game.with_turn(|game, lp| {
         let types = game.res.mob_types();
-        let golem = sunrise_sim::mobs::Mob::new(
-            1,
-            types.get("minecraft:iron_golem").unwrap().clone(),
+        let golem =
+            sunrise_sim::mobs::Mob::new(types.get("minecraft:iron_golem").unwrap().clone(), 0.0);
+        let zombie =
+            sunrise_sim::mobs::Mob::new(types.get("minecraft:zombie").unwrap().clone(), 0.0);
+        let golem_base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(1).unwrap(),
+            golem.kind.type_key,
+            [0, 0, 0, 1],
             Vec3::ZERO,
-            0.0,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
         );
-        let zombie = sunrise_sim::mobs::Mob::new(
-            2,
-            types.get("minecraft:zombie").unwrap().clone(),
+        let golem_key = game.admit_new_mob(
+            lp,
+            golem_base,
+            sunrise_sim::store::cold::ColdBase::new(),
+            golem,
+        );
+        let zombie_base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(2).unwrap(),
+            zombie.kind.type_key,
+            [0, 0, 0, 2],
             Vec3::new(3.0, 0.0, 0.0),
-            0.0,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
         );
-        lp.common.lv.entities.mobs.push(golem);
-        lp.common.lv.entities.mobs.push(zombie);
-        lp.common.lv.entities.mobs[0].extra.anger = 400;
-        lp.common.lv.entities.mobs[0].extra.angry_at = Some(sunrise_sim::mobs::Who::Mob(2));
+        game.admit_new_mob(
+            lp,
+            zombie_base,
+            sunrise_sim::store::cold::ColdBase::new(),
+            zombie,
+        );
+        let golem_body = lp.common.lv.bodies.mobs.get_mut(golem_key).unwrap();
+        golem_body.extra.anger = 400;
+        golem_body.extra.angry_at = Some(sunrise_sim::mobs::Who::Mob(2));
         assert_eq!(lp.common.lv.persist.uuid_of(2), None);
-        let tag = game.mob_tree_nbt(lp, 0);
+        let tag = game.mob_tree_nbt(lp, golem_key);
         let Some(Tag::IntArray(named)) = tag.get("angry_at") else {
             panic!("no angry_at in {tag:?}");
         };
@@ -1699,9 +1757,17 @@ fn an_orb_saves_its_live_fire_and_air_over_the_loaded_ones() {
         sunrise_core::nbt::parse_snbt("{Pos:[4.5d,100d,4.5d],Fire:40s,Air:300s,Invulnerable:1b}")
             .unwrap()
             .0;
-    let mut orb = entity_nbt::orbs_from_nbt(&raw).remove(0);
-    (orb.fire_ticks, orb.air) = (39, 299);
-    let saved = with_raw_over(entity_nbt::orb_to_nbt(&orb, [0; 4]), Some(&raw), ORB_LIVE);
+    let position = Vec3::new(4.5, 100.0, 4.5);
+    let mut orb = entity_nbt::orb_from_nbt(&raw, position);
+    let mut base = sunrise_sim::store::base::EntityBase::new(
+        mod_api::EntityId::new(1).unwrap(),
+        mod_api::__private::entity_types::EXPERIENCE_ORB,
+        [0; 4],
+        position,
+        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+    );
+    (base.fire_ticks, orb.air) = (39, 299);
+    let saved = with_raw_over(entity_nbt::orb_to_nbt(&orb, &base), Some(&raw), ORB_LIVE);
     assert_eq!(saved.get("Fire"), Some(&Tag::Short(39)));
     assert_eq!(saved.get("Air"), Some(&Tag::Short(299)));
     assert_eq!(saved.get("Invulnerable"), Some(&Tag::Byte(1)));
@@ -1746,21 +1812,16 @@ fn an_orb_saves_its_live_portal_cooldown() {
                 .0,
                 Some([9, 0, 0, 1]),
             );
-            let id = lp.common.lv.entities.orbs[0].core.id;
+            let id = sole_orb_id(lp);
             // One tick: the orb's own (ordered) tick, then Entity.handlePortal's
             // pass over the entities.
-            game.server.ordered.late_from = sunrise_sim::join_seq::JoinSeq::MAX;
             lp.lv.chunk_ticking.tickets.update(None);
-            game.begin_ordered_ticks(lp);
-            game.run_ordered_ticks(lp, sunrise_sim::join_seq::JoinSeq::MAX, false)
-                .unwrap();
+            game.tick_entities_walk(lp, true).unwrap();
             game.handle_entity_portals(lp);
+            assert_eq!(sole_orb_fire_ticks(lp), 39, "one tick of Fire");
             assert_eq!(
-                lp.common.lv.entities.orbs[0].fire_ticks, 39,
-                "one tick of Fire"
-            );
-            assert_eq!(
-                lp.common.lv.entities.orbs[0].air, 299,
+                lp.common.lv.bodies.orbs.iter().next().unwrap().1.air,
+                299,
                 "the stored air does not tick"
             );
             assert_eq!(
@@ -1779,17 +1840,17 @@ fn an_orb_saves_its_live_portal_cooldown() {
             assert_eq!(written.len(), 1, "the orb leaves with its chunk");
             lp.common.lv.world.queue_entity_nbt((0, 0), written);
             game.spawn_loaded_entities(lp);
+            assert_eq!(sole_orb_fire_ticks(lp), 39, "the reload keeps the fire");
             assert_eq!(
-                lp.common.lv.entities.orbs[0].fire_ticks, 39,
-                "the reload keeps the fire"
+                lp.common.lv.bodies.orbs.iter().next().unwrap().1.air,
+                299,
+                "and the air"
             );
-            assert_eq!(lp.common.lv.entities.orbs[0].air, 299, "and the air");
+            let orb_id = sole_orb_id(lp);
             let read = game
                 .command_target_nbt(
                     lp,
-                    sunrise_gameplay_common::game::commands_common::Target::Orb(
-                        lp.common.lv.entities.orbs[0].core.id,
-                    ),
+                    sunrise_gameplay_common::game::commands_common::Target::Orb(orb_id),
                 )
                 .unwrap();
             assert_eq!(read.get("PortalCooldown"), Some(&Tag::Int(19)));
@@ -1807,9 +1868,9 @@ fn an_orb_saves_its_live_portal_cooldown() {
                 ),
                 "the merge runs"
             );
-            let orb = &lp.common.lv.entities.orbs[0];
+            let orb = lp.common.lv.bodies.orbs.iter().next().unwrap().1;
             assert_eq!(
-                (orb.fire_ticks, orb.air),
+                (sole_orb_fire_ticks(lp), orb.air),
                 (40, 275),
                 "the merge reached the live orb"
             );
@@ -1820,18 +1881,17 @@ fn an_orb_saves_its_live_portal_cooldown() {
                 ),
                 "the unrelated merge runs"
             );
-            let orb = &lp.common.lv.entities.orbs[0];
+            let orb = lp.common.lv.bodies.orbs.iter().next().unwrap().1;
             assert_eq!(
-                (orb.fire_ticks, orb.air),
+                (sole_orb_fire_ticks(lp), orb.air),
                 (40, 275),
                 "an unrelated edit preserves the live fire and air"
             );
+            let orb_id = sole_orb_id(lp);
             let read = game
                 .command_target_nbt(
                     lp,
-                    sunrise_gameplay_common::game::commands_common::Target::Orb(
-                        lp.common.lv.entities.orbs[0].core.id,
-                    ),
+                    sunrise_gameplay_common::game::commands_common::Target::Orb(orb_id),
                 )
                 .unwrap();
             assert_eq!(read.get("Invulnerable"), Some(&Tag::Byte(1)));

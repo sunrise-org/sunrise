@@ -1,4 +1,5 @@
 use super::super::pickups::{Collector, Taken};
+use crate::game::client_side::replicas::OwnedPose;
 #[cfg(test)]
 use mod_api::ClientHost;
 #[cfg(test)]
@@ -8,26 +9,32 @@ use sunrise_core::geometry::Vec3;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_sim::entities::ExperienceOrb;
 
+fn pickup_pose(at: [f64; 3], kind: mod_api::EntityTypeKey) -> OwnedPose {
+    let pos = Vec3::new(at[0], at[1], at[2]);
+    OwnedPose {
+        pos,
+        old_pos: pos,
+        yaw: 0.0,
+        old_yaw: 0.0,
+        pitch: 0.0,
+        old_pitch: 0.0,
+        head_yaw: 0.0,
+        old_head_yaw: 0.0,
+        eye_height: 0.0,
+        kind,
+    }
+}
+
 fn orb(at: Vec3) -> ExperienceOrb {
     ExperienceOrb {
         size_answer: None,
         attachment_lifetime: Default::default(),
-        fall_distance: 0.0,
-        rotation: [0.0, 0.0],
-        core: sunrise_sim::entity_core::EntityCore::new(
-            mod_api::__private::entity_types::EXPERIENCE_ORB,
-            1,
-            at,
-            Vec3::ZERO,
-        ),
         no_gravity: false,
         previous: at,
         value: 1,
         age: 0,
         ground: Default::default(),
         count: 1,
-        fire_ticks: 0,
-        ticks: 0,
         health: 5,
         air: 300,
         following: None,
@@ -138,13 +145,18 @@ fn a_model_callback_clear_discards_particle_geometry_already_extracted() {
                 game.pack.item_models = std::sync::Arc::clone(&renderer.models);
                 let at = game.client.particles.0.camera;
                 let item = sunrise_sim::entities::ItemEntity::new(
-                    1,
                     sunrise_items::items::ItemStack::new("minecraft:stick", 1),
                     Vec3::new(at[0], at[1], at[2]),
-                    Vec3::ZERO,
                     0.0,
                 );
-                game.add_pickup_toward(lp, Taken::Item(Box::new(item)), Collector::Player, at);
+                game.add_pickup_toward(
+                    lp,
+                    Taken::Item(Box::new(item)),
+                    Collector::Player,
+                    1,
+                    pickup_pose(at, mod_api::__private::entity_types::ITEM),
+                    at,
+                );
                 game.tick_particles(lp);
                 game.client_particle_geometry(lp, camera, 0.0, 70.0, None, &mut out);
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
@@ -173,13 +185,18 @@ pub(in crate::game) fn add_frame_particles(
     }
     let at = game.client.particles.0.camera;
     let item = sunrise_sim::entities::ItemEntity::new(
-        1,
         sunrise_items::items::ItemStack::new("minecraft:stick", 1),
         Vec3::new(at[0], at[1], at[2]),
-        Vec3::ZERO,
         0.0,
     );
-    game.add_pickup_toward(lp, Taken::Item(Box::new(item)), Collector::Player, at);
+    game.add_pickup_toward(
+        lp,
+        Taken::Item(Box::new(item)),
+        Collector::Player,
+        1,
+        pickup_pose(at, mod_api::__private::entity_types::ITEM),
+        at,
+    );
     game.tick_particles(lp);
 }
 
@@ -200,7 +217,14 @@ pub fn fill(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Client
         .0
         .fireworks(at, [0.0; 3], bursts, at, true);
     let v = Vec3::new(at[0], at[1], at[2]);
-    game.add_pickup_toward(lp, Taken::Orb(Box::new(orb(v))), Collector::Player, at);
+    game.add_pickup_toward(
+        lp,
+        Taken::Orb(Box::new(orb(v))),
+        Collector::Player,
+        1,
+        pickup_pose(at, mod_api::__private::entity_types::EXPERIENCE_ORB),
+        at,
+    );
     game.client.particles.0.elder_guardian();
     game.tick_particles(lp);
 }
@@ -259,17 +283,17 @@ pub fn frame_scene(
     lp.common.pl.player.set_live(player);
     game.client.particles.0.camera = [0.5, 65.5, 1.5];
     // Ordinary (non-particle) entity geometry and an unrelated item light.
-    lp.common
-        .lv
-        .entities
-        .dropped
-        .push(sunrise_sim::entities::ItemEntity::new(
-            2,
-            sunrise_items::items::ItemStack::new("minecraft:torch", 1),
-            Vec3::new(0.5, 65.0, 4.5),
-            Vec3::ZERO,
-            0.0,
-        ));
+    crate::game::client_side::native_render_pair_tests::spawn_entity(
+        game,
+        lp,
+        "minecraft:item",
+        2,
+        [0.5, 65.0, 4.5],
+        0,
+    );
+    let torch = game.client.replicas.key_by_wire_i32(2).unwrap();
+    lp.common.lv.bodies.items.get_mut(torch).unwrap().stack =
+        sunrise_items::items::ItemStack::new("minecraft:torch", 1);
     // Only the picked-up stick resolves this custom property. The torch's
     // ordinary model must survive the clear unchanged.
     let renderer = std::sync::Arc::get_mut(&mut game.client.client_pack.item_renderer).unwrap();

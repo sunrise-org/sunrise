@@ -12,7 +12,10 @@ use sunrise_gameplay_common::game::{
     server_side::native_sound_refs::tests::{guest, packets},
 };
 #[cfg(feature = "client")]
-use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_protocol::{
+    entity_data::{Value, serializer},
+    packets::play::{self, Clientbound as C},
+};
 use sunrise_sim::entities::Experience;
 #[cfg(feature = "client")]
 use sunrise_sim::motion::PlayerMotion;
@@ -29,8 +32,11 @@ fn the_death_screen_receives_the_signed_player_score() {
             .pl
             .player
             .set_live(PlayerMotion::new(game.common.motion, Vec3::ZERO));
-        let (mut guest, received) = guest(7, 42, [0.0; 3]);
-        guest.sync_score(-1);
+        let (guest, received) = guest(7, 42, [0.0; 3]);
+        guest.send(&C::SetEntityData(play::SetEntityData {
+            id: guest.entity_id,
+            values: vec![(18, serializer::INT, Value::Int(-1))],
+        }));
         let mut sent = packets(&received);
         assert_eq!(sent.len(), 1);
         game.handle_packet(lp, sent.pop().unwrap()).unwrap();

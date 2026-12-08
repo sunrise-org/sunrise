@@ -12,11 +12,48 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 use sunrise_core::geometry::Vec3;
+use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::execution_role::ExecutionRole;
 use sunrise_sim::{
     lan::{PlayerRecords as _, PlayerSender},
     mobs::Mob,
 };
+use sunrise_world::{
+    loot::{
+        bind::{GenerationSources, LootRegistry},
+        kinds::RegistryKind,
+    },
+    rows::{RegistryRows, RowRegistry},
+};
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    kind: std::sync::Arc<sunrise_sim::mobs::MobType>,
+    at: Vec3,
+) {
+    let mob = Mob::new(kind, 0.0);
+    let base = sunrise_sim::store::base::EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
+}
+
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 fn resting_body<'a>(
     game: &'a sunrise_gameplay::game::ServerGame<'_>,
@@ -32,6 +69,48 @@ fn resting_body<'a>(
         .unwrap()
         .player;
     game.server.players.get(key).unwrap().body_view()
+}
+
+fn player_entity(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    player: mod_api::PlayerRef,
+) -> mod_api::EntityRef {
+    NativeEntityRefsCommonGameExt1::player_body(game, lp, player)
+        .unwrap()
+        .entity()
+}
+
+struct NoSources;
+
+impl RegistryRows for NoSources {
+    fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+        None
+    }
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+impl GenerationSources for NoSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
 }
 
 pub use sunrise_gameplay::game::native_guest_turn_tests::{
@@ -65,16 +144,22 @@ fn player_dimensions_validate_identity_on_both_server_roles() {
                     .unwrap();
                 let player = NativeServerGameExt1::player(game, lp, 12).unwrap();
                 let other = NativeServerGameExt1::player(game, lp, 13).unwrap();
-                let epoch = player.entity().epoch();
-                let unknown = mod_api::__private::game::player_ref(player.entity(), 999);
+                let epoch = player.epoch();
+                let unknown = mod_api::__private::game::player_ref(
+                    epoch,
+                    mod_api::PlayerRecord::new(12).unwrap(),
+                    999,
+                );
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        mod_api::WorldEpoch::new(epoch.get() + 1),
-                        player.entity().id(),
-                    ),
+                    mod_api::WorldEpoch::new(epoch.get() + 1),
+                    mod_api::PlayerRecord::new(12).unwrap(),
                     player.uuid(),
                 );
-                let replaced = mod_api::__private::game::player_ref(other.entity(), player.uuid());
+                let replaced = mod_api::__private::game::player_ref(
+                    other.epoch(),
+                    mod_api::PlayerRecord::new(13).unwrap(),
+                    player.uuid(),
+                );
                 for invalid in [unknown, stale, replaced] {
                     assert_eq!(
                         NativeServerGameExt1::player_level(game, lp, invalid),
@@ -268,8 +353,7 @@ fn another_guest_and_online_players_are_visible_during_a_turn() {
                     [12, 13]
                 );
                 assert_eq!(
-                    online[1]
-                        .entity()
+                    player_entity(game, lp, online[1])
                         .position(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
                             lp: &*lp
@@ -381,21 +465,20 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
             }
             let a = NativeServerGameExt1::player(game, lp, 12).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
-            let before = b
-                .entity()
+            let b_entity = player_entity(game, lp, b);
+            let before = b_entity
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
             let by = game
-                .entity_move_by(lp, b.entity(), [0.5, 0.0, 0.25], MoveCause::SelfMovement)
+                .entity_move_by(lp, b_entity, [0.5, 0.0, 0.25], MoveCause::SelfMovement)
                 .unwrap();
             assert_eq!(by, [0.5, 0.0, 0.25]);
             let now = [before[0] + 0.5, before[1], before[2] + 0.25];
             assert_eq!(
-                b.entity()
-                    .position(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
+                b_entity.position(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
                 Some(now)
             );
             let hub = &game.server.lan.as_ref().unwrap().hub;
@@ -412,27 +495,26 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
             );
             // The acting player is moved in its turn, and another during it.
             game.as_player(lp, 12, |game, lp| {
-                let own = a
-                    .entity()
+                let own = player_entity(game, lp, a)
                     .position(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
                         lp: &*lp,
                     })
                     .unwrap();
+                let a_entity = player_entity(game, lp, a);
                 assert_eq!(
-                    game.entity_move_by(lp, a.entity(), [0.0, 0.0, -2.0], MoveCause::SelfMovement),
+                    game.entity_move_by(lp, a_entity, [0.0, 0.0, -2.0], MoveCause::SelfMovement),
                     Ok([0.0, 0.0, -2.0])
                 );
                 assert_eq!(
-                    a.entity()
-                        .position(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp
-                        }),
+                    player_entity(game, lp, a).position(
+                        &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
+                    ),
                     Some([own[0], own[1], own[2] - 2.0])
                 );
+                let b_entity = player_entity(game, lp, b);
                 assert!(
-                    game.entity_move_by(lp, b.entity(), [1.0, 0.0, 0.0], MoveCause::SelfMovement)
+                    game.entity_move_by(lp, b_entity, [1.0, 0.0, 0.0], MoveCause::SelfMovement)
                         .is_ok()
                 );
             })
@@ -452,8 +534,8 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
             // Nothing moves for a non-finite delta or a sweep exceeding vanilla `Cursor3D`'s
             // 32-bit int cell count (`BlockCollisions` walks `aabb.expandTowards(movement)` before
             // `VoxelShape` collision against the border).
-            let held = b
-                .entity()
+            let b_entity = player_entity(game, lp, b);
+            let held = b_entity
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
             for (delta, expected) in [
@@ -465,17 +547,16 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
                 ([1.0e9, 0.0, 0.0], mod_api::MoveWriteError::Unavailable),
             ] {
                 assert_eq!(
-                    game.entity_move_by(lp, b.entity(), delta, MoveCause::SelfMovement),
+                    game.entity_move_by(lp, b_entity, delta, MoveCause::SelfMovement),
                     Err(expected),
                     "{delta:?}"
                 );
             }
             assert_eq!(
-                b.entity()
-                    .position(&sunrise_gameplay::game::server_side::ServerAtRef {
-                        g: game,
-                        lp: &*lp
-                    }),
+                b_entity.position(&sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: game,
+                    lp: &*lp
+                }),
                 Some(held)
             );
             // Vanilla `Entity.collectAllColliders` adds `WorldBorder.getCollisionShape()` when
@@ -483,13 +564,12 @@ fn move_by_moves_a_player_and_refuses_what_it_cannot() {
             // at `29_999_984.0 - f64::from(0.6_f32) / 2.0`.
             let border_stop = 29_999_984.0 - f64::from(0.6_f32) / 2.0;
             let moved = game
-                .entity_move_by(lp, b.entity(), [4.0e7, 0.0, 0.0], MoveCause::SelfMovement)
+                .entity_move_by(lp, b_entity, [4.0e7, 0.0, 0.0], MoveCause::SelfMovement)
                 .unwrap();
             assert_eq!(moved[0].to_bits(), (border_stop - held[0]).to_bits());
             assert_eq!(moved[1].to_bits(), 0.0_f64.to_bits());
             assert_eq!(moved[2].to_bits(), 0.0_f64.to_bits());
-            let stopped = b
-                .entity()
+            let stopped = b_entity
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
             assert_eq!(stopped[0].to_bits(), border_stop.to_bits());
@@ -523,20 +603,17 @@ fn a_players_move_by_is_heard_once_and_a_cancel_moves_nothing() {
             game.with_turn(|game, lp| {
                 game.as_player(lp, 13, |_, _lp| {}).unwrap();
                 let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
-                let before =
-                    b.entity()
-                        .position(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp,
-                        });
-                let moved = game.entity_move_by(lp, b.entity(), [1.0, 0.0, 0.0], MoveCause::Piston);
+                let before = player_entity(game, lp, b).position(
+                    &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
+                );
+                let b_entity = player_entity(game, lp, b);
+                let moved = game.entity_move_by(lp, b_entity, [1.0, 0.0, 0.0], MoveCause::Piston);
                 assert_eq!(moved, Ok([0.0; 3]));
                 assert_eq!(
-                    b.entity()
-                        .position(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp
-                        }),
+                    b_entity.position(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    }),
                     before
                 );
                 assert!(
@@ -552,7 +629,7 @@ fn a_players_move_by_is_heard_once_and_a_cancel_moves_nothing() {
                 );
                 assert_eq!(
                     *heard.lock().unwrap(),
-                    [(b.entity().id(), MoveCause::Piston)]
+                    [(b_entity.id().get(), MoveCause::Piston)]
                 );
             });
         });
@@ -568,29 +645,37 @@ fn a_players_move_by_stops_at_a_boat() {
         game.with_turn(|game, lp| {
             game.as_player(lp, 13, |_, _lp| {}).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
-            let [x, y, z] = b
-                .entity()
+            let b_entity = player_entity(game, lp, b);
+            let [x, y, z] = b_entity
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
             let free = game
-                .entity_move_by(lp, b.entity(), [4.0, 0.0, 0.0], MoveCause::SelfMovement)
+                .entity_move_by(lp, b_entity, [4.0, 0.0, 0.0], MoveCause::SelfMovement)
                 .unwrap();
             assert_eq!(free, [4.0, 0.0, 0.0], "nothing in the way");
             // Back to where it was, then a boat 2 blocks along, its box across the line of travel.
-            game.entity_move_by(lp, b.entity(), [-4.0, 0.0, 0.0], MoveCause::SelfMovement)
+            game.entity_move_by(lp, b_entity, [-4.0, 0.0, 0.0], MoveCause::SelfMovement)
                 .unwrap();
             game.server.next_entity += 1;
             let id = game.server.next_entity;
-            lp.common.lv.entities.boats.push(
-                sunrise_gameplay_common::game::boats_common::Boat::new(
-                    id,
-                    "oak".into(),
-                    Vec3::new(x + 2.0, y, z),
-                    0.0,
-                ),
+            let boat_at = Vec3::new(x + 2.0, y, z);
+            let boat =
+                sunrise_gameplay_common::game::boats_common::Boat::new("oak".into(), boat_at, 0.0);
+            let boat_base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(id).unwrap(),
+                boat.kind(),
+                [0, 0, 0, id as i32],
+                boat_at,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            game.admit_new_boat(
+                lp,
+                boat_base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                boat,
             );
             let by = game
-                .entity_move_by(lp, b.entity(), [4.0, 0.0, 0.0], MoveCause::SelfMovement)
+                .entity_move_by(lp, b_entity, [4.0, 0.0, 0.0], MoveCause::SelfMovement)
                 .unwrap();
             assert!(
                 by[0] > 0.5 && by[0] < 1.6,
@@ -614,8 +699,8 @@ fn a_players_move_by_is_the_mover_a_colliders_stack_exempts() {
         game.with_turn(|game, lp| {
             game.as_player(lp, 13, |_, _lp| {}).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
-            let [x, y, z] = b
-                .entity()
+            let b_entity = player_entity(game, lp, b);
+            let [x, y, z] = b_entity
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
             let player = game
@@ -646,7 +731,7 @@ fn a_players_move_by_is_the_mover_a_colliders_stack_exempts() {
             ]);
             let _scope = Scope::enter_level(game.collider_level(lp), placed);
             let by = game
-                .entity_move_by(lp, b.entity(), [4.0, 0.0, 0.0], MoveCause::SelfMovement)
+                .entity_move_by(lp, b_entity, [4.0, 0.0, 0.0], MoveCause::SelfMovement)
                 .unwrap();
             assert!(
                 by[0] > 1.5 && by[0] < 2.8,
@@ -666,8 +751,8 @@ fn a_players_move_by_falls_through_a_happy_ghast_that_is_not_held_still() {
         game.with_turn(|game, lp| {
             game.as_player(lp, 13, |_, _lp| {}).unwrap();
             let b = NativeServerGameExt1::player(game, lp, 13).unwrap();
-            let [x, y, z] = b
-                .entity()
+            let b_entity = player_entity(game, lp, b);
+            let [x, y, z] = b_entity
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
             game.server.next_entity += 1;
@@ -678,17 +763,13 @@ fn a_players_move_by_falls_through_a_happy_ghast_that_is_not_held_still() {
                 .get("minecraft:happy_ghast")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(id, kind, Vec3::new(x, y, z), 0.0));
+            admit_mob(game, lp, id, kind, Vec3::new(x, y, z));
             let up = game
-                .entity_move_by(lp, b.entity(), [0.0, 6.0, 0.0], MoveCause::SelfMovement)
+                .entity_move_by(lp, b_entity, [0.0, 6.0, 0.0], MoveCause::SelfMovement)
                 .unwrap();
             assert_eq!(up, [0.0, 6.0, 0.0], "room to rise past the ghast's top");
             let down = game
-                .entity_move_by(lp, b.entity(), [0.0, -6.0, 0.0], MoveCause::SelfMovement)
+                .entity_move_by(lp, b_entity, [0.0, -6.0, 0.0], MoveCause::SelfMovement)
                 .unwrap();
             assert_eq!(down, [0.0, -6.0, 0.0], "not stopped on a ghast's top");
         });
@@ -757,24 +838,26 @@ fn another_guests_menu_and_push_work_during_a_turn() {
                         sunrise_gameplay_common::game::api_values::test_snapshot(&stone)
                     ))
                 );
+                let b_entity = player_entity(game, lp, b);
+                let a_entity = player_entity(game, lp, a);
                 assert!(
                     mod_api::prelude::EntityPositionBackendMut::entity_set_rotation(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                        b.entity(),
+                        b_entity,
                         90.0,
                         10.0
                     )
                 );
-                assert!(game.entity_set_head_yaw(lp, b.entity(), 45.0));
+                assert!(game.entity_set_head_yaw(lp, b_entity, 45.0));
                 assert_eq!(
                     mod_api::prelude::EntityPositionBackend::entity_head_yaw(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
-                        b.entity()
+                        b_entity
                     ),
                     Some(45.0)
                 );
-                assert_eq!(game.entity_push(lp, b.entity(), [0.25, 0.5, -0.25]), Ok(()));
-                assert_eq!(game.entity_push(lp, a.entity(), [0.5, 0.0, 0.0]), Ok(()));
+                assert_eq!(game.entity_push(lp, b_entity, [0.25, 0.5, -0.25]), Ok(()));
+                assert_eq!(game.entity_push(lp, a_entity, [0.5, 0.0, 0.0]), Ok(()));
                 game.as_player(lp, 13, |game, lp| {
                     assert_eq!(
                         lp.common.pl.player.as_ref().unwrap().velocity,
@@ -794,8 +877,9 @@ fn another_guests_menu_and_push_work_during_a_turn() {
                         }),
                         Some(46)
                     );
+                    let a_entity = player_entity(game, lp, a);
                     assert_eq!(
-                        game.entity_push(lp, a.entity(), [1.0, 0.0, 0.0]),
+                        game.entity_push(lp, a_entity, [1.0, 0.0, 0.0]),
                         Err(mod_api::MoveWriteError::Stale)
                     );
                 })
@@ -877,10 +961,21 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                     })
                     .collect()
             };
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
-            let b = NativeServerGameExt1::player(game, lp, 13).unwrap().entity();
-            let stale =
-                mod_api::EntityRef::new(mod_api::WorldEpoch::new(a.epoch().get() + 1), a.id());
+            let a = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 12).unwrap(),
+            );
+            let b = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 13).unwrap(),
+            );
+            let stale = mod_api::EntityRef::new(
+                mod_api::WorldEpoch::new(a.epoch().get() + 1),
+                a.id(),
+                mod_api::Incarnation::ENTITY,
+            );
             game.as_player(lp, 12, |game, lp| {
                 assert_eq!(
                     a.set_delta_movement(
@@ -980,6 +1075,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                 .common
                 .world
                 .random
+                .get()
                 .clone();
             let (x, z) = loop {
                 let x = (own.next_double() - own.next_double()) * 0.01;
@@ -1009,6 +1105,7 @@ fn velocity_writes_send_only_the_owning_player_the_replacement_motion() {
                     .common
                     .world
                     .random
+                    .get()
                     .clone()
                     .next_long(),
                 level.next_long()
@@ -1096,7 +1193,7 @@ fn another_guests_services_work_during_a_turn() {
             )
             .unwrap();
             game.as_player(lp, 12, |game, lp| {
-                assert_eq!(game.native_entity_target(lp, a.entity()), Some(Target::Player));
+                assert_eq!(game.native_entity_target(lp, player_entity(game, lp, a)), Some(Target::Player));
                 assert_eq!(
                     game.select(lp, &Selector {
                         player_name: Some("guest12".into()),
@@ -1366,11 +1463,13 @@ fn another_guests_live_merchant_session_is_visible_during_a_turn() {
             let mut live = offer("minecraft:coal", "minecraft:diamond");
             // Opening the screen recomputes the special price for this guest.
             live.special_price_diff = 0;
-            lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+            let trader_key = entity_key(lp, 40).unwrap();
+            let trader_mob = lp.common.lv.bodies.mobs.get_mut(trader_key).unwrap();
+            trader_mob.extra.trade = Some(Box::new(Trader {
                 offers: vec![old],
                 ..Trader::default()
             }));
-            lp.common.lv.entities.mobs[0].extra.flag2 = true;
+            trader_mob.extra.flag2 = true;
             let mut session = Session::new(vec![live.clone()], true);
             session.xp = 17;
             session.level = 2;
@@ -1448,11 +1547,7 @@ fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
                 .body_parts()
                 .vehicle = Some(42);
             let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(42, horse, Vec3::new(3.0, 64.0, 5.0), 0.0));
+            admit_mob(game, lp, 42, horse, Vec3::new(3.0, 64.0, 5.0));
             // Boarding publishes the seat back to the hub after positioning the body.
             game.guest_boarded(lp, 13, None);
             let vehicle = NativeEntityRefsCommonGameExt1::entity(game, lp, 42).unwrap();
@@ -1503,11 +1598,7 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(42, horse, Vec3::new(3.0, 64.0, 5.0), 0.0));
+            admit_mob(game, lp, 42, horse, Vec3::new(3.0, 64.0, 5.0));
             // Ordinary seating sends no teleport. A passenger transition does,
             // even to the same position; both carry the transition's relative axes.
             for (vehicle, teleported, destination) in [
@@ -1665,14 +1756,20 @@ fn server_services_preserve_identity_and_message_delivery() {
                 .unwrap();
             assert_eq!(channels.as_ref(), ["test:first", "test:second"]);
             let stale = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(
-                    mod_api::WorldEpoch::new(a.entity().epoch().get() + 1),
-                    a.entity().id(),
-                ),
+                mod_api::WorldEpoch::new(player_entity(game, lp, a).epoch().get() + 1),
+                mod_api::PlayerRecord::new(12).unwrap(),
                 a.uuid(),
             );
-            let wrong_entity = mod_api::__private::game::player_ref(b.entity(), a.uuid());
-            let wrong_uuid = mod_api::__private::game::player_ref(a.entity(), 99);
+            let wrong_entity = mod_api::__private::game::player_ref(
+                player_entity(game, lp, b).epoch(),
+                mod_api::PlayerRecord::new(13).unwrap(),
+                a.uuid(),
+            );
+            let wrong_uuid = mod_api::__private::game::player_ref(
+                player_entity(game, lp, a).epoch(),
+                mod_api::PlayerRecord::new(12).unwrap(),
+                99,
+            );
             for invalid in [stale, wrong_entity, wrong_uuid] {
                 assert_eq!(invalid.address(&ServerAtRef { g: game, lp: &*lp }), None);
                 assert_eq!(
@@ -2165,6 +2262,8 @@ fn tick_advancement_notice_precedes_recipe_reward() {
                 &sunrise_world::loot::PackOverlay::NONE,
                 // Rewards must name a recipe registered in the server's index.
                 sunrise_sim::lan::recipes::BookProjections::single_shapeless("testmod:reward"),
+                sunrise_world::loot::default_generation(),
+                &NoSources,
             );
             let reload =
                 std::env::var("SUNRISE_ADVANCEMENT_ORDER_CHILD").as_deref() == Ok("reload");
@@ -2284,7 +2383,7 @@ fn a_vetoed_drop_gives_the_stack_back() {
             game.with_turn(|game, lp| {
                 let player = NativeServerGameExt1::player(game, lp, 13).unwrap();
                 let stone = ItemStack::new("minecraft:stone", 3);
-                let before = lp.common.lv.entities.dropped.len();
+                let before = lp.common.lv.bodies.items.iter().len();
                 assert_eq!(
                     player.drop_stack(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -2295,7 +2394,7 @@ fn a_vetoed_drop_gives_the_stack_back() {
                     "a vetoed toss comes back whole"
                 );
                 assert_eq!(
-                    lp.common.lv.entities.dropped.len(),
+                    lp.common.lv.bodies.items.iter().len(),
                     before,
                     "and makes no item entity"
                 );
@@ -2635,7 +2734,11 @@ fn run_command_checks_the_line_at_the_level_given() {
     with_command_guests("run_command_checks_the_line_at_the_level_given", |game| {
         game.with_turn(|game, lp| {
             game.build_registries();
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
+            let a = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 12).unwrap(),
+            );
             assert!(!a.run_command(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 "give @s minecraft:diamond 1",
@@ -2695,8 +2798,16 @@ fn run_command_runs_as_the_entity_from_where_it_is() {
     with_command_guests("run_command_runs_as_the_entity_from_where_it_is", |game| {
         game.with_turn(|game, lp| {
             game.build_registries();
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
-            let b = NativeServerGameExt1::player(game, lp, 13).unwrap().entity();
+            let a = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 12).unwrap(),
+            );
+            let b = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 13).unwrap(),
+            );
             let holds = |game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32, item: &str| {
                 let stack = ItemStack::new(item, 1);
                 let key = game
@@ -2781,7 +2892,11 @@ fn run_command_answers_a_player_and_no_one_for_another_entity() {
     with_command_guests(name, |game| {
         game.with_turn(|game, lp| {
             game.build_registries();
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
+            let a = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 12).unwrap(),
+            );
             let stand = summon_stand(game, lp);
             game.as_player(lp, 12, |game, lp| {
                 for (line, ran) in [("tick query", true), ("kill @e[type=minecraft:pig]", false)] {
@@ -2827,7 +2942,11 @@ fn run_command_answers_false_for_a_bad_line_or_a_stale_handle() {
     with_command_guests(name, |game| {
         game.with_turn(|game, lp| {
             game.build_registries();
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
+            let a = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 12).unwrap(),
+            );
             let stand = summon_stand(game, lp);
             for entity in [a, stand] {
                 for line in [
@@ -2849,8 +2968,11 @@ fn run_command_answers_false_for_a_bad_line_or_a_stale_handle() {
                     );
                 }
             }
-            let stale =
-                mod_api::EntityRef::new(mod_api::WorldEpoch::new(a.epoch().get() + 1), a.id());
+            let stale = mod_api::EntityRef::new(
+                mod_api::WorldEpoch::new(a.epoch().get() + 1),
+                a.id(),
+                mod_api::Incarnation::ENTITY,
+            );
             assert!(!stale.run_command(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 "tick query",
@@ -2888,7 +3010,11 @@ fn run_command_refuses_a_player_whose_level_is_parked() {
     with_command_guests(name, |game| {
         game.with_turn(|game, lp| {
             game.build_registries();
-            let b = NativeServerGameExt1::player(game, lp, 13).unwrap().entity();
+            let b = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 13).unwrap(),
+            );
             let move_to = |game: &mut sunrise_gameplay::game::ServerGame<'_>, dimension: &str| {
                 game.server
                     .lan
@@ -2964,8 +3090,16 @@ fn run_command_runs_from_the_players_own_place_inside_an_outer_command() {
     with_command_guests(name, |game| {
         game.with_turn(|game, lp| {
             game.build_registries();
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
-            let b = NativeServerGameExt1::player(game, lp, 13).unwrap().entity();
+            let a = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 12).unwrap(),
+            );
+            let b = player_entity(
+                game,
+                lp,
+                NativeServerGameExt1::player(game, lp, 13).unwrap(),
+            );
             let place = |game: &sunrise_gameplay::game::ServerGame<'_>, conn: u32| {
                 let body = resting_body(game, conn);
                 (body.body.position(), [body.yaw, body.pitch])
@@ -3045,7 +3179,7 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             place_host(game, lp);
-            let boat = summon_stand(game, lp).id();
+            let boat = summon_stand(game, lp).id().get();
             let (tx12, rx12) = std::sync::mpsc::channel();
             let (tx13, rx13) = std::sync::mpsc::channel();
             for (conn, tx) in [(12, tx12), (13, tx13)] {
@@ -3106,10 +3240,9 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
 fn quiet_warm_guest_turn_does_not_allocate() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            // Warm up body init, crafting grid, advancement tree, and both residency double-buffers.
+            // Warm up body init, crafting grid and advancement tree.
             for pass in 0..2 {
                 assert_eq!(game.as_player(lp, 12, |_, _| pass), Some(pass));
-                game.common.resident_entities.table.borrow_mut().drain();
             }
             #[cfg(not(any(feature = "system-allocator", feature = "alloc-census")))]
             {

@@ -1,9 +1,13 @@
-use mod_api::{EntityRef, MobRef, WantedPositionError, WorldEpoch};
+use mod_api::{EntityId, EntityRef, Incarnation, MobRef, WantedPositionError, WorldEpoch};
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 #[test]
 #[ignore = "daily"]
@@ -32,9 +36,16 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut zombie = Mob::new(12, kind, Vec3::new(3.5, 65.0, 3.5), 270.0);
+            let mut zombie = Mob::new(kind, 270.0);
             zombie.ground.on_ground = true;
-            lp.common.lv.entities.mobs.push(zombie);
+            let base = EntityBase::new(
+                EntityId::new(12).unwrap(),
+                zombie.kind.type_key,
+                [0, 0, 0, 12],
+                Vec3::new(3.5, 65.0, 3.5),
+                DEFAULT_MAX_AIR,
+            );
+            let key = game.admit_new_mob(lp, base, ColdBase::new(), zombie);
             let mob = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
             assert_eq!(
                 mob.set_wanted_position(
@@ -58,7 +69,8 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
                 }),
                 Some(1.0)
             );
-            let mut taken = lp.common.lv.entities.mobs.lift();
+            let mut base = *lp.common.lv.store.base(key).unwrap();
+            let mut taken = lp.common.lv.bodies.mobs.remove(key).unwrap();
             let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -68,22 +80,14 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             let mut level = test_level.level();
             let mut events = Vec::new();
             for _ in 0..10 {
-                taken[0].move_control_tick(&w, &mut events);
-                let input = Vec3::new(0.0, 0.0, f64::from(taken[0].ai.zza));
-                taken[0].travel(&w, &mut level, input, &mut events);
+                taken.move_control_tick(&mut base, &w, &mut events);
+                let input = Vec3::new(0.0, 0.0, f64::from(taken.ai.zza));
+                taken.travel(&mut base, &w, &mut level, input, &mut events);
             }
-            assert!(
-                taken[0].core.position.x > 3.55,
-                "position: {:?}",
-                taken[0].core.position
-            );
-            assert!((10.5 - taken[0].core.position.x).abs() < 6.95);
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-            let mut taken = lp.common.lv.entities.mobs.lift();
+            assert!(base.position().x > 3.55, "position: {:?}", base.position());
+            assert!((10.5_f64 - base.position().x).abs() < 6.95);
+            lp.common.lv.bodies.mobs.insert(key, taken);
+            let mut taken = lp.common.lv.bodies.mobs.remove(key).unwrap();
             let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -95,19 +99,16 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             let mut selector = sunrise_sim::mobs::goals::GoalSelector::default();
             selector.add(1, goal);
             selector.tick(
-                &mut taken[0],
+                &mut taken,
                 &mut sunrise_sim::mobs::goals::Cx {
+                    base: &mut base,
                     w: &w,
                     level: &mut level,
                     events: &mut events,
                 },
             );
-            taken[0].nav_tick(&w);
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+            taken.nav_tick(&base, &w);
+            lp.common.lv.bodies.mobs.insert(key, taken);
             assert_ne!(
                 mob.wanted_position(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -141,11 +142,15 @@ fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+            let zombie = Mob::new(kind, 0.0);
+            let base = EntityBase::new(
+                EntityId::new(12).unwrap(),
+                zombie.kind.type_key,
+                [0, 0, 0, 12],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), zombie);
             let mob = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
             assert_eq!(
                 mob.set_wanted_position(
@@ -193,7 +198,8 @@ fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
             );
             let stale = MobRef::new(EntityRef::new(
                 WorldEpoch::new(mob.entity().epoch().get() + 1),
-                12,
+                EntityId::new(12).unwrap(),
+                Incarnation::ENTITY,
             ));
             assert_eq!(
                 stale.set_wanted_position(
@@ -227,7 +233,7 @@ fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
                 None
             );
             game.server.held_out.retain(|id| *id != 12);
-            let taken = lp.common.lv.entities.mobs.lift();
+            let taken = std::mem::take(&mut lp.common.lv.bodies.mobs);
             assert_eq!(
                 mob.set_wanted_position(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -243,15 +249,11 @@ fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
                 }),
                 None
             );
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+            lp.common.lv.bodies.mobs = taken;
             let mut dragon =
                 sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
             dragon.id = 15;
-            lp.common.lv.entities.dragon.replace(dragon);
+            game.admit_dragon(lp, dragon, None);
             let dragon = game.mob(lp, game.entity(lp, 15).unwrap()).unwrap();
             assert_eq!(
                 dragon.set_wanted_position(

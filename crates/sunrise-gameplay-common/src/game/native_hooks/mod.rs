@@ -9,6 +9,7 @@
 /// Generated dispatch entry points, not hand-written hook implementations.
 pub mod fire;
 use self::bonemeal::GameHooks as _;
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 #[allow(unused_imports)]
 pub use block_entity_read::ResidentReadBlockEntity;
 #[allow(unused_imports)]
@@ -144,12 +145,11 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         entity: Option<i32>,
     ) -> Option<LivingRef> {
-        let epoch = self.native_lifecycle.epoch()?;
         let id = match entity {
             Some(id) => id as u32,
             None => self.own_entity_id(lp) as u32,
         };
-        Some(LivingRef::new(EntityRef::new(epoch, id)))
+        Some(LivingRef::new(self.side_mint_entity(lp, id)?))
     }
     /// `BonemealEvent` for bone meal from `stack` on `pos`, used by the
     /// acting player (`by_player`) or by a dispenser or a villager:

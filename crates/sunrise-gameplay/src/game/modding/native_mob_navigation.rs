@@ -1,6 +1,8 @@
 //! Navigation helpers for native mod mob handles.
 use super::commands::Target;
+use super::native_mob_refs::{mob_body, mob_body_mut, mob_key};
 use mod_api::{MobRef, MoveToPathError, PathType};
+use sunrise_sim::mobs::MobRows as _;
 
 /// The numbers a mod hands a mob's navigation (`moveTo(x, y, z, speed)`): a
 /// finite speed, and finite coordinates small enough for the pathfinder's
@@ -72,26 +74,16 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-        else {
+        let Some(key) = mob_key(lp, id) else {
             return false;
         };
-        // The pathfinder reads terrain only. Take the mob list so its selected
+        // The pathfinder reads terrain only. Lend the mob rows so the selected
         // mob can be mutably borrowed alongside the shared MobWorld, just as
         // the mob tick does. No mod hook fires during pathfinding.
-        self.with_lifted_mobs(
-            lp,
-            sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lp, mobs| {
-                #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                mobs[index].nav_move_to(
+        self.with_lent_mobs(lp, |game, lp, mobs| {
+            mobs.row_mut(key).is_some_and(|(mob, base)| {
+                mob.nav_move_to(
+                    base,
                     &crate::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
@@ -100,8 +92,8 @@ impl crate::game::ServerGame<'_> {
                     at,
                     speed,
                 )
-            },
-        )
+            })
+        })
     }
 
     /// `PathNavigation.moveTo(Path, speed)`: follow a path the mod computed.
@@ -129,27 +121,17 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return Err(MoveToPathError::Unavailable);
         };
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-        else {
+        let Some(key) = mob_key(lp, id) else {
             return Err(MoveToPathError::Unavailable);
         };
         let nodes: Vec<[f64; 3]> = nodes.iter().map(|n| [n.x, n.y, n.z]).collect();
-        // The pathfinder reads terrain only. Take the mob list so its selected
+        // The pathfinder reads terrain only. Lend the mob rows so the selected
         // mob can be mutably borrowed alongside the shared MobWorld, as the
         // mob tick does. No mod hook fires during classification.
-        let followed = self.with_lifted_mobs(
-            lp,
-            sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lp, mobs| {
-                #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                mobs[index].nav_move_to_supplied(
+        let followed = self.with_lent_mobs(lp, |game, lp, mobs| {
+            mobs.row_mut(key).is_some_and(|(mob, base)| {
+                mob.nav_move_to_supplied(
+                    base,
                     &crate::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
@@ -158,8 +140,8 @@ impl crate::game::ServerGame<'_> {
                     &nodes,
                     speed,
                 )
-            },
-        );
+            })
+        });
         supplied_path_refusal(followed)
     }
 
@@ -173,14 +155,7 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(mob) = mob_body_mut(lp, id) else {
             return false;
         };
         mob.nav_stop();
@@ -197,17 +172,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        Some(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)?
-                .ai
-                .nav
-                .is_done(),
-        )
+        Some(mob_body(lp, id)?.ai.nav.is_done())
     }
 
     /// `PathNavigation.getSpeedModifier`: the multiplier the current path
@@ -222,17 +187,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        Some(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)?
-                .ai
-                .nav
-                .speed_modifier,
-        )
+        Some(mob_body(lp, id)?.ai.nav.speed_modifier)
     }
 
     /// The live supported navigation's `can_open_doors` flag; unavailable mobs refuse.
@@ -244,13 +199,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)?;
+        let mob = mob_body(lp, id).filter(|m| !m.removed)?;
         navigation_flags_supported(mob).then_some(mob.ai.nav.can_open_doors)
     }
 
@@ -264,14 +213,7 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && !m.removed)
-        else {
+        let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
             return false;
         };
         if !navigation_flags_supported(mob) {
@@ -290,13 +232,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)?;
+        let mob = mob_body(lp, id).filter(|m| !m.removed)?;
         navigation_flags_supported(mob).then_some(mob.ai.nav.can_pass_doors)
     }
 
@@ -310,14 +246,7 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && !m.removed)
-        else {
+        let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
             return false;
         };
         if !navigation_flags_supported(mob) {
@@ -336,13 +265,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)?;
+        let mob = mob_body(lp, id).filter(|m| !m.removed)?;
         navigation_flags_supported(mob).then_some(mob.ai.nav.can_float)
     }
 
@@ -356,14 +279,7 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && !m.removed)
-        else {
+        let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
             return false;
         };
         if !navigation_flags_supported(mob) {
@@ -386,15 +302,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        Some(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id && !m.removed)?
-                .malus(kind),
-        )
+        Some(mob_body(lp, id).filter(|m| !m.removed)?.malus(kind))
     }
 
     /// `Mob.setPathfindingMalus`: what the mob's next paths cost through
@@ -415,12 +323,8 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && !m.removed)
+        mob_body_mut(lp, id)
+            .filter(|m| !m.removed)
             .map(|m| m.set_malus(kind, malus))
             .is_some()
     }
@@ -442,12 +346,7 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        mob_body_mut(lp, id)
             .map(|m| m.ai.nav.speed_modifier = speed)
             .is_some()
     }

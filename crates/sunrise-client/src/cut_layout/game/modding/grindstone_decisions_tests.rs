@@ -58,6 +58,17 @@ fn dirt(count: u32) -> mod_api::ItemStack {
     .unwrap()
 }
 
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
+}
+
 fn write_dirt(host: &mut dyn ServerHost) {
     let key = mod_api::__private::item_key("minecraft:dirt").unwrap();
     let dirt = mod_api::ItemStack::new(key, 1).unwrap();
@@ -299,10 +310,10 @@ fn total_orb_xp(
 ) -> u32 {
     lp.common
         .lv
-        .entities
+        .bodies
         .orbs
         .iter()
-        .map(|orb| orb.value as u32 * orb.count)
+        .map(|(_, orb)| orb.value as u32 * orb.count)
         .sum()
 }
 
@@ -588,7 +599,7 @@ fn a_cancelled_take_keeps_the_click_and_listener_writes() {
                 assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
                 assert_eq!(slot(game, lp, 0), Some(original));
                 assert_eq!(inventory(game, 20), 2);
-                assert!(lp.common.lv.entities.orbs.is_empty());
+                assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
                 assert_eq!(lp.lv.lan_events.len(), events);
                 assert!(PLACE_OBSERVED.with(|seen| seen.borrow().is_empty()));
                 assert!(game.transactions.is_empty());
@@ -613,7 +624,7 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
                     });
                     click(game, lp, window, 2, 0);
                     assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
-                    assert!(lp.common.lv.entities.orbs.is_empty());
+                    assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
                     assert_eq!(lp.lv.lan_events.len(), events + 1);
                     assert_eq!(slot(game, lp, 0), Some(ItemStack::new("minecraft:dirt", 1)));
                     assert_eq!(slot(game, lp, 1), None);
@@ -628,10 +639,7 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
 #[ignore = "daily"]
 fn an_outer_abort_undoes_an_accepted_grindstone_take() {
     use std::sync::{Arc, mpsc};
-    use sunrise_core::{
-        geometry::Vec3,
-        random::{LegacyRandom, RandomSource},
-    };
+    use sunrise_core::random::{LegacyRandom, RandomSource};
     use sunrise_sim::lan::PlayerSender;
 
     with_mod(|| {
@@ -643,10 +651,16 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                 let matching_id = 40 + expected_random.next_int_bound(40).unwrap() as u32;
                 game.server.next_entity = matching_id - 1;
                 game.add_orb(lp, [1.5, 64.5, 1.5], 3);
-                let orb = &mut lp.common.lv.entities.orbs[0];
-                orb.core.position = Vec3::new(1.5, 64.5, 1.5);
+                let key = entity_key(lp, matching_id).unwrap();
+                game.entity(lp, matching_id)
+                    .unwrap()
+                    .set_pos(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [1.5, 64.5, 1.5],
+                    )
+                    .unwrap();
+                let orb = lp.common.lv.bodies.orbs.get_mut(key).unwrap();
                 orb.age = 42;
-                let join = orb.core.join;
                 let (tx, rx) = mpsc::channel();
                 game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                     g.sender = PlayerSender::new(tx, Arc::default());
@@ -655,17 +669,12 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                 script(Script::default());
 
                 for commit in [false, true] {
-                    *lp.common.lv.world.random = LegacyRandom::new(23);
+                    **lp.common.lv.world.random.get_mut() = LegacyRandom::new(23);
                     game.storage_scope(lp, |game, lp, _| {
                         click(game, lp, window, 2, 0);
                         assert_eq!(slot(game, lp, 0), None);
                         assert_eq!(carried(game), Some(ItemStack::new("minecraft:dirt", 1)));
-                        assert_eq!(
-                            lp.common.lv.entities.orbs
-                                [lp.common.lv.entities.orbs.locate(join).unwrap()]
-                            .count,
-                            2
-                        );
+                        assert_eq!(lp.common.lv.bodies.orbs.get(key).unwrap().count, 2);
                         assert!(
                             rx.try_recv().is_err(),
                             "published station content before commit"
@@ -681,12 +690,11 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                         assert_eq!(slot(game, lp, 0), Some(original.clone()));
                         assert_eq!(slot(game, lp, 2), Some(ItemStack::new("minecraft:dirt", 1)));
                         assert_eq!(carried(game), None);
-                        assert_eq!(lp.common.lv.entities.orbs.len(), 1);
-                        let orb = &lp.common.lv.entities.orbs
-                            [lp.common.lv.entities.orbs.locate(join).unwrap()];
+                        assert_eq!(lp.common.lv.bodies.orbs.iter().len(), 1);
+                        let orb = lp.common.lv.bodies.orbs.get(key).unwrap();
                         assert_eq!((orb.count, orb.age), (1, 42));
                         assert_ne!(
-                            (*lp.common.lv.world.random).clone().next_int(),
+                            (**lp.common.lv.world.random.get()).clone().next_int(),
                             LegacyRandom::new(23).next_int()
                         );
                         assert!(rx.try_recv().is_err(), "published station content on abort");
@@ -1020,10 +1028,10 @@ fn grindstone_on_take_rebuilds_the_result_before_shift_click_or_throw_all_repeat
                         assert_eq!(
                             lp.common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .map(|drop| drop.stack.count)
+                                .map(|(_, drop)| drop.stack.count)
                                 .sum::<u32>(),
                             2
                         );
@@ -1033,6 +1041,8 @@ fn grindstone_on_take_rebuilds_the_result_before_shift_click_or_throw_all_repeat
         });
     }
 }
+
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
 

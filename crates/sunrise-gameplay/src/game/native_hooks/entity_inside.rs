@@ -1,8 +1,6 @@
 #[cfg(any(test, feature = "test-support"))]
 pub mod sweep_tests {
-    /// The game's player sweeps its move through two stone blocks, over the game's
-    /// own world and assets, through the production `BLOCK_CONTACT_HOOKS` fire.
-    /// Returns the player's velocity x before and after, and whether it died.
+    /// Sweeps the player's move through two stone blocks; returns velocity x before and after, and whether it died.
     pub fn sweep_game_player(
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -45,8 +43,7 @@ pub mod sweep_tests {
         )
     }
 
-    /// Runs the server-turn player inside-block sweep: collect (optionally after
-    /// `server_stuck_in_blocks`), flush live against `&mut ServerGame`, and finish freezing.
+    /// Runs the player's inside-block sweep: collect, flush live, then finish freezing.
     pub fn sweep_game_player_live(
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -132,8 +129,7 @@ pub mod sweep_tests {
         let player = lp.common.pl.player.as_ref().unwrap();
         (before, player.velocity.x, player.health.dead_or_dying())
     }
-    /// The item's batch sweep tests: the same part, the same assertions as the
-    /// player's, over `Game::sweep_item_inside`.
+    /// The item's sweep fixture: the same blocks as the player's, for `sweep_item_inside`.
     pub fn item_at_blocks(
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -152,10 +148,8 @@ pub mod sweep_tests {
             lp.common.lv.world.set(x, 100, 0, stone).unwrap();
         }
         let mut item = sunrise_sim::entities::ItemEntity::new(
-            7,
             sunrise_items::items::ItemStack::new("minecraft:stone", 1),
             sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5),
-            sunrise_core::geometry::Vec3::ZERO,
             0.0,
         );
         item.previous = sunrise_core::geometry::Vec3::new(0.5, 100.0, 0.5);

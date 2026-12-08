@@ -7,6 +7,7 @@
 //! the client's level, its particle engine or its sounds. A scene of blocks alone never
 //! comes here.
 use super::native_scene::{SceneBlock, SceneQuad, face_shade, shaded, valid_scale};
+use crate::game::client_side::replicas::OwnedPose;
 use glam::{DVec3, Quat, Vec3};
 use mod_api::{
     GuiEntity, GuiEntityError, SCENE_ANIMATE_PICKS, SCENE_CATCH_UP, SCENE_MAX_ANIMATING,
@@ -27,6 +28,7 @@ use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
 use sunrise_level::particle_options::ParticleOptions;
 use sunrise_level::{chunk::Chunk, world::World};
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::EntityBase;
 
 /// How many scenes the game keeps: a guide page rarely shows more. The one drawn
 /// longest ago goes first.
@@ -53,7 +55,9 @@ struct Live {
     picks: Vec<[i32; 3]>,
     engine: ParticleEngine,
     /// One per scene entity, in order.
-    mobs: Vec<Mob>,
+    mobs: Vec<(EntityBase, Mob)>,
+    /// The render pose of each scene entity, in the same order, set each frame.
+    poses: Vec<OwnedPose>,
     /// Geometry scratch, kept so a frame allocates none.
     verts: Vec<Vertex>,
 }
@@ -247,10 +251,10 @@ impl crate::game::ClientGame<'_> {
         let mut existing = Vec::new();
         for (index, e) in (0u32..).zip(&scene.entities) {
             if let GuiEntity::Existing(_) = e.entity {
-                let mob = self
+                let prepared = self
                     .prepare_gui_entity(lp, &e.entity)
                     .map_err(|error| entity_refusal(error, index))?;
-                existing.push((index as usize, mob));
+                existing.push((index as usize, prepared));
             }
         }
         let owner = mod_api::content::crash::current_native_mod().unwrap_or("");
@@ -332,8 +336,12 @@ impl crate::game::ClientGame<'_> {
         let l = &mut scenes.live[i];
         l.frame = frame;
         self.advance_live_scene(l, clock, &added);
-        for (mob, e) in l.mobs.iter_mut().zip(&scene.entities) {
-            pose(mob, e, clock);
+        {
+            let Live { mobs, poses, .. } = &mut *l;
+            poses.clear();
+            for (index, ((_, mob), e)) in (0u32..).zip(mobs.iter_mut().zip(&scene.entities)) {
+                poses.push(pose(mob, e, clock).ok_or(SceneError::UnknownType { index })?);
+            }
         }
         self.draw_live(lp, batch, rect, blocks, view, l, clock.partial)
     }
@@ -352,7 +360,9 @@ impl crate::game::ClientGame<'_> {
         let Live {
             tick,
             engine,
+            entities,
             mobs,
+            poses,
             verts,
             ..
         } = l;
@@ -365,12 +375,17 @@ impl crate::game::ClientGame<'_> {
             view,
             Some(scene_clock),
             |quads, render_view| {
-                for mob in mobs.iter() {
+                for (((base, mob), pose), entity) in
+                    mobs.iter().zip(poses.iter()).zip(entities.iter())
+                {
                     verts.clear();
                     // `DrawContext::entity`'s submission, in the scene's coordinates.
                     self.gui_entity_geometry_at(
                         lp,
                         mob,
+                        base,
+                        scene_wire(entity),
+                        pose,
                         partial,
                         DVec3::ZERO,
                         Some(render_view),
@@ -407,20 +422,20 @@ impl crate::game::ClientGame<'_> {
         owner: &'static str,
         clock: SceneClock,
         key: u64,
-        existing: Vec<(usize, Mob)>,
+        existing: Vec<(usize, (EntityBase, Mob))>,
     ) -> Result<Live, SceneError> {
         let mut prepared_existing = existing.into_iter().peekable();
         let mut mobs = Vec::with_capacity(scene.entities.len());
         for (index, e) in (0u32..).zip(&scene.entities) {
-            let mob = if let Some((_, mob)) =
+            let prepared = if let Some((_, prepared)) =
                 prepared_existing.next_if(|&(slot, _)| slot == index as usize)
             {
-                mob
+                prepared
             } else {
                 self.prepare_gui_entity(lp, &e.entity)
                     .map_err(|error| entity_refusal(error, index))?
             };
-            mobs.push(mob);
+            mobs.push(prepared);
         }
         let mut world = World::new(self.common.res.facts().air, 0);
         let mut picks = Vec::new();
@@ -468,6 +483,7 @@ impl crate::game::ClientGame<'_> {
             picks,
             engine,
             mobs,
+            poses: Vec::new(),
             verts: Vec::new(),
         })
     }
@@ -547,16 +563,37 @@ impl crate::game::ClientGame<'_> {
 }
 
 /// `mob` placed and turned as `e` says, at the clock's tick (its age, which idle
-/// animations read): no tick moves it.
-fn pose(mob: &mut Mob, e: &mod_api::SceneEntity, clock: SceneClock) {
+/// animations read): no tick moves it. Returns its render pose, None for an unknown type.
+fn pose(mob: &mut Mob, e: &mod_api::SceneEntity, clock: SceneClock) -> Option<OwnedPose> {
+    let kind = mod_api::__private::resolved_entity_type_key(&mob.kind.id)?;
     let [x, y, z] = e.pos;
-    mob.core.position = Position::new(x, y, z);
-    mob.previous = mob.core.position;
+    let at = Position::new(x, y, z);
+    mob.previous = at;
     (mob.yaw, mob.previous_yaw) = (e.yaw, e.yaw);
     (mob.body_yaw, mob.previous_body_yaw) = (e.yaw, e.yaw);
     (mob.head_yaw, mob.previous_head_yaw) = (e.head_yaw, e.head_yaw);
     (mob.head_pitch, mob.previous_head_pitch) = (e.head_pitch, e.head_pitch);
     mob.age = clock.tick as u32;
+    Some(OwnedPose {
+        pos: at,
+        old_pos: at,
+        yaw: e.yaw,
+        old_yaw: e.yaw,
+        pitch: e.head_pitch,
+        old_pitch: e.head_pitch,
+        head_yaw: e.head_yaw,
+        old_head_yaw: e.head_yaw,
+        eye_height: mob.eye_height() as f32,
+        kind,
+    })
+}
+
+/// The wire id a scene entity draws with: its handle's for a client's entity, `u32::MAX` for one made for drawing.
+fn scene_wire(entity: &GuiEntity) -> u32 {
+    match entity {
+        GuiEntity::Existing(handle) => handle.id().get(),
+        _ => u32::MAX,
+    }
 }
 
 /// An entity's quads as scene quads: shaded by face as the scene's blocks are, the

@@ -1,6 +1,8 @@
 //! Moving colliders on a real game: set, read, refused, saved and loaded back, and solid to a
 //! falling item.
-use mod_api::{Collider, ColliderBox, ColliderError, ColliderPose, EntityRef};
+use mod_api::{
+    Collider, ColliderBox, ColliderError, ColliderPose, EntityId, EntityRef, Incarnation,
+};
 use std::sync::Arc;
 use sunrise_core::{
     geometry::Vec3,
@@ -13,6 +15,7 @@ use sunrise_gameplay_common::game::native_collider_state::SAVE_KEY;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::entities::ItemEntity;
+use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 fn deck() -> Collider {
     Collider::new(vec![ColliderBox {
@@ -47,7 +50,7 @@ fn stand_with_id(
         .level_summon(lp, level, "minecraft:pig", at, nbt)
         .expect("summon write")
         .expect("a pig");
-    (entity.id(), entity)
+    (entity.id().get(), entity)
 }
 
 #[test]
@@ -126,10 +129,11 @@ fn a_collider_is_set_read_refused_saved_and_loaded() {
             );
             let epoch = entity.epoch();
             assert_eq!(
-                EntityRef::new(epoch, 999_999).set_collider(
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                    Some(deck())
-                ),
+                EntityRef::new(epoch, EntityId::new(999_999).unwrap(), Incarnation::ENTITY,)
+                    .set_collider(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        Some(deck())
+                    ),
                 Err(ColliderError::StaleEntity)
             );
 
@@ -174,7 +178,7 @@ fn a_collider_is_set_read_refused_saved_and_loaded() {
             );
 
             // Saved with the entity, and read back by the entity that loads it.
-            let id = entity.id();
+            let id = entity.id().get();
             let mut tag = Tag::Compound(Compound::new());
             sunrise_gameplay::game::server_side::persist::write_attachments(
                 &mut tag,
@@ -242,16 +246,43 @@ fn drop_item(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     at: [f64; 3],
 ) -> u32 {
-    game.server.next_entity += 1;
-    let id = game.server.next_entity;
-    lp.common.lv.entities.dropped.push(ItemEntity::new(
-        id,
+    game.add_item_entity(
+        lp,
         ItemStack::new("minecraft:stone", 1),
-        Vec3::new(at[0], at[1] + 2.0, at[2]),
-        Vec3::ZERO,
-        0.0,
-    ));
-    id
+        [at[0], at[1] + 2.0, at[2]],
+        Some([0.0; 3]),
+        0,
+    );
+    game.server.next_entity
+}
+
+/// The dropped item `id` names in this level, with its base.
+fn item_parts(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> (&ItemEntity, &EntityBase) {
+    let key = entity_key(lp, id).expect("an item");
+    (
+        lp.common.lv.bodies.items.get(key).expect("an item"),
+        lp.common.lv.store.base(key).expect("an item"),
+    )
+}
+
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
+}
+
+/// The live entity `id` names in this level, with its position and velocity.
+fn entity_base(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<&EntityBase> {
+    lp.common.lv.store.base(entity_key(lp, id)?)
 }
 
 fn item_y(
@@ -259,13 +290,9 @@ fn item_y(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<f64> {
-    lp.common
-        .lv
-        .entities
-        .dropped
-        .iter()
-        .find(|i| i.core.id == id)
-        .map(|i| i.core.position.y)
+    let key = entity_key(lp, id)?;
+    lp.common.lv.bodies.items.get(key)?;
+    lp.common.lv.store.base(key).map(|base| base.position().y)
 }
 
 /// An item dropped over a collider rests on its top: the one collision path every mover takes
@@ -525,7 +552,16 @@ fn a_collider_travels_with_its_entity() {
                 lp.common.lv.dim(),
             )
             .unwrap();
-            game.arrive_vehicle(lp, departure, arrival, id, Vec3::new(1.5, 70.0, 1.5), 0.0);
+            game.arrive_vehicle(
+                lp,
+                departure,
+                arrival,
+                id,
+                Vec3::new(1.5, 70.0, 1.5),
+                0.0,
+                sunrise_gameplay::game::server_side::server_travel::TravelCause::NetherPortal,
+                &[],
+            );
             for _ in 0..3 {
                 tick_level(game, lp);
             }
@@ -621,12 +657,12 @@ fn an_item_falls_through_its_own_collider_and_a_stranger_lands_on_it() {
         game.with_turn(|game, lp| {
             // A holder that stays where it is, with the deck's top at y = 70, and a stranger over it.
             let fixed = drop_item(game, lp, [1.5, 70.0, 1.5]);
+            let fixed_key = entity_key(lp, fixed).unwrap();
             lp.common
                 .lv
-                .entities
-                .dropped
-                .iter_mut()
-                .find(|i| i.core.id == fixed)
+                .bodies
+                .items
+                .get_mut(fixed_key)
                 .unwrap()
                 .no_gravity = true;
             game.entity(lp, fixed)
@@ -757,7 +793,8 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         let before = items(game, lp);
         let open = time(game, lp, 40, None);
         for id in &before {
-            lp.common.lv.entities.dropped.retain(|i| i.core.id != *id);
+            let entity = game.entity(lp, *id).unwrap();
+            game.entity_discard(lp, entity);
         }
         // A large collider: a 32 x 32 x 32 lump, its top at the holder's feet.
         let boxes = (0..SIDE * SIDE * SIDE)
@@ -785,17 +822,8 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         let still = time(game, lp, 40, None);
         assert_eq!(rests(game, lp), 200);
         // The collider moves every tick: its placement is rebuilt each time.
-        let index = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == holder)
-            .unwrap();
-        let mut step = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-            lp.common.lv
-                .entities
-                .mobs
-                .update(index, |m| m.core.position.x += 0.001);
+        let mut step = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+            shift_stand(game, lp, holder, Vec3::new(0.001, 0.0, 0.0));
         };
         let moving = time(game, lp, 40, Some(&mut step));
         assert_eq!(rests(game, lp), 200, "and they still rest on it while it moves");
@@ -804,10 +832,8 @@ fn two_hundred_items_over_a_capped_collider_rest_and_the_tick_is_timed() {
         let from: Vec<f64> = on.iter().map(|id| item_at(game, lp, *id).x).collect();
         let began = Instant::now();
         for _ in 0..40 {
-            tick_level_moving(game, lp, |_, lp| {
-                lp.common.lv.entities
-                    .mobs
-                    .update(index, |m| m.core.position.x += 0.05);
+            tick_level_moving(game, lp, |game, lp| {
+                shift_stand(game, lp, holder, Vec3::new(0.05, 0.0, 0.0));
             });
         }
         let carried = began.elapsed().as_secs_f64() * 1000.0 / 40.0;
@@ -834,14 +860,9 @@ fn item_at(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Vec3 {
-    lp.common
-        .lv
-        .entities
-        .dropped
-        .iter()
-        .find(|i| i.core.id == id)
-        .map(|i| i.core.position)
-        .expect("an item")
+    let key = entity_key(lp, id).expect("an item");
+    lp.common.lv.bodies.items.get(key).expect("an item");
+    lp.common.lv.store.base(key).expect("an item").position()
 }
 
 /// A different stack from `drop_item`'s, so two items never merge.
@@ -850,40 +871,31 @@ fn drop_dirt(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     at: [f64; 3],
 ) -> u32 {
-    game.server.next_entity += 1;
-    let id = game.server.next_entity;
-    lp.common.lv.entities.dropped.push(ItemEntity::new(
-        id,
+    game.add_item_entity(
+        lp,
         ItemStack::new("minecraft:dirt", 1),
-        Vec3::new(at[0], at[1] + 2.0, at[2]),
-        Vec3::ZERO,
-        0.0,
-    ));
-    id
+        [at[0], at[1] + 2.0, at[2]],
+        Some([0.0; 3]),
+        0,
+    );
+    game.server.next_entity
 }
 
 /// Moves the pig that holds a collider, as a mod's own tick would.
 fn shift_stand(
-    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     by: Vec3,
 ) {
-    let index = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .position(|m| m.core.id == id)
-        .expect("a pig");
-    lp.common.lv.entities.mobs.update(index, |m| {
-        m.core.position = Vec3::new(
-            m.core.position.x + by.x,
-            m.core.position.y + by.y,
-            m.core.position.z + by.z,
-        );
-    });
+    let at = entity_base(lp, id).expect("a pig").position();
+    game.entity(lp, id)
+        .expect("a pig")
+        .set_pos(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            [at.x + by.x, at.y + by.y, at.z + by.z],
+        )
+        .unwrap();
 }
 
 fn settle(
@@ -1089,17 +1101,7 @@ fn a_carried_body_stops_at_a_wall_and_the_collider_goes_on() {
             let at = item_at(game, lp, rider);
             assert!(at.x < 10.0, "never through the wall: {at:?}");
             assert!(at.x > 9.8, "carried up to it: {at:?}");
-            let moved = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == holder)
-                .unwrap()
-                .core
-                .position
-                .x;
+            let moved = entity_base(lp, holder).unwrap().position().x;
             assert!(
                 (moved - 9.5).abs() < 1.0e-6,
                 "the collider is not stopped: {moved}"
@@ -1271,30 +1273,26 @@ fn a_carried_vehicle_takes_its_passengers_and_theirs_with_it() {
                           lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                           id: u32,
                           f: &dyn Fn(&mut sunrise_sim::mobs::Mob)| {
-                let at = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id == id)
-                    .expect("a pig");
-                lp.common.lv.entities.mobs.update(at, |m| f(m));
+                let key = entity_key(lp, id).expect("a pig");
+                f(lp.common.lv.bodies.mobs.get_mut(key).expect("a pig"));
             };
             update(game, lp, vehicle, &|m| m.ground.on_ground = true);
             update(game, lp, middle, &|m| m.extra.mount = Some(vehicle));
             update(game, lp, top, &|m| m.extra.mount = Some(middle));
-            game.position_riders(lp);
+            for vehicle_id in [vehicle, middle] {
+                let occupant = lp
+                    .common
+                    .lv
+                    .store
+                    .by_id(EntityId::new(vehicle_id).unwrap())
+                    .unwrap();
+                game.server_position_riders(lp, occupant);
+            }
             let position = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                             lp: &sunrise_gameplay::game::server_side::ServerTurn,
                             id: u32| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .map(|m| m.core.position)
+                entity_base(lp, id)
+                    .map(|base| base.position())
                     .expect("a pig")
             };
             let before = [vehicle, middle, top].map(|id| position(game, lp, id));
@@ -1335,14 +1333,7 @@ fn the_level_records_its_colliders_as_each_tick_begins() {
             let x_of =
                 |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == holder)
-                        .map(|m| m.core.position.x)
-                        .unwrap()
+                    entity_base(lp, holder).unwrap().position().x
                 };
             let mut began = Vec::new();
             for _ in 0..8 {
@@ -1415,19 +1406,12 @@ fn a_body_standing_on_a_collider_turning_about_a_far_pivot_is_carried_along_the_
                         .unwrap();
                 });
             }
-            let item = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .find(|i| i.core.id == rider)
-                .unwrap();
-            let item_bounds = item.bounds();
+            let (item, base) = item_parts(lp, rider);
+            let item_pos = base.position();
+            let item_bounds = item.bounds_at(item_pos);
             assert!(
-                near(item.core.position, Vec3::new(8.0, 70.0, 7.5), 0.1),
-                "carried along the arc about the far pivot: {:?}",
-                item.core.position
+                near(item_pos, Vec3::new(8.0, 70.0, 7.5), 0.1),
+                "carried along the arc about the far pivot: {item_pos:?}"
             );
             let placed = game.placed_moving_colliders(lp);
             let collider = &placed.placed().find(|p| p.id == holder).unwrap().collider;
@@ -1464,24 +1448,20 @@ fn a_tilting_collider_with_a_step_height_zero_body_does_not_embed_it() {
                     )
                     .unwrap();
             });
+            let at_rest = [on_edge, at_pivot].map(|id| {
+                let (item, base) = item_parts(lp, id);
+                let pos = base.position();
+                (pos, item.bounds_at(pos), item.ground.on_ground)
+            });
             let placed = game.placed_moving_colliders(lp);
             let collider = &placed.placed().find(|p| p.id == holder).unwrap().collider;
-            for id in [on_edge, at_pivot] {
-                let item = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|i| i.core.id == id)
-                    .unwrap();
+            for (id, (pos, bounds, on_ground)) in [on_edge, at_pivot].into_iter().zip(at_rest) {
                 assert!(
-                    !collider.intersects(item.bounds()),
-                    "step-height-0 item {id} must not be embedded: {:?}",
-                    item.core.position
+                    !collider.intersects(bounds),
+                    "step-height-0 item {id} must not be embedded: {pos:?}"
                 );
                 assert!(
-                    item.ground.on_ground,
+                    on_ground,
                     "step-height-0 item {id} stays grounded on the tilted deck"
                 );
             }
@@ -1520,21 +1500,13 @@ fn teleport_to_and_set_collider_pose_in_one_tick_sweep_and_carry_in_either_order
                 let before_rider = item_at(game, lp, rider);
 
                 // Bystander sitting in the swept volume of the shifting + turning deck (not on top).
-                let bystander = game.server.next_entity + 1;
-                game.server.next_entity = bystander;
-                lp.common.lv.entities.dropped.push(ItemEntity::new(
-                    bystander,
-                    ItemStack::new("minecraft:dirt", 1),
-                    Vec3::new(5.6, 69.5, 4.8),
-                    Vec3::ZERO,
-                    0.0,
-                ));
+                let bystander = drop_dirt(game, lp, [5.6, 67.5, 4.8]);
+                let bystander_key = entity_key(lp, bystander).unwrap();
                 lp.common
                     .lv
-                    .entities
-                    .dropped
-                    .iter_mut()
-                    .find(|i| i.core.id == bystander)
+                    .bodies
+                    .items
+                    .get_mut(bystander_key)
                     .unwrap()
                     .no_gravity = true;
 
@@ -1566,24 +1538,14 @@ fn teleport_to_and_set_collider_pose_in_one_tick_sweep_and_carry_in_either_order
                     }
                 });
 
+                let [(rider_pos, rider_bounds), (bystander_pos, bystander_bounds)] =
+                    [rider, bystander].map(|id| {
+                        let (item, base) = item_parts(lp, id);
+                        let pos = base.position();
+                        (pos, item.bounds_at(pos))
+                    });
                 let placed = game.placed_moving_colliders(lp);
                 let collider = &placed.placed().find(|p| p.id == holder).unwrap().collider;
-                let after_rider = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|i| i.core.id == rider)
-                    .unwrap();
-                let after_bystander = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|i| i.core.id == bystander)
-                    .unwrap();
 
                 // Expected rider contact position from the exact combined frame transform.
                 let before_frame = sunrise_core::geometry::oriented::Frame::from_pose(
@@ -1593,20 +1555,18 @@ fn teleport_to_and_set_collider_pose_in_one_tick_sweep_and_carry_in_either_order
                 );
                 let expected_rider = collider.frame.to_world(before_frame.to_local(before_rider));
                 assert!(
-                    near(after_rider.core.position, expected_rider, 0.05),
-                    "teleport_first={teleport_first}: {:?} vs {:?}",
-                    after_rider.core.position,
-                    expected_rider
+                    near(rider_pos, expected_rider, 0.05),
+                    "teleport_first={teleport_first}: {rider_pos:?} vs {expected_rider:?}"
                 );
                 assert!(
-                    !collider.intersects(after_rider.bounds()),
+                    !collider.intersects(rider_bounds),
                     "teleport_first={teleport_first}: rider left inside a box"
                 );
                 assert!(
-                    !collider.intersects(after_bystander.bounds()),
+                    !collider.intersects(bystander_bounds),
                     "teleport_first={teleport_first}: bystander left inside a box"
                 );
-                out = (after_rider.core.position, after_bystander.core.position);
+                out = (rider_pos, bystander_pos);
             });
         });
         out
@@ -1940,8 +1900,6 @@ fn a_client_descending_collider_carries_the_local_player_without_sideways_drift(
 }
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::carrying::CarryingGameExt1 as _;
 

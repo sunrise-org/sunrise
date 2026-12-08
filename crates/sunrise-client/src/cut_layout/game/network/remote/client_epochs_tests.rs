@@ -36,7 +36,11 @@ fn client_epochs_follow_level_replacement_and_logout() {
             };
             game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
             let joined = game.native_lifecycle.epoch().unwrap();
-            let old = EntityRef::new(joined, 12);
+            let old = EntityRef::new(
+                joined,
+                mod_api::EntityId::new(12).unwrap(),
+                mod_api::Incarnation::ENTITY,
+            );
             let remote = game.client.remote.as_mut().unwrap();
             remote.menu.set(Some((7, "minecraft:generic_9x3".into())));
             let open_generation = remote.menu.generation;
@@ -75,7 +79,11 @@ fn client_epochs_follow_level_replacement_and_logout() {
             game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Respawn, Reason::Other);
             let replaced = game.native_lifecycle.epoch().unwrap();
             assert_ne!(replaced, joined);
-            let current = EntityRef::new(replaced, 12);
+            let current = EntityRef::new(
+                replaced,
+                mod_api::EntityId::new(12).unwrap(),
+                mod_api::Incarnation::ENTITY,
+            );
             game.client.remote.as_mut().unwrap().logged_in = true;
             game.spawn_entity(lp, 12, "minecraft:pig", [0.0, 1.0, 2.0], [0.0; 3]);
             lp.common

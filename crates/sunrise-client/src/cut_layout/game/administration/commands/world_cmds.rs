@@ -19,6 +19,17 @@ pub(crate) mod datapack_damage_tests {
 
     use sunrise_core::geometry::Vec3;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     pub(crate) use crate::game::server_side::commands_server::world_cmds::datapack_damage_tests::run_a_datapack_explosion_type_removes_a_crystal_quietly_and_hurts_the_dragon;
 
     /// #2647: a damage type a world's datapack declares is in the world's frozen
@@ -36,7 +47,16 @@ pub(crate) mod datapack_damage_tests {
                 with_pack(game);
                 pig(game, lp, 1, Vec3::new(0.5, 64.0, 0.5));
                 assert!(game.hurt_target(lp, Target::Mob(1), 1.0, "dmgtest:zap", None, None, None));
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 9.0);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 1).unwrap())
+                        .unwrap()
+                        .health,
+                    9.0
+                );
                 // A type neither registry holds is still refused.
                 assert!(!game.hurt_target(
                     lp,
@@ -47,7 +67,16 @@ pub(crate) mod datapack_damage_tests {
                     None,
                     None
                 ));
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 9.0);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 1).unwrap())
+                        .unwrap()
+                        .health,
+                    9.0
+                );
             });
         });
     }
@@ -76,7 +105,16 @@ pub(crate) mod datapack_damage_tests {
                     None,
                     None
                 ));
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 9.0);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 1).unwrap())
+                        .unwrap()
+                        .health,
+                    9.0
+                );
                 assert!(game.hurt_target(
                     lp,
                     Target::Mob(1),
@@ -86,7 +124,16 @@ pub(crate) mod datapack_damage_tests {
                     None,
                     None
                 ));
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 8.0);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 1).unwrap())
+                        .unwrap()
+                        .health,
+                    8.0
+                );
                 // A mob's hit names its attacker, unless the type is in `#no_anger`.
                 pig(game, lp, 3, Vec3::new(8.5, 64.0, 0.5));
                 let attacker = Some(Target::Mob(1));
@@ -113,10 +160,9 @@ pub(crate) mod datapack_damage_tests {
                                     id: u32| {
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
+                        .get(entity_key(lp, id).unwrap())
                         .unwrap()
                         .ai
                         .last_hurt_by
@@ -219,45 +265,33 @@ pub(crate) mod vehicle_damage_command_tests {
                 assert!(game.run_command(lp, &format!(
                     "summon {kind} 4.5 200 5.5 {{UUID:[I;500,0,0,{n}],NoGravity:1b}}"
                 )));
-                let id = lp.common.lv
-                    .entities
-                    .boats
-                    .iter()
-                    .map(|b| b.core.id)
-                    .chain(lp.common.lv.entities.carts.iter().map(|c| c.core.id))
-                    .find(|id| lp.common.lv.persist.uuid_of(*id) == Some([500, 0, 0, n]))
+                let key = lp
+                    .common
+                    .lv
+                    .store
+                    .by_uuid(sunrise_sim::lan::playerdata::ints_uuid([500, 0, 0, n]))
+                    .and_then(|occupant| occupant.entity_key())
                     .unwrap();
                 assert!(
                     game.run_command(lp, &format!("damage {uuid} 1 minecraft:generic")),
                     "accepted small hit must reach vehicle"
                 );
                 let damage = if kind == "oak_boat" {
-                    lp.common.lv
-                        .entities
-                        .boats
-                        .iter()
-                        .find(|b| b.core.id == id)
-                        .unwrap()
-                        .damage
+                    lp.common.lv.bodies.boats.get(key).unwrap().damage
                 } else {
-                    lp.common.lv
-                        .entities
-                        .carts
-                        .iter()
-                        .find(|c| c.core.id == id)
-                        .unwrap()
-                        .damage
+                    lp.common.lv.bodies.carts.get(key).unwrap().damage
                 };
                 assert_eq!(damage, 10.0);
                 assert!(game.run_command(lp, &format!("damage {uuid} 4 minecraft:generic")));
-                assert!(!lp.common.lv.entities.boats.iter().any(|b| b.core.id == id));
-                assert!(!lp.common.lv.entities.carts.iter().any(|c| c.core.id == id));
+                assert!(!lp.common.lv.bodies.boats.contains(key));
+                assert!(!lp.common.lv.bodies.carts.contains(key));
                 assert_eq!(
-                    lp.common.lv
-                        .entities
-                        .dropped
+                    lp.common
+                        .lv
+                        .bodies
+                        .items
                         .iter()
-                        .filter(|d| d.stack.item.as_ref() == format!("minecraft:{kind}")
+                        .filter(|(_, d)| d.stack.item.as_ref() == format!("minecraft:{kind}")
                             && d.stack.count == 1)
                         .count(),
                     1
@@ -267,31 +301,18 @@ pub(crate) mod vehicle_damage_command_tests {
                 assert!(game.run_command(lp, &format!(
                     "summon {kind} 8.5 200 5.5 {{UUID:[I;500,0,0,{n}],NoGravity:1b}}"
                 )));
-                let id = lp.common.lv
-                    .entities
-                    .boats
-                    .iter()
-                    .map(|b| b.core.id)
-                    .chain(lp.common.lv.entities.carts.iter().map(|c| c.core.id))
-                    .find(|id| lp.common.lv.persist.uuid_of(*id) == Some([500, 0, 0, n]))
+                let key = lp
+                    .common
+                    .lv
+                    .store
+                    .by_uuid(sunrise_sim::lan::playerdata::ints_uuid([500, 0, 0, n]))
+                    .and_then(|occupant| occupant.entity_key())
                     .unwrap();
                 assert!(game.run_command(lp, &format!("damage {uuid} 4 minecraft:generic")));
                 let damage = if kind == "oak_boat" {
-                    lp.common.lv
-                        .entities
-                        .boats
-                        .iter()
-                        .find(|b| b.core.id == id)
-                        .unwrap()
-                        .damage
+                    lp.common.lv.bodies.boats.get(key).unwrap().damage
                 } else {
-                    lp.common.lv
-                        .entities
-                        .carts
-                        .iter()
-                        .find(|c| c.core.id == id)
-                        .unwrap()
-                        .damage
+                    lp.common.lv.bodies.carts.get(key).unwrap().damage
                 };
                 assert_eq!(damage, 40.0, "exact threshold survives");
             }
@@ -299,31 +320,18 @@ pub(crate) mod vehicle_damage_command_tests {
             for (kind, n) in [("oak_boat", 5), ("minecart", 6)] {
                 let uuid = format!("000001f4-0000-0000-0000-{n:012x}");
                 assert!(game.run_command(lp, &format!("summon {kind} 11.5 200 5.5 {{UUID:[I;500,0,0,{n}],NoGravity:1b,Invulnerable:1b}}")));
-                let id = lp.common.lv
-                    .entities
-                    .boats
-                    .iter()
-                    .map(|b| b.core.id)
-                    .chain(lp.common.lv.entities.carts.iter().map(|c| c.core.id))
-                    .find(|id| lp.common.lv.persist.uuid_of(*id) == Some([500, 0, 0, n]))
+                let key = lp
+                    .common
+                    .lv
+                    .store
+                    .by_uuid(sunrise_sim::lan::playerdata::ints_uuid([500, 0, 0, n]))
+                    .and_then(|occupant| occupant.entity_key())
                     .unwrap();
                 assert!(!game.run_command(lp, &format!("damage {uuid} 4 minecraft:generic")));
                 let damage = if kind == "oak_boat" {
-                    lp.common.lv
-                        .entities
-                        .boats
-                        .iter()
-                        .find(|b| b.core.id == id)
-                        .unwrap()
-                        .damage
+                    lp.common.lv.bodies.boats.get(key).unwrap().damage
                 } else {
-                    lp.common.lv
-                        .entities
-                        .carts
-                        .iter()
-                        .find(|c| c.core.id == id)
-                        .unwrap()
-                        .damage
+                    lp.common.lv.bodies.carts.get(key).unwrap().damage
                 };
                 assert_eq!(damage, 0.0);
             }
@@ -451,7 +459,6 @@ pub(crate) mod attribute_modifier_command_tests {
                     .pl
                     .player
                     .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
-                game.reset_entity_residency(lp);
                 game.native_lifecycle
                     .begin_open(Some(mod_api::Authority::IntegratedServer));
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(

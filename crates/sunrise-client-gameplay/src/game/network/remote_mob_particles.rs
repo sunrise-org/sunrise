@@ -20,13 +20,19 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.view().base(key).copied() else {
+            return;
+        };
         let Some(m) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && m.species() == Species::Fox)
+            .get_mut(key)
+            .filter(|m| m.species() == Species::Fox)
         else {
             return;
         };
@@ -42,7 +48,8 @@ impl ClientGame<'_> {
             f64::from(y_rad.msin() * x_rad.mcos()),
             f64::from(y_rad.mcos() * x_rad.mcos()),
         ];
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let p = base.position();
+        let at = [p.x, p.y, p.z];
         let mut spawned = Vec::new();
         for _ in 0..8 {
             let d = Vec3::new(
@@ -70,18 +77,25 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.view().base(key).copied() else {
+            return;
+        };
         let Some(m) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && m.species() == Species::Witch)
+            .get_mut(key)
+            .filter(|m| m.species() == Species::Witch)
         else {
             return;
         };
-        let (x, z) = (m.core.position.x, m.core.position.z);
-        let top = m.bounds().max_position().y;
+        let p = base.position();
+        let (x, z) = (p.x, p.z);
+        let top = m.bounds(&base).max_position().y;
         let spread = f64::from(0.13_f32);
         let mut spawned = Vec::new();
         let mut i = 0;
@@ -106,20 +120,26 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: i32,
     ) {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.view().base(key).copied() else {
+            return;
+        };
         let Some(m) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
-            .iter()
-            .find(|m| m.core.id == id as u32 && m.species() == Species::Ravager)
+            .get(key)
+            .filter(|m| m.species() == Species::Ravager)
         else {
             return;
         };
         let (center, at, area) = (
-            m.center(),
-            m.core.position,
-            m.bounds().inflate(Vec3::new(4.0, 4.0, 4.0)),
+            m.center(&base),
+            base.position(),
+            m.bounds(&base).inflate(Vec3::new(4.0, 4.0, 4.0)),
         );
         let options = ParticleOptions::simple(ParticleType::Poof);
         for _ in 0..40 {
@@ -129,7 +149,10 @@ impl ClientGame<'_> {
                 r.next_gaussian() * 0.2,
                 r.next_gaussian() * 0.2,
             ];
-            self.client.particles.0.add(&options, center, v);
+            self.client
+                .particles
+                .0
+                .add(&options, center.components(), v);
         }
         if let Some(view) = self.client_player_view(lp)
             && view.alive

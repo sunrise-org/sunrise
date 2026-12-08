@@ -314,21 +314,21 @@ pub(crate) mod tests {
                 // A contained chunk must actually reach the spawning pass, so an
                 // empty category list cannot satisfy the rejected-chunk assertion.
                 lp.common.lv.border.set_size(64.0).unwrap();
-                lp.common.lv.world.random.set_seed(12345);
+                lp.common.lv.world.random.get_mut().set_seed(12345);
                 game.spawn_natural(lp);
                 assert_ne!(
-                    lp.common.lv.world.random.next_long(),
+                    lp.common.lv.world.random.get_mut().next_long(),
                     LegacyRandom::new(12345).next_long()
                 );
                 lp.common.lv.world.inhabited.clear();
                 lp.common.lv.border.set_size(2.0).unwrap();
-                lp.common.lv.world.random.set_seed(12345);
+                lp.common.lv.world.random.get_mut().set_seed(12345);
                 game.spawn_natural(lp);
                 // No shuffle draw for one candidate, and no attempt draws for a
                 // rejected chunk. Inhabited time still advances before the gate.
                 assert_eq!(lp.common.lv.world.inhabited.get(&(0, 0)), Some(&1));
                 assert_eq!(
-                    lp.common.lv.world.random.next_long(),
+                    lp.common.lv.world.random.get_mut().next_long(),
                     LegacyRandom::new(12345).next_long()
                 );
             });

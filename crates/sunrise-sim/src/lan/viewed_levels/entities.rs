@@ -37,6 +37,18 @@ pub(in crate::lan) fn tracks_view(g: &Guest, dimension: &str) -> bool {
     g.views_level(dimension) && g.viewed.view(dimension).is_some()
 }
 
+/// The level-scoped `packets` for `g`'s view of `dimension`, wrapped in runs of its level.
+pub(in crate::lan) fn send_to_view(g: &Guest, dimension: &str, packets: &[Vec<u8>]) {
+    let Some(view) = g.viewed.view(dimension) else {
+        return;
+    };
+    let mut runs = Runs::new(view.level);
+    for packet in packets.iter().filter(|packet| scoped(packet)) {
+        runs.push(packet);
+    }
+    g.sender.send_many(runs.finish());
+}
+
 /// `g`'s client loses entity `id`, unless it is its own player (`ServerEntity.removePairing`, a
 /// player respawned as a new entity): its level's tracker and each of its views' trackers forget
 /// it, and each that tracked it sends `RemoveEntities`, a view's wrapped in a run of its level.
@@ -127,7 +139,7 @@ mod tests {
     fn zombie(id: i32, chunk_x: i32) -> EntityState {
         EntityState {
             id,
-            kind: "minecraft:zombie".into(),
+            kind: mod_api::__private::entity_types::ZOMBIE,
             position: [f64::from(chunk_x) * 16.0 + 8.0, 64.0, 8.0],
             ..Default::default()
         }
@@ -140,7 +152,6 @@ mod tests {
             .flat_map(|x| (-10..=10).map(move |z| (x, z)))
             .collect();
         let mut out = Vec::new();
-        let entities: Vec<&EntityState> = entities.iter().collect();
         let mut viewer = [Viewer {
             entity_id: -1,
             spectator: false,
@@ -158,13 +169,14 @@ mod tests {
             out: &mut out,
         }];
         level.tick_with_context(
-            &entities,
+            &[],
+            entities,
             &Riding::default(),
             &[],
             &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
             &mut viewer,
             None,
-            |_| Some(1),
+            |_, _| Some(1),
         );
     }
 
@@ -190,7 +202,6 @@ mod tests {
         let (mut level, mut tracker) = (Entities::default(), Tracker::default());
         let chunks = (0..=310).map(|x| (x, 0)).collect();
         let entities = [zombie(1, 307), zombie(2, 308), zombie(3, 0)];
-        let entities: Vec<&EntityState> = entities.iter().collect();
         let mut out = Vec::new();
         let mut viewer = [Viewer {
             entity_id: -1,
@@ -209,13 +220,14 @@ mod tests {
             out: &mut out,
         }];
         level.tick_with_context(
+            &[],
             &entities,
             &Riding::default(),
             &[],
             &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
             &mut viewer,
             None,
-            |_| Some(1),
+            |_, _| Some(1),
         );
         assert!(tracker.is_tracking(1) && tracker.is_tracking(3));
         assert!(!tracker.is_tracking(2));

@@ -130,12 +130,10 @@ pub fn item_frame_to_nbt(
     tag
 }
 /// `ItemFrame.readAdditionalSaveData`: an absent Facing defaults to Direction.DOWN.
-pub fn item_frame_from_nbt(tag: &Tag, id: u32) -> Option<ItemFrame> {
+pub fn item_frame_from_nbt(tag: &Tag) -> Option<ItemFrame> {
     let pos = hanging::attached_block_pos(tag)?;
     Some(ItemFrame {
         attachment_lifetime: Default::default(),
-        join: Default::default(),
-        id,
         pos,
         facing: hanging::wrap_data_value(number(tag.get("Facing")).unwrap_or(0), 6),
         glow: kind(tag).as_deref() == Some("minecraft:glow_item_frame"),
@@ -148,7 +146,6 @@ pub fn item_frame_from_nbt(tag: &Tag, id: u32) -> Option<ItemFrame> {
         check_interval: 0,
         ticks: 0,
         custom_name: tag.get("CustomName").cloned(),
-        random: crate::random_source::entity(),
     })
 }
 
@@ -165,7 +162,7 @@ mod tests {
             ("OnGround", Tag::Byte(1)),
             ("fall_distance", Tag::Double(3.5f64.to_bits())),
         ]);
-        let frame = item_frame_from_nbt(&tag, 1).unwrap();
+        let frame = item_frame_from_nbt(&tag).unwrap();
         let saved = item_frame_to_nbt(&frame, [1, 2, 3, 4], Some(&tag), &Default::default());
         // A component beyond 10 loads as 0, the others stay.
         assert_eq!(motion(&saved), Vec3::new(0.5, 0.0, -0.25));
@@ -191,8 +188,6 @@ mod tests {
         let (pos, facing, variant) = painting_from_nbt(&tag).unwrap();
         let mut painting = Painting {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 1,
             pos,
             facing,
             variant: variant.map(Into::into),

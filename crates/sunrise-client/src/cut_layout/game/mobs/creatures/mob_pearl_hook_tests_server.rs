@@ -43,27 +43,38 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
                     Vec3::new(6.0, 75.0, 6.0),
                     Some(Who::Player),
                 );
+                let (pearl_key, _) = game
+                    .add_projectile(
+                        lp,
+                        pearl.clone(),
+                        Vec3::ZERO,
+                        sunrise_core::random::EntityRandom::own(
+                            sunrise_core::random::LegacyRandom::new(0),
+                        ),
+                    )
+                    .unwrap();
+                let pearl_at = lp.common.lv.store.base(pearl_key).unwrap().position();
                 let hit = || Hit::Block {
                     pos: [6, 75, 6],
-                    at: pearl.core.position,
+                    at: pearl_at,
                     face: [0, 1, 0],
                 };
-                let mut expected_random = lp.common.lv.world.random.clone();
+                let mut expected_random = lp.common.lv.world.random.get().clone();
                 let health = lp.common.pl.player.as_ref().unwrap().health.health();
-                game.projectile_hit(lp, &pearl, hit()).unwrap();
+                game.projectile_hit(lp, pearl_key, &pearl, hit()).unwrap();
                 assert_eq!(lp.common.pl.player.as_ref().unwrap().position, from);
                 assert_eq!(
                     lp.common.pl.player.as_ref().unwrap().health.health(),
                     health
                 );
                 assert_eq!(
-                    lp.common.lv.world.random.next_long(),
+                    lp.common.lv.world.random.get_mut().next_long(),
                     expected_random.next_long()
                 );
                 mode.store(1, Ordering::SeqCst);
-                expected_random = lp.common.lv.world.random.clone();
+                expected_random = lp.common.lv.world.random.get().clone();
                 expected_random.next_float();
-                game.projectile_hit(lp, &pearl, hit()).unwrap();
+                game.projectile_hit(lp, pearl_key, &pearl, hit()).unwrap();
                 let player = lp.common.pl.player.as_ref().unwrap();
                 assert_eq!(player.position, Vec3::new(12.0, 80.0, -4.0));
                 assert_eq!(
@@ -73,12 +84,12 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
                 );
                 assert_eq!(player.fall_distance, 0.0);
                 assert_eq!(
-                    lp.common.lv.world.random.next_long(),
+                    lp.common.lv.world.random.get_mut().next_long(),
                     expected_random.next_long()
                 );
                 mode.store(2, Ordering::SeqCst);
-                expected_random = lp.common.lv.world.random.clone();
-                game.projectile_hit(lp, &pearl, hit()).unwrap();
+                expected_random = lp.common.lv.world.random.get().clone();
+                game.projectile_hit(lp, pearl_key, &pearl, hit()).unwrap();
                 let player = lp.common.pl.player.as_ref().unwrap();
                 assert_eq!(
                     player.position,
@@ -87,7 +98,7 @@ pub(crate) fn run_player_pearl_keeps_acting_context_cancellation_and_mutable_dam
                 );
                 assert_eq!(player.health.health(), health);
                 assert_eq!(
-                    lp.common.lv.world.random.next_long(),
+                    lp.common.lv.world.random.get_mut().next_long(),
                     expected_random.next_long(),
                     "a stale player move makes no endermite draw"
                 );

@@ -5,10 +5,16 @@
 //! which used to move the cart without the suck: a player riding a hopper
 //! minecart under a chest got nothing.
 use super::super::game_tests::tests::server_game;
+use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::minecarts::cart_key;
 use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 fn chest(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -38,13 +44,19 @@ fn counts(
         Some(BlockEntity::Chest(s)) => s.iter().flatten().map(|s| s.count).sum(),
         _ => 0,
     };
+    let cart = lp
+        .common
+        .lv
+        .store
+        .by_id(EntityId::new(id).unwrap())
+        .and_then(|occupant| occupant.entity_key())
+        .unwrap();
     let in_cart: u32 = lp
         .common
         .lv
-        .entities
+        .bodies
         .carts
-        .iter()
-        .find(|c| c.core.id == id)
+        .get(cart)
         .unwrap()
         .items
         .iter()
@@ -65,10 +77,22 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
     game.with_turn(|game, lp| {
         chest(game, lp, 8);
         chest(game, lp, 12);
-        let ridden = Minecart::new(1, CartKind::Hopper, Vec3::new(8.5, 64.0625, 8.5));
-        let empty = Minecart::new(2, CartKind::Hopper, Vec3::new(12.5, 64.0625, 8.5));
-        lp.common.lv.entities.carts.push(ridden);
-        lp.common.lv.entities.carts.push(empty);
+        for (id, x) in [(1, 8.5), (2, 12.5)] {
+            let at = Vec3::new(x, 64.0625, 8.5);
+            let base = EntityBase::new(
+                EntityId::new(id).unwrap(),
+                cart_key(CartKind::Hopper),
+                [0, 0, 0, id as i32],
+                at,
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_cart(
+                lp,
+                base,
+                ColdBase::new(),
+                Minecart::new(CartKind::Hopper, at),
+            );
+        }
         lp.common
             .pl
             .player
@@ -78,8 +102,7 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
             ));
         // A hopper cart's interact opens its menu (`AbstractMinecartContainer.interact`),
         // so a player only gets in with `/ride`, whose `RideCommand.mount` forces
-        // `startRiding` past `isRideable`. `tick_carts` then leaves that cart to
-        // `tick_cart_riding`, as the server's guests' turns do.
+        // `startRiding` past `isRideable`.
         let mount = sunrise_gameplay_common::game::commands_common::Target::Cart(1);
         assert!(
             game.ride_mount(
@@ -95,9 +118,16 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
             Some(1),
             "the rider is in the first cart"
         );
+        let empty = lp
+            .common
+            .lv
+            .store
+            .by_id(EntityId::new(2).unwrap())
+            .and_then(|occupant| occupant.entity_key())
+            .unwrap();
         for _ in 0..20 {
             assert!(game.tick_cart_riding(lp, sunrise_sim::sprint::Keys::default()));
-            game.tick_carts(lp);
+            game.tick_cart_body(lp, empty).unwrap();
         }
         assert_eq!(lp.common.pl.riding, Some(1), "the rider keeps its cart");
         let (ridden_chest, ridden_cart) = counts(&*game, lp, 8, 1);

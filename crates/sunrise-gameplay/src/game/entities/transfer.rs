@@ -1,4 +1,10 @@
+use super::Dim;
 use super::actors::ActorRef;
+use super::nether_portal::{ArrivalMotion, PortalLevelState, rotate_y};
+use super::server_travel::TravelCause;
+use crate::game::ServerGame;
+use crate::game::server_side::ServerTurn;
+use crate::game::server_side::levels::{LevelId, Levels};
 use mod_api::{__private::entity_types as vt, EntityId};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -10,13 +16,17 @@ use sunrise_core::{
     nbt::{Compound, JavaString, Tag},
 };
 use sunrise_gameplay::teleport_transition::{Pose, Transition, absolute_pitch};
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::{
     lan::{PlayerKey, player_record::PlayerBody, track::ConnIncarnation},
     store::{
         base::{EntityBase, RemovalReason},
+        classes_generated::kind_spec,
         cold::ColdBase,
         departures::DepartureEvent,
         entity_store::{EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerTransferEdit},
+        family::Family,
+        key::EntityKey,
         level_lifetime::{LevelInstance, LevelLifetime, LevelLives, LevelPin},
         occupant::ServerOccupant,
         owner::{DirectoryEntry, ServerDirectory, ServerTarget},
@@ -267,6 +277,11 @@ impl PlayerRecordHomes {
 
     pub(in crate::game) fn home(&self, key: PlayerKey) -> Option<PlayerRecordHome> {
         self.homes.get(&key).copied()
+    }
+
+    /// Forgets a retired record's home; its body has already left every store.
+    pub(in crate::game) fn remove(&mut self, key: PlayerKey) -> Option<PlayerRecordHome> {
+        self.homes.remove(&key)
     }
 }
 
@@ -1721,6 +1736,13 @@ impl TransferBoundary {
         &mut self.publications
     }
 
+    /// Takes every intent raised into this boundary, in raise order, for a drain that owns another boundary.
+    pub(in crate::game) fn take_raised(&mut self) -> Vec<TransferIntent> {
+        let mut raised: Vec<TransferIntent> = self.current_drain.drain(..).collect();
+        raised.extend(self.next_drain.drain(..));
+        raised
+    }
+
     fn drain_publications<S: TransferOuterSteps>(&mut self, steps: &mut S) {
         while let Some(front) = self.publications.front_mut() {
             let mut queue = PublishQueue {
@@ -1787,5 +1809,513 @@ impl TransferBoundary {
         }
         self.drain_publications(steps);
         TransferOutcome::Completed { root }
+    }
+}
+
+macro_rules! level_body_moves {
+    ($($field:ident: $body:ty => $family:ident,)*) => {
+        /// One family body lifted out of its source column between a transfer's commit and its publication.
+        enum MovedBody {
+            $($family(Box<$body>),)*
+        }
+
+        impl MovedBody {
+            fn take(bodies: &mut LevelBodies, family: Family, key: EntityKey) -> Option<Self> {
+                match family {
+                    $(Family::$family => bodies.$field.remove(key).map(|body| Self::$family(Box::new(body))),)*
+                }
+            }
+
+            fn put(self, bodies: &mut LevelBodies, key: EntityKey) {
+                match self {
+                    $(Self::$family(body) => {
+                        bodies.$field.insert(key, *body);
+                    })*
+                }
+            }
+        }
+    };
+}
+
+level_body_moves! {
+    mobs: sunrise_sim::mobs::Mob => Mob,
+    items: sunrise_sim::entities::ItemEntity => Item,
+    orbs: sunrise_sim::entities::ExperienceOrb => Orb,
+    projectiles: sunrise_sim::projectiles::Projectile => Projectile,
+    tridents: sunrise_sim::thrown_trident::ThrownTrident => Trident,
+    rockets: sunrise_gameplay_common::game::fireworks::Rocket => Rocket,
+    tnts: sunrise_gameplay_common::game::tnt_common::PrimedTnt => Tnt,
+    falling: sunrise_gameplay_common::game::FallingBlock => Falling,
+    boats: sunrise_gameplay_common::game::boats_common::Boat => Boat,
+    carts: sunrise_gameplay_common::game::minecarts::Minecart => Cart,
+    armor_stands: sunrise_sim::entities::ArmorStand => ArmorStand,
+    item_frames: sunrise_sim::entities::ItemFrame => ItemFrame,
+    paintings: sunrise_sim::entities::Painting => Painting,
+    cushions: sunrise_sim::entities::Cushion => Cushion,
+    knots: sunrise_gameplay_common::leash_knot::Knot => Knot,
+    eyes: sunrise_gameplay_common::game::end_state::EyeOfEnder => EyeOfEnder,
+    hooks: sunrise_gameplay_common::game::fishing_common::Hook => Hook,
+    bolts: sunrise_gameplay_common::game::lightning_common::Bolt => Bolt,
+    crystals: sunrise_gameplay_common::game::dragon_common::Crystal => Crystal,
+    fangs: sunrise_gameplay_common::game::fangs_common::Fangs => Fangs,
+    ominous_spawners: sunrise_gameplay_common::game::ominous_item_spawner_common::OminousItemSpawner => OminousSpawner,
+    clouds: sunrise_gameplay_common::game::dragon_common::Breath => Cloud,
+    dragons: sunrise_gameplay_common::game::dragon_common::Dragon => Dragon,
+    others: sunrise_gameplay_common::game::commands_common::OtherEntity => Other,
+    general: sunrise_gameplay_common::game::general::GeneralRow => General,
+}
+
+/// One open level's entity parts a transfer settles: the store, the family bodies and the portal states.
+struct LevelSide<'a> {
+    store: &'a mut EntityStore<ServerOccupant>,
+    bodies: &'a mut LevelBodies,
+    portals: &'a mut PortalLevelState,
+}
+
+/// The dimension holding exactly `lifetime`, installed or parked.
+fn dim_of(levels: &Levels, lp: &ServerTurn, lifetime: LevelLifetime) -> Option<Dim> {
+    if lp.common.lv.store.lifetime() == lifetime {
+        return Some(lp.common.lv.dim());
+    }
+    levels
+        .parked_level_by_instance(lifetime.instance)
+        .filter(|(common, _)| common.store.lifetime() == lifetime)
+        .map(|(common, _)| common.dim())
+}
+
+/// The parts of the level holding exactly `lifetime`, from the turn when it is installed.
+fn level_side<'a>(
+    levels: &'a mut Levels,
+    lp: &'a mut ServerTurn,
+    lifetime: LevelLifetime,
+) -> Option<LevelSide<'a>> {
+    if lp.common.lv.store.lifetime() == lifetime {
+        let lv = &mut lp.common.lv;
+        return Some(LevelSide {
+            store: &mut lv.store,
+            bodies: &mut lv.bodies,
+            portals: &mut lp.lv.portal_states,
+        });
+    }
+    let dim = dim_of(levels, lp, lifetime)?;
+    let record = levels.home_mut(dim)?;
+    if record.common.store.lifetime() != lifetime {
+        return None;
+    }
+    let common = &mut *record.common;
+    Some(LevelSide {
+        store: &mut common.store,
+        bodies: &mut common.bodies,
+        portals: &mut record.server.portal_states,
+    })
+}
+
+/// Runs `f` with `dim`'s level in place, entering it when the turn holds another.
+fn in_level<'g, R>(
+    game: &mut ServerGame<'g>,
+    lp: &mut ServerTurn,
+    dim: Dim,
+    f: impl FnOnce(&mut ServerGame<'g>, &mut ServerTurn) -> R,
+) -> Option<R> {
+    if lp.common.lv.dim() == dim {
+        return Some(f(game, lp));
+    }
+    let level = LevelId::loaded(lp, game, dim)?;
+    game.run_in_level(lp, level, f).ok()
+}
+
+impl ServerGame<'_> {
+    /// Raises a cross-level move of `intent.root`; only the outer boundary (`drain_transfers`) stages it.
+    pub(in crate::game) fn request_transfer(
+        &mut self,
+        _lp: &mut ServerTurn,
+        intent: TransferIntent,
+    ) {
+        self.transfer_boundary_mut().raise(intent);
+    }
+
+    /// The one outer transfer boundary: after `ActorScope::finish` returns or at a root turn's apply, with no scope open.
+    pub(in crate::game) fn drain_transfers(&mut self, lp: &mut ServerTurn) {
+        if self.server.levels.0.transfer_boundary().is_empty() {
+            return;
+        }
+        let mut boundary = self.server.levels.0.take_transfer_boundary();
+        let outcomes = boundary.drain_at_outer_boundary(&mut GameTransferSteps {
+            game: self,
+            lp,
+            staging: None,
+        });
+        for intent in self.transfer_boundary_mut().take_raised() {
+            boundary.raise_for_next_drain(intent);
+        }
+        self.server.levels.0.restore_transfer_boundary(boundary);
+        for outcome in outcomes {
+            if let TransferOutcome::Dropped { root } | TransferOutcome::Refused { root, .. } =
+                outcome
+            {
+                self.server.portals.forget_transfer(root);
+            }
+        }
+    }
+}
+
+/// The game as the transfer boundary's outer host: it stages, fires vetoes, lends the commit operand and publishes.
+struct GameTransferSteps<'s, 'g> {
+    game: &'s mut ServerGame<'g>,
+    lp: &'s mut ServerTurn,
+    staging: Option<TransferIntent>,
+}
+
+impl GameTransferSteps<'_, '_> {
+    /// Moves every intent a callback raised outside the lent boundary into its next drain.
+    fn forward_raised(&mut self, queue: &mut PublishQueue<'_>) {
+        for intent in self.game.transfer_boundary_mut().take_raised() {
+            queue.raise(intent);
+        }
+    }
+
+    /// Callback-free settlement of what lives beside the store: family bodies, portal cooldowns and the root's arrival motion.
+    fn settle(&mut self, committed: &CommittedTransfer) {
+        let (from, to) = (committed.from(), committed.to());
+        let mut moves: Vec<(EntityKey, EntityKey, u32, Option<u32>, Family, u16)> = Vec::new();
+        {
+            let Some(dest) = level_side(&mut self.game.server.levels.0, self.lp, to) else {
+                return;
+            };
+            for node in committed.nodes() {
+                let (
+                    ServerOccupant::Entity(src),
+                    ServerOccupant::Entity(dst),
+                    ActorRef::Entity(old),
+                ) = (node.source_occupant, node.dest_occupant, node.source_actor)
+                else {
+                    continue;
+                };
+                let Some(family) = dest
+                    .store
+                    .base(dst)
+                    .and_then(|base| kind_spec(base.kind))
+                    .map(|spec| spec.family)
+                else {
+                    continue;
+                };
+                moves.push((
+                    src,
+                    dst,
+                    old.get(),
+                    node.dest_id.map(EntityId::get),
+                    family,
+                    node.plan_index,
+                ));
+            }
+        }
+        let carried: Vec<Option<i32>> = moves
+            .iter()
+            .map(|&(_, _, old, ..)| self.game.server.portals.carried_cooldown.remove(&old))
+            .collect();
+        let mut lifted = Vec::with_capacity(moves.len());
+        if let Some(source) = level_side(&mut self.game.server.levels.0, self.lp, from) {
+            for (&(src, _, old, _, family, _), carried) in moves.iter().zip(carried) {
+                let left = source.portals.entities.remove(&old).map(|s| s.cooldown);
+                lifted.push((
+                    MovedBody::take(source.bodies, family, src),
+                    carried.or(left),
+                ));
+            }
+        } else {
+            log::error!("transfer source {from:?} closed before its bodies settled");
+            return;
+        }
+        let root = committed
+            .nodes()
+            .iter()
+            .find(|node| node.plan_index == 0)
+            .map(|node| node.source_actor);
+        let arrival = root.and_then(|root| self.game.server.portals.take_arrival_effects(root));
+        let mut root_dest = None;
+        {
+            let Some(dest) = level_side(&mut self.game.server.levels.0, self.lp, to) else {
+                log::error!("transfer destination {to:?} closed before its bodies settled");
+                return;
+            };
+            for (&(_, dst, _, new, _, plan_index), (body, cooldown)) in moves.iter().zip(lifted) {
+                if let Some(body) = body {
+                    body.put(dest.bodies, dst);
+                }
+                if let (Some(new), Some(cooldown)) = (new, cooldown.filter(|&c| c != 0)) {
+                    dest.portals.entities.insert(
+                        new,
+                        sunrise_sim::nether_portal::PortalState {
+                            cooldown,
+                            process: None,
+                        },
+                    );
+                }
+                if plan_index == 0 {
+                    root_dest = Some(dst);
+                    if arrival.as_ref().is_some_and(|a| a.tnt_used_portal)
+                        && let Some(tnt) = dest.bodies.tnts.get_mut(dst)
+                    {
+                        tnt.used_portal = true;
+                    }
+                }
+            }
+        }
+        let (Some(arrival), Some(dst), Some(pin)) = (arrival, root_dest, committed.to_pin()) else {
+            return;
+        };
+        if matches!(arrival.motion, ArrivalMotion::Keep) {
+            return;
+        }
+        let pin = pin.clone();
+        let state = &mut self.game.server;
+        let Some(parts) = state
+            .levels
+            .0
+            .commit_parts(&mut self.lp.common.lv.store, from, to)
+        else {
+            return;
+        };
+        let mut edit = parts.dest.edit_server_direct(parts.directory, pin);
+        if let Some((mut actor, _)) = edit.turn_view(dst) {
+            let velocity = actor.base().velocity;
+            actor.set_velocity(match arrival.motion {
+                ArrivalMotion::Keep => velocity,
+                ArrivalMotion::Turn(degrees) => rotate_y(velocity, -degrees),
+                ArrivalMotion::Set(motion) => motion,
+            });
+        }
+    }
+}
+
+impl TransferOuterSteps for GameTransferSteps<'_, '_> {
+    fn open_scopes(&self) -> OpenScopes {
+        self.game.open_scopes(self.lp)
+    }
+
+    fn stage(&mut self, intent: &TransferIntent) -> Option<TransferPlan> {
+        self.staging = Some(*intent);
+        let levels = &self.game.server.levels.0;
+        let (instance, occupant) = match intent.root {
+            ActorRef::Entity(id) => match levels.directory().resolve(id)? {
+                ServerTarget::Entity(entry) => (entry.level, entry.occupant),
+                ServerTarget::Part(_) => return None,
+            },
+            ActorRef::Player(body) => {
+                let home = levels
+                    .player_homes()
+                    .home(body.key)
+                    .filter(|home| home.body == body)?;
+                (home.level, ServerOccupant::Player(body))
+            }
+            ActorRef::Part { .. } => return None,
+        };
+        let from = levels.lives().lifetime(instance)?;
+        if from.instance == intent.to.instance {
+            return None;
+        }
+        let from_pin = levels.pin_lifetime(from).ok()?;
+        let to_pin = levels.pin_lifetime(intent.to).ok()?;
+        let source = if self.lp.common.lv.store.lifetime() == from {
+            &self.lp.common.lv.store
+        } else {
+            levels
+                .parked_stores()
+                .find(|store| store.lifetime() == from)?
+        };
+        TransferPlan::stage_tree(from_pin, to_pin, source, intent.root, occupant, intent.at)
+    }
+
+    fn veto(
+        &mut self,
+        plan: &mut TransferPlan,
+        queue: &mut PublishQueue<'_>,
+    ) -> TransferVetoResult {
+        let levels = &self.game.server.levels.0;
+        let (Some(from), Some(to)) = (
+            dim_of(levels, self.lp, plan.from.lifetime()),
+            dim_of(levels, self.lp, plan.to.lifetime()),
+        ) else {
+            return TransferVetoResult::Vetoed;
+        };
+        let root = plan.nodes[0].actor;
+        let cause = self
+            .game
+            .server
+            .portals
+            .travel_cause(root)
+            .or_else(|| {
+                self.staging
+                    .map(|intent| TravelCause::of_transfer(intent.cause))
+            })
+            .unwrap_or(TravelCause::Teleport);
+        let actors: Vec<ActorRef> = plan.nodes.iter().map(|node| node.actor).collect();
+        for (index, actor) in actors.into_iter().enumerate() {
+            let index = index as u16;
+            if !plan.is_included(index) {
+                continue;
+            }
+            let allowed = match actor {
+                ActorRef::Entity(id) => {
+                    (index == 0 && self.game.server.portals.root_asked(root))
+                        || in_level(self.game, self.lp, from, |g, lp| {
+                            g.travel_veto(lp, id.get(), to, cause)
+                        }) == Some(true)
+                }
+                ActorRef::Player(_) | ActorRef::Part { .. } => {
+                    plan.exclude(index, TransferRefusal::TransitRefused);
+                    continue;
+                }
+            };
+            if !allowed {
+                if index == 0 {
+                    self.forward_raised(queue);
+                    return TransferVetoResult::Vetoed;
+                }
+                plan.exclude(index, TransferRefusal::Vetoed);
+            }
+        }
+        self.forward_raised(queue);
+        TransferVetoResult::Allow
+    }
+
+    fn commit_operand(
+        &mut self,
+        from: LevelLifetime,
+        to: LevelLifetime,
+    ) -> Option<TransferCommitOperand<'_>> {
+        let state = &mut self.game.server;
+        let parts = state
+            .levels
+            .0
+            .commit_parts(&mut self.lp.common.lv.store, from, to)?;
+        Some(TransferCommitOperand::new(
+            parts.source,
+            parts.dest,
+            parts.directory,
+            parts.lives,
+            parts.homes,
+            &mut state.next_entity,
+        ))
+    }
+
+    fn publish(&mut self, committed: &mut CommittedTransfer, queue: &mut PublishQueue<'_>) {
+        self.settle(committed);
+        let levels = &self.game.server.levels.0;
+        let (from, to) = (committed.from(), committed.to());
+        let (from_dim, to_dim) = (dim_of(levels, self.lp, from), dim_of(levels, self.lp, to));
+        committed.publish(&mut GamePublisher {
+            game: &mut *self.game,
+            lp: &mut *self.lp,
+            from,
+            to,
+            from_dim,
+            to_dim,
+        });
+        self.forward_raised(queue);
+    }
+
+    fn release(&mut self, plan: TransferPlan, why: TransferRefusal) {
+        if let Some(root) = plan.nodes.first() {
+            log::debug!("transfer of {:?} refused: {why:?}", root.actor);
+            self.game.server.portals.forget_transfer(root.actor);
+        }
+    }
+}
+
+/// Delivers one committed transfer's effects to the game in §6.5 order while the ledger holds both pins.
+struct GamePublisher<'s, 'g> {
+    game: &'s mut ServerGame<'g>,
+    lp: &'s mut ServerTurn,
+    from: LevelLifetime,
+    to: LevelLifetime,
+    from_dim: Option<Dim>,
+    to_dim: Option<Dim>,
+}
+
+impl TransferPublisher for GamePublisher<'_, '_> {
+    fn deliver_transit_packets(&mut self, packets: &[StagedTransitPackets]) {
+        debug_assert!(
+            packets.is_empty(),
+            "player nodes change level on their own trip and are excluded at veto"
+        );
+    }
+
+    fn deliver_notices(
+        &mut self,
+        source: &[Notice<ServerOccupant>],
+        dest: &[Notice<ServerOccupant>],
+    ) {
+        for (lifetime, notices) in [(self.from, source), (self.to, dest)] {
+            if notices.is_empty() {
+                continue;
+            }
+            let Some(side) = level_side(&mut self.game.server.levels.0, self.lp, lifetime) else {
+                continue;
+            };
+            for &notice in notices {
+                side.store.notices_mut().push_released(notice);
+            }
+        }
+    }
+
+    fn deliver_departures(&mut self, departures: &[DepartureEvent]) {
+        for &departure in departures {
+            let record = departure.record();
+            if let Some(dim) = self.from_dim {
+                crate::game::record_departure!(
+                    dim,
+                    record.id.get(),
+                    kind_spec(record.kind).map_or("", |spec| spec.id),
+                    Some("changed_dimension")
+                );
+            }
+            if let Some(side) = level_side(&mut self.game.server.levels.0, self.lp, self.from) {
+                side.store.departures_mut().stage(departure);
+                side.store.departures_mut().release_at_root_commit();
+            }
+        }
+    }
+
+    fn post_teleport(&mut self, committed: &[CommittedNode]) {
+        let Some(dim) = self.to_dim else {
+            return;
+        };
+        for node in committed.iter().filter(|node| node.plan_index == 0) {
+            let riders = self.game.server.portals.take_remount(node.source_actor);
+            let Some(new) = node.dest_id else {
+                continue;
+            };
+            let at = node.dest_pose.position;
+            in_level(self.game, self.lp, dim, |g, lp| {
+                let chunk = [(at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4];
+                g.native_entities_load(lp, dim.id(), chunk, 1);
+                let Some(epoch) = g.common.native_lifecycle.epoch() else {
+                    return;
+                };
+                let vehicle = mod_api::EntityRef::new(epoch, new, mod_api::Incarnation::ENTITY);
+                for conn in riders {
+                    let Some(rider) = g
+                        .server
+                        .lan
+                        .as_ref()
+                        .and_then(|host| host.hub.guest(conn))
+                        .and_then(|guest| {
+                            let id = mod_api::EntityId::new(u32::try_from(guest.entity_id).ok()?)?;
+                            Some(mod_api::EntityRef::new(
+                                epoch,
+                                id,
+                                mod_api::Incarnation::ENTITY,
+                            ))
+                        })
+                    else {
+                        continue;
+                    };
+                    if let Err(refusal) = g.entity_start_riding(lp, rider, vehicle, true) {
+                        log::warn!("rider {conn} could not board its vehicle again: {refusal:?}");
+                    }
+                }
+            });
+        }
     }
 }

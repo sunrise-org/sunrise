@@ -83,7 +83,7 @@ fn game<'a>(
             .player
             .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 99.0, 2.5)));
         lp.common.pl.stats.custom("time_since_rest", i32::MAX);
-        lp.common.lv.world.random.set_seed(0x5EED);
+        lp.common.lv.world.random.get_mut().set_seed(0x5EED);
     });
     game
 }
@@ -113,7 +113,7 @@ fn attempt(
     let lights = light_chunk(&region, tables, true);
     apply_lighting(&mut chunk, lights);
     lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
-    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.bodies.mobs = Default::default();
     let mut spawned = Vec::new();
     // `random.nextInt(timeSinceRest) >= 72000` almost always passes at
     // `i32::MAX`; 64 attempts leave no room for the draw to decide the test.
@@ -123,11 +123,11 @@ fn attempt(
         spawned = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .filter(|m| m.species() == sunrise_sim::mobs::Species::Phantom)
-            .map(|m| m.core.position)
+            .filter(|(_, m)| m.species() == sunrise_sim::mobs::Species::Phantom)
+            .map(|(key, _)| lp.common.lv.store.base(key).unwrap().position())
             .collect();
         if !spawned.is_empty() {
             break;

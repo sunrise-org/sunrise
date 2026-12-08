@@ -6,7 +6,7 @@
 //! (`python tools/test_command_exec_parity.py --mob-attribute-save-fixture`, Java side).
 use super::*;
 use crate::entity_nbt::{mob_from_nbt, mob_to_nbt};
-use crate::mobs::MobType;
+use crate::mobs::{MobType, TestMob};
 use std::collections::HashMap;
 use std::sync::Arc;
 use sunrise_core::nbt::{Tag, parse_snbt};
@@ -21,19 +21,19 @@ fn types(id: &str, species: Species, defaults: &[(&str, f64)]) -> HashMap<String
 }
 
 /// The mob `/summon minecraft:<id> ~ ~ ~ {<extra>}` loads, and the tag it loads from.
-fn loaded(id: &str, species: Species, defaults: &[(&str, f64)], extra: &str) -> (Mob, Tag) {
+fn loaded(id: &str, species: Species, defaults: &[(&str, f64)], extra: &str) -> (TestMob, Tag) {
     let snbt = format!(r#"{{id:"{id}",Pos:[0.5d,200d,0.5d]{extra}}}"#);
     let input = parse_snbt(&snbt).unwrap().0;
-    let m = mob_from_nbt(&input, &types(id, species, defaults), 1, None).unwrap();
-    (m, input)
+    let (base, mob) = mob_from_nbt(&input, &types(id, species, defaults), 1, None).unwrap();
+    (TestMob { mob, base }, input)
 }
 
 /// The saved `attributes`, as (id, base) sorted by id: `AttributeMap` is a hash map, so its list has no fixed order.
 /// Saved with the loaded tag and without it, which must agree.
-fn saved(m: &Mob, input: &Tag) -> Vec<(String, f64)> {
+fn saved(m: &TestMob, input: &Tag) -> Vec<(String, f64)> {
     let mut out: Option<Vec<(String, f64)>> = None;
     for raw in [None, Some(input)] {
-        let tag = mob_to_nbt(m, [1, 2, 3, 4], raw, None, |_| None, &Default::default());
+        let tag = mob_to_nbt(&m.mob, &m.base, raw, None, |_| None, &Default::default());
         let Some(Tag::List(list)) = tag.get("attributes") else {
             panic!("no attributes list");
         };
@@ -205,14 +205,16 @@ fn a_wolf_with_a_health_modifier_keeps_its_taming_base() {
         for _ in 0..2 {
             assert_eq!(saved(&m, &tag), [(HEALTH.to_owned(), base)], "{extra}");
             tag = mob_to_nbt(
-                &m,
-                [1, 2, 3, 4],
+                &m.mob,
+                &m.base,
                 Some(&tag),
                 None,
                 |_| None,
                 &Default::default(),
             );
-            m = mob_from_nbt(&tag, &types("minecraft:wolf", Species::Wolf, &d), 1, None).unwrap();
+            let (base, mob) =
+                mob_from_nbt(&tag, &types("minecraft:wolf", Species::Wolf, &d), 1, None).unwrap();
+            m = TestMob { mob, base };
         }
     }
 }
@@ -256,7 +258,7 @@ fn a_loaded_health_is_clamped_to_the_loaded_max_health() {
         let mut mob_types = types(entity, species, &[(HEALTH, default_max)]);
         Arc::make_mut(mob_types.get_mut(entity).unwrap()).max_health = default_max as f32;
         let input = parse_snbt(snbt).unwrap().0;
-        let mob = mob_from_nbt(&input, &mob_types, 1, None).unwrap();
+        let (base, mob) = mob_from_nbt(&input, &mob_types, 1, None).unwrap();
         assert_eq!(
             mob.attrs.max_health.to_bits(),
             expected_max,
@@ -267,14 +269,7 @@ fn a_loaded_health_is_clamped_to_the_loaded_max_health() {
             expected_health,
             "{name}: loaded health bits"
         );
-        let saved_tag = mob_to_nbt(
-            &mob,
-            [1, 2, 3, 4],
-            None,
-            None,
-            |_| None,
-            &Default::default(),
-        );
+        let saved_tag = mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default());
         assert_eq!(
             saved_tag.get("Health"),
             Some(&Tag::Float(expected_saved)),

@@ -165,7 +165,7 @@ fn block_parts_xp_and_explosion_contract() {
                     .experience
                 };
                 let emerald = registry.default_state("minecraft:emerald_ore").unwrap();
-                lp.common.lv.world.random =
+                *lp.common.lv.world.random.get_mut() =
                     sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(7));
                 assert_eq!(drop(game, lp, emerald, None, None), 4);
                 assert_eq!(drop(game, lp, ore, None, None), 7);
@@ -629,7 +629,7 @@ fn block_parts_answer_drops_from_explosions() {
                 "only the admitted roll serializes"
             );
             // TNT answering true drops one TNT item and still primes; unanswered it only primes.
-            let primed = lp.common.lv.entities.tnts.len();
+            let primed = lp.common.lv.bodies.tnts.iter().len();
             let stacks = hit(game, lp, tnt, 3);
             let tnt_drops: Vec<_> = stacks
                 .iter()
@@ -637,17 +637,17 @@ fn block_parts_answer_drops_from_explosions() {
                 .map(|(at, stack)| (*at, stack.count))
                 .collect();
             assert_eq!(tnt_drops, [([2, 64, 3], 1)]);
-            assert_eq!(lp.common.lv.entities.tnts.len(), primed + 2);
+            assert_eq!(lp.common.lv.bodies.tnts.iter().len(), primed + 2);
             // Refused infested stone lets no silverfish out; the one beside it does.
             let silverfish =
                 |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .filter(|m| m.kind.id == "minecraft:silverfish")
+                        .filter(|(_, m)| m.kind.id == "minecraft:silverfish")
                         .count()
                 };
             hit(game, lp, infested, 5);
@@ -725,20 +725,26 @@ fn a_block_part_keeps_its_block_from_a_dangerous_skull_cap() {
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common.lv.world.set(2, 64, 0, stone).unwrap();
-                        let mut skull = sunrise_sim::projectiles::Projectile::new(
+                        let skull = sunrise_sim::projectiles::Projectile::new(
                             sunrise_sim::projectiles::ProjectileKind::WitherSkull {
                                 dangerous: true,
                             },
                             Vec3::new(1.5, 64.25, 0.5),
                             None,
                         );
-                        skull.core.velocity = Vec3::new(0.6, 0.0, 0.0);
-                        game.spawn_mob_projectile(lp, skull);
+                        game.spawn_mob_projectile(
+                            lp,
+                            skull,
+                            Vec3::new(0.6, 0.0, 0.0),
+                            sunrise_core::random::EntityRandom::own(
+                                sunrise_core::random::LegacyRandom::new(0),
+                            ),
+                        );
                         for _ in 0..5 {
                             game.tick_projectiles_now(lp).unwrap();
                         }
                         assert!(
-                            lp.common.lv.entities.projectiles.is_empty(),
+                            lp.common.lv.bodies.projectiles.iter().len() == 0,
                             "the skull hit"
                         );
                         lp.common.lv.world.block(2, 64, 0) == stone

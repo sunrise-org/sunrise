@@ -279,29 +279,44 @@ impl crate::game::ClientGame<'_> {
             )),
             "mount-menu" => {
                 let eye = self.common.eye_position(&lp.common).ok_or("no player")?;
-                let index = (0..lp.common.lv.entities.mobs.len())
-                    .filter(|&i| {
-                        sunrise_sim::mobs::equine::is_equine(
-                            lp.common.lv.entities.mobs[i].species(),
-                        )
+                let store = &self.client.replica_store;
+                let (key, _) = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .iter()
+                    .filter(|(_, m)| sunrise_sim::mobs::equine::is_equine(m.species()))
+                    .filter_map(|(key, m)| {
+                        let c = m.center(store.base(key)?);
+                        let d = (c.x - eye[0]).powi(2)
+                            + (c.y - eye[1]).powi(2)
+                            + (c.z - eye[2]).powi(2);
+                        Some((key, d))
                     })
-                    .min_by(|&a, &b| {
-                        let d = |i: usize| {
-                            let c = lp.common.lv.entities.mobs[i].center();
-                            (c[0] - eye[0]).powi(2)
-                                + (c[1] - eye[1]).powi(2)
-                                + (c[2] - eye[2]).powi(2)
-                        };
-                        d(a).total_cmp(&d(b))
-                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
                     .ok_or("no horse around")?;
                 if flag("tame") {
-                    lp.common.lv.entities.mobs[index].extra.tame = true;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(key)
+                        .ok_or("no horse around")?
+                        .extra
+                        .tame = true;
                 }
                 if flag("chest") {
-                    lp.common.lv.entities.mobs[index].extra.chested = true;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(key)
+                        .ok_or("no horse around")?
+                        .extra
+                        .chested = true;
                 }
-                self.open_mount_menu(lp, index);
+                self.open_mount_menu(lp, key);
                 ok()
             }
             "close" => {

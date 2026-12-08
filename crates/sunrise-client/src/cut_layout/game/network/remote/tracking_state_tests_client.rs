@@ -143,12 +143,11 @@ fn tracking_emitters_follow_the_packet_target() {
         // the next particle tick keeps emitting at the old entity's final body.
         game.client.particles.0.requested = Some(Vec::new());
         let last = [18.0, 65.0, -2.0];
-        game.common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, target as u32)
-            .unwrap()
-            .core
-            .position = Vec3::new(last[0], last[1], last[2]);
+        let target_key = game.client.replicas.key_by_wire_i32(target).unwrap();
+        let _ = game.client.replica_store.edit().set_position(
+            sunrise_sim::store::occupant::ClientOccupant(target_key),
+            Vec3::new(last[0], last[1], last[2]),
+        );
         game.handle_packet(
             lp,
             C::RemoveEntities(play::RemoveEntities { ids: vec![target] }),

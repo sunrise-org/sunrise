@@ -76,14 +76,8 @@ impl crate::game::ServerGame<'_> {
                     .for_player(lp, t, |g, lp| g.remove_player_effects(lp, Some(e.index)))
                     .unwrap_or(false),
                 (Target::Mob(id), e) => {
-                    match lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == id)
-                    {
+                    let lv = &mut lp.common.lv;
+                    match super::body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
                         Some(m) => {
                             m.retain_effects(|x| e.is_some_and(|e| x.id != namespaced(e.id)))
                         }
@@ -199,14 +193,10 @@ impl crate::game::ServerGame<'_> {
     ) -> R<bool> {
         let stack = match t {
             // Include enchantments kept in the mob's gear as well as in the stack.
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .and_then(|m| sunrise_sim::mobs::finalize::item_stack(m, MAINHAND)),
+            Target::Mob(id) => {
+                super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
+                    .and_then(|m| sunrise_sim::mobs::finalize::item_stack(m, MAINHAND))
+            }
             _ => self
                 .equipment_stack_for(lp, t, EquipmentSlot::MainHand)
                 .map(|stack| stack.project().into_owned()),
@@ -241,33 +231,23 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Player => lp.common.pl.inventory[lp.common.pl.selected] = Some(stack),
             Target::Mob(id) => {
-                let Some(mob) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                else {
+                let lv = &mut lp.common.lv;
+                let Some(mob) = super::body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) else {
                     return Ok(false);
                 };
                 mob.set_equipment_stack(MAINHAND, Some(stack));
             }
             Target::Stand(id) => {
-                let Some(stand) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == id)
+                let lv = &mut lp.common.lv;
+                let Some(stand) = super::body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id)
                 else {
                     return Ok(false);
                 };
                 stand.equipment[MAINHAND] = Some(stack);
             }
             Target::Dragon(id) => {
-                let Some(dragon) = lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id)
+                let lv = &mut lp.common.lv;
+                let Some(dragon) = super::body_by_id_mut(&lv.store, &mut lv.bodies.dragons, id)
                 else {
                     return Ok(false);
                 };

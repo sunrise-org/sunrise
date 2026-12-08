@@ -3,12 +3,13 @@
 //! The expected flags are vanilla 26.3's, measured on loaded husks summoned
 //! with `FallFlying:1b` (tools/test_mob_glide_state_parity.py).
 use super::*;
+use crate::mobs::TestMob;
 use std::sync::Arc;
 use sunrise_core::nbt::Tag;
 
-fn husk(types: &crate::mobs::MobTypes, no_ai: bool, chest_damage: Option<u32>) -> Mob {
+fn husk(types: &crate::mobs::MobTypes, no_ai: bool, chest_damage: Option<u32>) -> TestMob {
     let kind = Arc::new(types.types["minecraft:husk"].clone());
-    let mut m = Mob::new(1, kind, Vec3::new(8.5, 300.0, 8.5), 0.0);
+    let mut m = TestMob::new(1, kind, Vec3::new(8.5, 300.0, 8.5), 0.0);
     m.no_ai = no_ai;
     m.persistent = true;
     m.random.set_seed(1);
@@ -21,11 +22,17 @@ fn husk(types: &crate::mobs::MobTypes, no_ai: bool, chest_damage: Option<u32>) -
     m
 }
 
-fn tick_once(m: &mut Mob, w: &MobWorld) {
+fn tick_once(m: &mut TestMob, w: &MobWorld) {
     let mut fixture = crate::health::TestLevel::new(2);
     let mut events = Vec::new();
     assert!(
-        tick(m, w, &mut fixture.level(), &mut events),
+        tick(
+            &mut m.mob,
+            &mut m.base,
+            w,
+            &mut fixture.level(),
+            &mut events
+        ),
         "still in the level"
     );
 }
@@ -59,7 +66,8 @@ fn a_loaded_mob_keeps_its_saved_glide_flag() {
                     entries.push(("FallFlying", Tag::Byte(flag)));
                 }
                 let m = crate::entity_nbt::mob_from_nbt(&Tag::compound(entries), &kinds, 1, None)
-                    .expect("a husk");
+                    .expect("a husk")
+                    .1;
                 assert_eq!(m.extra.fall_flying, gliding, "FallFlying {saved:?}");
             }
         },
@@ -86,8 +94,8 @@ fn a_saved_mob_writes_its_current_glide_flag() {
                 let mut m = husk(types, true, None);
                 m.extra.fall_flying = gliding;
                 let tag = crate::entity_nbt::mob_to_nbt(
-                    &m,
-                    [168, 0, 0, 1],
+                    &m.mob,
+                    &m.base,
                     raw,
                     None,
                     |_| None,
@@ -152,7 +160,7 @@ fn a_grounded_riding_or_levitating_mob_stops_gliding() {
                     ("levitating", levitating),
                 ] {
                     let mut events = Vec::new();
-                    update_fall_flying(&mut m, w, &mut events);
+                    update_fall_flying(&mut m.mob, &m.base, w, &mut events);
                     assert!(!m.extra.fall_flying, "{what}, NoAI {no_ai}");
                     assert!(events.is_empty(), "{what}: no wear");
                 }
@@ -178,7 +186,8 @@ fn a_glider_wears_on_the_twentieth_and_fortieth_glide_ticks() {
             for t in 1..=40 {
                 let mut events = Vec::new();
                 assert!(tick(
-                    &mut m,
+                    &mut m.mob,
+                    &mut m.base,
                     w,
                     &mut crate::health::TestLevel::new(2).level(),
                     &mut events
@@ -235,7 +244,7 @@ fn the_wear_draws_once_from_the_mobs_own_random() {
                 m.random.set_seed(seed);
                 let mut expected = m.random.clone();
                 let mut events = Vec::new();
-                update_fall_flying(&mut m, w, &mut events);
+                update_fall_flying(&mut m.mob, &m.base, w, &mut events);
                 let glides = (ticks + 1) % 10 == 0;
                 if wears {
                     assert_eq!(expected.next_int_bound(1), Ok(0));
@@ -246,7 +255,7 @@ fn the_wear_draws_once_from_the_mobs_own_random() {
             two.extra.fall_fly_ticks = 19;
             let mut expected = two.random.clone();
             let mut events = Vec::new();
-            update_fall_flying(&mut two, w, &mut events);
+            update_fall_flying(&mut two.mob, &two.base, w, &mut events);
             assert!(matches!(
                 events[..],
                 [
@@ -263,7 +272,7 @@ fn the_wear_draws_once_from_the_mobs_own_random() {
             refused.extra.fall_fly_ticks = 19;
             let mut expected = refused.random.clone();
             let mut events = Vec::new();
-            update_fall_flying(&mut refused, w, &mut events);
+            update_fall_flying(&mut refused.mob, &refused.base, w, &mut events);
             assert!(events.is_empty() && !refused.extra.fall_flying);
             assert_eq!(
                 refused.random.next_long(),
@@ -318,7 +327,8 @@ fn a_gliding_mob_posts_elytra_glide_on_every_tenth_glide_tick() {
             for t in 1..=40 {
                 let mut events = Vec::new();
                 assert!(tick(
-                    &mut m,
+                    &mut m.mob,
+                    &mut m.base,
                     w,
                     &mut crate::health::TestLevel::new(2).level(),
                     &mut events
@@ -333,7 +343,7 @@ fn a_gliding_mob_posts_elytra_glide_on_every_tenth_glide_tick() {
                 if t % 10 == 0 {
                     assert!(
                         matches!(glides[..], [MobEvent::GameEvent { source: 1, at, .. }]
-                        if *at == [m.core.position.x, m.core.position.y, m.core.position.z])
+                        if *at == [m.base.position().x, m.base.position().y, m.base.position().z])
                     );
                     glided_at.push(t);
                 } else {

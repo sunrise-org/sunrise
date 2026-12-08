@@ -16,7 +16,7 @@ level, inside a Host transaction too.
   the stack's data into it. `stack` is read only (`None` supplies an empty stack); it need not fit an inventory
   slot. The carrier-transfer fence check covers the origin and cells the callback writes directly,
   including companions. Neighbour updates follow the level's normal rules. If the placement would
-  summon a wither, it returns `LevelWriteError::InTransaction` inside a Host transaction.
+  summon a wither, it returns `LevelWriteError::Unsettled` while a Host transaction is open or state is unsettled.
 - `level.place_block(host, pos, state, update_neighbour_shapes)` writes `state` with a placement's
   flags (neighbours and clients told, and unless `update_neighbour_shapes` is false their shapes
   updated) and then runs `Block.setPlacedBy`, so a bed gets its head, a door its upper half and a

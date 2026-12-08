@@ -90,14 +90,13 @@ impl crate::game::ServerGame<'_> {
     /// `FireworkRocketEntity` and an `AbstractArrow` that is not attackable, where
     /// `Player.attack` ends before anything.
     pub(super) fn cannot_attack(&self, lp: &crate::game::server_side::ServerTurn, id: i32) -> bool {
-        if lp
-            .common
-            .lv
-            .entities
-            .falling
-            .iter()
-            .any(|block| block.core.id as i32 == id)
-        {
+        let level = &lp.common.lv;
+        if level.bodies.falling.iter().any(|(key, _)| {
+            level
+                .store
+                .base(key)
+                .is_some_and(|base| base.id.get() as i32 == id)
+        }) {
             return true;
         }
         let Some(target) = self.level_entity(lp, id) else {

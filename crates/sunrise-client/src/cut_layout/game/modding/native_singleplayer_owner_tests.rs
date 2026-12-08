@@ -157,10 +157,7 @@ fn join(
         .guests
         .push(guest, &mut game.server.players);
     let players = game.native_server_players();
-    *players
-        .iter()
-        .find(|player| player.entity().id() == conn)
-        .unwrap()
+    *players.iter().find(|player| player.uuid() == uuid).unwrap()
 }
 
 fn leave(game: &mut sunrise_gameplay::game::ServerGame<'_>, conn: u32) {

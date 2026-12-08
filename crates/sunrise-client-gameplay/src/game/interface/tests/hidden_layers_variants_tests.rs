@@ -2,7 +2,6 @@
 use super::{HiddenLayersData, StockLayerMask};
 use crate::game::native_entity_refs::tests::with_client_game;
 use sunrise_client::mobs::render;
-use sunrise_core::geometry::Vec3;
 use sunrise_sim::mobs::Mob;
 
 #[test]
@@ -10,7 +9,7 @@ use sunrise_sim::mobs::Mob;
 fn the_world_draw_paints_a_cat_with_its_variant_coat() {
     with_client_game(|game| {
         let kind = game.res.mob_types()["minecraft:cat"].clone();
-        let mut cat = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+        let mut cat = Mob::new(kind, 0.0);
         cat.extra.cat_variant = game.world_variants().cat.lookup("minecraft:ragdoll");
         assert!(
             cat.extra.cat_variant.is_some(),

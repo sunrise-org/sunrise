@@ -5,7 +5,7 @@ use super::{
     guest::{Guest, GuestKind},
     player_record::BodyGuard,
 };
-use crate::{fast_hash::FxHashMap, join_seq::JoinSeq};
+use crate::fast_hash::FxHashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_BODY: AtomicU64 = AtomicU64::new(1);
@@ -29,7 +29,6 @@ impl BodySeq {
 pub struct PlayerBodyId {
     conn: u32,
     kind: GuestKind,
-    join: JoinSeq,
     body: BodySeq,
 }
 
@@ -38,7 +37,6 @@ impl PlayerBodyId {
         Self {
             conn: body.conn,
             kind: body.kind,
-            join: body.residency.join(),
             body: body.body,
         }
     }

@@ -53,7 +53,7 @@ impl crate::game::ServerGame<'_> {
         }
         match self.native_entity_target(lp, entity) {
             None | Some(Target::Player | Target::Guest(_)) => Err(ColliderError::StaleEntity),
-            Some(_) => Ok(entity.id()),
+            Some(_) => Ok(entity.id().into()),
         }
     }
 
@@ -151,14 +151,13 @@ impl crate::game::ServerGame<'_> {
 
     /// Every entity in the vehicle stack the entity `id` is in on the server.
     pub fn vehicle_stack(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Vec<u32> {
-        let Some(epoch) = self.common.native_lifecycle.epoch() else {
+        let Some(entity) = self.server_mint_entity(lp, id) else {
             return vec![id];
         };
-        let entity = EntityRef::new(epoch, id);
         let root = self.entity_root_vehicle(lp, entity).unwrap_or(entity);
-        let mut stack = vec![root.id()];
+        let mut stack = vec![root.id().get()];
         let _ = self.entity_visit_indirect_passengers(lp, root, &mut |rider| {
-            stack.push(rider.id());
+            stack.push(rider.id().get());
             ControlFlow::Continue(())
         });
         if !stack.contains(&id) {
@@ -203,10 +202,9 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> bool {
-        let Some(epoch) = self.common.native_lifecycle.epoch() else {
-            return true;
+        let Some(entity) = self.server_mint_entity(lp, id) else {
+            return false;
         };
-        let entity = EntityRef::new(epoch, id);
         self.entity_is_passenger(lp, entity) == Some(false)
             && self.entity_is_vehicle(lp, entity) == Some(false)
     }
@@ -504,21 +502,70 @@ use sunrise_gameplay_common::game::payload_transport::PayloadTransportGameExt1 a
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use super::*;
-    use sunrise_gameplay_common::game::{
-        native_collider_state::stack_in_graph, remote::passengers::PassengerSeat,
+    use sunrise_gameplay_common::game::native_collider_state::stack_in_graph;
+    use sunrise_sim::store::{
+        key::EntityKey,
+        riding::{RideRules, RidingGraph},
+        riding_authority::Side,
     };
+
+    fn key(id: u32) -> EntityKey {
+        EntityKey::from_parts(id, 1)
+    }
+
+    fn stack(graph: &RidingGraph<EntityKey>, id: u32) -> Vec<u32> {
+        stack_in_graph(graph, key(id))
+            .into_iter()
+            .map(EntityKey::slot)
+            .collect()
+    }
+
+    struct Open;
+
+    impl RideRules<EntityKey> for Open {
+        fn side(&self) -> Side {
+            Side::Server
+        }
+
+        fn is_player(&self, _: EntityKey) -> bool {
+            false
+        }
+
+        fn same_level(&self, _: EntityKey, _: EntityKey) -> bool {
+            true
+        }
+
+        fn accepts_passengers(&self, _: EntityKey) -> bool {
+            true
+        }
+
+        fn can_ride(&self, _: EntityKey, _: EntityKey) -> bool {
+            true
+        }
+
+        fn can_add_passenger(
+            &self,
+            _: &RidingGraph<EntityKey>,
+            _: EntityKey,
+            _: EntityKey,
+        ) -> bool {
+            true
+        }
+    }
 
     /// What a client works out from the riding its server told: the root, every rider at any
     /// depth, siblings included.
     #[test]
     fn a_stack_in_a_riding_graph_holds_root_and_every_rider() {
-        // 1 rides 2 rides 3; 10 and 11 ride 12; 20 and 21 ride each other (a cycle).
-        let graph = [(1, 2), (2, 3), (10, 12), (11, 12), (20, 21), (21, 20)]
-            .into_iter()
-            .map(|(id, vehicle)| (id, PassengerSeat { vehicle, index: 0 }))
-            .collect();
+        // 1 rides 2 rides 3; 10 and 11 ride 12.
+        let mut graph = RidingGraph::new();
+        for (rider, vehicle) in [(1, 2), (2, 3), (10, 12), (11, 12)] {
+            graph
+                .start_riding(key(rider), key(vehicle), false, &Open)
+                .unwrap();
+        }
         let sorted = |id| {
-            let mut stack = stack_in_graph(&graph, id);
+            let mut stack = stack(&graph, id);
             stack.sort_unstable();
             stack
         };
@@ -533,8 +580,6 @@ pub(in crate::game) mod tests {
             );
         }
         assert_eq!(sorted(99), vec![99], "alone");
-        // A cycle ends, and still holds the entity asked about.
-        assert!(sorted(20).contains(&20));
     }
 
     /// The client's exemption, from its riding graph, as the collision query applies it: a
@@ -550,11 +595,12 @@ pub(in crate::game) mod tests {
         use sunrise_world::entity_obstruction::EntityIdentity;
         use sunrise_world::moving_colliders::{Placed, Prepared, in_level, near};
         // 10 and 11 ride 12, and 10 carries the collider; 30 is a stranger.
-        let graph = [(10, 12), (11, 12)]
-            .into_iter()
-            .enumerate()
-            .map(|(index, (id, vehicle))| (id, PassengerSeat { vehicle, index }))
-            .collect();
+        let mut graph = RidingGraph::new();
+        for rider in [10, 11] {
+            graph
+                .start_riding(key(rider), key(12), false, &Open)
+                .unwrap();
+        }
         let boxes = ColliderBoxes::new(vec![Aabb::new(
             Vec3::new(0.0, 0.0, 0.0),
             Vec3::new(2.0, 1.0, 2.0),
@@ -562,7 +608,7 @@ pub(in crate::game) mod tests {
         let placed = Prepared::new(vec![Placed {
             id: 10,
             collider: OrientedCollider::new(Frame::translation(Vec3::ZERO), Arc::new(boxes)),
-            exempt: stack_in_graph(&graph, 10),
+            exempt: stack(&graph, 10),
         }]);
         let meets = |id: u32| {
             let mut found = Vec::new();

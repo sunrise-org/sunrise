@@ -49,7 +49,7 @@ fn resident_visitors_refuse_without_calling_a_listener_when_the_backend_is_absen
         Err(LevelReadError::Unavailable)
     );
     let objective = crate::__private::game::objective_ref(epoch, 1);
-    let player = crate::__private::game::player_ref(EntityRef::new(epoch, 1), 1);
+    let player = crate::__private::game::player_ref(epoch, crate::PlayerRecord::new(1).unwrap(), 1);
     assert_eq!(
         level.visit_raids(&NoWorld, &mut |_| panic!("no raid map")),
         Err(LevelReadError::Unavailable)
@@ -1241,8 +1241,16 @@ fn player_language_borrows_from_player_session_backend_and_defaults_to_none() {
     impl Host for EmptyHost {}
     mod_api::impl_host_areas!(EmptyHost);
 
-    let known = crate::__private::game::player_ref(EntityRef::new(WorldEpoch::new(1), 7), 42);
-    let stale = crate::__private::game::player_ref(EntityRef::new(WorldEpoch::new(2), 7), 42);
+    let known = crate::__private::game::player_ref(
+        WorldEpoch::new(1),
+        crate::PlayerRecord::new(7).unwrap(),
+        42,
+    );
+    let stale = crate::__private::game::player_ref(
+        WorldEpoch::new(2),
+        crate::PlayerRecord::new(7).unwrap(),
+        42,
+    );
     let host = LanguageHost {
         player: known,
         language: "ja_jp".to_owned(),

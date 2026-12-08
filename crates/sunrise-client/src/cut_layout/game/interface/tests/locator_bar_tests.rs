@@ -1,3 +1,4 @@
+use mod_api::EntityId;
 use std::time::Duration;
 use sunrise_assets::resource_source::{Resource, ResourceSource};
 use sunrise_client::{level_loading::Reason, locator_bar::WaypointStyles};
@@ -11,6 +12,7 @@ use sunrise_protocol::{
     },
 };
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_client_gameplay::game::client_side::remote_client::session_state::RemoteDimensionEntry,
@@ -53,6 +55,10 @@ fn connect(
         .set_live(PlayerMotion::new(game.motion, position));
     game.previous_position = position;
     server
+}
+
+fn entity_key(lp: &sunrise_client_gameplay::game::ClientTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 fn add_armor_stand(
@@ -254,12 +260,12 @@ fn block_waypoints_use_live_non_player_eyes_within_manhattan_three() {
                 game.with_here(|game, lp| {
                     let _server = connect(game, lp, Vec3::new(100.0, 64.0, 0.0));
                     add_armor_stand(game, lp, 30, 3, [120.2, 64.0, 5.8]);
+                    let key = entity_key(lp, 30).unwrap();
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .armor_stands
-                        .iter_mut()
-                        .find(|a| a.core.id == 30)
+                        .get_mut(key)
                         .unwrap()
                         .previous = Vec3::new(119.2, 64.0, 5.8);
                     // Offset the witness yaw slightly so the two relevant angles land in
@@ -354,12 +360,12 @@ fn block_waypoints_use_live_non_player_eyes_within_manhattan_three() {
                         "old level entity must not resolve after dimension change"
                     );
                     add_armor_stand(game, lp, 45, 3, [120.2, 64.0, 5.8]);
+                    let key = entity_key(lp, 45).unwrap();
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .armor_stands
-                        .iter_mut()
-                        .find(|a| a.core.id == 45)
+                        .get_mut(key)
                         .unwrap()
                         .previous = Vec3::new(119.2, 64.0, 5.8);
                     let (rebound_block, rebound_eyes) = game.waypoint_entity(lp, 3).unwrap();

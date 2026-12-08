@@ -1,15 +1,16 @@
 //! A mob's melee strike for native server mods, through a `MobRef`: `Mob.doHurtTarget` on a
 //! target the mod chooses, the strike a melee goal ends with.
+use super::native_mob_refs::{mob_body, mob_key};
 use crate::game::{ServerGame, commands::Target};
 use crate::lan::mob_players::acts_on_player;
 use mod_api::{AttackRefused, EntityRef, MobRef};
-use sunrise_gameplay_common::game::creatures::{ModGameExt1 as _, seen};
+use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::{
     NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt5 as _,
 };
 use sunrise_gameplay_common::game::native_server::Acting;
 use sunrise_gameplay_common::game::tables::GameItems as _;
-use sunrise_sim::mobs::{self, MobEvent, Who, goals::Cx};
+use sunrise_sim::mobs::{self, MobEvent, MobRows as _, Who, goals::Cx};
 
 impl ServerGame<'_> {
     /// `Mob.doHurtTarget(level, target)` for `mob` on a player or a mob of its level, with each
@@ -31,13 +32,13 @@ impl ServerGame<'_> {
         if self.server.players.in_player_action()
             || !(self.common.transactions.is_empty() || self.in_level_tick_boundary_alone())
             || self.server.fake_action.0.acting()
-            || self.server.held_out.contains(&entity.id())
+            || self.server.held_out.contains(&entity.id().get())
         {
             return Err(AttackRefused::Busy);
         }
         let id = match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => id,
-            None if self.mob_in_other_level(lp, entity.id()).is_some() => {
+            None if self.mob_in_other_level(lp, entity.id().get()).is_some() => {
                 return Err(AttackRefused::OtherLevel);
             }
             // The dragon, which no melee goal strikes with.
@@ -50,9 +51,7 @@ impl ServerGame<'_> {
                 // transaction.
                 return self.beside_listener_journal(lp, |game, lp| {
                     let _acting = Acting::start(&game.server.fake_action.0);
-                    let (events, answer) = game
-                        .mob_strike(lp, id, Who::Mob(other))
-                        .ok_or(AttackRefused::Stale)?;
+                    let (events, answer) = game.mob_strike(lp, id, Who::Mob(other))?;
                     lp.pl.combat.0.hit_landed = false;
                     let _ = game.handle_mob_events(lp, events);
                     Ok(answer.unwrap_or(lp.pl.combat.0.hit_landed))
@@ -89,8 +88,7 @@ impl ServerGame<'_> {
         let _acting = Acting::start(&self.server.fake_action.0);
         let (events, answer) = self
             .as_player(lp, conn, |g, lp| g.mob_strike(lp, id, Who::Player))
-            .flatten()
-            .ok_or(AttackRefused::Stale)?;
+            .ok_or(AttackRefused::Stale)??;
         let (on_player, events): (Vec<_>, Vec<_>) = events.into_iter().partition(acts_on_player);
         let _ = self.handle_mob_events(lp, events);
         let landed = self.guest_hit_by(lp, conn, |g, lp| {
@@ -111,74 +109,77 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         who: Who,
-    ) -> Option<(Vec<MobEvent>, Option<bool>)> {
-        let index = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id && !m.removed)?;
-        let snapshot: Vec<_> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .map(|m| seen(m, self.common.level.player_uuid, self.items()))
-            .collect();
-        let (events, answer) = self.with_lifted_mobs(
-            lp,
-            sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lp, lifted| {
-                let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
-                let mob_at = crate::game::server_side::ServerAtRef {
-                    g: &*game,
-                    lp: &*lp,
-                };
-                let mut w = mob_at.mob_world_base(&snapshot);
-                let pos = lifted[index].core.position;
-                w.difficulty = game.local_difficulty(&lp.common, [pos.x, pos.y, pos.z]);
-                let mut events = Vec::new();
-                let answer = {
-                    let mut level = sunrise_sim::health::DamageLevel::lent(
-                        &lp.common.lv.world,
-                        game.common.level_data.game_time,
-                        game.common.pack.assets.registry,
-                        &mut lent,
-                        Some(world_items!(game)),
-                        Some(&game.common.pack.block_registries),
-                        &game.common.damage_hooks,
-                    )
-                    .with_variants(world_variants!(game))
-                    .with_mob_uuids(&lp.common.lv.persist.uuids)
-                    .with_reads(crate::game::entity_server::hit_reads_of!(lp; game));
+    ) -> Result<(Vec<MobEvent>, Option<bool>), AttackRefused> {
+        let key = mob_key(lp, id).ok_or(AttackRefused::Stale)?;
+        mob_body(lp, id)
+            .filter(|m| !m.removed)
+            .ok_or(AttackRefused::Stale)?;
+        let snapshot: Vec<_> = {
+            let lv = &lp.common.lv;
+            lv.bodies
+                .mobs
+                .iter()
+                .filter_map(|(key, m)| {
+                    let base = lv.store.base(key)?;
+                    Some(m.seen(base, self.common.level.player_uuid, self.items()))
+                })
+                .collect()
+        };
+        self.with_lent_mobs(lp, |game, lp, lifted| {
+            let pos = lifted.row(key).ok_or(AttackRefused::Stale)?.1.position();
+            let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world)
+                .map_err(|_| AttackRefused::Busy)?;
+            let mob_at = crate::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            let mut w = mob_at.mob_world_base(&snapshot);
+            w.difficulty = game.local_difficulty(&lp.common, [pos.x, pos.y, pos.z]);
+            let mut events = Vec::new();
+            let answer = {
+                let mut level = sunrise_sim::health::DamageLevel::lent(
+                    &lp.common.lv.world,
+                    game.common.level_data.game_time,
+                    game.common.pack.assets.registry,
+                    &mut lent,
+                    Some(world_items!(game)),
+                    Some(&game.common.pack.block_registries),
+                    &game.common.damage_hooks,
+                )
+                .with_variants(world_variants!(game))
+                .with_mob_uuids(&lp.common.lv.persist.uuids)
+                .with_reads(crate::game::entity_server::hit_reads_of!(lp; game));
+                let answer = lifted.row_mut(key).map(|(mob, base)| {
                     let mut cx = Cx {
                         w: &w,
                         level: &mut level,
                         events: &mut events,
+                        base,
                     };
-                    let answer = mobs::combat::do_hurt_target_any(&mut lifted[index], who, &mut cx);
-                    mobs::apply_brain_events(lifted, &mut level, &mut events, 0, &w.teams);
-                    answer
-                };
-                drop(w);
-                lent.give_back(&mut lp.common.lv.world);
-                (events, answer)
-            },
-        );
-        Some((events, answer))
+                    mobs::combat::do_hurt_target_any(mob, who, &mut cx)
+                });
+                mobs::apply_brain_events(lifted, &mut level, &mut events, 0, w.teams);
+                answer
+            };
+            drop(w);
+            lent.give_back(&mut lp.common.lv.world)
+                .map_err(|_| AttackRefused::Busy)?;
+            Ok((events, answer.ok_or(AttackRefused::Stale)?))
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ServerGame;
+    use super::{ServerGame, mob_body};
     use crate::game::server_side::ServerTurn;
-    use mod_api::{AttackRefused, EntityRef};
+    use mod_api::{AttackRefused, EntityId, EntityRef, Incarnation};
     use sunrise_gameplay_common::game::SideGame as _;
-    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt6 as _;
+    use sunrise_gameplay_common::game::native_entity_refs_common::{
+        NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt6 as _,
+    };
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
+    use sunrise_sim::store::{base::DEFAULT_MAX_AIR, base::EntityBase, cold::ColdBase};
     use sunrise_world::food::Difficulty;
 
     /// `doHurtTarget` from a mod, on normal difficulty: a zombie's 3 attack damage takes a
@@ -205,33 +206,32 @@ mod tests {
                 host.hub.update_guest(conn, |g| g.load_timeout = 0);
                 game.level_data.health_rules.difficulty = Difficulty::Normal;
                 let epoch = game.common.native_lifecycle.epoch().unwrap();
-                let spawn =
-                    |game: &ServerGame<'_>, lp: &mut ServerTurn, kind: &str, id: u32, x: f64| {
-                        let kind = game.common.res.mob_types().get(kind).unwrap().clone();
-                        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                            id,
-                            kind,
-                            sunrise_core::geometry::Vec3::new(x, 64.0, 0.5),
-                            0.0,
-                        ));
-                        EntityRef::new(epoch, id)
-                    };
+                let spawn = |game: &mut ServerGame<'_>,
+                             lp: &mut ServerTurn,
+                             kind: &str,
+                             id: u32,
+                             x: f64| {
+                    let kind = game.common.res.mob_types().get(kind).unwrap().clone();
+                    let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+                    let entity_id = EntityId::new(id).unwrap();
+                    let base = EntityBase::new(
+                        entity_id,
+                        mob.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        sunrise_core::geometry::Vec3::new(x, 64.0, 0.5),
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    EntityRef::new(epoch, entity_id, Incarnation::ENTITY)
+                };
                 let zombie = spawn(game, lp, "minecraft:zombie", 5000, 1.5);
                 let pig = spawn(game, lp, "minecraft:pig", 5001, 2.5);
                 let creeper = spawn(game, lp, "minecraft:creeper", 5002, 3.5);
-                let player = game.player(lp, 1).unwrap().entity();
+                let player = game.player(lp, 1).unwrap();
+                let player = game.player_body(lp, player).unwrap().entity();
                 let mob =
                     |game: &ServerGame<'_>, lp: &ServerTurn, entity| game.mob(lp, entity).unwrap();
-                let health = |lp: &ServerTurn, id| {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap()
-                        .health
-                };
+                let health = |lp: &ServerTurn, id| mob_body(lp, id).unwrap().health;
                 let striker = mob(game, lp, zombie);
                 assert_eq!(striker.do_hurt_target(&mut game.at(lp), player), Ok(true));
                 assert_eq!(

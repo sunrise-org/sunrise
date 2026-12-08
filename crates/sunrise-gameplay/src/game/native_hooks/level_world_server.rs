@@ -34,6 +34,6 @@ impl crate::game::ServerGame<'_> {
                 .home_mut_of(level.dimension_id())
                 .map(|l| &mut l.common.world)?
         };
-        Some(&mut world.random)
+        Some(world.random.get_mut())
     }
 }

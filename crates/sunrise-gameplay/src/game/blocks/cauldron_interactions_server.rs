@@ -39,11 +39,19 @@ impl ServerGame<'_> {
                 .epoch()
                 .ok_or_else(|| "no active world epoch".to_owned())?;
             let player_id = self.native_acting_id(lp);
-            let player = self.player(lp, player_id).unwrap_or_else(|| {
-                // A fake player can be the acting body without an online-player entry.
-                let actor = mod_api::EntityRef::new(epoch, self.native_acting_entity(lp));
-                mod_api::__private::game::player_ref(actor, player_id)
-            });
+            let player = match self.player(lp, player_id) {
+                Some(player) => player,
+                None => {
+                    // A fake player can be the acting body without an online-player entry.
+                    let record = self
+                        .server
+                        .players
+                        .actor()
+                        .and_then(|key| self.server.players.record_token(key))
+                        .ok_or_else(|| "no acting player record".to_owned())?;
+                    mod_api::__private::game::player_ref(epoch, record, player_id)
+                }
+            };
             let level = self.level_ref(epoch, lp.common.lv.dim().key());
             let held = held
                 .try_into_api()

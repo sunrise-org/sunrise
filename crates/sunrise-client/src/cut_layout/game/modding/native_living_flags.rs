@@ -6,8 +6,8 @@ pub(crate) mod tests {
     use super::super::native_entity_refs::tests::{record_key, with_game};
     #[cfg(test)]
     use mod_api::{
-        BlockPart, EntityRef, Hooks, LivingRef, LoopContext, MakesOpenTrapdoorAboveClimbableEvent,
-        Registrar, WorldEpoch,
+        BlockPart, EntityId, EntityRef, Hooks, Incarnation, LivingRef, LoopContext,
+        MakesOpenTrapdoorAboveClimbableEvent, Registrar, WorldEpoch,
     };
     #[cfg(test)]
     use sunrise_core::geometry::Vec3;
@@ -33,6 +33,11 @@ pub(crate) mod tests {
     use sunrise_sim::mobs::{Mob, villager};
     #[cfg(test)]
     use sunrise_sim::motion::{MotionWorld, PlayerMotion};
+    #[cfg(test)]
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     #[cfg(test)]
     /// A live cow `id` at `(5.5, 64, 5.5)`, with its handle.
@@ -43,12 +48,46 @@ pub(crate) mod tests {
     ) -> LivingRef {
         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
         let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
+        let mob = Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::new(5.5, 64.0, 5.5),
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        game.living(lp, game.entity(lp, id).unwrap()).unwrap()
+    }
+
+    #[cfg(test)]
+    fn mob_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> sunrise_sim::store::key::EntityKey {
         lp.common
             .lv
-            .entities
-            .mobs
-            .push(Mob::new(id, kind, Vec3::new(5.5, 64.0, 5.5), 0.0));
-        game.living(lp, game.entity(lp, id).unwrap()).unwrap()
+            .store
+            .by_id(EntityId::new(id).unwrap())
+            .unwrap()
+            .entity_key()
+            .unwrap()
+    }
+
+    #[cfg(test)]
+    fn mob_body(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+        lp.common.lv.bodies.mobs.get(mob_key(lp, id)).unwrap()
+    }
+
+    #[cfg(test)]
+    fn mob_body_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+        let key = mob_key(lp, id);
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+    }
+
+    #[cfg(test)]
+    fn mob_base(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &EntityBase {
+        lp.common.lv.store.base(mob_key(lp, id)).unwrap()
     }
 
     #[test]
@@ -59,14 +98,22 @@ pub(crate) mod tests {
                 let mob = cow(game, lp, 12);
                 assert_eq!(game.living_is_gliding(lp, mob), Some(false));
                 assert!(game.living_start_gliding(lp, mob));
-                assert!(lp.common.lv.entities.mobs[0].extra.fall_flying);
+                assert!(mob_body(lp, 12).extra.fall_flying);
                 assert_eq!(game.living_is_gliding(lp, mob), Some(true));
                 // An armor stand has no glide state, so the write changes nothing.
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
+                game.admit_new_armor_stand(
+                    lp,
+                    EntityBase::new(
+                        EntityId::new(13).unwrap(),
+                        mod_api::__private::resolved_entity_type_key("minecraft:armor_stand")
+                            .unwrap(),
+                        [0, 0, 0, 13],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    ),
+                    ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let living = game.living(lp, game.entity(lp, 13).unwrap()).unwrap();
                 assert!(!game.living_start_gliding(lp, living));
                 // The player in place and a guest start their own body's flag.
@@ -114,7 +161,7 @@ pub(crate) mod tests {
                 let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
                 assert_eq!(game.mob_no_ai(lp, mob_ref), Some(false));
                 assert!(game.mob_set_no_ai(lp, mob_ref, true));
-                assert!(lp.common.lv.entities.mobs[0].no_ai);
+                assert!(mob_body(lp, 12).no_ai);
                 assert_eq!(game.mob_no_ai(lp, mob_ref), Some(true));
                 assert_eq!(game.mob_persistence_required(lp, mob_ref), Some(false));
                 assert_eq!(
@@ -122,37 +169,37 @@ pub(crate) mod tests {
                     Some(false)
                 );
                 assert!(game.mob_set_persistence_required(lp, mob_ref));
-                assert!(lp.common.lv.entities.mobs[0].persistent);
+                assert!(mob_body(lp, 12).persistent);
                 assert_eq!(game.mob_persistence_required(lp, mob_ref), Some(true));
                 // The baby age: a full day of growing up, and grown on the spot.
                 assert_eq!(game.living_baby(lp, mob), Some(false));
                 assert!(game.mob_set_baby(lp, mob_ref, true));
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.age, -24000);
+                assert_eq!(mob_body(lp, 12).extra.age, -24000);
                 assert_eq!(game.living_baby(lp, mob), Some(true));
                 let _ = &mob_ref;
                 // The glide flag clears the way the game's own glide end does.
-                lp.common.lv.entities.mobs[0].extra.fall_flying = true;
-                lp.common.lv.entities.mobs[0].extra.fall_fly_ticks = 9;
+                mob_body_mut(lp, 12).extra.fall_flying = true;
+                mob_body_mut(lp, 12).extra.fall_fly_ticks = 9;
                 assert_eq!(game.living_is_gliding(lp, mob), Some(true));
                 assert_eq!(game.living_gliding_ticks(lp, mob), Some(9));
                 assert!(game.living_stop_gliding(lp, mob));
-                assert!(!lp.common.lv.entities.mobs[0].extra.fall_flying);
+                assert!(!mob_body(lp, 12).extra.fall_flying);
                 // A villager's bed helpers answer for an awake cow.
-                assert!(!villager::sleeping(&lp.common.lv.entities.mobs[0]));
+                assert!(!villager::sleeping(mob_body(lp, 12)));
                 assert_eq!(game.living_is_sleeping(lp, mob), Some(false));
                 assert_eq!(game.living_sleeping_pos(lp, mob), None);
                 assert!(!game.living_start_sleeping(lp, mob, [5, 64, 5]));
                 assert!(!game.living_stop_sleeping(lp, mob));
                 // NoAI, PersistenceRequired and Age are the save's own tags.
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                    &lp.common.lv.entities.mobs[0],
-                    [1, 2, 3, 4],
+                    mob_body(lp, 12),
+                    mob_base(lp, 12),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,
                     &Default::default(),
                 );
-                let restored = sunrise_sim::entity_nbt::mob_from_nbt(
+                let (_, restored) = sunrise_sim::entity_nbt::mob_from_nbt(
                     &tag,
                     game.res.mob_types(),
                     7,
@@ -169,23 +216,27 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(13, kind, Vec3::new(5.5, 64.0, 5.5), 0.0));
+                let zombie = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(13).unwrap(),
+                    zombie.kind.type_key,
+                    [0, 0, 0, 13],
+                    Vec3::new(5.5, 64.0, 5.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), zombie);
                 let zombie_ref = game.mob(lp, game.entity(lp, 13).unwrap()).unwrap();
                 assert!(game.mob_set_persistence_required(lp, zombie_ref));
                 assert!(game.mob_set_no_ai(lp, zombie_ref, true));
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                    &lp.common.lv.entities.mobs[1],
-                    [5, 6, 7, 8],
+                    mob_body(lp, 13),
+                    mob_base(lp, 13),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,
                     &Default::default(),
                 );
-                let restored = sunrise_sim::entity_nbt::mob_from_nbt(
+                let (_, restored) = sunrise_sim::entity_nbt::mob_from_nbt(
                     &tag,
                     game.res.mob_types(),
                     8,
@@ -195,12 +246,13 @@ pub(crate) mod tests {
                 assert!(restored.persistent && restored.no_ai);
                 // A grown-up cow reads back as one, too.
                 assert!(game.mob_set_baby(lp, mob_ref, false));
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.age, 0);
+                assert_eq!(mob_body(lp, 12).extra.age, 0);
                 assert_eq!(game.living_baby(lp, mob), Some(false));
                 // A stale handle reads None and writes false.
                 let stale = LivingRef::new(EntityRef::new(
                     WorldEpoch::new(mob.entity().epoch().get() + 1),
-                    12,
+                    EntityId::new(12).unwrap(),
+                    Incarnation::ENTITY,
                 ));
                 assert!(game.mob(lp, stale.entity()).is_none());
                 assert_eq!(game.living_is_sleeping(lp, stale), None);
@@ -222,7 +274,7 @@ pub(crate) mod tests {
             ) -> Flow {
                 if event.kind == "minecraft:zombie"
                     && let Some(er) =
-                        mod_api::prelude::EntitiesHost::entity(&*host, event.subject.id())
+                        mod_api::prelude::EntitiesHost::entity(&*host, event.subject.id().into())
                     && let Some(m) = mod_api::prelude::MobsHost::mob(&*host, er)
                 {
                     let _ = m.set_persistence_required(&mut *host);
@@ -238,17 +290,17 @@ pub(crate) mod tests {
                 with_game(|game| {
                     game.with_turn(|game, lp| {
                         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                        let before = lp.common.lv.entities.mobs.len();
-                        game.spawn_mob_spawned(
-                            lp,
-                            "zombie",
-                            [5.0, 64.0, 5.0],
-                            sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
-                                sunrise_sim::mobs::spawn_rules::Reason::Command,
-                            ),
-                        )
-                        .unwrap();
-                        let m = &lp.common.lv.entities.mobs[before];
+                        let id = game
+                            .spawn_mob_spawned(
+                                lp,
+                                "zombie",
+                                [5.0, 64.0, 5.0],
+                                sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
+                                    sunrise_sim::mobs::spawn_rules::Reason::Command,
+                                ),
+                            )
+                            .unwrap();
+                        let m = mob_body(lp, id);
                         assert!(m.persistent, "the join hook's write survives");
                         assert!(m.no_ai && m.is_baby());
                     });
@@ -259,20 +311,17 @@ pub(crate) mod tests {
         // persistent, as SummonCommand never calls setPersistenceRequired.
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let before = lp.common.lv.entities.mobs.len();
-                game.spawn_mob_spawned(
-                    lp,
-                    "zombie",
-                    [5.0, 64.0, 5.0],
-                    sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
-                        sunrise_sim::mobs::spawn_rules::Reason::Command,
-                    ),
-                )
-                .unwrap();
-                assert!(
-                    !lp.common.lv.entities.mobs[before].persistent,
-                    "a summon stays vanilla"
-                );
+                let id = game
+                    .spawn_mob_spawned(
+                        lp,
+                        "zombie",
+                        [5.0, 64.0, 5.0],
+                        sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
+                            sunrise_sim::mobs::spawn_rules::Reason::Command,
+                        ),
+                    )
+                    .unwrap();
+                assert!(!mob_body(lp, id).persistent, "a summon stays vanilla");
             });
         });
     }
@@ -902,9 +951,11 @@ pub(crate) mod tests {
             assert_eq!(game.living_gliding_ticks(lp, living), Some(0));
             // A mob uses the same adapter with its own, not the player's flag.
             let mob = cow(game, lp, 20);
-            lp.common.lv.entities.mobs[0].core.position = Vec3::new(3.0, 64.0, 5.0);
+            let mob_entity = game.entity(lp, 20).unwrap();
+            game.entity_set_pos(lp, mob_entity, [3.0, 64.0, 5.0])
+                .unwrap();
             assert_eq!(game.living_is_climbing(lp, mob), Some(true));
-            lp.common.lv.entities.mobs[0].extra.fall_flying = true;
+            mob_body_mut(lp, 20).extra.fall_flying = true;
             assert_eq!(game.living_is_climbing(lp, mob), Some(false));
             let ladder = game
                 .pack
@@ -1012,8 +1063,9 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn living_flags_villager_sleep_rejects_invalid_beds_without_mutation() {
-        crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, lp, balance| {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 guest_server(game, lp, true, false);
                 let kind = game
                     .res
@@ -1021,11 +1073,15 @@ pub(crate) mod tests {
                     .get("minecraft:villager")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(20, kind, Vec3::new(3.0, 64.0, 5.0), 0.0));
+                let villager = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(20).unwrap(),
+                    villager.kind.type_key,
+                    [0, 0, 0, 20],
+                    Vec3::new(3.0, 64.0, 5.0),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), villager);
                 let living = game.living(lp, game.entity(lp, 20).unwrap()).unwrap();
                 let stone = game
                     .pack
@@ -1035,11 +1091,10 @@ pub(crate) mod tests {
                     .unwrap();
                 lp.common.lv.world.set(4, 64, 4, stone).unwrap();
                 bed(game, lp, "minecraft:straw_bed", [6, 64, 6]); // no foot -> no sleep shape
-                balance.drain_balanced();
                 for pos in [[5, 64, 5], [4, 64, 4], [1600, 64, 1600], [6, 64, 6]] {
                     let before = sunrise_sim::entity_nbt::mob_to_nbt(
-                        &lp.common.lv.entities.mobs[0],
-                        [1, 2, 3, 4],
+                        mob_body(lp, 20),
+                        mob_base(lp, 20),
                         None,
                         Some(game.pack.assets.registry),
                         |_| None,
@@ -1048,8 +1103,8 @@ pub(crate) mod tests {
                     assert!(!game.living_start_sleeping(lp, living, pos), "{pos:?}");
                     assert_eq!(
                         sunrise_sim::entity_nbt::mob_to_nbt(
-                            &lp.common.lv.entities.mobs[0],
-                            [1, 2, 3, 4],
+                            mob_body(lp, 20),
+                            mob_base(lp, 20),
                             None,
                             Some(game.pack.assets.registry),
                             |_| None,
@@ -1057,27 +1112,13 @@ pub(crate) mod tests {
                         ),
                         before
                     );
-                    assert_eq!(
-                        lp.common.lv.entities.mobs[0].core.position,
-                        Vec3::new(3.0, 64.0, 5.0)
-                    );
+                    assert_eq!(mob_base(lp, 20).position(), Vec3::new(3.0, 64.0, 5.0));
                     assert_eq!(game.living_sleeping_pos(lp, living), None);
-                    assert_eq!(balance.drain_balanced(), 0, "rejected bed opened a pass");
                 }
                 bed(game, lp, "minecraft:red_bed", [5, 64, 5]);
-                crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                    game,
-                    lp,
-                    balance,
-                    |game, lp| {
-                        assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
-                    },
-                );
+                assert!(game.living_start_sleeping(lp, living, [5, 64, 5]));
                 assert_eq!(game.living_sleeping_pos(lp, living), Some([5, 64, 5]));
-                assert_eq!(
-                    lp.common.lv.entities.mobs[0].core.position,
-                    Vec3::new(5.5, 64.6875, 5.5)
-                );
+                assert_eq!(mob_base(lp, 20).position(), Vec3::new(5.5, 64.6875, 5.5));
                 assert_eq!(
                     game.pack
                         .assets
@@ -1089,14 +1130,7 @@ pub(crate) mod tests {
                         .map(String::as_str),
                     Some("true")
                 );
-                crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                    game,
-                    lp,
-                    balance,
-                    |game, lp| {
-                        assert!(game.living_stop_sleeping(lp, living));
-                    },
-                );
+                assert!(game.living_stop_sleeping(lp, living));
                 assert_eq!(game.living_sleeping_pos(lp, living), None);
                 assert_eq!(
                     game.pack
@@ -1109,8 +1143,8 @@ pub(crate) mod tests {
                         .map(String::as_str),
                     Some("false")
                 );
-            },
-        );
+            });
+        });
     }
     #[test]
     #[ignore = "daily"]
@@ -1136,15 +1170,8 @@ pub(crate) mod tests {
                 let at = |game: &sunrise_gameplay::game::ServerGame<'_>,
                           lp: &sunrise_gameplay::game::server_side::ServerTurn,
                           id: u32| {
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap();
-                    mob.on_climbable(
+                    mob_body(lp, id).on_climbable(
+                        mob_base(lp, id),
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }
                             .mob_world_base(&[]),
                     )
@@ -1410,16 +1437,9 @@ pub(crate) mod tests {
                         lp.common.lv.world.set(5, 64, 5, trapdoor).unwrap();
                         // The flag a mod reads, the cow's own climbing and the player's motion agree.
                         assert_eq!(game.living_is_climbing(lp, living), Some(climbs));
-                        let mob = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == 40)
-                            .unwrap();
                         assert_eq!(
-                            mob.on_climbable(
+                            mob_body(lp, 40).on_climbable(
+                                mob_base(lp, 40),
                                 &sunrise_gameplay::game::server_side::ServerAtRef {
                                     g: &*game,
                                     lp: &*lp

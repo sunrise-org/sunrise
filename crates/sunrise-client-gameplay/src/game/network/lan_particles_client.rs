@@ -236,19 +236,12 @@ impl ClientGame<'_> {
             ]),
             NetworkPositionSource::Entity { id, y_offset } => {
                 let id = u32::try_from(*id).ok()?;
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)
-                    .map(|m| {
-                        [
-                            m.core.position.x,
-                            m.core.position.y + f64::from(*y_offset),
-                            m.core.position.z,
-                        ]
-                    })
+                let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+                if lp.common.lv.bodies.mobs.get(key).is_none_or(|m| m.removed) {
+                    return None;
+                }
+                let p = self.client.replica_store.view().base(key)?.position();
+                Some([p.x, p.y + f64::from(*y_offset), p.z])
             }
         }
     }

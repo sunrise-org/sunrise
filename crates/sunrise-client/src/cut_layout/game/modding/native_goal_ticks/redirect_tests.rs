@@ -1,6 +1,5 @@
 //! A target listener can choose a different real guest within a mob tick.
-use mod_api::EntityRef;
-use mod_api::LivingRef;
+use mod_api::{EntityId, EntityRef, Incarnation, LivingRef};
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
@@ -10,6 +9,7 @@ use sunrise_sim::mobs::{
     MobEvent, TargetChange,
     player_selection::{PlayerSelection, TickPlayer},
 };
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 struct Redirect(Arc<Mutex<Option<LivingRef>>>);
 
@@ -68,7 +68,7 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 }
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let fake = game.fake_player(lp, level, 999, "fake").unwrap();
-                let fake_target = LivingRef::new(fake.entity());
+                let fake_target = LivingRef::new(game.player_body(lp, fake).unwrap().entity());
                 let epoch = game.native_lifecycle.epoch().unwrap();
                 let first_id = 31;
                 let second_id = 32;
@@ -96,15 +96,29 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut actor = Mob::new(9001, kind, Vec3::ZERO, 0.0);
-                let mut other = Mob::new(9002, actor.kind.clone(), Vec3::ZERO, 0.0);
+                let mut actor = Mob::new(kind, 0.0);
+                let mut actor_base = EntityBase::new(
+                    EntityId::new(9001).unwrap(),
+                    actor.kind.type_key,
+                    [0, 0, 0, 9001],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let mut other = Mob::new(actor.kind.clone(), 0.0);
                 other.ai.target = Some(Who::Player);
+                let other_base = EntityBase::new(
+                    EntityId::new(9002).unwrap(),
+                    other.kind.type_key,
+                    [0, 0, 0, 9002],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
                 game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .mob_players
-                    .insert(other.core.id, 12);
+                    .insert(9002, 12);
                 let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
                     lp: &*lp,
@@ -120,6 +134,7 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                     game.native_mob_change_target_in_tick(
                         lp,
                         &mut actor,
+                        &mut actor_base,
                         &world,
                         false,
                         Some(Who::Player)
@@ -130,7 +145,12 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 assert_eq!(world.selected_player().unwrap().position.x, 13.0);
                 assert_eq!(
                     sunrise_sim::mobs::part_goals::GoalHost::mob_target(
-                        &at, &other, &actor, &world
+                        &at,
+                        &other,
+                        &other_base,
+                        &actor,
+                        &actor_base,
+                        &world
                     ),
                     Some(LivingRef::new(game.entity(lp, first_id).unwrap()))
                 );
@@ -140,12 +160,20 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 if matches!(*event, MobEvent::AttackPlayer(..)))
                 );
 
-                for invalid in [fake_target, LivingRef::new(EntityRef::new(epoch, 99999))] {
+                for invalid in [
+                    fake_target,
+                    LivingRef::new(EntityRef::new(
+                        epoch,
+                        EntityId::new(99999).unwrap(),
+                        Incarnation::ENTITY,
+                    )),
+                ] {
                     *redirect.lock().unwrap() = Some(invalid);
                     assert_eq!(
                         game.native_mob_change_target_in_tick(
                             lp,
                             &mut actor,
+                            &mut actor_base,
                             &world,
                             false,
                             Some(Who::Player)

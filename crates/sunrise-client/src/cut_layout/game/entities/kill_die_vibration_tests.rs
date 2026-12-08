@@ -38,6 +38,19 @@ pub(crate) fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>
     });
 }
 
+/// The live entity `id` names in this level.
+#[cfg(test)]
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 /// Runs `command`: whether it succeeded and what it said.
 #[cfg(test)]
 pub(crate) fn run(
@@ -86,16 +99,26 @@ fn a_killed_stand_keeps_its_source_in_the_sensor() {
                 lp,
                 "summon armor_stand 6.5 100 8.5 {NoGravity:1b,UUID:[I;593,0,0,2]}"
             ));
-            let stand = lp.common.lv.entities.armor_stands.last().unwrap().core.id;
+            let stand = lp
+                .common
+                .lv
+                .bodies
+                .armor_stands
+                .iter()
+                .map(|(key, _)| key)
+                .last()
+                .and_then(|key| lp.common.lv.store.base(key))
+                .unwrap()
+                .id
+                .get();
             assert!(game.run_command(lp, "kill 00000251-0000-0000-0000-000000000002"));
-            assert!(
-                !lp.common
+            assert!(!lp.common.lv.bodies.armor_stands.iter().any(|(key, _)| {
+                lp.common
                     .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .any(|entity| entity.core.id == stand)
-            );
+                    .store
+                    .base(key)
+                    .is_some_and(|base| base.id.get() == stand)
+            }));
             let Some(sunrise_level::containers::BlockEntity::Sculk(sensor)) =
                 lp.common.lv.world.block_entities.get(&(8, 100, 8))
             else {
@@ -119,13 +142,12 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
             let pig = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.species() == sunrise_sim::mobs::Species::Pig)
-                .unwrap()
-                .core
-                .id;
+                .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::Pig)
+                .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                .unwrap();
             let time = game.level_data.game_time;
             let (_, said) = run(game, lp, "data get block 8 100 8 listener");
             assert!(
@@ -152,10 +174,9 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == pig)
+                    .get(entity_key(lp, pig).unwrap())
                     .unwrap()
                     .health,
                 0.0
@@ -172,12 +193,9 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
             let later = deaths(game, |g| g.tick_creature_entities(lp).unwrap());
             assert_eq!(later, [], "no next-tick duplicate");
             assert!(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.core.id == pig && !m.removed),
+                entity_key(lp, pig)
+                    .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+                    .is_some_and(|m| !m.removed),
                 "the body stays"
             );
             // The rest of the death still runs once: the pig's loot is on the ground.
@@ -186,10 +204,10 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .filter(|i| &*i.stack.item == "minecraft:porkchop")
+                        .filter(|(_, i)| &*i.stack.item == "minecraft:porkchop")
                         .count()
                 };
             assert_eq!(porkchops(game, lp), 1, "its loot dropped");

@@ -14,8 +14,10 @@ use mod_api::{
 use std::{ops::ControlFlow, sync::Arc};
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_level::effects::{EffectInstance, PlayerEffects};
+use sunrise_sim::entities::ArmorStand;
 use sunrise_sim::health::{FixedBody, LivingBody, PlayerBody, PlayerHealthRead};
 use sunrise_sim::mobs::finalize::{self, EquipmentRead};
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{
     first_person_sim::Hand,
     mobs::{Mob, spear_use, villager},
@@ -31,7 +33,7 @@ use sunrise_world::{
 /// `LivingEntity.getHealth`.
 pub(in crate::game) fn body_health(body: LivingBody<'_>) -> Option<f32> {
     match body {
-        LivingBody::Mob(m) => Some(m.health),
+        LivingBody::Mob(m, _) => Some(m.health),
         LivingBody::Player(p) => match p.health {
             PlayerHealthRead::Synced(data, ids) => data.get(ids.health).ok(),
             PlayerHealthRead::Record { health, .. } => Some(health),
@@ -45,7 +47,7 @@ pub(in crate::game) fn body_health(body: LivingBody<'_>) -> Option<f32> {
 /// `LivingEntity.getAbsorptionAmount`: none for an armor stand or the dragon, which carry none.
 pub fn body_absorption(body: LivingBody<'_>) -> Option<f32> {
     match body {
-        LivingBody::Mob(m) => Some(m.absorption),
+        LivingBody::Mob(m, _) => Some(m.absorption),
         LivingBody::Player(p) => match p.health {
             PlayerHealthRead::Synced(data, ids) => data.get(ids.absorption).ok(),
             PlayerHealthRead::Record {
@@ -63,7 +65,7 @@ pub fn body_absorption(body: LivingBody<'_>) -> Option<f32> {
 /// dragon its 200) until live attribute maps cover them.
 pub(in crate::game) fn body_max_health(body: LivingBody<'_>) -> Option<f32> {
     match body {
-        LivingBody::Mob(m) => Some(m.attrs.max_health),
+        LivingBody::Mob(m, _) => Some(m.attrs.max_health),
         LivingBody::Player(p) => {
             player_attribute(p, "minecraft:max_health", ValueKind::Computed).map(|max| max as f32)
         }
@@ -82,7 +84,7 @@ pub(in crate::game) fn body_attribute(
     kind: ValueKind,
 ) -> Option<f64> {
     match body {
-        LivingBody::Mob(m) => m.extra.live.read(catalog, &m.kind.id, name, kind, || {
+        LivingBody::Mob(m, _) => m.extra.live.read(catalog, &m.kind.id, name, kind, || {
             sunrise_sim::entity_nbt::attribute_entries(m)
                 .into_iter()
                 .map(|(_, entry)| entry)
@@ -113,7 +115,7 @@ pub(in crate::game) fn player_attribute(
 /// or the dragon, which keep no effects.
 pub(in crate::game) fn body_effect(body: LivingBody<'_>, index: usize) -> Option<ActiveEffect> {
     match body {
-        LivingBody::Mob(m) => {
+        LivingBody::Mob(m, _) => {
             let e = m
                 .extra
                 .effects
@@ -129,7 +131,7 @@ pub(in crate::game) fn body_effect(body: LivingBody<'_>, index: usize) -> Option
 /// `LivingEntity.getActiveEffects`, in the order their store keeps them.
 pub(in crate::game) fn body_effects(body: LivingBody<'_>) -> Option<Vec<ActiveEffect>> {
     match body {
-        LivingBody::Mob(m) => Some(m.extra.effects.iter().map(|e| mob_effect(m, e)).collect()),
+        LivingBody::Mob(m, _) => Some(m.extra.effects.iter().map(|e| mob_effect(m, e)).collect()),
         LivingBody::Player(p) => Some(p.effects?.list.iter().map(active_effect).collect()),
         LivingBody::Stand(_) | LivingBody::Dragon(_) => None,
     }
@@ -138,7 +140,7 @@ pub(in crate::game) fn body_effects(body: LivingBody<'_>) -> Option<Vec<ActiveEf
 /// `LivingEntity.hasEffect` of the effect at registry index `index`.
 pub(in crate::game) fn body_potion_affected(body: LivingBody<'_>, index: usize) -> bool {
     match body {
-        LivingBody::Mob(m) => m
+        LivingBody::Mob(m, _) => m
             .extra
             .effects
             .iter()
@@ -153,7 +155,7 @@ pub(in crate::game) fn body_potion_affected(body: LivingBody<'_>, index: usize) 
 /// `LivingEntity.getItemBySlot`: the live stack, never a copy.
 pub fn body_equipment(body: LivingBody<'_>, slot: EquipmentSlot) -> Option<EquipmentRead<'_>> {
     let stack = match body {
-        LivingBody::Mob(m) => return finalize::equipment_slot(m, slot),
+        LivingBody::Mob(m, _) => return finalize::equipment_slot(m, slot),
         LivingBody::Player(p) => *p.equipment.get(slot as usize)?,
         LivingBody::Stand(s) | LivingBody::Dragon(s) => s.equipment.get(slot as usize),
     }?;
@@ -164,7 +166,7 @@ pub fn body_equipment(body: LivingBody<'_>, slot: EquipmentSlot) -> Option<Equip
 /// `entity_kind` and a hit's view both resolve.
 pub fn body_kind_name<'a>(body: LivingBody<'a>) -> &'a str {
     match body {
-        LivingBody::Mob(m) => &m.kind.id,
+        LivingBody::Mob(m, _) => &m.kind.id,
         LivingBody::Player(_) => PLAYER,
         LivingBody::Stand(_) => ARMOR_STAND,
         LivingBody::Dragon(_) => ENDER_DRAGON,
@@ -184,7 +186,7 @@ pub(in crate::game) fn body_kind(
     keys: sunrise_sim::health::LivingTypeKeys,
 ) -> Option<mod_api::EntityTypeKey> {
     match body {
-        LivingBody::Mob(m) => Some(m.kind.type_key),
+        LivingBody::Mob(m, _) => Some(m.kind.type_key),
         LivingBody::Player(_) => keys.player,
         LivingBody::Stand(_) => keys.armor_stand,
         LivingBody::Dragon(_) => keys.ender_dragon,
@@ -195,7 +197,7 @@ pub(in crate::game) fn body_kind(
 /// any other entity's by id.
 pub(in crate::game) fn body_holder(body: LivingBody<'_>) -> Option<mod_api::Holder> {
     Some(match body {
-        LivingBody::Mob(m) => mod_api::Holder::Entity(m.core.id),
+        LivingBody::Mob(_, base) => mod_api::Holder::Entity(base.id.get()),
         LivingBody::Player(p) => mod_api::Holder::Player(p.uuid?),
         LivingBody::Stand(s) | LivingBody::Dragon(s) => mod_api::Holder::Entity(s.id),
     })
@@ -204,15 +206,15 @@ pub(in crate::game) fn body_holder(body: LivingBody<'_>) -> Option<mod_api::Hold
 /// `Mob.isNoAi`: None for anything but a mob.
 pub fn body_no_ai(body: LivingBody<'_>) -> Option<bool> {
     match body {
-        LivingBody::Mob(m) => Some(m.no_ai),
+        LivingBody::Mob(m, _) => Some(m.no_ai),
         _ => None,
     }
 }
 
 /// An armor stand's body.
-pub(in crate::game) fn stand_body(a: &sunrise_sim::entities::ArmorStand) -> LivingBody<'_> {
+pub(in crate::game) fn stand_body(a: &ArmorStand, id: u32) -> LivingBody<'_> {
     LivingBody::Stand(FixedBody {
-        id: a.core.id,
+        id,
         health: &a.health,
         live: &a.live,
         equipment: &a.equipment,
@@ -242,11 +244,15 @@ pub struct BodyReads<'a> {
 impl mod_api::__private::LivingReads for BodyReads<'_> {
     fn living_entity(&self, _: LivingParty) -> Option<mod_api::EntityRef> {
         let id = match self.body {
-            LivingBody::Mob(m) => m.core.id,
-            LivingBody::Player(p) => crate::game::entity_ids::entity_id_bits(p.id),
-            LivingBody::Stand(s) | LivingBody::Dragon(s) => s.id,
+            LivingBody::Mob(_, base) => base.id,
+            LivingBody::Player(_) => return None,
+            LivingBody::Stand(s) | LivingBody::Dragon(s) => mod_api::EntityId::new(s.id)?,
         };
-        Some(mod_api::EntityRef::new(self.reads.epoch, id))
+        Some(mod_api::EntityRef::new(
+            self.reads.epoch,
+            id,
+            mod_api::Incarnation::ENTITY,
+        ))
     }
     fn living_kind(&self, _: LivingParty) -> Option<mod_api::EntityTypeKey> {
         body_kind(self.body, self.reads.living_types)
@@ -355,6 +361,55 @@ pub fn visit_mob_effects(
 }
 
 pub trait NativeLivingBodyGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    /// The store key of the entity a target's wire id names now.
+    fn native_wire_key(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        wire: u32,
+    ) -> Option<EntityKey> {
+        self.side_entity_key(lp, self.side_mint_entity(lp, wire)?)
+    }
+
+    /// The mob a target's wire id names now, removed or not.
+    fn native_mob<'a>(
+        &self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        wire: u32,
+    ) -> Option<&'a Mob> {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(self.native_wire_key(lp, wire)?)
+    }
+
+    /// The armor stand a target's wire id names now.
+    fn native_stand<'a>(
+        &self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        wire: u32,
+    ) -> Option<&'a ArmorStand> {
+        lp.common
+            .lv
+            .bodies
+            .armor_stands
+            .get(self.native_wire_key(lp, wire)?)
+    }
+
+    /// The ender dragon a target's wire id names now.
+    fn native_dragon<'a>(
+        &self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        wire: u32,
+    ) -> Option<&'a Dragon> {
+        lp.common
+            .lv
+            .bodies
+            .dragons
+            .get(self.native_wire_key(lp, wire)?)
+            .filter(|d| d.id == wire)
+    }
+
     /// The body a living target names now, where its reads are: the player in place's own
     /// fields, a guest's hub record, a mob that is not removed, an armor stand or the dragon.
     fn native_living_body<'__loan>(
@@ -400,30 +455,13 @@ pub trait NativeLivingBodyGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 body.attachments = None;
                 LivingBody::Player(body)
             }
-            Target::Mob(id) => LivingBody::Mob(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?,
-            ),
-            Target::Stand(id) => stand_body(
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == id)?,
-            ),
-            Target::Dragon(id) => dragon_body(
-                lp.common
-                    .lv
-                    .entities
-                    .dragon
-                    .as_ref()
-                    .filter(|d| d.id == id)?,
-            ),
+            Target::Mob(id) => {
+                let key = self.native_wire_key(lp, id)?;
+                let mob = lp.common.lv.bodies.mobs.get(key).filter(|m| !m.removed)?;
+                LivingBody::Mob(mob, self.side_entity_base(lp, key)?)
+            }
+            Target::Stand(id) => stand_body(self.native_stand(lp, id)?, id),
+            Target::Dragon(id) => dragon_body(self.native_dragon(lp, id)?),
             _ => return None,
         })
     }
@@ -489,13 +527,9 @@ pub trait NativeLivingBodyGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .map(active_effect)
                 .try_for_each(visit),
             Target::Mob(id) => {
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)
+                let mob = self
+                    .native_mob(lp, id)
+                    .filter(|m| !m.removed)
                     .ok_or(mod_api::EntityReadError::Stale)?;
                 visit_mob_effects(mob, visit)
             }
@@ -539,13 +573,7 @@ pub trait NativeLivingBodyGameExt3<'__sg>: crate::game::SideGame<'__sg> {
             Target::Player => self.used_hand(&lp.common),
             Target::Guest(conn) => self.side_guest_used_hand(conn),
             Target::Mob(id) => {
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?;
+                let mob = self.native_mob(lp, id)?;
                 spear_use::is_using_item(mob).then_some(if mob.extra.using_off_hand {
                     Hand::Off
                 } else {
@@ -578,12 +606,8 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
                     .map_or(0, |m| m.fall_fly_ticks),
             ),
             Target::Mob(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?
+                self.native_mob(lp, id)
+                    .filter(|m| !m.removed)?
                     .extra
                     .fall_fly_ticks,
             ),
@@ -604,12 +628,8 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             Target::Player => Some(lp.common.pl.player.as_ref()?.fall_flying),
             Target::Guest(conn) => Some(self.command_guest_read(lp, conn)?.body.body.fall_flying()),
             Target::Mob(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?
+                self.native_mob(lp, id)
+                    .filter(|m| !m.removed)?
                     .extra
                     .fall_flying,
             ),
@@ -630,12 +650,8 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             Target::Player => Some(lp.common.pl.sleeping.is_some()),
             Target::Guest(conn) => Some(self.command_guest_read(lp, conn)?.mode.is_sleeping()),
             Target::Mob(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)
+                self.native_mob(lp, id)
+                    .filter(|m| !m.removed)
                     .map(villager::sleeping)
                     .unwrap_or(false),
             ),
@@ -655,14 +671,9 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         match self.native_living_read_target(lp, living)? {
             Target::Player => lp.common.pl.sleeping,
             Target::Guest(conn) => self.command_guest_read(lp, conn)?.mode.sleeping,
-            Target::Mob(id) => villager::sleeping_pos(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?,
-            ),
+            Target::Mob(id) => {
+                villager::sleeping_pos(self.native_mob(lp, id).filter(|m| !m.removed)?)
+            }
             _ => None,
         }
     }
@@ -693,16 +704,9 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<i32> {
         match self.native_living_read_target(lp, living)? {
             Target::Player => Some(lp.common.pl.player.as_ref()?.no_jump_delay),
-            Target::Mob(id) if self.is_logical_server() => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
-                    .ai
-                    .no_jump_delay,
-            ),
+            Target::Mob(id) if self.is_logical_server() => {
+                Some(self.native_mob(lp, id)?.ai.no_jump_delay)
+            }
             _ => None,
         }
     }
@@ -734,21 +738,20 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
                 )
             }
             Target::Mob(id) => {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?;
-                (m.core.position, false, m.extra.fall_flying)
+                let key = self.native_wire_key(lp, id)?;
+                let m = lp.common.lv.bodies.mobs.get(key).filter(|m| !m.removed)?;
+                (
+                    self.side_entity_base(lp, key)?.position(),
+                    false,
+                    m.extra.fall_flying,
+                )
             }
             _ => return None,
         };
         let mut world = FlagClimbing {
             world: &lp.common.lv.world,
             context: &self.loop_context,
-            entity: living.id(),
+            entity: living.id().get(),
             position: BlockPos::containing(position),
             spectator,
             gliding,
@@ -765,17 +768,7 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         living: LivingRef,
     ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
-            Target::Mob(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?
-                    .extra
-                    .age
-                    < 0,
-            ),
+            Target::Mob(id) => Some(self.native_mob(lp, id).filter(|m| !m.removed)?.extra.age < 0),
             Target::Player | Target::Guest(_) | Target::Stand(_) | Target::Dragon(_) => Some(false),
             _ => None,
         }
@@ -878,26 +871,16 @@ pub trait NativeLivingBodyGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 ])
             }
             Target::Mob(id) => {
-                let (w, h, e) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?
+                let (w, h, e) = self
+                    .native_mob(lp, id)
+                    .filter(|m| !m.removed)?
                     .dims_in_pose(pose);
                 Some([w, h, e])
             }
             // ArmorStand.getDefaultDimensions ignores the pose: a marker's
             // box is empty, a small stand's BABY_DIMENSIONS, else the type's.
             Target::Stand(id) => {
-                let a = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == id)?;
+                let a = self.native_stand(lp, id)?;
                 let dims = if a.marker {
                     (0.0, 0.0, 0.0)
                 } else {
@@ -912,12 +895,7 @@ pub trait NativeLivingBodyGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 Some([dims.0, dims.1, dims.2].map(|v| f64::from(v as f32 * scale)))
             }
             Target::Dragon(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .dragon
-                    .as_ref()
-                    .filter(|d| d.id == id)?;
+                self.native_dragon(lp, id)?;
                 // EntityTypes.ENDER_DRAGON: scalable(16, 8), default eye
                 // height 8 * 0.85. Dragons are not in the ordinary mob table.
                 let scale = self.native_target_attribute(
@@ -1005,13 +983,9 @@ pub trait NativeLivingBodyGameExt6<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Result<ControlFlow<()>, EntityReadError> {
         let entity = match self.native_living_visit_target(lp, living)? {
             Target::Player | Target::Guest(_) => "minecraft:player",
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id && !m.removed)
+            Target::Mob(id) => self
+                .native_mob(lp, id)
+                .filter(|m| !m.removed)
                 .ok_or(EntityReadError::Stale)?
                 .kind
                 .id
@@ -1052,33 +1026,19 @@ pub trait NativeLivingBodyGameExt6<'__sg>: crate::game::SideGame<'__sg> {
                 .attributes
                 .modifiers(id),
             Target::Mob(mob) => {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == mob && !m.removed)
+                let m = self
+                    .native_mob(lp, mob)
+                    .filter(|m| !m.removed)
                     .ok_or(EntityReadError::Stale)?;
                 mob_attribute_modifiers(m, catalog, id)
             }
-            Target::Stand(stand) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == stand)
+            Target::Stand(stand) => self
+                .native_stand(lp, stand)
                 .ok_or(EntityReadError::Stale)?
                 .live
                 .modifiers(catalog, "minecraft:armor_stand", id, Vec::new),
-            Target::Dragon(dragon) => lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .filter(|d| d.id == dragon)
+            Target::Dragon(dragon) => self
+                .native_dragon(lp, dragon)
                 .ok_or(EntityReadError::Stale)?
                 .live
                 .modifiers(catalog, "minecraft:ender_dragon", id, Vec::new),

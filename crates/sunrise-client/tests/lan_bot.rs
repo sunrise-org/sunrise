@@ -21,6 +21,7 @@ use sunrise_client::{
     },
     world::World,
 };
+use sunrise_core::identifier::Identifier;
 use sunrise_core::prepared_test_support::SERVER_INPUTS;
 use sunrise_protocol::{
     PROTOCOL_VERSION,
@@ -264,6 +265,8 @@ fn server_with(resources: &Path, net: NetConfig) -> Server {
                     &server_load(),
                 )
                 .expect("recipe sources"),
+                items.loot_generation_arc(),
+                &NoSources,
             )
             .expect("sync data"),
         ),
@@ -552,6 +555,8 @@ fn neoforge_shapes_items_reach_two_guests() {
                 &server_load(),
             )
             .expect("recipe sources"),
+            items.loot_generation_arc(),
+            &NoSources,
         )
         .expect("sync data"),
     );
@@ -831,6 +836,8 @@ fn a_signed_in_hosts_lan_authenticates_guests_but_not_its_own_player() {
                 &server_load(),
             )
             .expect("recipe sources"),
+            items.loot_generation_arc(),
+            &NoSources,
         )
         .expect("sync data"),
     );
@@ -1136,37 +1143,10 @@ fn guests_see_each_other_and_the_world_entities() {
     let zombie = EntityState {
         id: 500,
         uuid: 9,
-        kind: "minecraft:zombie".into(),
+        kind: mod_api::__private::entity_types::ZOMBIE,
         position: [12.0, f64::from(MIN_Y + 5), 12.0],
-        yaw: 0.0,
-        pitch: 0.0,
-        head_yaw: 0.0,
         on_ground: true,
-        velocity: [0.0; 3],
-        minecart_steps: None,
-        data: 0,
-        meta: Vec::new(),
-        display: None,
-        forced_meta: [0; 4],
-        static_defaults: &[],
-        copy_defaults: Vec::new(),
-        defaults: Vec::new(),
-        equipment: Vec::new(),
-        attributes: Vec::new(),
-        precise: false,
-        vertical_collision: false,
-        horizontal_collision: false,
-        needs_sync: false,
-        sync_position: false,
-        sync_velocity: false,
-        stepped: false,
-        idle: false,
-        bare: false,
-        leash: None,
-        spectator: false,
-        watching: false,
-        hidden: None,
-        general: None,
+        ..EntityState::default()
     };
     let first = thread::spawn(move || {
         let mut bot = connect(port, "Alex", false)?;
@@ -1852,6 +1832,39 @@ fn a_boat_floating_too_long_kicks_its_driver() {
         !s.hub.guests[0].left_reason.is_empty(),
         "the 161st floating tick kicks the driver"
     );
+}
+
+/// Sources with no rows or entries: a test pack that names no mod registry.
+struct NoSources;
+
+impl sunrise_world::rows::RegistryRows for NoSources {
+    fn row(&self, _: sunrise_world::rows::RowRegistry, _: &Identifier) -> Option<u32> {
+        None
+    }
+    fn has_tag(&self, _: sunrise_world::rows::RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+impl sunrise_world::loot::bind::GenerationSources for NoSources {
+    fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: sunrise_world::loot::kinds::RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: sunrise_world::loot::kinds::RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: sunrise_world::rows::RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+        None
+    }
 }
 
 fn server_load() -> sunrise_world::native_load_context::LoadContext {

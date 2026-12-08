@@ -1,7 +1,9 @@
 use crate::game::ClientGame;
+use crate::game::client_side::replicas::LivePose;
 #[allow(unused_imports)]
 use sunrise_client::mesher::Vertex;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::thrown_trident::{HALF, ThrownTrident};
 #[allow(unused_imports)]
 use sunrise_sim::{entities::arrows::Pickup, mobs::anim::Poses};
@@ -15,7 +17,7 @@ impl ClientGame<'_> {
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
-        run: std::ops::Range<usize>,
+        run: &[EntityKey],
     ) {
         // AbstractArrow.shouldRenderAtSqrDistance: ten times the default.
         let range = 10.0
@@ -23,36 +25,41 @@ impl ClientGame<'_> {
                 glam::DVec3::splat(2.0 * HALF),
                 self.view_scale(),
             );
-        let live = lp.common.lv.entities.tridents[run]
-            .iter()
-            .filter(|t| {
-                !self.hides_as_camera(lp, t.core.id)
-                    && self.standing_entity_in_view(
-                        camera,
-                        super::entity_culling::at(t.previous),
-                        super::entity_culling::at(t.core.position),
-                        alpha,
-                        2.0 * HALF,
-                        2.0 * HALF,
-                        range,
-                        1.5,
-                    )
-            })
-            .map(|t| {
-                let at = [
-                    t.previous.x + (t.core.position.x - t.previous.x) * alpha,
-                    t.previous.y + (t.core.position.y - t.previous.y) * alpha,
-                    t.previous.z + (t.core.position.z - t.previous.z) * alpha,
-                ];
-                (t, at)
-            });
+        let view = self.client.replica_store.view();
+        let live = run.iter().filter_map(|&key| {
+            let t = lp.common.lv.bodies.tridents.get(key)?;
+            let base = view.base(key)?;
+            let wire = self.client.replicas.wire_of_key(key)?.get();
+            let previous = self.client.replicas.live_pose(key)?.old_pos;
+            let position = base.position();
+            if self.hides_as_camera(lp, wire)
+                || !self.standing_entity_in_view(
+                    camera,
+                    super::entity_culling::at(previous),
+                    super::entity_culling::at(position),
+                    alpha,
+                    2.0 * HALF,
+                    2.0 * HALF,
+                    range,
+                    1.5,
+                )
+            {
+                return None;
+            }
+            let at = [
+                previous.x + (position.x - previous.x) * alpha,
+                previous.y + (position.y - previous.y) * alpha,
+                previous.z + (position.z - previous.z) * alpha,
+            ];
+            Some((wire, position, t, at))
+        });
         self.draw_tridents(lp, camera, live, out);
     }
     pub(in crate::game::client_side) fn draw_tridents<'a>(
         &self,
         lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
-        tridents: impl Iterator<Item = (&'a ThrownTrident, [f64; 3])>,
+        tridents: impl Iterator<Item = (u32, Vec3, &'a ThrownTrident, [f64; 3])>,
         out: &mut Vec<Vertex>,
     ) {
         let Some(model) = &self.client.trident_model else {
@@ -78,10 +85,10 @@ impl ClientGame<'_> {
             .overlay("entity/trident/trident")
             .and_then(|e| self.client.gui.atlas.sprites.get(e))
             .map(|r| [r.u0, r.v0, r.u1, r.v1]);
-        for (t, at) in tridents {
-            self.run_stock_render_state_modifiers(lp, "minecraft:trident", t.core.id, || {
+        for (wire, position, t, at) in tridents {
+            self.run_stock_render_state_modifiers(lp, "minecraft:trident", wire, || {
                 super::native_render_state_modifiers::basic_entity_render_state(
-                    t.core.id,
+                    wire,
                     0.0,
                     t.life as f32,
                     t.yaw,
@@ -97,11 +104,11 @@ impl ClientGame<'_> {
                 * glam::Mat4::from_rotation_y((t.yaw - 90.0).to_radians())
                 * glam::Mat4::from_rotation_z((t.pitch + 90.0).to_radians());
             let l = lp.common.lv.world.light(
-                t.core.position.x.floor() as i32,
-                t.core.position.y.floor() as i32,
-                t.core.position.z.floor() as i32,
+                position.x.floor() as i32,
+                position.y.floor() as i32,
+                position.z.floor() as i32,
             );
-            if t.fire_ticks > 0 || self.tracked_entity_on_fire(t.core.id) {
+            if t.fire_ticks > 0 || self.tracked_entity_on_fire(wire) {
                 // The flames face the camera, turned round in the front view.
                 let fire_yaw = if self.client.camera_type
                     == sunrise_level::camera_math::CameraType::ThirdPersonFront
@@ -166,7 +173,7 @@ impl ClientGame<'_> {
             .iter()
             .filter_map(|p| match &p.taken {
                 super::pickups::Taken::Trident(t) => {
-                    Some((&**t, super::pickups::position(p, alpha)))
+                    Some((p.wire, p.pose.pos, &**t, super::pickups::position(p, alpha)))
                 }
                 _ => None,
             });
@@ -252,12 +259,15 @@ impl ClientGame<'_> {
 /// server decides what it hits.
 pub(in crate::game) fn remote_tick(
     t: &mut ThrownTrident,
+    pose: &mut LivePose,
+    position: &mut Vec3,
+    velocity: &mut Vec3,
     w: &impl ProjectileWorld,
     owner_eye: Option<Vec3>,
 ) {
-    t.previous = t.core.position;
-    t.previous_yaw = t.yaw;
-    t.previous_pitch = t.pitch;
+    pose.old_pos = *position;
+    pose.old_yaw = t.yaw;
+    pose.old_pitch = t.pitch;
     t.shake -= i32::from(t.shake > 0);
     if t.in_ground_time > 4 {
         t.dealt_damage = true;
@@ -268,7 +278,7 @@ pub(in crate::game) fn remote_tick(
     {
         t.no_physics = true;
         t.in_ground = false;
-        t.loyalty_pull(eye);
+        t.loyalty_pull(position, velocity, eye);
     }
     // AbstractArrow.tick releases a changed block only on the server;
     // clients release from the non-SELF move after a piston push.
@@ -277,7 +287,7 @@ pub(in crate::game) fn remote_tick(
         return;
     }
     t.in_ground_time = 0;
-    let m = t.core.velocity;
+    let m = *velocity;
     let (x, z) = if t.no_physics {
         (-m.x, -m.z)
     } else {
@@ -287,22 +297,22 @@ pub(in crate::game) fn remote_tick(
     // Vec3.horizontalDistance.
     t.yaw = sunrise_core::geometry::trig::atan2_degrees(x, z);
     t.pitch = sunrise_core::geometry::trig::atan2_degrees(m.y, m.horizontal_distance());
-    let to = t.core.position.add_vector(m);
+    let to = position.add_vector(m);
     if !t.no_physics
-        && let Some((at, _, _)) = w.clip(t.core.position, to)
+        && let Some((at, _, _)) = w.clip(*position, to)
     {
         // AbstractArrow.onHitBlock's back-off, as the server's tick does it.
-        t.core.position = back_off(at, m);
-        t.core.velocity = Vec3::ZERO;
+        *position = back_off(at, m);
+        *velocity = Vec3::ZERO;
         t.in_ground = true;
         t.shake = 7;
         return;
     }
-    t.core.position = to;
+    *position = to;
     // A trident's water inertia (0.99) equals the air drag.
-    t.core.velocity = t.core.velocity.scale(0.99);
+    *velocity = velocity.scale(0.99);
     if !t.no_physics && !t.no_gravity {
-        t.core.velocity.y -= 0.05;
+        velocity.y -= 0.05;
     }
 }
 

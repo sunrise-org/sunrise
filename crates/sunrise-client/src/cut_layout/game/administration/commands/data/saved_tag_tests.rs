@@ -192,10 +192,22 @@ fn the_last_tag_leaves_no_key_and_a_spawner_keeps_its_tags() {
                 .cloned()
                 .expect("the spawner's saved entity");
             assert_eq!(saved.get("Tags"), Some(&tag_list(&["audit"])));
-            let before = lp.common.lv.entities.ominous_spawners.len();
+            let before = lp.common.lv.bodies.ominous_spawners.iter().len();
             game.load_ominous_item_spawner(lp, saved);
-            assert_eq!(lp.common.lv.entities.ominous_spawners.len(), before + 1);
-            let reloaded = lp.common.lv.entities.ominous_spawners.last().unwrap().id;
+            assert_eq!(
+                lp.common.lv.bodies.ominous_spawners.iter().len(),
+                before + 1
+            );
+            let reloaded = lp
+                .common
+                .lv
+                .bodies
+                .ominous_spawners
+                .iter()
+                .filter_map(|(key, _)| lp.common.lv.store.base(key))
+                .map(|base| base.id.get())
+                .max()
+                .unwrap();
             assert_eq!(game.tags_of(lp, Target::Spawner(reloaded)), ["audit"]);
         });
     });

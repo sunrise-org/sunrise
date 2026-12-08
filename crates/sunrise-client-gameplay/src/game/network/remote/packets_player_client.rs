@@ -270,6 +270,7 @@ impl crate::game::ClientGame<'_> {
             // handleLogin: the new LocalPlayer is the camera.
             r.camera = None;
             r.detached_camera = None;
+            r.detached_camera_pose = None;
             r.logged_in = true;
             r.view_distance = p.chunk_radius;
             r.simulation_distance = p.simulation_distance;
@@ -278,7 +279,6 @@ impl crate::game::ClientGame<'_> {
             r.do_limited_crafting = p.limited_crafting;
         }
         self.clear_spectated_entity_post_effect();
-        self.bind_local_player_residency(lp);
         self.refresh_debug_renderers();
         // LocalPlayer.setReducedDebugInfo always rebuilds, also on a second login.
         self.client.debug_entries.0.invalidate();
@@ -511,6 +511,9 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         p: play::PlayerInfoUpdate,
     ) {
+        for e in &p.entries {
+            self.client.replicas.ensure_player_record(e.uuid);
+        }
         if let Some(r) = self.client.remote.as_mut() {
             // handlePlayerInfoUpdate: new entries first, then every
             // action on every known entry.
@@ -619,19 +622,15 @@ impl crate::game::ClientGame<'_> {
                 if let Some(name) = e.name {
                     r.players.insert(e.uuid, name);
                 }
-                // `Player.isPickable` sees `AbstractClientPlayer.gameMode` as soon as
-                // `ClientPacketListener.applyPlayerInfoUpdate` publishes its new mode.
-                if mode_change.is_some()
-                    && let Some(id) = r.player_entity(e.uuid)
-                    && let Some(index) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
-                {
-                    let spectator = r.remote_player_info_game_mode(id as i32) == Some(SPECTATOR);
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .update(index, |mob| mob.extra.spectator = spectator);
-                }
+            }
+            // `Player.isPickable` sees `AbstractClientPlayer.gameMode` as soon as `applyPlayerInfoUpdate` publishes it.
+            if mode_change.is_some()
+                && let Some(r) = self.client.remote.as_ref()
+                && let Some(id) = r.player_entity(e.uuid)
+                && let Some(key) = self.client.replicas.key_by_wire_i32(id as i32)
+                && let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key)
+            {
+                mob.extra.spectator = r.remote_player_info_game_mode(id as i32) == Some(SPECTATOR);
             }
         }
     }
@@ -692,7 +691,7 @@ impl crate::game::ClientGame<'_> {
             r.respawn_velocity = kept_velocity;
         }
         if p.keep & 2 == 0 {
-            self.reset_remote_player_riding(lp);
+            self.reset_remote_player_riding();
             lp.common.pl.player_score = 0;
             // KEEP_ENTITY_DATA copies the old player's synched data
             // (its shared flags) to the new one; without it they reset.
@@ -753,11 +752,13 @@ impl crate::game::ClientGame<'_> {
         let before: std::collections::HashSet<u32> = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .map(|m| m.core.id)
-            .chain(lp.common.lv.entities.boats.iter().map(|b| b.core.id))
+            .map(|(key, _)| key)
+            .chain(lp.common.lv.bodies.boats.iter().map(|(key, _)| key))
+            .filter_map(|key| self.client.replicas.wire_of_key(key))
+            .map(|wire| wire.get())
             .collect();
         if let Some(r) = self.client.remote.as_mut() {
             r.ticked_before_player = before;
@@ -777,6 +778,7 @@ impl crate::game::ClientGame<'_> {
             // handleRespawn: the new LocalPlayer is the camera.
             r.camera = None;
             r.detached_camera = None;
+            r.detached_camera_pose = None;
         }
         self.clear_spectated_entity_post_effect();
         self.capture(lp, true);

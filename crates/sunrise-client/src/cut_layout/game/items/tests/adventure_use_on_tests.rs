@@ -280,7 +280,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
         // SpawnEggItem.useOn: a pig egg spawns a pig on the clicked face.
         let stone = [12, 4, 3];
         place(game, &mut lp.common, stone, "minecraft:stone", &[]);
-        let mobs = lp.common.lv.entities.mobs.len();
+        let mobs = lp.common.lv.bodies.mobs.iter().len();
         click(
             game,
             lp,
@@ -288,7 +288,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
             ItemStack::new("minecraft:pig_spawn_egg", 1),
         );
         assert_eq!(
-            lp.common.lv.entities.mobs.len(),
+            lp.common.lv.bodies.mobs.iter().len(),
             mobs,
             "the egg spawned a mob"
         );
@@ -304,7 +304,7 @@ fn an_adventure_use_on_needs_may_build_or_a_matching_can_place_on() {
             placeable("minecraft:pig_spawn_egg", 1, "minecraft:stone"),
         );
         assert_eq!(
-            lp.common.lv.entities.mobs.len(),
+            lp.common.lv.bodies.mobs.iter().len(),
             mobs + 1,
             "a matching egg spawns"
         );
@@ -383,14 +383,18 @@ fn a_builder_use_on_is_unaffected() {
 
         let stone = [12, 4, 3];
         place(game, &mut lp.common, stone, "minecraft:stone", &[]);
-        let mobs = lp.common.lv.entities.mobs.len();
+        let mobs = lp.common.lv.bodies.mobs.iter().len();
         click(
             game,
             lp,
             stone,
             ItemStack::new("minecraft:pig_spawn_egg", 1),
         );
-        assert_eq!(lp.common.lv.entities.mobs.len(), mobs + 1, "the egg spawns");
+        assert_eq!(
+            lp.common.lv.bodies.mobs.iter().len(),
+            mobs + 1,
+            "the egg spawns"
+        );
         assert_eq!(held(&*game, lp), None, "the egg is used up");
     });
 }

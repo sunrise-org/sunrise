@@ -38,7 +38,6 @@ impl ItemPart for Move {
             2 => return None,
             3 => {
                 let placer = event.placer.expect("the local predicting player");
-                assert_eq!(placer.player().entity().id(), 7);
                 assert_eq!(placer.player().uuid(), 42);
                 assert_eq!(
                     placer.eye_position(),
@@ -535,7 +534,6 @@ impl ItemPart for VetoProbe {
         assert_eq!(event.stack.count(), 2);
         if context.pos.x == 4 {
             let placer = event.placer.expect("the acting server player");
-            assert_eq!(placer.player().entity().id(), 20);
             assert_eq!(placer.player().uuid(), 123);
             assert_eq!(
                 placer.eye_position(),

@@ -21,6 +21,13 @@ use sunrise_sim::entities::ItemEntity;
 #[cfg(feature = "client")]
 use sunrise_sim::motion::PlayerMotion;
 #[cfg(feature = "client")]
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+    key::EntityKey,
+};
+#[cfg(feature = "client")]
 #[cfg(test)]
 use sunrise_world::moving_colliders;
 #[cfg(feature = "client")]
@@ -97,6 +104,22 @@ fn pig(
         .unwrap()
         .unwrap()
         .id()
+        .get()
+}
+
+#[cfg(feature = "client")]
+fn item_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> EntityKey {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id).unwrap())
+        .and_then(|o| o.entity_key())
+        .unwrap()
+}
+
+#[cfg(feature = "client")]
+fn base_of(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &EntityBase {
+    lp.common.lv.store.base(item_key(lp, id)).unwrap()
 }
 
 #[cfg(feature = "client")]
@@ -126,31 +149,46 @@ fn shove(
     x: f64,
 ) {
     let start = game.placed_moving_colliders(lp);
-    let i = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .position(|m| m.core.id == holder)
-        .unwrap();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .update(i, |m| m.core.position.x = x);
+    let at = base_of(lp, holder).position();
+    let entity = game.entity(lp, holder).unwrap();
+    game.entity_set_pos(lp, entity, [x, at.y, at.z]).unwrap();
     game.carry_pass(lp, &start);
 }
 
 #[cfg(feature = "client")]
-fn item(id: u32, x: f64, z: f64, velocity: Vec3) -> ItemEntity {
-    ItemEntity::new(
-        id,
-        ItemStack::new("minecraft:stone", 1),
-        Vec3::new(x, 70.25, z),
-        velocity,
-        0.0,
+fn admit_item(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    x: f64,
+    z: f64,
+    velocity: Vec3,
+) {
+    let at = Vec3::new(x, 70.25, z);
+    let item = ItemEntity::new(ItemStack::new("minecraft:stone", 1), at, 0.0);
+    let bounds = item.bounds_at(at);
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::ITEM,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    base.velocity = velocity;
+    sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        FamilyBody::for_kind(mod_api::__private::entity_types::ITEM),
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.items.insert(key, item);
+        },
     )
+    .unwrap();
 }
 
 #[cfg(feature = "client")]
@@ -165,31 +203,17 @@ fn a_collider_shoves_a_body_crossed_only_mid_sweep() {
                     empty_chunk(&mut lp.common.lv.world);
                     let holder = holder(game, lp, 2.5);
                     let velocity = Vec3::new(-0.125, 0.0, 0.0625);
-                    lp.common
-                        .lv
-                        .entities
-                        .dropped
-                        .push(item(80, 4.5, 4.5, velocity));
+                    admit_item(game, lp, 80, 4.5, 4.5, velocity);
                     // The other item only grazes the sweep in Z.
-                    lp.common
-                        .lv
-                        .entities
-                        .dropped
-                        .push(item(81, 4.5, 5.375, velocity));
+                    admit_item(game, lp, 81, 4.5, 5.375, velocity);
                     shove(game, lp, holder, 6.5);
                     // The box ends at x=6.75; the item's half width is 0.125.
                     assert_eq!(
-                        lp.common.lv.entities.dropped[0].core.position,
+                        base_of(lp, 80).position(),
                         Vec3::new(6.75 + 0.125 + 0.01, 70.25, 4.5)
                     );
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[0].core.velocity,
-                        Vec3::new(0.0, 0.0, 0.0625)
-                    );
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[1].core.position,
-                        Vec3::new(4.5, 70.25, 5.375)
-                    );
+                    assert_eq!(base_of(lp, 80).velocity, Vec3::new(0.0, 0.0, 0.0625));
+                    assert_eq!(base_of(lp, 81).position(), Vec3::new(4.5, 70.25, 5.375));
                 });
             });
         },
@@ -214,15 +238,30 @@ fn a_collider_shove_stops_at_a_wall_without_impact_damage() {
                         .default_state("minecraft:stone")
                         .unwrap();
                     lp.common.lv.world.set(6, 70, 4, stone).unwrap();
-                    let item = item(80, 4.5, 4.5, Vec3::ZERO);
-                    let health = item.health;
-                    lp.common.lv.entities.dropped.push(item);
+                    admit_item(game, lp, 80, 4.5, 4.5, Vec3::ZERO);
+                    let health = lp
+                        .common
+                        .lv
+                        .bodies
+                        .items
+                        .get(item_key(lp, 80))
+                        .unwrap()
+                        .health;
                     shove(game, lp, holder, 6.5);
                     assert_eq!(
-                        lp.common.lv.entities.dropped[0].core.position,
+                        base_of(lp, 80).position(),
                         Vec3::new(6.0 - 0.125, 70.25, 4.5)
                     );
-                    assert_eq!(lp.common.lv.entities.dropped[0].health, health);
+                    assert_eq!(
+                        lp.common
+                            .lv
+                            .bodies
+                            .items
+                            .get(item_key(lp, 80))
+                            .unwrap()
+                            .health,
+                        health
+                    );
                     assert_eq!(game.collider_origin(lp, holder).unwrap().x, 6.5);
                 });
             });
@@ -243,16 +282,8 @@ fn a_later_shove_collides_with_a_holder_already_displaced() {
                     let source = holder(game, lp, 2.5);
                     let first = game.take_entity_id();
                     let second = game.take_entity_id();
-                    lp.common
-                        .lv
-                        .entities
-                        .dropped
-                        .push(item(first, 4.0, 4.125, Vec3::ZERO));
-                    lp.common
-                        .lv
-                        .entities
-                        .dropped
-                        .push(item(second, 4.5, 4.875, Vec3::ZERO));
+                    admit_item(game, lp, first, 4.0, 4.125, Vec3::ZERO);
+                    admit_item(game, lp, second, 4.5, 4.875, Vec3::ZERO);
                     game.entity(lp, first)
                         .unwrap()
                         .set_collider(
@@ -265,13 +296,10 @@ fn a_later_shove_collides_with_a_holder_already_displaced() {
                         .unwrap();
                     shove(game, lp, source, 6.5);
                     let first_x = 6.75 + 0.125 + 0.01;
-                    assert_eq!(lp.common.lv.entities.dropped[0].core.position.x, first_x);
+                    assert_eq!(base_of(lp, first).position().x, first_x);
                     // The first item's box began behind the second item. After the first shove,
                     // its west face stops the second item before the source's end position.
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[1].core.position.x,
-                        first_x - 1.0 - 0.125
-                    );
+                    assert_eq!(base_of(lp, second).position().x, first_x - 1.0 - 0.125);
                 });
             });
         },
@@ -301,14 +329,10 @@ fn a_cancelled_turning_shove_leaves_velocity_alone() {
                         let holder = holder(game, lp, 4.5);
                         let from = Vec3::new(5.2, 70.25, 4.5);
                         let velocity = Vec3::new(-0.3, 0.0, 0.2);
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .push(item(80, 5.2, 4.5, velocity));
+                        admit_item(game, lp, 80, 5.2, 4.5, velocity);
                         turn(game, lp, holder, 90.0);
-                        assert_eq!(lp.common.lv.entities.dropped[0].core.position, from);
-                        assert_eq!(lp.common.lv.entities.dropped[0].core.velocity, velocity);
+                        assert_eq!(base_of(lp, 80).position(), from);
+                        assert_eq!(base_of(lp, 80).velocity, velocity);
                     });
                 });
             });
@@ -337,52 +361,27 @@ fn an_upward_shove_leaves_the_colliders_vertical_speed() {
                             }])),
                         )
                         .unwrap();
-                    lp.common.lv.entities.dropped.push(item(
-                        80,
-                        4.0,
-                        4.5,
-                        Vec3::new(0.0, -0.4, 0.0),
-                    ));
-                    lp.common.lv.entities.dropped.push(item(
-                        81,
-                        5.0,
-                        4.5,
-                        Vec3::new(0.0, 0.5, 0.0),
-                    ));
+                    admit_item(game, lp, 80, 4.0, 4.5, Vec3::new(0.0, -0.4, 0.0));
+                    admit_item(game, lp, 81, 5.0, 4.5, Vec3::new(0.0, 0.5, 0.0));
                     let start = game.placed_moving_colliders(lp);
                     let rise = (PIG_Y + 0.3) - PIG_Y;
-                    let i = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .position(|m| m.core.id == holder)
+                    let at = base_of(lp, holder).position();
+                    let entity = game.entity(lp, holder).unwrap();
+                    game.entity_set_pos(lp, entity, [at.x, PIG_Y + 0.3, at.z])
                         .unwrap();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .update(i, |m| m.core.position.y = PIG_Y + 0.3);
                     game.carry_pass(lp, &start);
                     assert!(
-                        (lp.common.lv.entities.dropped[0].core.position.y - 70.41).abs() < 1.0e-6,
+                        (base_of(lp, 80).position().y - 70.41).abs() < 1.0e-6,
                         "falling body: {}",
-                        lp.common.lv.entities.dropped[0].core.position.y
+                        base_of(lp, 80).position().y
                     );
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[0].core.velocity,
-                        Vec3::new(0.0, rise, 0.0)
-                    );
+                    assert_eq!(base_of(lp, 80).velocity, Vec3::new(0.0, rise, 0.0));
                     assert!(
-                        (lp.common.lv.entities.dropped[1].core.position.y - 70.41).abs() < 1.0e-6,
+                        (base_of(lp, 81).position().y - 70.41).abs() < 1.0e-6,
                         "rising body: {}",
-                        lp.common.lv.entities.dropped[1].core.position.y
+                        base_of(lp, 81).position().y
                     );
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[1].core.velocity,
-                        Vec3::new(0.0, 0.5, 0.0)
-                    );
+                    assert_eq!(base_of(lp, 81).velocity, Vec3::new(0.0, 0.5, 0.0));
                 });
             });
         },
@@ -481,18 +480,18 @@ fn a_rider_on_a_turning_collider_is_carried_and_not_shoved_again() {
                             }])),
                         )
                         .unwrap();
-                    let mut rider = item(80, 5.5, 4.5, Vec3::new(-0.3, 0.0, 0.2));
-                    rider.ground.on_ground = true;
-                    lp.common.lv.entities.dropped.push(rider);
+                    admit_item(game, lp, 80, 5.5, 4.5, Vec3::new(-0.3, 0.0, 0.2));
+                    lp.common
+                        .lv
+                        .bodies
+                        .items
+                        .get_mut(item_key(lp, 80))
+                        .unwrap()
+                        .ground
+                        .on_ground = true;
                     turn(game, lp, holder, 90.0);
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[0].core.position,
-                        Vec3::new(4.5, 70.25, 3.5)
-                    );
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[0].core.velocity,
-                        Vec3::new(-0.3, 0.0, 0.2)
-                    );
+                    assert_eq!(base_of(lp, 80).position(), Vec3::new(4.5, 70.25, 3.5));
+                    assert_eq!(base_of(lp, 80).velocity, Vec3::new(-0.3, 0.0, 0.2));
                 });
             });
         },

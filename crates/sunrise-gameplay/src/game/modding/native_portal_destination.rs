@@ -7,6 +7,7 @@ use crate::game::ServerGame;
 use crate::game::server_side::admission::{LevelChoice, LevelRefRefusal, LiveLevel, PortalKind};
 use mod_api::{LevelRef, PortalAngle, PortalError, PortalExit, PortalRotation, PortalShape};
 use sunrise_core::{geometry::Vec3, position::BlockPos};
+use sunrise_gameplay_common::game::irrevocable_gate::SharedResources;
 use sunrise_level::containers::BlockEntity;
 use sunrise_world::level::portal_travel::FoundRectangle;
 use {
@@ -266,9 +267,8 @@ impl ServerGame<'_> {
         portal_pos: [i32; 3],
         size: [f64; 2],
     ) -> Result<PortalExit, PortalError> {
-        if !self.common.transactions.is_empty() {
-            return Err(PortalError::InTransaction);
-        }
+        self.admit_irrevocable_strict(lp, None, SharedResources::SNAPSHOT_JOURNALS)
+            .map_err(|_| PortalError::Unsettled)?;
         let source = self.live_level(lp, level).map_err(Self::portal_refusal)?;
         let plan = match self.probe_portal(lp, &source, portal_pos, size)? {
             Probe::Nether(plan, None) => plan,

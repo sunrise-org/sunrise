@@ -105,12 +105,14 @@ fn modifier_value_get_finds_a_mods_transient_modifier() {
         assert!(game.run_command(
             lp, r#"summon minecraft:zombie 2.5 64 2.5 {NoAI:1b,Tags:["t"],UUID:[I;1988,0,0,5]}"#
         ));
-        let m = lp.common.lv
-            .entities
+        let zombie = lp.common.lv
+            .bodies
             .mobs
-            .iter_mut()
-            .find(|m| m.kind.id == "minecraft:zombie")
+            .iter()
+            .find(|(_, m)| m.kind.id == "minecraft:zombie")
+            .map(|(key, _)| key)
             .expect("the summoned zombie");
+        let m = lp.common.lv.bodies.mobs.get_mut(zombie).unwrap();
         finalize::add_transient_modifier(m, Attr::SafeFallDistance, "test:mod", 1.5, Op::AddValue);
         let value =
             "attribute @e[tag=t,limit=1] minecraft:safe_fall_distance modifier value get test:mod";
@@ -142,11 +144,12 @@ fn attribute_reports_and_removes_a_reloaded_mobs_saved_effect_modifier() {
         ));
         let scale = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             lp.common.lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.kind.id == "minecraft:zombie")
+                .find(|(_, m)| m.kind.id == "minecraft:zombie")
                 .expect("the summoned zombie")
+                .1
                 .extra
                 .model_scale
         };

@@ -11,19 +11,21 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_items::items::ItemStack;
 use sunrise_sim::first_person_sim::Hand;
+use sunrise_sim::store::key::EntityKey;
 
 impl ClientGame<'_> {
     fn part_shearable(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        index: usize,
+        key: EntityKey,
         player: Option<PlayerRef>,
         shears: &ItemStack,
     ) -> Option<((usize, usize), bool)> {
-        if !lp.common.lv.entities.mobs[index].alive() {
+        let mob = lp.common.lv.bodies.mobs.get(key)?;
+        if !mob.alive() {
             return None;
         }
-        let kind = std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind);
+        let kind = std::sync::Arc::clone(&mob.kind);
         let kind = &kind.id;
         if !mod_api::__private::has_scoped_hook(mod_api::HookId::IsShearable)
             || !mod_api::__private::entity_part_hooked(
@@ -34,7 +36,8 @@ impl ClientGame<'_> {
         {
             return None;
         }
-        let entity = self.entity(lp, lp.common.lv.entities.mobs[index].core.id)?;
+        let wire = self.client.replicas.wire_of_key(key)?.get();
+        let entity = self.entity(lp, wire)?;
         let metadata = stack_read_metadata(shears).ok()?;
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
@@ -51,7 +54,7 @@ impl ClientGame<'_> {
     pub(in crate::game) fn predict_part_shear(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        index: usize,
+        key: EntityKey,
         hand: Hand,
     ) -> bool {
         let Some(shears) = self.with_hand(lp, hand, |g, lp| g.common.held(&lp.common).cloned())
@@ -62,14 +65,24 @@ impl ClientGame<'_> {
             return false;
         }
         let player = self.local_player();
-        let Some((part, true)) = self.part_shearable(lp, index, player, &shears) else {
+        let Some((part, true)) = self.part_shearable(lp, key, player, &shears) else {
             return false;
         };
-        let (id, kind) = (
-            lp.common.lv.entities.mobs[index].core.id,
-            std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind),
-        );
-        let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(&shears))
+        let Some(wire) = self.client.replicas.wire_of_key(key) else {
+            return false;
+        };
+        let Some(kind) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .map(|mob| std::sync::Arc::clone(&mob.kind))
+        else {
+            return false;
+        };
+        let (Some(entity), Ok(metadata)) =
+            (self.entity(lp, wire.get()), stack_read_metadata(&shears))
         else {
             return false;
         };

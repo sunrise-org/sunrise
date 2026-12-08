@@ -565,7 +565,11 @@ fn scene_entities_are_drawn_and_refused_as_draw_context_entity_refuses_them() {
             refused(vec![cow([0.0; 3]), not_a_cow]),
             (Err(SceneError::BadData { index: 1 }), 0)
         );
-        let gone = mod_api::EntityRef::new(mod_api::WorldEpoch::new(0), u32::MAX);
+        let gone = mod_api::EntityRef::new(
+            mod_api::WorldEpoch::new(0),
+            mod_api::EntityId::new(u32::MAX).unwrap(),
+            mod_api::Incarnation::ENTITY,
+        );
         let stale = SceneEntity::new(GuiEntity::existing(gone), [0.0; 3]);
         assert_eq!(
             refused(vec![stale.clone()]),
@@ -622,13 +626,15 @@ fn scene_entities_are_drawn_and_refused_as_draw_context_entity_refuses_them() {
             "fresh scene draws both Kind cows and the reused Existing pig"
         );
         // Kept-frame refresh picks up live client state changes on the `Existing` slot.
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == pig_id)
+        let pig_key = lp
+            .common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(pig_id).unwrap())
             .unwrap()
-            .invisible = true;
+            .entity_key()
+            .unwrap();
+        lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().invisible = true;
         game.client.frames += 1;
         let mut next_mixed = mixed_scene.clone();
         next_mixed.clock.as_mut().unwrap().tick = 1;
@@ -640,13 +646,7 @@ fn scene_entities_are_drawn_and_refused_as_draw_context_entity_refuses_them() {
             "kept frame refreshes Existing actor state in place"
         );
         // Removing the live entity refuses the scene without drawing.
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == pig_id)
-            .unwrap()
-            .removed = true;
+        lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().removed = true;
         assert_eq!(
             draw(game, lp, &next_mixed, view()),
             (Err(SceneError::NoEntity { index: 1 }), 0)

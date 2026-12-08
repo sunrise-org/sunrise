@@ -2,8 +2,14 @@
 //! (`FishingHook.onHitBlock` -> `Projectile.onHitBlock`, #12936): a target
 //! block is powered and a bell rings, both credited to the rod's owner.
 use sunrise_core::position::ChunkPos;
-use sunrise_gameplay_common::game::fishing_common::Hook;
+use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
+use sunrise_gameplay_common::game::fishing_common::{Hook, bounds};
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+};
 use {
     crate::game::*,
     sunrise_gameplay_common::game::{
@@ -81,11 +87,30 @@ fn cast_east(
     from: Vec3,
     stat: &str,
 ) {
-    let mut hook = Hook::remote(7, from, [0, 0, 0, 7]);
-    hook.velocity = Vec3::new(0.5, 0.0, 0.0);
-    game.install_fishing_hook(lp, hook);
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(7).unwrap(),
+        mod_api::__private::entity_types::FISHING_BOBBER,
+        [0, 0, 0, 7],
+        from,
+        DEFAULT_MAX_AIR,
+    );
+    base.velocity = Vec3::new(0.5, 0.0, 0.0);
+    admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds(from),
+        FamilyBody::for_kind(base.kind),
+        &[],
+        true,
+        |bodies, key| {
+            bodies.hooks.insert(key, Hook::remote(from));
+        },
+    )
+    .expect("test hook admitted");
     for _ in 0..20 {
-        game.tick_fishing(lp);
+        game.tick_entities_walk(lp, true).unwrap();
         if lp.common.pl.stats.get("custom", stat) > 0 {
             break;
         }

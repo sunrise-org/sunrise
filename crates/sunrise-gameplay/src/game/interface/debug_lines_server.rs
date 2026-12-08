@@ -1,5 +1,7 @@
 use crate::game::ServerGame;
-use sunrise_gameplay_common::game::debug_lines::ServerDebug;
+use sunrise_gameplay_common::game::debug_lines::{
+    ServerDebug, debug_entity_count, debug_entity_sections,
+};
 use sunrise_world::heightmap::HeightmapType;
 
 impl ServerGame<'_> {
@@ -28,19 +30,19 @@ impl ServerGame<'_> {
             let at = [f64::from(x), f64::from(y), f64::from(z)];
             self.common.local_difficulty(&lp.common, at).effective
         });
-        let spawn_counts = self.server.spawn_counts.get(&lp.common.lv.dim()).copied();
+        let spawn_counts = lp.lv.spawn_counts;
         // ServerLevel.gatherChunkSourceStats: the chunk map's size, then
         // PersistentEntitySectionManager's known and visible entities, its
         // sections, the chunks it loaded and sees, and its two queues
         // (Sunrise loads a chunk's entities with it: both stay empty).
         let (entities, loaded) = (
-            self.common.debug_entity_count(&lp.common),
+            debug_entity_count(lp.common.lv.store.view()),
             lp.common.lv.world.chunks.len(),
         );
         let chunks = Some((
             loaded,
             entities,
-            self.common.debug_entity_sections(&lp.common),
+            debug_entity_sections(lp.common.lv.store.view()),
         ));
         ServerDebug {
             heights,

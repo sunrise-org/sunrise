@@ -5,6 +5,7 @@ use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_bound;
 use sunrise_gameplay_common::game::lan_actions::packets::creative_count_exceeds;
 use sunrise_gameplay_common::game::lan_menu_data::ClickReply;
+use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
 use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerRecords};
 
 impl crate::game::ServerGame<'_> {
@@ -142,6 +143,35 @@ impl crate::game::ServerGame<'_> {
             );
         }
     }
+    /// `ServerLevel.getEntity(UUID)`: the live occupant of this level's store under `uuid`.
+    fn level_target_by_uuid(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        dim: Dim,
+        uuid: u128,
+    ) -> Option<crate::game::commands::Target> {
+        let store = if lp.common.lv.dim() == dim {
+            &lp.common.lv.store
+        } else {
+            &self.server.levels.0.home(dim)?.common.store
+        };
+        match store.by_uuid(uuid)? {
+            sunrise_sim::store::occupant::ServerOccupant::Entity(key) => {
+                let id = store.base(key).filter(|base| !base.is_removed())?.id.get();
+                self.side_server_resident_entity(lp, id)
+                    .filter(|resident| resident.dim == dim)
+                    .map(|resident| resident.target)
+            }
+            sunrise_sim::store::occupant::ServerOccupant::Player(body) => {
+                let players = &self.server.players;
+                if players.actor() == Some(body.key) {
+                    return Some(crate::game::commands::Target::Player);
+                }
+                let conn = players.identity(body.key)?.conn;
+                Some(crate::game::commands::Target::Guest(conn))
+            }
+        }
+    }
     /// `ServerGamePacketListenerImpl.handleTeleportToEntityPacket`: search the live levels in
     /// server order, then teleport to the first matching entity's position and rotation.
     pub(in crate::game::server_side) fn guest_spectate_teleport(
@@ -155,7 +185,6 @@ impl crate::game::ServerGame<'_> {
         };
         let guest = &host.hub.guests[gi];
         let (conn, from) = (guest.conn, Dim::try_from_id(&guest.dimension));
-        let uuid = sunrise_sim::lan::playerdata::uuid_ints(uuid);
         let Some((dim, target)) = Dim::all().into_iter().find_map(|dim| {
             self.level_target_by_uuid(lp, dim, uuid)
                 .map(|target| (dim, target))
@@ -1466,7 +1495,17 @@ impl crate::game::ServerGame<'_> {
                     self.update_mob_spawning_flags(lp);
                     self.common.sync_rules(&mut lp.common);
                     if self.common.ui.difficulty == 0 {
-                        lp.common.lv.entities.mobs.retain(|m| !m.hostile());
+                        let lv = &lp.common.lv;
+                        let hostile: Vec<u32> = lv
+                            .bodies
+                            .mobs
+                            .iter()
+                            .filter(|(_, m)| m.hostile())
+                            .filter_map(|(key, _)| lv.store.base(key).map(|base| base.id.get()))
+                            .collect();
+                        for id in hostile {
+                            self.remove_mob_now(lp, id, false);
+                        }
                     }
                     let Some(host) = self.server.lan.as_mut() else {
                         return;
@@ -1525,11 +1564,11 @@ impl crate::game::ServerGame<'_> {
                                 return;
                             };
                             let guest = &host.hub.guests[gi];
-                            let actor = self.common.native_lifecycle.epoch().map(|epoch| {
-                                mod_api::__private::game::player_ref(
-                                    mod_api::EntityRef::new(epoch, guest.entity_id as u32),
-                                    guest.uuid,
-                                )
+                            let actor = self.common.native_lifecycle.epoch().and_then(|epoch| {
+                                let record = self.server.players.record_token(guest.player)?;
+                                Some(mod_api::__private::game::player_ref(
+                                    epoch, record, guest.uuid,
+                                ))
                             });
                             self.game_rule_changed(lp, &rule.name, value, actor);
                         }

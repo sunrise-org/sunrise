@@ -3,6 +3,7 @@
 //! frame model and the item or map on its face, reading the frame's own state; with no renderer
 //! the family's own geometry is unchanged; an `Err` leaves that geometry for just that draw.
 use super::native_entity_renderers::{EntityRendererTable, RegisteredEntityRenderer};
+use mod_api::__private::entity_types as vt;
 use mod_api::{
     BlockEntityDrawContext, Direction, EntityRenderState, EntityRenderer, Hooks,
     RegisterEntityRenderersEvent, RegistrationContext,
@@ -12,6 +13,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 use sunrise_client::mesher::Vertex;
+use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemFrame;
 
@@ -93,11 +95,9 @@ fn verts(out: &[Vertex]) -> Vec<([f32; 3], [f32; 2], u32, u32, u32, [i8; 4], [f3
         .collect()
 }
 
-fn hanging(id: u32, glow: bool) -> ItemFrame {
+fn hanging(glow: bool) -> ItemFrame {
     ItemFrame {
         attachment_lifetime: Default::default(),
-        join: Default::default(),
-        id,
         pos: [0, 64, 0],
         facing: FACING,
         glow,
@@ -109,8 +109,33 @@ fn hanging(id: u32, glow: bool) -> ItemFrame {
         check_interval: 0,
         ticks: 0,
         custom_name: None,
-        random: sunrise_level::random_source::entity(),
     }
+}
+
+/// Admits the replica under wire `wire` with `frame` as its body, as the packet path does.
+fn admit_frame(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    wire: u32,
+    frame: ItemFrame,
+) {
+    let (lo, hi) = frame.bounds();
+    let at = Vec3::new(
+        (lo[0] + hi[0]) / 2.0,
+        (lo[1] + hi[1]) / 2.0,
+        (lo[2] + hi[2]) / 2.0,
+    );
+    let bounds = Aabb::new(
+        Vec3::new(lo[0], lo[1], lo[2]),
+        Vec3::new(hi[0], hi[1], hi[2]),
+    );
+    let kind = if frame.glow {
+        vt::GLOW_ITEM_FRAME
+    } else {
+        vt::ITEM_FRAME
+    };
+    let key = game.admit_object_replica(lp, wire, kind, at, [0.0, 0.0], bounds);
+    lp.common.lv.bodies.item_frames.insert(key, frame);
 }
 
 /// The vertices one frame of item frames draws for a single entity.
@@ -120,8 +145,8 @@ fn frame_frame(
     id: u32,
     glow: bool,
 ) -> Vec<Vertex> {
-    lp.common.lv.entities.item_frames.clear();
-    lp.common.lv.entities.item_frames.push(hanging(id, glow));
+    lp.common.lv.bodies.clear();
+    admit_frame(game, lp, id, hanging(glow));
     let mut out = Vec::new();
     game.frame_geometry(lp, CAMERA, ALPHA, &mut out);
     out
@@ -389,11 +414,11 @@ fn a_registered_item_frame_draws_its_renderer_in_place_of_the_model() {
         |game, lp, heard, _| {
             // A lived-ticks counter, a non-zero partial, and a held item: age is ticks +
             // partial, and a successful replacement drops the frame and its contents.
-            let mut frame = hanging(91, false);
+            let mut frame = hanging(false);
             frame.ticks = 6;
             frame.item = Some(ItemStack::new("minecraft:diamond", 1));
-            lp.common.lv.entities.item_frames.clear();
-            lp.common.lv.entities.item_frames.push(frame);
+            lp.common.lv.bodies.clear();
+            admit_frame(game, lp, 91, frame);
             let mut drawn = Vec::new();
             game.frame_geometry(lp, CAMERA, ALPHA, &mut drawn);
             assert_eq!(drawn.len(), 4, "one quad, no frame and no item: {drawn:?}");
@@ -407,10 +432,10 @@ fn a_registered_item_frame_draws_its_renderer_in_place_of_the_model() {
             assert_frame_state(state, 91, false, 6.5, true);
 
             heard.lock().unwrap().state = None;
-            let mut glow = hanging(94, true);
+            let mut glow = hanging(true);
             glow.ticks = 3;
-            lp.common.lv.entities.item_frames.clear();
-            lp.common.lv.entities.item_frames.push(glow);
+            lp.common.lv.bodies.clear();
+            admit_frame(game, lp, 94, glow);
             let mut drawn = Vec::new();
             game.frame_geometry(lp, CAMERA, ALPHA, &mut drawn);
             assert_eq!(drawn.len(), 4, "glow: one quad and no frame: {drawn:?}");
@@ -457,7 +482,7 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
             );
             assert_eq!(
                 verts(&first),
-                verts(&expected_frame(game, lp, &hanging(92, false), CAMERA)),
+                verts(&expected_frame(game, lp, &hanging(false), CAMERA)),
                 "matches the independent item-frame baseline"
             );
             let second = frame_frame(game, lp, 92, false);
@@ -474,13 +499,13 @@ fn an_unregistered_item_frame_is_byte_identical_to_the_vanilla_route() {
             );
             assert_eq!(
                 verts(&glow),
-                verts(&expected_frame(game, lp, &hanging(95, true), CAMERA)),
+                verts(&expected_frame(game, lp, &hanging(true), CAMERA)),
                 "glow matches the independent item-frame baseline"
             );
-            let mut loaded = hanging(96, false);
+            let mut loaded = hanging(false);
             loaded.item = Some(ItemStack::new("minecraft:diamond", 1));
-            lp.common.lv.entities.item_frames.clear();
-            lp.common.lv.entities.item_frames.push(loaded);
+            lp.common.lv.bodies.clear();
+            admit_frame(game, lp, 96, loaded);
             let mut with_item = Vec::new();
             game.frame_geometry(lp, CAMERA, ALPHA, &mut with_item);
             assert!(

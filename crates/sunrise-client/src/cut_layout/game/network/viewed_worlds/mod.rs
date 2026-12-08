@@ -834,7 +834,14 @@ pub(crate) mod tests {
             assert!(pig.on_ground);
             let r = game.client.remote.as_ref().unwrap();
             assert!(r.tracked_entity(50).is_none(), "not in the player's world");
-            assert!(lp.common.lv.entities.mobs.iter().all(|m| m.core.id != 50));
+            assert!(
+                lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).all(|k| game
+                    .client
+                    .replicas
+                    .wire_of_key(k)
+                    .map(|id| id.get())
+                    != Some(50))
+            );
             let gone = C::RemoveEntities(play::RemoveEntities { ids: vec![50] });
             game.handle_packet(lp, run(1, &[gone])).unwrap();
             let nether = &game

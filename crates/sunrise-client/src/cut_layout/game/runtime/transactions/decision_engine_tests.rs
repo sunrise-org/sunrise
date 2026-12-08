@@ -10,6 +10,7 @@ use {
     sunrise_gameplay::game::native_guest_turn_tests::with_guests,
     sunrise_gameplay::game::server_side::decision_engine_server::EnginePlan,
     sunrise_gameplay::game::server_side::decision_engine_server::ServerDecisionTarget as Target,
+    sunrise_gameplay_common::game::SideGame as _,
     sunrise_gameplay_common::game::transactions::decision::Admission,
     sunrise_gameplay_common::game::transactions::decision::GameHost,
     sunrise_gameplay_common::game::transactions::decision::Identity,
@@ -27,12 +28,13 @@ fn fixture(
     let mut menu = Box::new(EngineMenu::new(Kind::Inventory));
     menu.carried = Some(ItemStack::new("minecraft:stone", 3));
     *game.guest_menus_mut(lp, 12).unwrap().crafting.inventory = Some(menu);
-    let actor = game.player(lp, 12).unwrap().entity();
+    let player = game.player(lp, 12).unwrap();
+    let actor = player.body(&game.at_ref(lp)).unwrap().entity();
     (
         Target::admit(game, lp, 12).unwrap(),
         Identity {
             side: Side::Server,
-            world: actor.epoch(),
+            world: player.epoch(),
             actor,
             target: actor,
         },

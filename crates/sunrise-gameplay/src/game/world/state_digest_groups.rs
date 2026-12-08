@@ -1,4 +1,4 @@
-use super::{random_words, relative, vec3};
+use super::{random_words, vec3};
 use crate::game::ServerGame;
 use crate::game::network::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::ServerPlayersRef;
@@ -22,13 +22,13 @@ use sunrise_items::{
 use sunrise_level::effects::{EffectInstance, PlayerEffects};
 use sunrise_sim::{
     entities::{ArmorStand, ExperienceOrb, ItemEntity},
-    join_seq::{JoinSeq, Joined},
     lan::GuestRead,
     mobs::{Mob, leash::Holder},
     motion::PlayerMotion,
     nether_portal::PortalState,
     pose::SizeAnswer,
     projectiles::{Projectile, ProjectileKind},
+    store::{column::SlotColumn, occupant::ServerOccupant},
     text_display_data::resident::{DisplayContents, DisplayState},
     thrown_trident::ThrownTrident,
 };
@@ -390,15 +390,24 @@ struct Group {
 }
 
 impl Group {
-    fn row(&mut self, id: u32, join: JoinSeq) -> &mut DefaultHasher {
+    fn row(&mut self, id: u32) -> &mut DefaultHasher {
         self.count += 1;
-        (id, join.is_joined().then(|| relative(join.get()))).hash(&mut self.hash);
+        id.hash(&mut self.hash);
         &mut self.hash
     }
 
     fn append(self, out: &mut String, name: &str) {
         write!(out, "{name}={}:{:016x} ", self.count, self.hash.finish()).unwrap();
     }
+}
+
+fn rows<'a, T>(
+    lp: &'a crate::game::server_side::ServerTurn,
+    column: &'a SlotColumn<T>,
+) -> impl Iterator<Item = (u32, &'a T)> {
+    column
+        .iter()
+        .filter_map(|(key, e)| Some((lp.common.lv.store.base(key)?.id.get(), e)))
 }
 
 pub(super) fn level(
@@ -413,10 +422,10 @@ pub(super) fn level(
     decorations(game, lp, shared, items, &mut out);
     transient(game, lp, shared, items, &mut out);
     end_entities(game, lp, shared, items, &mut out);
-    server_projectiles(game, items, &mut out);
+    server_projectiles(lp, &mut out);
     seats(game, lp).append(&mut out, "seats");
     players(game, lp, items, details).append(&mut out, "players");
-    memory::level(game, lp, shared, items, &mut out);
+    memory::level(game, lp, shared, &mut out);
     memory::server(game, lp, items, &mut out);
     out.pop();
     out
@@ -429,8 +438,8 @@ fn hangings(
     items: &Items,
 ) -> Group {
     let mut group = Group::default();
-    for e in &lp.common.lv.entities.paintings {
-        let h = group.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.paintings) {
+        let h = group.row(id);
         "painting".hash(h);
         (
             e.pos,
@@ -447,13 +456,13 @@ fn hangings(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Painting(e.id)),
+            id,
+            Some(Target::Painting(id)),
             Shared::default(),
         );
     }
-    for e in &lp.common.lv.entities.item_frames {
-        let h = group.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.item_frames) {
+        let h = group.row(id);
         "item_frame".hash(h);
         (
             e.pos,
@@ -473,8 +482,8 @@ fn hangings(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Frame(e.id)),
+            id,
+            Some(Target::Frame(id)),
             Shared {
                 name: e.custom_name.as_ref(),
                 invisible: Some(e.invisible),
@@ -493,16 +502,16 @@ fn decorations(
     out: &mut String,
 ) {
     let mut cushions = Group::default();
-    for e in &lp.common.lv.entities.cushions {
-        let h = cushions.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.cushions) {
+        let h = cushions.row(id);
         vec3(h, e.position);
         (e.pos, e.yaw.to_bits(), e.color, e.check_interval).hash(h);
         entity_shared(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Cushion(e.id)),
+            id,
+            Some(Target::Cushion(id)),
             Shared {
                 name: e.custom_name.as_ref(),
                 ..Shared::default()
@@ -512,12 +521,12 @@ fn decorations(
     cushions.append(out, "cushions");
 
     let mut others = Group::default();
-    for e in lp.lv.others.0.iter() {
-        let h = others.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.others) {
+        let h = others.row(id);
         e.kind.hash(h);
         vec3(h, e.position);
         (rotation([e.yaw, e.pitch]), e.knot_check).hash(h);
-        if let Some(Tag::Compound(raw)) = lp.common.lv.persist.raw.get(&e.id) {
+        if let Some(Tag::Compound(raw)) = lp.common.lv.persist.raw.get(&id) {
             let mut payload: Vec<_> = raw
                 .iter()
                 .filter(|(key, value)| !other_shared_key(key, value))
@@ -555,8 +564,8 @@ fn decorations(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Other(e.id)),
+            id,
+            Some(Target::Other(id)),
             Shared {
                 fire: e.eye.map(|eye| eye.fire_ticks),
                 size: e.size_answer,
@@ -568,45 +577,31 @@ fn decorations(
     others.append(out, "other_entities");
 
     let mut knots = Group::default();
-    for e in &lp.common.lv.entities.knots {
-        let h = knots.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.knots) {
+        let h = knots.row(id);
         (e.fence, e.invulnerable, e.no_gravity, e.silent, e.glowing).hash(h);
         entity_shared(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Knot(e.id)),
+            id,
+            Some(Target::Knot(id)),
             Shared {
                 fire: Some(e.fire_ticks),
                 ..Shared::default()
             },
         );
     }
-    let mut fence_ids: Vec<_> = lp.lv.knot_state.knot_ids.iter().collect();
-    fence_ids.sort_unstable();
-    fence_ids.hash(&mut knots.hash);
-    lp.lv.knot_state.broken_knots.hash(&mut knots.hash);
-    for e in lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .filter(|e| e.extra.leash.is_some() || e.extra.leash_pending.is_some())
+    for (id, e) in rows(lp, &lp.common.lv.bodies.mobs)
+        .filter(|(_, e)| e.extra.leash.is_some() || e.extra.leash_pending.is_some())
     {
-        (0u8, e.core.id, e.extra.leash_player, e.extra.leash_knot_id).hash(&mut knots.hash);
+        (0u8, id, e.extra.leash_player, e.extra.leash_knot_id).hash(&mut knots.hash);
         hash_leash(&mut knots.hash, e.extra.leash, e.extra.leash_pending);
     }
-    for e in lp
-        .common
-        .lv
-        .entities
-        .boats
-        .iter()
-        .filter(|e| e.leash.is_some() || e.leash_pending.is_some())
+    for (id, e) in rows(lp, &lp.common.lv.bodies.boats)
+        .filter(|(_, e)| e.leash.is_some() || e.leash_pending.is_some())
     {
-        (1u8, e.core.id, e.leash_player, e.leash_knot_id).hash(&mut knots.hash);
+        (1u8, id, e.leash_player, e.leash_knot_id).hash(&mut knots.hash);
         hash_leash(&mut knots.hash, e.leash, e.leash_pending);
     }
     knots.append(out, "leash_knots");
@@ -716,8 +711,8 @@ fn transient(
     out: &mut String,
 ) {
     let mut fangs = Group::default();
-    for e in lp.common.lv.entities.fangs.list.iter() {
-        let h = fangs.row(e.id, e.join_seq());
+    for (id, e) in rows(lp, &lp.common.lv.bodies.fangs) {
+        let h = fangs.row(id);
         (
             vec_bits(e.pos),
             e.yaw.to_bits(),
@@ -735,8 +730,8 @@ fn transient(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Fangs(e.id)),
+            id,
+            Some(Target::Fangs(id)),
             Shared {
                 fire: Some(e.fire_ticks),
                 visual_fire: Some(e.has_visual_fire),
@@ -747,8 +742,8 @@ fn transient(
     fangs.append(out, "fangs");
 
     let mut lightning = Group::default();
-    for e in lp.common.lv.entities.bolts.iter() {
-        let h = lightning.row(e.id, e.join_seq());
+    for (id, e) in rows(lp, &lp.common.lv.bodies.bolts) {
+        let h = lightning.row(id);
         (
             vec_bits(e.at),
             rotation(e.rotation),
@@ -774,8 +769,8 @@ fn transient(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Bolt(e.id)),
+            id,
+            Some(Target::Bolt(id)),
             Shared {
                 fire: Some(e.fire_ticks),
                 portal: Some(e.portal_cooldown),
@@ -801,8 +796,8 @@ fn transient(
     lightning.append(out, "lightning");
 
     let mut spawners = Group::default();
-    for e in lp.common.lv.entities.ominous_spawners.iter() {
-        let h = spawners.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.ominous_spawners) {
+        let h = spawners.row(id);
         (
             vec_bits(e.position),
             e.spawn_item_after,
@@ -816,8 +811,8 @@ fn transient(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Spawner(e.id)),
+            id,
+            Some(Target::Spawner(id)),
             Shared {
                 uuid: Some(e.uuid),
                 fire: Some(e.fire_ticks),
@@ -829,13 +824,10 @@ fn transient(
     spawners.append(out, "ominous_spawners");
 
     let mut hooks = Group::default();
-    let mut entries: Vec<_> = game
-        .fishing_hooks_here(lp)
-        .filter(|&(_, owner)| owner != Target::Player || local_player_here(game, lp))
-        .collect();
-    entries.sort_unstable_by_key(|(hook, _)| hook.id);
-    for (e, _) in entries {
-        let h = hooks.row(e.id, e.join);
+    let mut entries: Vec<_> = rows(lp, &lp.common.lv.bodies.hooks).collect();
+    entries.sort_unstable_by_key(|&(id, _)| id);
+    for (id, e) in entries {
+        let h = hooks.row(id);
         vec3(h, e.position);
         vec3(h, e.velocity);
         hash_support(h, Some(&e.ground));
@@ -867,8 +859,8 @@ fn transient(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Hook(e.id)),
+            id,
+            Some(Target::Hook(id)),
             Shared {
                 uuid: Some(e.uuid),
                 fire: Some(e.base.fire_ticks),
@@ -881,33 +873,12 @@ fn transient(
     hooks.append(out, "fishing_hooks");
 }
 
-fn server_projectiles(game: &ServerGame<'_>, items: &Items, out: &mut String) {
-    if !game.server.level_pass.last {
-        out.push_str("server_thrown_potions=- server_thrown_eyes=- ");
-        return;
-    }
-
-    let mut potions = Group::default();
-    for e in &game.common.potions.thrown {
-        let h = potions.row(e.id, JoinSeq::UNJOINED);
-        vec3(h, e.position);
-        vec3(h, e.velocity);
-        (
-            e.age,
-            e.thrower,
-            e.guest,
-            e.left_owner,
-            e.last_deflected_by,
-            random_words(&e.random),
-        )
-            .hash(h);
-        stack(h, Some(&e.stack), items);
-        text(h, e.owner.as_ref());
-    }
+fn server_projectiles(lp: &crate::game::server_side::ServerTurn, out: &mut String) {
+    let potions = Group::default();
     potions.append(out, "server_thrown_potions");
     let mut eyes = Group::default();
-    for e in &game.common.end.eyes {
-        let h = eyes.row(e.id, JoinSeq::UNJOINED);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.eyes) {
+        let h = eyes.row(id);
         (
             vec_bits(e.position.to_array()),
             vec_bits(e.velocity.to_array()),
@@ -928,8 +899,8 @@ fn end_entities(
     out: &mut String,
 ) {
     let mut crystals = Group::default();
-    for e in &lp.common.lv.entities.crystals {
-        let h = crystals.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.crystals) {
+        let h = crystals.row(id);
         vec3(h, e.position);
         (
             rotation(e.rotation),
@@ -944,8 +915,8 @@ fn end_entities(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Crystal(e.id)),
+            id,
+            Some(Target::Crystal(id)),
             Shared {
                 fire: Some(e.fire),
                 ground: Some(e.fall.0),
@@ -958,8 +929,8 @@ fn end_entities(
     crystals.append(out, "end_crystals");
 
     let mut dragon = Group::default();
-    for e in lp.common.lv.entities.dragon.iter() {
-        let h = dragon.row(e.id, e.join);
+    for (id, e) in rows(lp, &lp.common.lv.bodies.dragons) {
+        let h = dragon.row(id);
         vec3(h, e.position);
         vec3(h, e.velocity);
         (
@@ -1003,8 +974,8 @@ fn end_entities(
         )
             .hash(h);
         e.nearest_crystal
-            .and_then(|i| lp.common.lv.entities.crystals.get(i))
-            .map(|c| c.id)
+            .and_then(|key| lp.common.lv.store.base(key))
+            .map(|base| base.id.get())
             .hash(h);
         for delay in 0..e.history.len() {
             let (height, yaw) = e.sample_lerp(delay, 0.0);
@@ -1014,16 +985,13 @@ fn end_entities(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Dragon(e.id)),
+            id,
+            Some(Target::Dragon(id)),
             Shared::default(),
         );
-        if e.id == 0 {
-            continue;
-        }
         for (i, part) in e.parts.iter().enumerate() {
-            let id = dragon_part_id(e.id, i);
-            let h = dragon.row(id, JoinSeq::UNJOINED);
+            let id = dragon_part_id(id, i);
+            let h = dragon.row(id);
             vec3(h, part.0);
             vec3(h, part.1);
             entity_shared(
@@ -1042,8 +1010,8 @@ fn end_entities(
     dragon.append(out, "dragon");
 
     let mut clouds = Group::default();
-    for e in lp.common.lv.entities.breath_clouds.iter() {
-        let h = clouds.row(e.id, e.join_seq());
+    for (id, e) in rows(lp, &lp.common.lv.bodies.clouds) {
+        let h = clouds.row(id);
         (
             vec_bits(e.at),
             vec_bits(e.motion),
@@ -1090,8 +1058,8 @@ fn end_entities(
             game,
             lp,
             shared,
-            e.id,
-            Some(Target::Cloud(e.id)),
+            id,
+            Some(Target::Cloud(id)),
             Shared {
                 fire: Some(e.fire_ticks),
                 fall_distance: Some(e.fall_distance),
@@ -1236,64 +1204,27 @@ fn hash_phase(h: &mut DefaultHasher, phase: &sunrise_gameplay_common::game::drag
 }
 
 fn seats(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Group {
-    let retained: Vec<_> = lp
-        .common
-        .lv
-        .persist
-        .off_level
-        .values()
-        .filter_map(|e| e.as_mob())
-        .collect();
-    let retained_ids: BTreeSet<_> = retained.iter().map(|e| e.core.id).collect();
-    let mobs = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .chain(retained)
-        .filter(|e| !e.removed)
-        .filter_map(|e| Some((e.core.id, e.extra.mount?)));
-    let rows = lp
-        .common
-        .lv
-        .entities
-        .general
-        .rows
-        .iter()
-        .filter(|e| {
-            !lp.common
-                .lv
-                .persist
-                .removals
-                .contains(&Target::General(e.core.id))
-        })
-        .filter_map(|e| Some((e.core.id, e.mount?)));
-    let bolts = lp
-        .common
-        .lv
-        .entities
-        .bolts
-        .iter()
-        .filter_map(|e| Some((e.id, e.mount?)));
+    let store = &lp.common.lv.store;
+    let entities = store.iter_live_bases().filter_map(|(key, base)| {
+        let vehicle = store.riding().vehicle_of(ServerOccupant::Entity(key))?;
+        Some((base.id.get(), store.base(vehicle.entity_key()?)?.id.get()))
+    });
     let host = lp
         .common
         .pl
         .player
         .iter()
-        .filter(|_| local_player_here(game, lp))
-        .filter_map(|p| Some((p.entity_id as u32, lp.common.pl.riding?)));
-    let guests = level_guests(game, lp).filter_map(|p| Some((p.entity_id as u32, p.vehicle?)));
-    hash_seats(
-        mobs.chain(rows).chain(bolts).chain(host).chain(guests),
-        &retained_ids,
-        |vehicle| game.seated_passengers(lp, vehicle),
-    )
+        .filter(|_| local_player_here(lp))
+        .filter_map(|p| Some((p.entity_id as u32, game.server_acting_vehicle_id(lp)?)));
+    let guests = level_guests(game, lp)
+        .filter_map(|p| Some((p.entity_id as u32, guest_vehicle(game, lp, p)?)));
+    hash_seats(entities.chain(host).chain(guests), |vehicle| {
+        game.seated_passengers(lp, vehicle)
+    })
 }
 
 fn hash_seats(
     edges: impl IntoIterator<Item = (u32, u32)>,
-    retained: &BTreeSet<u32>,
     passengers: impl Fn(u32) -> Vec<(i64, u32, bool)>,
 ) -> Group {
     let mut edges: Vec<_> = edges.into_iter().collect();
@@ -1301,42 +1232,32 @@ fn hash_seats(
     let vehicles: BTreeSet<_> = edges.iter().map(|&(_, vehicle)| vehicle).collect();
     let mut group = Group::default();
     for (rider, vehicle) in edges {
-        vehicle.hash(group.row(rider, JoinSeq::UNJOINED));
+        vehicle.hash(group.row(rider));
     }
     vehicles.len().hash(&mut group.hash);
     for vehicle in vehicles {
         vehicle.hash(&mut group.hash);
         let mut seats = passengers(vehicle);
         seats.sort_by_key(|&(place, _, _)| place);
-        let mut unordered: Vec<_> = seats
-            .iter()
-            .copied()
-            .filter(|&(_, rider, player)| !player && retained.contains(&rider))
-            .collect();
-        unordered.sort_unstable();
-        let mut canonical = unordered.into_iter();
         seats.len().hash(&mut group.hash);
         for (_, rider, player) in seats {
-            let (rider, player) = if !player && retained.contains(&rider) {
-                let (_, rider, player) = canonical.next().expect("retained seat");
-                (rider, player)
-            } else {
-                (rider, player)
-            };
             (rider, player).hash(&mut group.hash);
         }
     }
     group
 }
 
-fn local_player_here(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> bool {
-    game.common
-        .resident_entities
-        .local_player
-        .location()
-        .map_or(game.server.level_pass.last, |location| {
-            location.owner.dimension == lp.common.lv.dim().key()
-        })
+fn local_player_here(lp: &crate::game::server_side::ServerTurn) -> bool {
+    lp.common.pl.player.is_some()
+}
+
+fn guest_vehicle(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    p: &sunrise_sim::lan::guest::Guest,
+) -> Option<u32> {
+    let body = game.server.players.player_body_of(p.player)?;
+    game.server_vehicle_id_of(lp, body)
 }
 
 fn level_guests<'a>(
@@ -1422,15 +1343,10 @@ fn players(
         .pl
         .player
         .as_ref()
-        .filter(|_| local_player_here(game, lp))
+        .filter(|_| local_player_here(lp))
     {
         let id = p.entity_id as u32;
-        let mut row = PlayerRow::new(
-            group.row(id, JoinSeq::UNJOINED),
-            details.as_deref_mut(),
-            id,
-            "local",
-        );
+        let mut row = PlayerRow::new(group.row(id), details.as_deref_mut(), id, "local");
         row.value(
             "position",
             (
@@ -1463,7 +1379,7 @@ fn players(
             "selected_and_mode",
             (lp.common.pl.selected, c.mode_id(&lp.common)),
         );
-        row.value("vehicle", lp.common.pl.riding);
+        row.value("vehicle", game.server_acting_vehicle_id(lp));
         row.value("motion", Some(motion_values(p)));
         player_items(
             &mut row,
@@ -1536,7 +1452,7 @@ fn players(
     guests.sort_unstable_by_key(|p| p.entity_id);
     for p in guests {
         let id = p.entity_id as u32;
-        let h = group.row(id, JoinSeq::UNJOINED);
+        let h = group.row(id);
         hash_guest(game, lp, h, p, items, details.as_deref_mut());
     }
     group
@@ -1575,7 +1491,7 @@ fn hash_guest(
         (p.xp_level, p.xp_progress.to_bits(), p.xp_total),
     );
     row.value("selected_and_mode", (p.selected, p.game_mode));
-    row.value("vehicle", p.vehicle);
+    row.value("vehicle", guest_vehicle(game, lp, p));
     row.value(
         "motion",
         body.body.motion().map(motion_values).or_else(|| {
@@ -1879,7 +1795,7 @@ mod tests {
     #[test]
     fn seat_digest_preserves_boarding_order_but_ignores_edge_enumeration() {
         let digest = |edges: [(u32, u32); 3], order: [(i64, u32); 2]| {
-            hash_seats(edges, &BTreeSet::from([11, 12]), |vehicle| match vehicle {
+            hash_seats(edges, |vehicle| match vehicle {
                 10 => order
                     .into_iter()
                     .map(|(place, id)| (place, id, false))
@@ -1891,10 +1807,6 @@ mod tests {
             .finish()
         };
         let edges = [(11, 10), (12, 10), (13, 11)];
-        assert_eq!(
-            digest(edges, [(0, 11), (0, 12)]),
-            digest(edges, [(0, 12), (0, 11)])
-        );
         assert_eq!(
             digest(edges, [(0, 11), (1, 12)]),
             digest([edges[2], edges[0], edges[1]], [(1, 12), (0, 11)])
@@ -1912,7 +1824,7 @@ mod tests {
     #[test]
     fn resident_seats_keep_gameplay_order_on_equal_places() {
         let seats = |order: [u32; 2]| {
-            hash_seats([(11, 10), (12, 10)], &BTreeSet::new(), |_| {
+            hash_seats([(11, 10), (12, 10)], |_| {
                 order.into_iter().map(|id| (0, id, false)).collect()
             })
             .hash

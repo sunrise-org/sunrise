@@ -11,6 +11,14 @@ pub(crate) mod tests {
     use sunrise_items::items::ItemStack;
     use sunrise_sim::entities::arrows::Pickup;
 
+    /// The `n`th live trident, in column order.
+    fn trident(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        n: usize,
+    ) -> &sunrise_sim::thrown_trident::ThrownTrident {
+        lp.common.lv.bodies.tridents.iter().nth(n).unwrap().1
+    }
+
     /// A stack can reach its final durability point after use began. The release
     /// guard is independent of admission, and short charges still do nothing.
     #[test]
@@ -69,7 +77,7 @@ pub(crate) mod tests {
             assert!(lp.common.pl.using.is_some());
             game.held_mut(&mut lp.common).as_mut().unwrap().damage = 9;
             game.release_trident(lp, 10);
-            assert!(lp.common.lv.entities.tridents.is_empty());
+            assert!(lp.common.lv.bodies.tridents.iter().len() == 0);
             assert_eq!(game.held(&lp.common).unwrap().damage, 9);
             lp.common.pl.using = None;
 
@@ -81,19 +89,16 @@ pub(crate) mod tests {
             assert!(game.use_trident(lp, &stack));
             assert!(lp.common.pl.using.is_some());
             game.release_trident(lp, 9);
-            assert!(lp.common.lv.entities.tridents.is_empty());
+            assert!(lp.common.lv.bodies.tridents.iter().len() == 0);
             assert_eq!(game.held(&lp.common).unwrap().damage, 249);
             game.release_trident(lp, 10);
-            assert_eq!(lp.common.lv.entities.tridents.len(), 1);
-            assert_eq!(lp.common.lv.entities.tridents[0].stack.damage, 250);
+            assert_eq!(lp.common.lv.bodies.tridents.iter().len(), 1);
+            assert_eq!(trident(lp, 0).stack.damage, 250);
             assert!(game.held(&lp.common).is_none());
-            assert_eq!(lp.common.lv.entities.tridents[0].pickup, Pickup::Allowed);
-            assert_eq!(
-                lp.common.lv.entities.tridents[0].owner_uuid,
-                game.level.player_uuid
-            );
-            assert!(!lp.common.lv.entities.tridents[0].has_been_shot);
-            assert!(!lp.common.lv.entities.tridents[0].left_owner);
+            assert_eq!(trident(lp, 0).pickup, Pickup::Allowed);
+            assert_eq!(trident(lp, 0).owner_uuid(), game.level.player_uuid);
+            assert!(!trident(lp, 0).has_been_shot);
+            assert!(!trident(lp, 0).left_owner);
 
             lp.common.pl.creative = true;
             lp.common.pl.using = None;
@@ -101,10 +106,7 @@ pub(crate) mod tests {
             *game.held_mut(&mut lp.common) = Some(stack.clone());
             assert!(game.use_trident(lp, &stack));
             game.release_trident(lp, 10);
-            assert_eq!(
-                lp.common.lv.entities.tridents[1].pickup,
-                Pickup::CreativeOnly
-            );
+            assert_eq!(trident(lp, 1).pickup, Pickup::CreativeOnly);
             assert!(game.held(&lp.common).is_some());
         });
     }

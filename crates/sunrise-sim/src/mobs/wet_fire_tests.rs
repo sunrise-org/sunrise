@@ -1,11 +1,12 @@
 use super::*;
+use crate::mobs::TestMob;
 use std::sync::Arc;
 
 #[test]
 fn species_fire_immunity_blocks_both_sources_of_on_fire() {
     let mut kind = crate::mobs::sensor_scan_tests::kind();
     Arc::make_mut(&mut kind).flags.fire_immune = true;
-    let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+    let mut mob = Mob::new(kind, 0.0);
 
     for (fire_ticks, synced_on_fire) in [(20, false), (0, true)] {
         mob.fire_ticks = fire_ticks;
@@ -13,10 +14,10 @@ fn species_fire_immunity_blocks_both_sources_of_on_fire() {
     }
 }
 
-fn pig(types: &crate::mobs::MobTypes, no_ai: bool, immune: bool, fire: i32) -> Mob {
+fn pig(types: &crate::mobs::MobTypes, no_ai: bool, immune: bool, fire: i32) -> TestMob {
     let mut kind = types.types["minecraft:pig"].clone();
     kind.flags.fire_immune = immune;
-    let mut mob = Mob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
+    let mut mob = TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
     mob.no_ai = no_ai;
     mob.no_gravity = true;
     mob.persistent = true;
@@ -27,10 +28,10 @@ fn pig(types: &crate::mobs::MobTypes, no_ai: bool, immune: bool, fire: i32) -> M
     mob
 }
 
-fn step(mob: &mut Mob, w: &MobWorld, environment: &str) -> (f32, i32, usize) {
+fn step(mob: &mut TestMob, w: &MobWorld, environment: &str) -> (f32, i32, usize) {
     let mut scene = w.clone();
     scene.raining = environment == "rain" || environment.ends_with("_rain");
-    mob.core.position = if environment == "water" {
+    let position = if environment == "water" {
         Vec3::new(2.5, 3.0, 2.5)
     } else if environment.starts_with("lava_") {
         Vec3::new(7.5, 64.2, 2.5)
@@ -39,12 +40,14 @@ fn step(mob: &mut Mob, w: &MobWorld, environment: &str) -> (f32, i32, usize) {
     } else {
         Vec3::new(10.5, 64.0, 10.5)
     };
-    mob.previous = mob.core.position;
-    mob.core.velocity = Vec3::ZERO;
-    assert_eq!(in_rain(mob, &scene), scene.raining);
+    crate::mobs::set_base_position(&mut mob.base, position);
+    mob.previous = mob.base.position();
+    mob.base.velocity = Vec3::ZERO;
+    assert_eq!(in_rain(&mob.mob, &mob.base, &scene), scene.raining);
     let mut events = Vec::new();
     assert!(tick(
-        mob,
+        &mut mob.mob,
+        &mut mob.base,
         &scene,
         &mut crate::health::TestLevel::new(2).level(),
         &mut events

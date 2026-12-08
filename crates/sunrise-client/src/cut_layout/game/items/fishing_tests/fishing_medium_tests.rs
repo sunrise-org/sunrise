@@ -3,13 +3,28 @@
 //! its checked table; the client keeps only the surface; the first mod in order wins.
 #![cfg(feature = "client")]
 use sunrise_core::geometry::Vec3;
-use sunrise_core::random::LegacyRandom;
+use sunrise_core::random::{EntityRandom, LegacyRandom};
+use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
 use sunrise_gameplay::game::server_side::fishing::WARNED_TABLES;
-use sunrise_gameplay_common::game::fishing_common::{Hook, State};
+use sunrise_gameplay_common::game::fishing_common::{Hook, State, bounds};
 use sunrise_items::items::ItemStack;
 // Included as fishing's child so fixtures can construct its private hook state.
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use sunrise_core::identifier::Identifier;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+    key::EntityKey,
+    owner::EntityOwner,
+};
+use sunrise_world::loot::{
+    bind::{GenerationSources, LootRegistry},
+    kinds::RegistryKind,
+};
+use sunrise_world::rows::{RegistryRows, RowRegistry};
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
@@ -53,7 +68,7 @@ impl mod_api::Hooks for Medium {
         probe.asks += 1;
         probe.told = Some((
             event.level,
-            event.bobber.id(),
+            event.bobber.id().get(),
             event.owner,
             event.owner_position,
         ));
@@ -99,13 +114,105 @@ fn caster(
         Some(ItemStack::new("minecraft:fishing_rod", 1));
     game.server.players.forged_actor().uuid = Some(7);
     game.server.players.forged_actor().entity = Some(20);
-    let loot = sunrise_world::loot::LootData::load(
-        &game.options.resources,
-        &Default::default(),
-        game.res.item_defaults(),
-    )
-    .unwrap();
-    game.server.server_loot.0.set(Some(Arc::new(loot)));
+    reload_loot(game, &[]);
+}
+/// The catalog's rows and permissive entries, as `CatalogSources` in sunrise-items binds vanilla tables.
+struct CatalogSources {
+    rows: [HashMap<String, u32>; 4],
+    block_tags: HashSet<String>,
+}
+impl CatalogSources {
+    fn of(items: &sunrise_items::items::Items) -> Self {
+        let ordered = |ids: Vec<&str>| {
+            ids.into_iter()
+                .enumerate()
+                .map(|(row, id)| (id.to_owned(), row as u32))
+                .collect::<HashMap<_, _>>()
+        };
+        let mut blocks: Vec<&str> = items.block_items.keys().map(String::as_str).collect();
+        blocks.sort_unstable();
+        let mut damage: Vec<&str> = items
+            .damage_type_tag_order
+            .values()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        damage.sort_unstable();
+        damage.dedup();
+        let entities = items.entity_type_tags.registry_source();
+        Self {
+            rows: [
+                ordered(entities.ids.iter().map(Identifier::as_str).collect()),
+                ordered(damage),
+                ordered(blocks),
+                ordered(items.registry_order.iter().map(|id| &**id).collect()),
+            ],
+            block_tags: items.block_tags.keys().cloned().collect(),
+        }
+    }
+}
+impl RegistryRows for CatalogSources {
+    fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
+        self.rows
+            .get(usize::from(registry.0))?
+            .get(id.as_str())
+            .copied()
+    }
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+impl GenerationSources for CatalogSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        true
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        true
+    }
+    fn has_row_tag(&self, registry: RowRegistry, tag: &Identifier) -> bool {
+        registry == RowRegistry::BLOCK && self.block_tags.contains(tag.as_str())
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
+/// The key of the bobber the caster cast.
+fn own_hook(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Option<EntityKey> {
+    let owner = game.own_profile_uuid(lp)?;
+    game.own_hook(&lp.common, owner).map(|(key, _)| key)
+}
+fn hook_mut<'a>(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> &'a mut Hook {
+    let key = own_hook(game, lp).expect("the bobber stays out");
+    lp.common.lv.bodies.hooks.get_mut(key).unwrap()
+}
+fn status(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> serde_json::Value {
+    let owner = game.own_profile_uuid(lp).unwrap();
+    game.hook_status(&lp.common, owner).unwrap()
+}
+/// Take the caster's bobber out of the level, if it is out.
+fn discard_hook(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    if let Some(key) = own_hook(game, lp) {
+        let id = lp.common.lv.store.base(key).unwrap().id.get();
+        game.remove_fishing_hook(lp, id);
+    }
 }
 /// Cast a bobber at (5.5, 66, 0.5), over the air, and tick it `ticks` times: its id.
 fn cast(
@@ -113,12 +220,35 @@ fn cast(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ticks: usize,
 ) -> u32 {
+    discard_hook(game, lp);
     let id = game.take_entity_id();
-    let mut bobber = Hook::remote(id, Vec3::new(5.5, 66.0, 0.5), [0; 4]);
-    bobber.random = LegacyRandom::new(1);
-    game.install_fishing_hook(lp, bobber);
+    let at = Vec3::new(5.5, 66.0, 0.5);
+    let mut bobber = Hook::remote(at);
+    bobber.owner_ref = game.own_profile_uuid(lp).map(EntityOwner::new);
+    let kind = mod_api::__private::entity_types::FISHING_BOBBER;
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::with_random(EntityRandom::own(LegacyRandom::new(1))),
+        bounds(at),
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        |bodies, key| {
+            bodies.hooks.insert(key, bobber);
+        },
+    )
+    .expect("the bobber is admitted");
     for _ in 0..ticks {
-        game.tick_fishing(lp);
+        game.tick_entities_walk(lp, true).unwrap();
     }
     id
 }
@@ -129,24 +259,46 @@ fn reel_in(
     times: usize,
 ) {
     let rod = ItemStack::new("minecraft:fishing_rod", 1);
-    let mut hook = lp.common.pl.hook.extract().unwrap();
+    let key = own_hook(game, lp).expect("the bobber stays out");
+    let (id, pos) = {
+        let base = lp.common.lv.store.base(key).unwrap();
+        (base.id.get(), base.position())
+    };
     for _ in 0..times {
+        let mut hook = lp.common.lv.bodies.hooks.remove(key).unwrap();
         hook.nibble = 1;
-        game.retrieve_hook_extracted(lp, &rod, &mut hook);
+        game.retrieve_hook_extracted(lp, &rod, &hook, key, id, pos);
+        lp.common.lv.bodies.hooks.insert(key, hook);
     }
-    lp.common.pl.hook.put_back(hook);
 }
 fn bobber_y(
-    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> f64 {
+    let key = own_hook(game, lp).expect("the bobber stays out");
+    lp.common.lv.store.base(key).unwrap().position().y
+}
+fn item_keys(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<EntityKey> {
     lp.common
-        .pl
-        .hook
-        .as_mut()
-        .expect("the bobber stays out")
-        .position
-        .y
+        .lv
+        .bodies
+        .items
+        .iter()
+        .map(|(key, _)| key)
+        .collect()
+}
+fn caught_since(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    before: &[EntityKey],
+) -> Vec<String> {
+    lp.common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .filter(|(key, _)| !before.contains(key))
+        .map(|(_, item)| item.stack.item.to_string())
+        .collect()
 }
 
 #[test]
@@ -158,7 +310,7 @@ fn with_no_listener_the_bobber_falls() {
                 caster(game, lp);
                 cast(game, lp, 40);
                 assert!(bobber_y(game, lp) < 58.0, "fell to {}", bobber_y(game, lp));
-                assert_eq!(game.hook_status(&lp.common).unwrap()["state"], "Flying");
+                assert_eq!(status(game, lp)["state"], "Flying");
             });
         });
     });
@@ -194,11 +346,11 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
                 // A medium: the bobber floats at its surface, 60, and the caster is told.
                 medium.lock().unwrap().table = Some(Some(JUNK.into()));
                 let id = cast(game, lp, 100);
-                assert_eq!(game.hook_status(&lp.common).unwrap()["state"], "Bobbing");
-                assert_eq!(lp.common.pl.hook.as_mut().unwrap().nibble, 0);
+                assert_eq!(status(game, lp)["state"], "Bobbing");
+                assert_eq!(hook_mut(game, lp).nibble, 0);
                 let y = bobber_y(game, lp);
                 assert!((59.0..61.0).contains(&y), "floats at {y}");
-                assert_eq!(game.hook_status(&lp.common).unwrap()["loot_table"], JUNK);
+                assert_eq!(status(game, lp)["loot_table"], JUNK);
                 let told = medium.lock().unwrap().told;
                 assert_eq!(
                     told,
@@ -212,12 +364,9 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
                 assert!(told.unwrap().2.is_some(), "the caster is a player handle");
 
                 // Its catch rolls the junk table, which has no fish (vanilla's mostly does).
-                let before = lp.common.lv.entities.dropped.len();
+                let before = item_keys(lp);
                 reel_in(game, lp, 6);
-                let caught: Vec<String> = lp.common.lv.entities.dropped[before..]
-                    .iter()
-                    .map(|item| item.stack.item.to_string())
-                    .collect();
+                let caught = caught_since(lp, &before);
                 assert!(!caught.is_empty());
                 assert!(
                     caught.iter().all(|item| !FISH.contains(&item.as_str())),
@@ -226,31 +375,27 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
 
                 // A hooked bobber is not asked.
                 let asks = medium.lock().unwrap().asks;
-                lp.common.pl.hook.as_mut().unwrap().state = State::Hooked(12345);
-                game.tick_fishing(lp);
+                hook_mut(game, lp).state = State::Hooked(12345);
+                game.tick_entities_walk(lp, true).unwrap();
                 assert_eq!(medium.lock().unwrap().asks, asks);
-                lp.common.pl.hook.discard();
+                discard_hook(game, lp);
 
                 // Answered None later, the bobber no longer keeps the old table.
                 cast(game, lp, 100);
                 medium.lock().unwrap().table = None;
-                game.tick_fishing(lp);
-                assert!(game.hook_status(&lp.common).unwrap()["loot_table"].is_null());
-                lp.common.pl.hook.discard();
+                game.tick_entities_walk(lp, true).unwrap();
+                assert!(status(game, lp)["loot_table"].is_null());
+                discard_hook(game, lp);
 
                 // An id that names no table, or is not an identifier, rolls vanilla's table and
                 // warns once for that mod and id; the medium still holds the bobber.
                 for id in ["minecraft:no_such_table", "Not An Id!"] {
                     medium.lock().unwrap().table = Some(Some(id.into()));
                     cast(game, lp, 100);
-                    assert_eq!(
-                        game.hook_status(&lp.common).unwrap()["state"],
-                        "Bobbing",
-                        "{id}"
-                    );
-                    let before = lp.common.lv.entities.dropped.len();
+                    assert_eq!(status(game, lp)["state"], "Bobbing", "{id}");
+                    let before = item_keys(lp).len();
                     reel_in(game, lp, 2);
-                    assert_eq!(lp.common.lv.entities.dropped.len(), before + 2, "{id}");
+                    assert_eq!(item_keys(lp).len(), before + 2, "{id}");
                     let warned = WARNED_TABLES.lock().unwrap();
                     assert_eq!(
                         warned
@@ -261,7 +406,7 @@ fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {
                         "{id}"
                     );
                     drop(warned);
-                    lp.common.pl.hook.discard();
+                    discard_hook(game, lp);
                 }
             })
         });
@@ -273,10 +418,13 @@ fn reload_loot(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     files: &[(String, Vec<Vec<u8>>)],
 ) {
+    let sources = CatalogSources::of(game.res.items());
     let loot = sunrise_world::loot::LootData::load(
         &game.options.resources,
         &sunrise_world::loot::PackOverlay::new(files),
         game.res.item_defaults(),
+        |_| {},
+        &sources,
     )
     .unwrap();
     game.server.server_loot.0.set(Some(Arc::new(loot)));
@@ -314,19 +462,16 @@ fn a_reload_removes_or_adds_the_mediums_table_under_a_floating_bobber() {
                         if added { (&[], &pool) } else { (&pool, &[]) };
                     reload_loot(game, floats);
                     cast(game, lp, 90);
-                    assert_eq!(game.hook_status(&lp.common).unwrap()["state"], "Bobbing");
+                    assert_eq!(status(game, lp)["state"], "Bobbing");
                     reload_loot(game, caught_with);
                     // The medium is asked again before the rod is used.
-                    game.tick_fishing(lp);
-                    let before = lp.common.lv.entities.dropped.len();
+                    game.tick_entities_walk(lp, true).unwrap();
+                    let before = item_keys(lp);
                     reel_in(game, lp, 1);
-                    let caught: Vec<String> = lp.common.lv.entities.dropped[before..]
-                        .iter()
-                        .map(|item| item.stack.item.to_string())
-                        .collect();
+                    let caught = caught_since(lp, &before);
                     assert_eq!(caught.len(), 1, "added {added}: {caught:?}");
                     assert_eq!(caught[0] == "minecraft:bedrock", added, "{caught:?}");
-                    lp.common.pl.hook.discard();
+                    discard_hook(game, lp);
                 }
             });
         });

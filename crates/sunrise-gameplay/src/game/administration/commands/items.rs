@@ -202,13 +202,7 @@ impl crate::game::ServerGame<'_> {
             }
             // `getChestVehicleSlot` takes any index below `getContainerSize`.
             Owner::Entity(Target::Cart(id)) => {
-                let size = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == *id)
+                let size = super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, *id)
                     .map_or(0, |c| c.kind.slots());
                 for i in 0..size {
                     if matches_name(name, &format!("container.{i}")) {
@@ -496,14 +490,11 @@ impl crate::game::ServerGame<'_> {
         let (index, holder) = match slot {
             Slot::Stand(id, i) => (
                 *i,
-                Holder::Stand(
-                    lp.common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .find(|a| a.core.id == *id),
-                ),
+                Holder::Stand(super::body_by_id(
+                    &lp.common.lv.store,
+                    &lp.common.lv.bodies.armor_stands,
+                    *id,
+                )),
             ),
             Slot::Dragon(_, i) | Slot::Equipment(i) => (*i, Holder::Every),
             Slot::Guest(_, inner) => return self.equipment_slot_accepts(lp, inner, stack),
@@ -511,7 +502,11 @@ impl crate::game::ServerGame<'_> {
             Slot::Mob(id, key) => match SLOT_NAMES.iter().position(|n| n == key) {
                 Some(index) => (
                     index,
-                    Holder::Mob(lp.common.lv.entities.mobs.iter().find(|m| m.core.id == *id)),
+                    Holder::Mob(super::body_by_id(
+                        &lp.common.lv.store,
+                        &lp.common.lv.bodies.mobs,
+                        *id,
+                    )),
                 ),
                 None => return true,
             },

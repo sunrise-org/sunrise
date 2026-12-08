@@ -424,7 +424,8 @@ mod tests {
                     Ok(true)
                 );
                 use sunrise_core::random::{LegacyRandom, LevelRandom};
-                lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(4096));
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(LegacyRandom::new(4096));
                 assert!(game.anvil_used(lp, anvil, false));
                 assert_eq!(lp.common.lv.world.block(8, 64, 5), lp.common.lv.world.air);
                 assert_eq!(

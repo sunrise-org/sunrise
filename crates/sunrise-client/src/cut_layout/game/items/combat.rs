@@ -5,10 +5,15 @@ pub(crate) mod infested_roll_tests;
 
 #[cfg(test)]
 pub(crate) mod pet_credit_tests {
+    use mod_api::EntityId;
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::lan::playerdata::uuid_ints;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     /// A tame wolf's hit on the player in place is its owner's
     /// (`resolvePlayerResponsibleForDamage` asks `instanceof Wolf`), so a
@@ -28,11 +33,18 @@ pub(crate) mod pet_credit_tests {
                     (Arc::new(hound), false, None),
                 ] {
                     lp.pl.combat.0.last_hurt_by_player = None;
-                    lp.common.lv.entities.mobs.clear();
-                    let mut pet = Mob::new(7, kind, Vec3::ZERO, 0.0);
+                    lp.common.lv.bodies.mobs = Default::default();
+                    let mut pet = Mob::new(kind, 0.0);
                     pet.extra.tame = tame;
                     pet.extra.owner = Some(uuid_ints(12));
-                    lp.common.lv.entities.mobs.push(pet);
+                    let base = EntityBase::new(
+                        EntityId::new(7).unwrap(),
+                        pet.kind.type_key,
+                        [0, 0, 0, 7],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), pet);
                     game.resolve_player_responsible_for_player(lp, 7, None);
                     assert_eq!(lp.pl.combat.0.last_hurt_by_player.map(|(c, _)| c.0), credit);
                 }
@@ -43,9 +55,14 @@ pub(crate) mod pet_credit_tests {
 
 #[cfg(test)]
 pub(crate) mod guest_hit_tests {
+    use mod_api::EntityId;
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::{Damage, DamageKind, Mob, MobEvent, Species, Who};
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     /// A bystander stands exactly under the mob that bites, listed first: the
     /// search by position ignores height and would have named the bystander.
@@ -63,12 +80,14 @@ pub(crate) mod guest_hit_tests {
                     (5, "minecraft:cave_spider", 100.0),
                 ] {
                     let kind = game.res.mob_types().get(kind).cloned().unwrap();
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        id,
-                        kind,
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        kind.type_key,
+                        [0, 0, 0, id as i32],
                         Vec3::new(1.5, y, 0.5),
-                        0.0,
-                    ));
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), Mob::new(kind, 0.0));
                 }
                 let from = [1.5, 100.0, 0.5];
                 let hits = [

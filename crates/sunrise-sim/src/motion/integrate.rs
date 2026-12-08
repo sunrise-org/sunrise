@@ -791,7 +791,7 @@ impl MotionWorld<'_, '_, '_> {
         }
         self.player.fall_distance = 0.0;
         // maybeDoSlideEffects: the sound, then the server's event 53.
-        let random = &mut self.scene.random;
+        let random = self.scene.random.get_mut();
         let sound = random.next_int_bound(5).map_err(|e| format!("{e:?}"))? == 0;
         // Only the server broadcasts event 53 (`!level.isClientSide()`).
         let particles = !self.player.client_side
@@ -953,7 +953,7 @@ impl MotionWorld<'_, '_, '_> {
         }
         // ServerPlayer.getKnownMovement: this tick's movement.
         let known = self.player.position.subtract(self.player.old_position);
-        let random = &mut self.scene.random;
+        let random = self.scene.random.get_mut();
         if (known.x != 0.0 || known.z != 0.0) && random.next_boolean() {
             // Mth.randomBetween(random, -1, 1) * (1 / 12)
             let xa = (random.next_float() * 2.0 - 1.0) * 0.083_333_336_f32;

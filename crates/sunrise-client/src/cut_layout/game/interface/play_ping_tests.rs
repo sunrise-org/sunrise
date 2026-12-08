@@ -212,9 +212,7 @@ pub(crate) fn fixture(
 #[test]
 #[ignore = "daily"]
 fn player_pong_observes_order_and_sends_typed_ping() {
-    use mod_api::{
-        EntityRef, Hooks, ModEntry, Mods, PlayerPingRefusal, PlayerPongEvent, ServerHost,
-    };
+    use mod_api::{Hooks, ModEntry, Mods, PlayerPingRefusal, PlayerPongEvent, ServerHost};
     use std::sync::{Mutex, atomic::Ordering};
     use sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases;
     use sunrise_protocol::packets::configuration::Ping;
@@ -245,7 +243,8 @@ fn player_pong_observes_order_and_sends_typed_ping() {
                 );
                 // Guest 2's UUID with guest 1's entity identity must not resolve by UUID alone.
                 let stale = mod_api::__private::game::player_ref(
-                    EntityRef::new(player.entity().epoch(), player.entity().id()),
+                    player.epoch(),
+                    player.record(),
                     leaving.uuid(),
                 );
                 assert_eq!(stale.send_ping(host, 46), Err(PlayerPingRefusal::Stale));

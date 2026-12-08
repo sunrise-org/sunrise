@@ -85,7 +85,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                     let level_seed = step["level_seed"].as_i64().unwrap();
                     sunrise_level::random_source::set_thread_uniquifier(uniquifier).unwrap();
                     game.server.next_entity = u32::try_from(entity_id).unwrap();
-                    lp.common.lv.world.random.set_seed(level_seed);
+                    lp.common.lv.world.random.get_mut().set_seed(level_seed);
                 }
                 "wait_chunks" => {
                     for pair in step["chunks"].as_array().unwrap() {
@@ -118,19 +118,26 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                         );
                     }
                     assert!(
-                        lp.lv
+                        lp.common
+                            .lv
+                            .bodies
                             .others
-                            .0
                             .iter()
-                            .all(|o| o.kind != "minecraft:lightning_bolt"),
+                            .all(|(_, o)| o.kind != "minecraft:lightning_bolt"),
                         "step {index} ({cmd}): lightning_bolt must never be stored in others"
                     );
-                    if !lp.common.lv.entities.bolts.is_empty() {
-                        let keys: HashSet<(i32, i32)> = lp.common.lv
-                            .entities
+                    if lp.common.lv.bodies.bolts.iter().len() != 0 {
+                        let keys: HashSet<(i32, i32)> = lp
+                            .common
+                            .lv
+                            .bodies
                             .bolts
                             .iter()
-                            .map(|b| ((b.at[0].floor() as i32) >> 4, (b.at[2].floor() as i32) >> 4))
+                            .filter_map(|(key, _)| lp.common.lv.store.base(key))
+                            .map(|base| {
+                                let at = base.position();
+                                ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4)
+                            })
                             .collect();
                         let saved = game.entity_chunks(lp, &keys, false);
                         for (chunk_key, tags) in &saved {
@@ -142,7 +149,16 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
                             }
                         }
                         saw_live_bolt_save_check = true;
-                        if lp.common.lv.entities.bolts.iter().any(|b| b.mount.is_some()) {
+                        if lp.common.lv.bodies.bolts.iter().any(|(key, _)| {
+                            lp.common
+                                .lv
+                                .store
+                                .riding()
+                                .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(
+                                    key,
+                                ))
+                                .is_some()
+                        }) {
                             saw_mounted_bolt_save_check = true;
                         }
                     }
@@ -165,7 +181,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
             "witness must exercise mounted bolt save exclusion"
         );
         assert!(
-            lp.common.lv.entities.bolts.is_empty(),
+            lp.common.lv.bodies.bolts.iter().len() == 0,
             "bolts must be gone after 26.3 witness"
         );
     });

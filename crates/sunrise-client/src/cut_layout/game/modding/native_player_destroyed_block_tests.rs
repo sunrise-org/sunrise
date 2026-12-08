@@ -124,9 +124,8 @@ fn with_player(
     lp.pl.permission = 0;
     game.set_mode(lp, mode);
     lp.common.pl.inventory[lp.common.pl.selected] = held;
-    // The acting player as a hook would name them: this server's entity 20.
-    let epoch = game.native_lifecycle.epoch().unwrap();
-    mod_api::__private::game::player_ref(mod_api::EntityRef::new(epoch, 20), 123)
+    game.native_acting_player(lp)
+        .expect("the forged player is acting")
 }
 
 #[test]
@@ -828,7 +827,7 @@ fn block_drops_lends_the_removed_chests_data_without_a_temporary_handle() {
                     (chest[0], chest[1], chest[2]),
                     mod_api::Tag::String("Loot Chest".into()),
                 );
-                lp.common.lv.entities.dropped.clear();
+                lp.common.lv.bodies.items = Default::default();
                 assert!(game.player_destroy_block(lp, player, chest, false));
                 assert_eq!(block(game, lp, chest), "minecraft:air");
                 // The listener read the name the removal clears from the level and put it on the
@@ -836,11 +835,11 @@ fn block_drops_lends_the_removed_chests_data_without_a_temporary_handle() {
                 let named = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .filter(|item| &*item.stack.item == "minecraft:chest")
-                    .map(|item| {
+                    .filter(|(_, item)| &*item.stack.item == "minecraft:chest")
+                    .map(|(_, item)| {
                         item.stack
                             .extra
                             .as_ref()
@@ -854,7 +853,7 @@ fn block_drops_lends_the_removed_chests_data_without_a_temporary_handle() {
                 assert_eq!(removed.breaker, Some(123));
                 assert_eq!(
                     removed.breaker_entity.map(|entity| entity.id()),
-                    Some(20),
+                    Some(mod_api::EntityId::new(20).unwrap()),
                     "the player's own entity"
                 );
                 assert_eq!(
@@ -947,6 +946,10 @@ fn block_drops_lends_the_removed_chests_data_without_a_temporary_handle() {
 #[ignore = "daily"]
 fn block_drops_names_the_mob_that_broke_the_block() {
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
         "drops-probe",
@@ -967,11 +970,15 @@ fn block_drops_names_the_mob_that_broke_the_block() {
                     .get("minecraft:ravager")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(51, kind, Vec3::new(5.5, 64.0, 5.5), 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(51).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 51],
+                    Vec3::new(5.5, 64.0, 5.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let ravager = game.entity(lp, 51).expect("the ravager's handle");
                 let leaves = game
                     .pack

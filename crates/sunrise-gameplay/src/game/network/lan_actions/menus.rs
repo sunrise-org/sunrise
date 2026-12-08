@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::acting_state::entity_key_of;
 use crate::game::server_side::players::ServerPlayers;
 use std::cell::RefCell;
 use sunrise_gameplay_common::game::transactions::WindowGuard;
@@ -484,23 +485,12 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
         pos: (i32, i32, i32),
     ) -> MenuOpen {
-        let entity_type = if let Some(cart) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id as i32 == pos.2)
-        {
+        let vehicle_id = u32::try_from(pos.2).ok();
+        let vehicle = vehicle_id.and_then(|id| entity_key_of(lp, id));
+        let bodies = &lp.common.lv.bodies;
+        let entity_type = if let Some(cart) = vehicle.and_then(|key| bodies.carts.get(key)) {
             cart.kind.id().to_owned()
-        } else if let Some(boat) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id as i32 == pos.2)
-        {
+        } else if let Some(boat) = vehicle.and_then(|key| bodies.boats.get(key)) {
             if !boat.chest {
                 return MenuOpen::NoProvider;
             }
@@ -527,14 +517,15 @@ impl crate::game::ServerGame<'_> {
         // later transfer finds them. A stand-in another guest's menu still
         // backs is not this use's to remove: the close is only for the one
         // nobody is looking at.
-        let boat = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .position(|b| b.core.id as i32 == pos.2 && b.chest);
-        let spectator_pending = boat.is_some_and(|i| {
+        let boat = vehicle.zip(vehicle_id).filter(|&(key, _)| {
+            lp.common
+                .lv
+                .bodies
+                .boats
+                .get(key)
+                .is_some_and(|boat| boat.chest)
+        });
+        let spectator_pending = boat.is_some_and(|(_, id)| {
             let players = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
@@ -543,7 +534,7 @@ impl crate::game::ServerGame<'_> {
             host.hub
                 .guest(conn)
                 .is_some_and(|g| guest_spectator(g, &players))
-                && self.boat_loot_pending(lp, lp.common.lv.entities.boats[i].core.id)
+                && self.boat_loot_pending(lp, id)
         });
         let denied = if spectator_pending {
             // ServerPlayer.openMenu: the refused spectator's action bar, red.
@@ -583,20 +574,12 @@ impl crate::game::ServerGame<'_> {
             }
             return denied;
         }
-        if let Some(i) = boat
-            && self.boat_loot_pending(lp, lp.common.lv.entities.boats[i].core.id)
+        if let Some((key, id)) = boat
+            && self.boat_loot_pending(lp, id)
         {
-            let id = lp.common.lv.entities.boats[i].core.id;
-            self.unpack_boat_loot(lp, i, true);
+            self.unpack_boat_loot(lp, key, true);
             // Advancement rewards can remove the boat while generating its loot.
-            if !lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .any(|boat| boat.core.id == id)
-            {
+            if !lp.common.lv.bodies.boats.contains(key) {
                 return MenuOpen::Stale;
             }
         }
@@ -1077,31 +1060,21 @@ impl crate::game::ServerGame<'_> {
         if !other_viewers {
             lp.common.lv.world.block_entities.remove(&key);
         }
-        let at = if let Some(b) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id as i32 == key.2)
-        {
-            Some([b.core.position.x, b.core.position.y, b.core.position.z])
-        } else if let Some(c) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id as i32 == key.2)
-        {
-            (c.kind == sunrise_gameplay_common::game::minecarts::CartKind::Chest).then_some([
-                c.core.position.x,
-                c.core.position.y,
-                c.core.position.z,
-            ])
-        } else {
-            None
-        };
+        let lv = &lp.common.lv;
+        let vehicle = u32::try_from(key.2)
+            .ok()
+            .and_then(|id| entity_key_of(lp, id));
+        let at = vehicle.and_then(|vehicle| {
+            let position = lv.store.base(vehicle)?.position();
+            let at = [position.x, position.y, position.z];
+            if lv.bodies.boats.contains(vehicle) {
+                Some(at)
+            } else {
+                let cart = lv.bodies.carts.get(vehicle)?;
+                (cart.kind == sunrise_gameplay_common::game::minecarts::CartKind::Chest)
+                    .then_some(at)
+            }
+        });
         if let Some(at) = at {
             let players = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
@@ -1459,12 +1432,9 @@ mod menu_close_unwind_tests {
                         .requeue_closed_processing_inputs(conn, to_drop, true);
                     game.run_native_menu_events(lp);
                     assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .any(|d| d.stack.item == third.item && d.stack.count == third.count)
+                        lp.common.lv.bodies.items.iter().any(
+                            |(_, d)| d.stack.item == third.item && d.stack.count == third.count
+                        )
                     );
                 });
             });
@@ -1540,18 +1510,18 @@ mod menu_close_unwind_tests {
                     assert!(
                         lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .any(|d| d.stack == gold)
+                            .any(|(_, d)| d.stack == gold)
                     );
                     assert!(
                         !lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .any(|d| d.stack == diamond || d.stack == emerald)
+                            .any(|(_, d)| d.stack == diamond || d.stack == emerald)
                     );
                     assert_eq!(
                         game.server
@@ -1623,18 +1593,18 @@ mod menu_close_unwind_tests {
                         assert!(
                             lp.common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .any(|d| d.stack == diamond)
+                                .any(|(_, d)| d.stack == diamond)
                         );
                         assert!(
                             lp.common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .any(|d| d.stack == emerald)
+                                .any(|(_, d)| d.stack == emerald)
                         );
                     })
                     .unwrap();

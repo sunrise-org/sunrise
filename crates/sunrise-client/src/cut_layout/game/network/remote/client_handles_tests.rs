@@ -267,7 +267,13 @@ fn client_handle_reads_answer_from_the_clients_copy() {
 
             // The local player and the level it shows.
             let player = game.local_player().unwrap();
-            let me = player.entity();
+            let me = player
+                .body(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: game,
+                    lp: &*lp,
+                })
+                .unwrap()
+                .entity();
             let living = game.living(lp, me).unwrap();
             let level = game.level(lp, "minecraft:overworld").unwrap();
             assert!(game.level(lp, "minecraft:the_nether").is_none());
@@ -570,7 +576,11 @@ fn client_handle_reads_answer_from_the_clients_copy() {
             );
             assert!(game.living(lp, other).is_none(), "only the local player");
             assert!(game.entity(lp, 99).is_none());
-            let untracked = EntityRef::new(me.epoch(), 99);
+            let untracked = EntityRef::new(
+                me.epoch(),
+                mod_api::EntityId::new(99).unwrap(),
+                mod_api::Incarnation::ENTITY,
+            );
             assert_eq!(
                 untracked.position(&sunrise_client_gameplay::game::client_side::ClientAtRef {
                     g: game,

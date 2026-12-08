@@ -45,12 +45,12 @@ pub const ENTITY_ITEMS: EntityCapabilityKey<dyn ResourceHandler<ItemResource>> =
         name: "sunrise:entity_items",
         default: Some(|host, entity, ()| {
             if !builtin_player_inventory_type(entity.kind(host)?.id(host)?.as_str()) {
-                if let Some(size) = backend_of(host)?.entity_container_size(entity.id()) {
+                if let Some(size) = backend_of(host)?.entity_container_size(entity.id().get()) {
                     return Some(Box::new(ContainerItems { entity, size }));
                 }
                 // A living entity without a container: its equipment (a mob's
                 // or an armor stand's).
-                let size = backend_of(host)?.entity_equipment_size(entity.id())?;
+                let size = backend_of(host)?.entity_equipment_size(entity.id().get())?;
                 return Some(Box::new(LivingEquipment { entity, size }));
             }
             let player = entity.uuid(host)?;
@@ -70,7 +70,7 @@ pub const ENTITY_AUTOMATION: EntityCapabilityKey<
 > = EntityCapabilityKey {
     name: "sunrise:entity_automation",
     default: Some(|host, entity, _| {
-        let size = backend_of(host)?.entity_automation_size(entity.id())?;
+        let size = backend_of(host)?.entity_automation_size(entity.id().get())?;
         Some(Box::new(ContainerItems { entity, size }))
     }),
     handler: PhantomData,
@@ -144,7 +144,7 @@ impl ContainerItems {
     /// Index `index` as the entity's slot, while the entity is there.
     fn place(&self, host: &dyn Host, index: usize) -> Option<ItemPlace> {
         (index < self.size && live(host, self.entity)).then_some(ItemPlace::EntitySlot {
-            entity: self.entity.id(),
+            entity: self.entity.id().get(),
             slot: index,
         })
     }
@@ -219,7 +219,7 @@ impl LivingEquipment {
     /// Index `index` as the entity's equipment slot, while the entity is there.
     fn place(&self, host: &dyn Host, index: usize) -> Option<ItemPlace> {
         Some(ItemPlace::Equipment {
-            entity: self.entity.id(),
+            entity: self.entity.id().get(),
             slot: self.slot(host, index)?,
         })
     }

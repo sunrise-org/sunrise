@@ -6,8 +6,8 @@ use sunrise_game_data::gamerules::RuleIndex;
 use sunrise_items::blocks::BlockFacts;
 use sunrise_level::world::World;
 use sunrise_sim::{
-    join_seq::JoinList,
     mobs::{Mob, Species, raider, spawn_rules},
+    store::{column::SlotColumn, entity_store::EntityStore, occupant::ServerOccupant},
 };
 
 /// `SectionPos` of a block position.
@@ -32,7 +32,8 @@ pub fn sections_to_village(centers: &HashSet<(i32, i32, i32)>, at: (i32, i32, i3
 /// The level's data a custom spawner reads and writes, as one borrow of disjoint parts.
 pub struct SpawnerParts<'a> {
     pub world: &'a mut World,
-    pub mobs: &'a mut JoinList<Mob>,
+    pub store: &'a EntityStore<ServerOccupant>,
+    pub mobs: &'a mut SlotColumn<Mob>,
     pub facts: &'a BlockFacts,
 }
 

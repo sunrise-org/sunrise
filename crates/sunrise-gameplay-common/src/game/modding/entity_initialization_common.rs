@@ -51,7 +51,10 @@ impl crate::game::CommonGame<'_> {
         holder: Holder,
     ) {
         if let Holder::Entity(id) = holder
-            && let Some(mob) = lp.lv.entities.mobs.iter_mut().find(|mob| mob.core.id == id)
+            && let Some(id) = mod_api::EntityId::new(id)
+            && let Some(sunrise_sim::store::occupant::ServerOccupant::Entity(key)) =
+                lp.lv.store.by_id(id)
+            && let Some(mob) = lp.lv.bodies.mobs.get_mut(key)
         {
             mob.accepted_hit = None;
         }

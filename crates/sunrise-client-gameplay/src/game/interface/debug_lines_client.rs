@@ -5,8 +5,9 @@ use sunrise_client::{
     debug_overlay::Displayer,
 };
 use sunrise_core::java_number;
-use sunrise_gameplay_common::game::debug_lines::LOOKING_AT_RANGE;
-use sunrise_gameplay_common::game::debug_lines::SERVER_ENTRIES;
+use sunrise_gameplay_common::game::debug_lines::{
+    LOOKING_AT_RANGE, SERVER_ENTRIES, debug_entity_count, debug_entity_sections,
+};
 use sunrise_world::heightmap::HeightmapType;
 
 #[derive(Clone, Debug, Default)]
@@ -46,23 +47,23 @@ impl ClientGame<'_> {
         };
         let hit = self
             .mob_hit(lp)
-            .map(|(i, d, _)| (d, lp.common.lv.entities.mobs[i].kind.id.to_string()));
+            .and_then(|(k, d, _)| Some((d, lp.common.lv.bodies.mobs.get(k)?.kind.id.to_string())));
         offer(lp, hit);
         let hit = self
             .boat_hit(lp)
-            .map(|(i, d)| (d, lp.common.lv.entities.boats[i].entity_type()));
+            .and_then(|(k, d)| Some((d, lp.common.lv.bodies.boats.get(k)?.entity_type())));
         offer(lp, hit);
         let hit = self
             .cart_hit(lp)
-            .map(|(i, d)| (d, lp.common.lv.entities.carts[i].kind.id().to_owned()));
+            .and_then(|(k, d)| Some((d, lp.common.lv.bodies.carts.get(k)?.kind.id().to_owned())));
         offer(lp, hit);
         let hit = self
             .armor_stand_hit(lp)
             .map(|(_, d, _)| (d, "minecraft:armor_stand".to_owned()));
         offer(lp, hit);
-        let hit = self
-            .frame_hit(lp)
-            .map(|(i, d)| (d, lp.common.lv.entities.item_frames[i].kind().to_owned()));
+        let hit = self.frame_hit(lp).and_then(|(k, d)| {
+            Some((d, lp.common.lv.bodies.item_frames.get(k)?.kind().to_owned()))
+        });
         offer(lp, hit);
         let hit = self
             .painting_hit(lp)
@@ -151,8 +152,8 @@ impl ClientGame<'_> {
         d.line(format!(
             "Chunks[C] W: {}, {loaded} E: {},{},{loaded}",
             side * side,
-            self.debug_entity_count(&lp.common),
-            self.debug_entity_sections(&lp.common)
+            debug_entity_count(self.client.replica_store.view()),
+            debug_entity_sections(self.client.replica_store.view())
         ));
         if let Some(line) = server.and_then(|s| s.chunks.clone()) {
             d.line(line);
@@ -178,7 +179,7 @@ impl ClientGame<'_> {
         d.line(format!(
             "E: {}/{}, SD: {simulation}",
             self.client.rendered_mobs.get(),
-            self.debug_entity_count(&lp.common)
+            debug_entity_count(self.client.replica_store.view())
         ));
     }
     /// Every enabled entry's lines, by identifier.

@@ -2,10 +2,11 @@
 
 #[cfg(test)]
 mod tests {
-    use mod_api::{EntityReach, EntityRef, GameMode, Hand, LivingRef};
+    use mod_api::{EntityId, EntityReach, EntityRef, GameMode, Hand, Incarnation, LivingRef};
     use std::sync::Arc;
     use sunrise_core::{geometry::Vec3, nbt::Tag};
     use sunrise_gameplay::game::native_guest_turn_tests::with_resident_guests;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::native_player_reach::NativePlayerReachGameExt1;
@@ -14,6 +15,10 @@ mod tests {
     use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1;
     use sunrise_items::items::ItemStack;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     /// Each reach rule on both sides of its boundary, for a survival guest with an empty hand
     /// (range 3.0, no attack range component) whose eyes are at (3, 65.62, 5). Pigs stand level
@@ -37,11 +42,15 @@ mod tests {
                               id: u32,
                               face: f64| {
                     let feet = Vec3::new(3.0 + face + half, eye_y - 0.45, 5.0);
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, kind.clone(), feet, 0.0));
+                    let mob = Mob::new(kind.clone(), 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        feet,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     let pig = game.entity(lp, id).unwrap();
                     let [lo, _] = game.entity_bounding_box(lp, pig).unwrap();
                     assert_eq!(lo[0], 3.0 + face, "pig {id}'s near face");
@@ -110,7 +119,7 @@ mod tests {
                     };
                 assert!(game.player_set_game_mode(lp, player, GameMode::Creative));
                 tick_attributes(game, lp);
-                let living = LivingRef::new(player.entity());
+                let living = LivingRef::new(player.body(&game.at_ref(lp)).unwrap().entity());
                 assert_eq!(
                     game.living_attribute_value(lp, living, "minecraft:entity_interaction_range"),
                     Some(5.0)
@@ -174,7 +183,11 @@ mod tests {
                 assert!(game.living_set_hand_item(lp, living, Hand::Main, None));
 
                 // A handle that names nothing real: None.
-                let stale = EntityRef::new(short.epoch(), 424242);
+                let stale = EntityRef::new(
+                    short.epoch(),
+                    EntityId::new(424242).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 assert_eq!(reach(game, lp, stale, EntityReach::Interact), None);
 
                 // A guest of the hub whose level is the nether: another level, None.
@@ -226,7 +239,6 @@ mod tests {
                     .hub
                     .guests
                     .push(guest, &mut game.server.players);
-                game.reset_entity_residency(lp);
                 let nether = game.entity(lp, 777).unwrap();
                 assert_eq!(reach(game, lp, nether, EntityReach::Interact), None);
 
@@ -258,7 +270,7 @@ mod tests {
                     .player
                     .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let player = game.local_player().unwrap();
-                let me = player.entity();
+                let me = player.body(&game.at_ref(lp)).unwrap().entity();
                 let eye_height =
                     f64::from(lp.common.pl.player.as_ref().unwrap().dimensions.eye_height);
                 let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -358,7 +370,11 @@ mod tests {
                     player.within_entity_reach(host, far, EntityReach::Interact),
                     Some(false)
                 );
-                let stale = EntityRef::new(mod_api::WorldEpoch::new(0), 25);
+                let stale = EntityRef::new(
+                    mod_api::WorldEpoch::new(0),
+                    EntityId::new(25).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 assert_eq!(stale.eye_position(host), None);
                 assert_eq!(
                     player.within_entity_reach(host, stale, EntityReach::Interact),

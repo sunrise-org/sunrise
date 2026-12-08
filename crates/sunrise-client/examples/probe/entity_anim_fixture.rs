@@ -8,6 +8,7 @@
 #[path = "living_upside_down_probe.rs"]
 mod living_upside_down_probe;
 
+use mod_api::EntityId;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf, sync::Arc};
 use sunrise_client::mesher::Vertex;
@@ -20,6 +21,7 @@ use sunrise_client::mobs::{
 };
 use sunrise_client::mobs_render::{ClientMobData, ClientMobModels};
 use sunrise_core::geometry::Vec3;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 fn walk(part: &Part, path: &str, poses: &Poses, out: &mut BTreeMap<String, Value>) {
     let p = poses.pose(part);
@@ -108,7 +110,7 @@ fn root_transform(case: &Value) -> glam::Mat4 {
 
 /// The entity-side values behind the render-state fields the case sets, for
 /// the species whose Sunrise animation reads them from the `Mob`.
-fn entity_state(mob: &mut Mob, species: Species, case: &Value) {
+fn entity_state(mob: &mut Mob, body: &mut EntityBase, species: Species, case: &Value) {
     let flag = |k: &str| case[k].as_bool().unwrap_or(false);
     let num = |k: &str| case[k].as_f64().unwrap_or(0.0) as f32;
     match species {
@@ -121,7 +123,7 @@ fn entity_state(mob: &mut Mob, species: Species, case: &Value) {
                     mob.age = i as u32 + 1;
                     bat::set_resting(mob, flags.as_i64().unwrap_or(0) & 1 != 0);
                     if flag("@batServerTick") {
-                        bat::tick(mob);
+                        bat::tick(mob, body);
                     } else {
                         bat::setup_animation_states(mob);
                     }
@@ -179,7 +181,7 @@ fn entity_state(mob: &mut Mob, species: Species, case: &Value) {
         }
         Species::Dolphin => {
             if flag("isMoving") {
-                mob.core.velocity.x = 0.1;
+                body.velocity.x = 0.1;
             }
         }
         Species::Cod | Species::Salmon | Species::TropicalFish | Species::Tadpole => {
@@ -396,7 +398,14 @@ pub fn main() -> sunrise_client::Result<()> {
             .get(&kind.id)
             .ok_or_else(|| format!("missing model visual for {}", kind.id))?;
         let model = visuals.layer(layer).unwrap_or(&visuals.model).clone();
-        let mut mob = Mob::new(7, kind, Vec3::new(0.0, 64.0, 0.0), 0.0);
+        let mut mob = Mob::new(kind, 0.0);
+        let mut body = EntityBase::new(
+            EntityId::new(7).expect("a probe mob's id is not zero"),
+            mob.kind.type_key,
+            [0; 4],
+            Vec3::new(0.0, 64.0, 0.0),
+            DEFAULT_MAX_AIR,
+        );
         mob.extra.set_main_hand(None);
         let case = &v["case"];
         let f = |k: &str| case[k].as_f64().unwrap_or(0.0) as f32;
@@ -417,7 +426,7 @@ pub fn main() -> sunrise_client::Result<()> {
             data: None,
         };
         let mut poses = Poses::new(&model);
-        entity_state(&mut mob, def.species, case);
+        entity_state(&mut mob, &mut body, def.species, case);
         if let Some(ticks) = case["@walkTicks"].as_array() {
             for speed in ticks {
                 mob.previous_limb_speed = mob.limb_speed;
@@ -625,7 +634,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 mob.extra.using_item = num("ticksUsingItem") as i32;
                 anim_pose(&mob, s, p, pose);
             }
-            _ => anim::setup(&mob, s, p, &animations),
+            _ => anim::setup(&mob, &body, s, p, &animations),
         }
         let mut result = emit(&model, &mut poses, case, layer);
         if case["@walkTicks"].is_array() {

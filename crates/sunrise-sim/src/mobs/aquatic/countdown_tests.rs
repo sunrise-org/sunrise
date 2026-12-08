@@ -1,4 +1,5 @@
 use super::*;
+use crate::mobs::TestMob;
 use std::sync::Arc;
 
 #[test]
@@ -24,7 +25,7 @@ fn mob_tick_keeps_glow_squid_countdowns_with_no_ai() {
             for no_ai in [false, true] {
                 for initial in [-2, 40] {
                     let kind = Arc::new(types.types["minecraft:glow_squid"].clone());
-                    let mut squid = Mob::new(1, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
+                    let mut squid = TestMob::new(1, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
                     squid.no_ai = no_ai;
                     squid.no_gravity = true;
                     squid.persistent = true;

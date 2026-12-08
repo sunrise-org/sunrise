@@ -7,17 +7,30 @@ fn body_armor_guards_and_break_event_are_preserved() {
     use sunrise_core::equipment_slot::EquipmentSlot;
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     with_game(|game| {
         game.with_turn(|game, lp| {
             let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
+            let mob = Mob::new(kind, 0.0);
+            let base = EntityBase::new(
+                mod_api::EntityId::new(21).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 21],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
             game.start_audio_capture();
             let sword = ItemStack::new("minecraft:diamond_sword", 1);
-            lp.common.lv.entities.mobs[0]
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
                 .set_equipment_stack(EquipmentSlot::Body as usize, Some(sword.clone()));
             game.hurt_mob_armor(
                 lp,
@@ -26,7 +39,13 @@ fn body_armor_guards_and_break_event_are_preserved() {
                 &sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0),
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].item_by_slot(EquipmentSlot::Body),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .item_by_slot(EquipmentSlot::Body),
                 Some(sword)
             );
             let resistant = ItemStack::new("minecraft:netherite_chestplate", 1);
@@ -35,7 +54,12 @@ fn body_armor_guards_and_break_event_are_preserved() {
                     .stack_can_be_hurt_by(&resistant, "minecraft:lava")
                     .unwrap()
             );
-            lp.common.lv.entities.mobs[0]
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
                 .set_equipment_stack(EquipmentSlot::Body as usize, Some(resistant.clone()));
             game.hurt_mob_armor(
                 lp,
@@ -44,7 +68,13 @@ fn body_armor_guards_and_break_event_are_preserved() {
                 &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].item_by_slot(EquipmentSlot::Body),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .item_by_slot(EquipmentSlot::Body),
                 Some(resistant)
             );
             let source = mod_api::ItemDamageSource {
@@ -64,7 +94,12 @@ fn body_armor_guards_and_break_event_are_preserved() {
                 game.item_resource_can_be_hurt_by(&vulnerable, &source),
                 Some(true)
             );
-            lp.common.lv.entities.mobs[0]
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
                 .set_equipment_stack(EquipmentSlot::Body as usize, Some(vulnerable));
             game.hurt_mob_armor(
                 lp,
@@ -73,7 +108,12 @@ fn body_armor_guards_and_break_event_are_preserved() {
                 &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0]
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
                     .item_by_slot(EquipmentSlot::Body)
                     .unwrap()
                     .damage,
@@ -91,7 +131,12 @@ fn body_armor_guards_and_break_event_are_preserved() {
                 game.item_resource_can_be_hurt_by(&resistant, &source),
                 Some(false)
             );
-            lp.common.lv.entities.mobs[0]
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
                 .set_equipment_stack(EquipmentSlot::Body as usize, Some(resistant));
             game.hurt_mob_armor(
                 lp,
@@ -100,7 +145,12 @@ fn body_armor_guards_and_break_event_are_preserved() {
                 &sunrise_sim::health::NO_ATTACK.player_source("minecraft:lava", 0),
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0]
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
                     .item_by_slot(EquipmentSlot::Body)
                     .unwrap()
                     .damage,
@@ -108,7 +158,12 @@ fn body_armor_guards_and_break_event_are_preserved() {
             );
             let mut armor = ItemStack::new("minecraft:wolf_armor", 1);
             armor.damage = game.items().get(&armor.item).unwrap().max_damage - 1;
-            lp.common.lv.entities.mobs[0]
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
                 .set_equipment_stack(EquipmentSlot::Body as usize, Some(armor));
             game.hurt_mob_armor(
                 lp,
@@ -117,7 +172,12 @@ fn body_armor_guards_and_break_event_are_preserved() {
                 &sunrise_sim::health::NO_ATTACK.player_source("minecraft:generic", 0),
             );
             assert!(
-                lp.common.lv.entities.mobs[0]
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
                     .item_by_slot(EquipmentSlot::Body)
                     .is_none()
             );
@@ -135,6 +195,10 @@ fn sun_protection_uses_mob_draw_and_broadcasts_break() {
     use sunrise_core::equipment_slot::EquipmentSlot;
     use sunrise_core::{geometry::Vec3, random::RandomSource};
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     with_game(|game| {
         game.with_turn(|game, lp| {
             let kind = game
@@ -143,27 +207,55 @@ fn sun_protection_uses_mob_draw_and_broadcasts_break() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
+            let mob = Mob::new(kind, 0.0);
+            let base = EntityBase::new(
+                mod_api::EntityId::new(21).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 21],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
             let mut helmet = ItemStack::new("minecraft:diamond_helmet", 1);
             helmet.damage = game.items().get(&helmet.item).unwrap().max_damage - 1;
-            lp.common.lv.entities.mobs[0]
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
                 .set_equipment_stack(EquipmentSlot::Head as usize, Some(helmet));
             game.start_audio_capture();
-            while lp.common.lv.entities.mobs[0]
+            while lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(key)
+                .unwrap()
                 .random
                 .clone()
                 .next_int_bound(2)
                 != Ok(1)
             {
-                let _ = lp.common.lv.entities.mobs[0].random.next_int_bound(2);
+                let _ = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(key)
+                    .unwrap()
+                    .random
+                    .next_int_bound(2);
             }
             game.wear_sun_protection(lp, 21);
             assert!(
-                lp.common.lv.entities.mobs[0]
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
                     .item_by_slot(EquipmentSlot::Head)
                     .is_none()
             );
@@ -179,6 +271,18 @@ use {
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
     sunrise_gameplay_common::game::answered_wear, sunrise_gameplay_common::game::durability_damage,
 };
+
+/// The live entity `id` names in this level.
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 fn entry(slot: EquipmentSlot, new_damage: f32) -> mod_api::ArmorHurt {
     mod_api::ArmorHurt {
@@ -238,10 +342,9 @@ fn a_break_effect_follows_only_an_applied_break() {
                  lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
+                        .get(entity_key(lp, id).unwrap())
                         .unwrap()
                         .ai
                         .jumping
@@ -254,10 +357,9 @@ fn a_break_effect_follows_only_an_applied_break() {
             // No break of this mob in the batch: the otherwise events run.
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
+                .get_mut(entity_key(lp, id).unwrap())
                 .unwrap()
                 .ai
                 .jumping = false;
@@ -266,10 +368,9 @@ fn a_break_effect_follows_only_an_applied_break() {
             // An applied break (no mod cancels): the effects run, the jump does not.
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
+                .get_mut(entity_key(lp, id).unwrap())
                 .unwrap()
                 .ai
                 .jumping = false;
@@ -326,10 +427,9 @@ fn an_enderman_does_not_take_a_changed_block() {
             lp.common.lv.world.set(0, 64, 0, dirt).unwrap();
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
+                .get_mut(entity_key(lp, id).unwrap())
                 .unwrap()
                 .extra
                 .carried = Some(stone);
@@ -346,10 +446,9 @@ fn an_enderman_does_not_take_a_changed_block() {
             assert!(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
+                    .get(entity_key(lp, id).unwrap())
                     .unwrap()
                     .extra
                     .carried

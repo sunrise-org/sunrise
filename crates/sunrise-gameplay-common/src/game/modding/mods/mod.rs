@@ -1689,12 +1689,12 @@ pub fn validate_entity_type_families(
 /// startup root. Living types are mobs, loaded with vanilla's from the
 /// content root's `entity-types.json`.
 pub(in crate::game) fn register_entity_types(mods: &[sunrise_sim::mod_content::ContentMod]) {
-    use sunrise_sim::{lan::tracking, projectiles};
+    use sunrise_sim::{lan::track, projectiles};
     let mut types = sunrise_sim::mod_content::entity_types(mods);
     let templates = types.iter().map(|t| (t.id.clone(), t.template.clone()));
-    let templates_set = tracking::register_templates(templates);
+    let templates_set = track::register_templates(templates);
     let templates_changed = !templates_set
-        && tracking::templates()
+        && track::templates()
             .iter()
             .copied()
             .ne(types.iter().map(|t| (t.id.as_str(), t.template.as_str())));

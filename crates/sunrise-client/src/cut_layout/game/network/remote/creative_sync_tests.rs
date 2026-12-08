@@ -182,7 +182,8 @@ mod give_stack {
                     game.with_here(|game, lp| {
                     let stone = api("minecraft:stone", 1, &[]);
                     let before_login = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 1),
+                        mod_api::WorldEpoch::new(1),
+                        mod_api::PlayerRecord::new(1).unwrap(),
                         1,
                     );
                     assert_eq!(
@@ -192,10 +193,8 @@ mod give_stack {
                     let mut reader = logged_in(game, lp);
                     let local = game.local_player().unwrap();
                     let stale = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(
-                            mod_api::WorldEpoch::new(local.entity().epoch().get().wrapping_add(1)),
-                            local.entity().id(),
-                        ),
+                        mod_api::WorldEpoch::new(local.epoch().get().wrapping_add(1)),
+                        local.record(),
                         local.uuid(),
                     );
                     let inventory = lp.common.pl.inventory.clone();
@@ -563,7 +562,8 @@ mod destroy_carried {
                     game.with_here(|game, lp| {
                         let before_login = mod_api::__private::game::menu_ref(
                             mod_api::__private::game::player_ref(
-                                mod_api::EntityRef::new(mod_api::WorldEpoch::new(1), 1),
+                                mod_api::WorldEpoch::new(1),
+                                mod_api::PlayerRecord::new(1).unwrap(),
                                 1,
                             ),
                             0,

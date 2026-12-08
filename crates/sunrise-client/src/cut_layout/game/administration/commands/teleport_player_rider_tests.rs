@@ -69,11 +69,58 @@ pub(crate) mod fake_travel_tests {}
 
 #[cfg(test)]
 pub(crate) mod teleport_rider_tests {
+    use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay::game::server_side::ServerTurn;
+    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    fn base_at(lp: &ServerTurn, id: u32) -> &EntityBase {
+        lp.common
+            .lv
+            .store
+            .base(entity_key(lp, id).unwrap())
+            .unwrap()
+    }
+
+    fn mount_of(lp: &ServerTurn, id: u32) -> Option<u32> {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(entity_key(lp, id).unwrap())
+            .unwrap()
+            .extra
+            .mount
+    }
+
+    fn base(id: u32, mob: &Mob, at: Vec3, yaw: f32) -> EntityBase {
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.yaw = yaw;
+        base
+    }
+
     #[test]
     #[ignore = "daily"]
     fn a_vehicle_carries_its_riders_and_a_rider_leaves_its_vehicle() {
-        use sunrise_core::geometry::Vec3;
-        use sunrise_gameplay_common::game::commands_common::Target;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
@@ -84,18 +131,14 @@ pub(crate) mod teleport_rider_tests {
                     .unwrap()
                     .clone();
                 // A villager riding a horse, 30 degrees off it.
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    42,
-                    horse,
-                    Vec3::new(3.0, 64.0, 5.0),
-                    0.0,
-                ));
-                let mut rider =
-                    sunrise_sim::mobs::Mob::new(43, villager, Vec3::new(3.0, 64.5, 5.0), 30.0);
+                let vehicle = Mob::new(horse, 0.0);
+                let vehicle_base = base(42, &vehicle, Vec3::new(3.0, 64.0, 5.0), 0.0);
+                game.admit_new_mob(lp, vehicle_base, ColdBase::new(), vehicle);
+                let mut rider = Mob::new(villager, 30.0);
                 rider.extra.mount = Some(42);
-                lp.common.lv.entities.mobs.push(rider);
-                // Entity.teleportPassengers: the rider keeps its offset from the
-                // vehicle and turns by what the vehicle turned.
+                let rider_base = base(43, &rider, Vec3::new(3.0, 64.5, 5.0), 30.0);
+                game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
+                // Entity.teleportPassengers: the rider keeps its offset from the vehicle and turns by what the vehicle turned.
                 game.teleport_to_in_level(
                     lp,
                     Target::Mob(42),
@@ -104,32 +147,19 @@ pub(crate) mod teleport_rider_tests {
                     [false; 3],
                     true,
                 );
-                let vehicle = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 42)
-                    .unwrap();
-                assert_eq!(vehicle.core.position, Vec3::new(10.0, 70.0, -4.0));
-                let rider = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 43)
-                    .unwrap();
-                assert_eq!(rider.core.position, Vec3::new(10.0, 70.5, -4.0));
-                assert_eq!(rider.yaw, 120.0, "the rider keeps its angle to the vehicle");
+                assert_eq!(base_at(lp, 42).position(), Vec3::new(10.0, 70.0, -4.0));
+                assert_eq!(base_at(lp, 43).position(), Vec3::new(10.0, 70.5, -4.0));
                 assert_eq!(
-                    rider.extra.mount,
+                    base_at(lp, 43).yaw,
+                    120.0,
+                    "the rider keeps its angle to the vehicle"
+                );
+                assert_eq!(
+                    mount_of(lp, 43),
                     Some(42),
                     "a teleported vehicle keeps its riders"
                 );
-                // A relative yaw (`~90`) is the same turn: the transition carries the
-                // 90-degree delta and the rider adds it to its own angle.
+                // A relative yaw (`~90`) is the same turn: the transition carries the 90-degree delta and the rider adds it.
                 game.teleport_to_in_level(
                     lp,
                     Target::Mob(42),
@@ -138,15 +168,11 @@ pub(crate) mod teleport_rider_tests {
                     [false; 3],
                     true,
                 );
-                let rider = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 43)
-                    .unwrap();
-                assert_eq!(rider.yaw, 210.0, "the rider turns by the vehicle's turn");
+                assert_eq!(
+                    base_at(lp, 43).yaw,
+                    210.0,
+                    "the rider turns by the vehicle's turn"
+                );
                 // `facing` keeps the transition's rotation: the vehicle looks, the rider does not turn.
                 game.teleport_to_in_level(
                     lp,
@@ -156,20 +182,12 @@ pub(crate) mod teleport_rider_tests {
                     [false; 3],
                     false,
                 );
-                let rider = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 43)
-                    .unwrap();
                 assert_eq!(
-                    rider.yaw, 210.0,
+                    base_at(lp, 43).yaw,
+                    210.0,
                     "a vehicle turned by `facing` leaves its rider"
                 );
-                // Entity.teleport's stopRiding(): a target that is itself a passenger
-                // leaves its vehicle, or the next sync seats it where it was.
+                // Entity.teleport's stopRiding(): a target that is itself a passenger leaves its vehicle.
                 game.teleport_to_in_level(
                     lp,
                     Target::Mob(43),
@@ -178,19 +196,9 @@ pub(crate) mod teleport_rider_tests {
                     [false; 3],
                     false,
                 );
-                let rider = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 43)
-                    .unwrap();
-                assert_eq!(rider.extra.mount, None, "the teleported rider dismounted");
-                assert_eq!(rider.core.position, Vec3::new(0.0, 64.0, 0.0));
-                // #9335 (2): a rider keeps its angle to the vehicle through an
-                // absolute turn, and a relative turn adds the delta: a villager 30
-                // degrees off a horse turning 0 -> 40 ends at 70.
+                assert_eq!(mount_of(lp, 43), None, "the teleported rider dismounted");
+                assert_eq!(base_at(lp, 43).position(), Vec3::new(0.0, 64.0, 0.0));
+                // #9335 (2): a rider keeps its angle to the vehicle through an absolute turn, and a relative turn adds the delta.
                 let horse2 = game.res.mob_types().get("minecraft:horse").unwrap().clone();
                 let villager2 = game
                     .res
@@ -198,16 +206,13 @@ pub(crate) mod teleport_rider_tests {
                     .get("minecraft:villager")
                     .unwrap()
                     .clone();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    50,
-                    horse2,
-                    Vec3::new(10.0, 64.0, 10.0),
-                    0.0,
-                ));
-                let mut rider2 =
-                    sunrise_sim::mobs::Mob::new(51, villager2, Vec3::new(10.0, 64.5, 10.0), 30.0);
+                let vehicle2 = Mob::new(horse2, 0.0);
+                let vehicle2_base = base(50, &vehicle2, Vec3::new(10.0, 64.0, 10.0), 0.0);
+                game.admit_new_mob(lp, vehicle2_base, ColdBase::new(), vehicle2);
+                let mut rider2 = Mob::new(villager2, 30.0);
                 rider2.extra.mount = Some(50);
-                lp.common.lv.entities.mobs.push(rider2);
+                let rider2_base = base(51, &rider2, Vec3::new(10.0, 64.5, 10.0), 30.0);
+                game.admit_new_mob(lp, rider2_base, ColdBase::new(), rider2);
                 // Absolute turn: vehicle 0 -> 40, rider keeps its 30-degree offset.
                 game.teleport_to_in_level(
                     lp,
@@ -217,20 +222,12 @@ pub(crate) mod teleport_rider_tests {
                     [false; 3],
                     true,
                 );
-                let rider2 = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 51)
-                    .unwrap();
                 assert_eq!(
-                    rider2.yaw, 70.0,
+                    base_at(lp, 51).yaw,
+                    70.0,
                     "absolute turn keeps the rider's angle to the vehicle"
                 );
-                // Relative turn (~10 on the vehicle): the transition carries the
-                // 10-degree delta and the rider adds it to its own angle (70 -> 80).
+                // Relative turn (~10 on the vehicle): the rider adds the 10-degree delta (70 -> 80).
                 game.teleport_to_in_level(
                     lp,
                     Target::Mob(50),
@@ -239,16 +236,9 @@ pub(crate) mod teleport_rider_tests {
                     [false; 3],
                     true,
                 );
-                let rider2 = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 51)
-                    .unwrap();
                 assert_eq!(
-                    rider2.yaw, 80.0,
+                    base_at(lp, 51).yaw,
+                    80.0,
                     "relative turn shifts the rider by the delta"
                 );
                 // `facing` (turn_riders = false) leaves the rider's angle alone.
@@ -260,46 +250,39 @@ pub(crate) mod teleport_rider_tests {
                     [false; 3],
                     false,
                 );
-                let rider2 = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 51)
-                    .unwrap();
                 assert_eq!(
-                    rider2.yaw, 80.0,
+                    base_at(lp, 51).yaw,
+                    80.0,
                     "a vehicle turned by `facing` leaves its rider"
                 );
             });
         });
     }
 
-    /// `Entity.teleportSameDimension` carries a nested vehicle tree immediately;
-    /// the grandchildren do not wait for the next `position_riders` pass.
+    /// `Entity.teleportSameDimension` carries a nested vehicle tree immediately; the grandchildren do not wait for the next `position_riders` pass.
     #[test]
     #[ignore = "daily"]
     fn a_vehicle_carries_a_two_level_mob_stack_without_a_seating_tick() {
-        use sunrise_core::geometry::Vec3;
-        use sunrise_gameplay_common::game::commands_common::Target;
-        use sunrise_sim::mobs::Mob;
-
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let root = Mob::new(60, kind.clone(), Vec3::new(3.0, 64.0, 5.0), 0.0);
-                let mut middle = Mob::new(61, kind.clone(), Vec3::new(3.0, 65.0, 5.0), 30.0);
-                let mut leaf = Mob::new(62, kind, Vec3::new(3.0, 66.0, 5.0), 60.0);
-                middle.core.velocity = Vec3::new(0.125, -0.25, 0.375);
-                middle.fall_distance = 3.5;
-                leaf.core.velocity = Vec3::new(-0.5, 0.75, -0.25);
-                leaf.fall_distance = 7.25;
-                middle.extra.mount = Some(root.core.id);
+                let root = Mob::new(kind.clone(), 0.0);
+                let mut middle = Mob::new(kind.clone(), 30.0);
+                let mut leaf = Mob::new(kind, 60.0);
+                middle.extra.mount = Some(60);
                 middle.extra.passenger = true;
-                leaf.extra.mount = Some(middle.core.id);
+                leaf.extra.mount = Some(61);
                 leaf.extra.passenger = true;
-                lp.common.lv.entities.mobs.extend([root, middle, leaf]);
+                let mut middle_base = base(61, &middle, Vec3::new(3.0, 65.0, 5.0), 30.0);
+                middle_base.velocity = Vec3::new(0.125, -0.25, 0.375);
+                middle_base.fall_distance = 3.5;
+                let mut leaf_base = base(62, &leaf, Vec3::new(3.0, 66.0, 5.0), 60.0);
+                leaf_base.velocity = Vec3::new(-0.5, 0.75, -0.25);
+                leaf_base.fall_distance = 7.25;
+                let root_base = base(60, &root, Vec3::new(3.0, 64.0, 5.0), 0.0);
+                game.admit_new_mob(lp, root_base, ColdBase::new(), root);
+                game.admit_new_mob(lp, middle_base, ColdBase::new(), middle);
+                game.admit_new_mob(lp, leaf_base, ColdBase::new(), leaf);
 
                 game.teleport_to_in_level(
                     lp,
@@ -310,18 +293,16 @@ pub(crate) mod teleport_rider_tests {
                     true,
                 );
 
-                let middle = game.mob_object(&lp.common, 61).unwrap();
-                assert_eq!(middle.core.position, Vec3::new(10.0, 71.0, -4.0));
-                assert_eq!(middle.yaw, 120.0);
-                assert_eq!(middle.core.velocity, Vec3::ZERO);
-                assert_eq!(middle.fall_distance, 3.5);
-                assert_eq!(middle.extra.mount, Some(60));
-                let leaf = game.mob_object(&lp.common, 62).unwrap();
-                assert_eq!(leaf.core.position, Vec3::new(10.0, 72.0, -4.0));
-                assert_eq!(leaf.yaw, 150.0);
-                assert_eq!(leaf.core.velocity, Vec3::ZERO);
-                assert_eq!(leaf.fall_distance, 7.25);
-                assert_eq!(leaf.extra.mount, Some(61));
+                assert_eq!(base_at(lp, 61).position(), Vec3::new(10.0, 71.0, -4.0));
+                assert_eq!(base_at(lp, 61).yaw, 120.0);
+                assert_eq!(base_at(lp, 61).velocity, Vec3::ZERO);
+                assert_eq!(base_at(lp, 61).fall_distance, 3.5);
+                assert_eq!(mount_of(lp, 61), Some(60));
+                assert_eq!(base_at(lp, 62).position(), Vec3::new(10.0, 72.0, -4.0));
+                assert_eq!(base_at(lp, 62).yaw, 150.0);
+                assert_eq!(base_at(lp, 62).velocity, Vec3::ZERO);
+                assert_eq!(base_at(lp, 62).fall_distance, 7.25);
+                assert_eq!(mount_of(lp, 62), Some(61));
             });
         });
     }

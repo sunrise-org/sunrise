@@ -1243,10 +1243,8 @@ fn hotbar_attack_indicator_progress_edits_only_stock_hotbar_paint() {
                 game.client.remote.as_mut().unwrap().level_load.finish();
                 enter_test_world(game, lp);
                 let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(31, cow, Vec3::ZERO, 0.0));
+                let bounds = sunrise_sim::mobs::Mob::new(cow.clone(), 0.0).bounds_at(Vec3::ZERO);
+                game.admit_object_replica(lp, 31, cow.type_key, Vec3::ZERO, [0.0, 0.0], bounds);
                 game.remote_set_camera(lp, 31);
                 assert_eq!(
                     game.camera_player(lp),

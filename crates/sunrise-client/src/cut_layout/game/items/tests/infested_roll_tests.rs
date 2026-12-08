@@ -1,5 +1,6 @@
 //! `LivingEntity.hurtServer` runs `InfestedMobEffect.onMobHurt` for a hit that
 //! was not blocked, even when armor or absorption eats all of it.
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
@@ -8,6 +9,10 @@ use sunrise_level::chunk::Chunk;
 use sunrise_level::effects::EffectInstance;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use {
     crate::game::load_resources, crate::settings::Settings, sunrise_gameplay_common::game::Options,
     sunrise_gameplay_common::game::Progress, sunrise_gameplay_common::game::execution_role,
@@ -109,9 +114,16 @@ fn game_with_fish<'a>(
     let at = Vec3::new(8.5, 4.0, 8.5);
     game.with_turn(|game, lp| {
         let kind = game.res.mob_types()["minecraft:pufferfish"].clone();
-        let mut fish = Mob::new(9001, kind, at, 0.0);
+        let mut fish = Mob::new(kind, 0.0);
         fish.extra.size = 2;
-        lp.common.lv.entities.mobs.push(fish);
+        let base = EntityBase::new(
+            EntityId::new(9001).unwrap(),
+            fish.kind.type_key,
+            [0, 0, 0, 9001],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), fish);
     });
     game
 }
@@ -122,10 +134,10 @@ fn silverfish(
 ) -> usize {
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .filter(|m| m.kind.id == "minecraft:silverfish")
+        .filter(|(_, m)| m.kind.id == "minecraft:silverfish")
         .count()
 }
 
@@ -156,12 +168,19 @@ fn an_absorbed_hit_still_rolls_the_infested_effect() {
             // Back to what the first sting left, and no cooldown to refuse it.
             let _ = p.set_health(20.0, true);
             p.health.hurt.cooldown = 0;
-            lp.common
+            let silverfish_ids: Vec<u32> = lp
+                .common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .retain(|m| m.kind.id != "minecraft:silverfish");
-            lp.common.lv.world.random.set_seed(seed);
+                .iter()
+                .filter(|(_, m)| m.kind.id == "minecraft:silverfish")
+                .filter_map(|(key, _)| lp.common.lv.store.base(key).map(|b| b.id.get()))
+                .collect();
+            for id in silverfish_ids {
+                g.remove_mob_now(lp, id, false);
+            }
+            lp.common.lv.world.random.get_mut().set_seed(seed);
             g.touch_pufferfish(lp);
             let p = lp.common.pl.player.as_ref().unwrap();
             assert_eq!(
@@ -198,7 +217,7 @@ fn a_starving_infested_player_rolls_the_infested_effect() {
         g.entities
             .mobs
             .retain(|m| m.kind.id != "minecraft:silverfish");
-        g.world.random.set_seed(seed);
+        g.world.random.get_mut().set_seed(seed);
         let rules = g.level_data.health_rules;
         let resources = &g.health_resources;
         let p = g.player.as_mut().unwrap();

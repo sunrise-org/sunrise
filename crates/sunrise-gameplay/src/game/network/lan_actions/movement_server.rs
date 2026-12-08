@@ -2,6 +2,9 @@ use super::*;
 use crate::game::server_side::players::ServerPlayers;
 use sunrise_core::position::BlockPos;
 use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::store::{
+    base::SHARED_FLAG_FALL_FLYING, classes_generated::EntityC, occupant::ServerOccupant,
+};
 
 impl crate::game::ServerGame<'_> {
     /// `Player.canGlide`: not flying, airborne, not riding, no levitation, and
@@ -176,6 +179,7 @@ impl crate::game::ServerGame<'_> {
             })
             .unwrap_or(true);
         let mut changed = None;
+        let mut stopped = None;
         if let Some(host) = self.server.lan.as_mut() {
             let mut players =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
@@ -188,50 +192,39 @@ impl crate::game::ServerGame<'_> {
                     body.body.set_fall_flying(gliding);
                     changed = Some((g.uuid, g.name.clone(), gliding));
                 } else if !gliding {
-                    g.sent_shared ^= -128;
+                    stopped = Some(g.player);
                 }
             });
+        }
+        if let Some(body) = stopped.and_then(|key| self.server.players.player_body_of(key)) {
+            // `Player.stopFallFlying` sets then clears the flag, so the unchanged value is still sent.
+            let mut edit = self.edit_server(lp);
+            if let Some(mut synced) = edit.synced(ServerOccupant::Player(body))
+                && let Some(mut view) = synced.view::<EntityC>()
+            {
+                let flag = SHARED_FLAG_FALL_FLYING as i8;
+                let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared | flag);
+                let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared & !flag);
+            }
+            edit.commit();
         }
         if let Some((uuid, name, gliding)) = changed {
             self.native_entity_toggle_glide(lp, uuid, &name, gliding);
         }
     }
-    /// ServerGamePacketListenerImpl.handlePlayerCommand START_RIDING_JUMP: the
-    /// vehicle the guest rides takes its own `handleStartJump` — a horse rears
-    /// and slides on the rider's keys, a camel dashes — and the sound vanilla's
-    /// server plays is broadcast to the players near the mount, the rider
-    /// included (their own client plays none).
+    /// `handlePlayerCommand` START_RIDING_JUMP: latches the jump on the mount the guest directly controls, for that mount's own turn.
     pub(in crate::game::server_side) fn lan_start_riding_jump(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
         data: i32,
     ) {
-        let index = self.as_player(lp, conn, |g, lp| g.mount_index(&lp.common));
-        let Some(Some(index)) = index else {
+        let power = data.clamp(0, 100) as u8;
+        if power == 0 {
             return;
-        };
-        let m = &mut lp.common.lv.entities.mobs[index];
-        let camel = sunrise_sim::mobs::camel::is_camel(m.species()).then_some(m.core.id);
-        let Some((sound, volume)) = crate::game::mounts::start_riding_jump(m, data) else {
-            return;
-        };
-        let at = m.center();
-        // LivingEntity.getSoundSource: a mob's sounds are in the neutral source.
-        // `Entity.playSound`: at the mount's position, not bound to it.
-        let name = format!("minecraft:{sound}");
-        self.send_level_sound(
-            lp,
-            LevelSound::new(&name, at, volume, 1.0).in_source(SoundSource::Neutral),
-            None,
-        );
-        if let Some(id) = camel {
-            self.post_entity_event(
-                lp,
-                "minecraft:entity_action",
-                sunrise_sim::mobs::Who::Mob(id),
-            );
         }
+        self.as_player(lp, conn, |g, lp| g.latch_riding_jump(lp, power));
     }
 }
 

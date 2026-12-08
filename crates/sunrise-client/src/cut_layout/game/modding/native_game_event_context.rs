@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use mod_api::{EntityRef, GameEventContext};
+    use mod_api::{EntityRef, GameEventContext, Incarnation};
     use std::sync::Arc;
     use sunrise_game_data::who::EventSource;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
@@ -123,8 +123,9 @@ mod tests {
                     [0.0; 3],
                     0,
                 );
+                let item = lp.common.lv.bodies.items.iter().next().unwrap().0;
                 let source = game
-                    .entity(lp, lp.common.lv.entities.dropped[0].core.id)
+                    .entity(lp, lp.common.lv.store.base(item).unwrap().id.get())
                     .unwrap();
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 let at = [3.5, 64.0, 1.5];
@@ -140,7 +141,7 @@ mod tests {
                 ));
                 let vibration = &mut sensor(lp).unwrap().vibration;
                 let (info, _) = vibration.selector.current.take().unwrap();
-                assert_eq!(info.source, Some(EventSource::Entity(source.id())));
+                assert_eq!(info.source, Some(EventSource::Entity(source.id().get())));
                 assert_eq!(
                     info.pos, at,
                     "the explicit event position must not become the source position"
@@ -162,6 +163,7 @@ mod tests {
                 let stale = EntityRef::new(
                     mod_api::WorldEpoch::new(source.epoch().get().wrapping_add(1)),
                     source.id(),
+                    Incarnation::ENTITY,
                 );
                 assert!(!game.level_game_event(
                     lp,

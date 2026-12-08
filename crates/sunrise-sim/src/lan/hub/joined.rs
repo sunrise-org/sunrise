@@ -4,20 +4,6 @@ use super::{Hub, entity_type, levels::HubLevelId, take_tracking, tracking_pass};
 use crate::lan::{PlayerBodies, entity::EntityState, guest::Guest};
 
 impl Hub {
-    /// Fresh entities that joined during the current tick before the tracking pass:
-    /// paired from their state as they joined (ChunkMap.addEntity), before their first tick.
-    pub fn note_fresh_joined(&mut self, level: HubLevelId, entities: &[EntityState]) {
-        let joined: Vec<_> = entities
-            .iter()
-            .filter(|e| !self.tracks(level, e.id))
-            .cloned()
-            .collect();
-        if joined.is_empty() {
-            return;
-        }
-        self.levels[level].fresh_joined.extend(joined);
-    }
-
     /// `ChunkMap.addEntity` for late arrivals, before their sounds are sent.
     /// Pairing does not run another tracking pass or advance entity clocks.
     pub fn note_joined(
@@ -48,7 +34,7 @@ impl Hub {
             &*players,
         );
         let attachment_lookup = |e: &EntityState| {
-            if e.kind == "minecraft:player" {
+            if e.kind == mod_api::__private::entity_types::PLAYER {
                 player_attachments.get(&e.id).map(|&(uuid, map)| {
                     (sunrise_mod_runtime::attachments::Holder::Player(uuid), map)
                 })
@@ -74,7 +60,7 @@ impl Hub {
             codec_context,
             &mut viewers,
             attachments,
-            |kind| entity_type(types, sync, kind),
+            |kind, custom| entity_type(types, sync, kind, custom),
         );
         drop(viewers);
         drop(player_attachments);

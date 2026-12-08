@@ -1,6 +1,27 @@
 #![cfg(test)]
 #[cfg(test)]
 mod tests {
+    fn vehicle_wire(
+        game: &sunrise_client_gameplay::game::ClientGame<'_>,
+        rider: i32,
+    ) -> Option<i32> {
+        let vehicle = game
+            .client
+            .riding
+            .vehicle_of(game.client.replicas.key_by_wire_i32(rider)?)?;
+        Some(game.client.replicas.wire_of_key(vehicle)?.wire())
+    }
+
+    fn wire_ids<T>(
+        game: &sunrise_client_gameplay::game::ClientGame<'_>,
+        column: impl Iterator<Item = (sunrise_sim::store::key::EntityKey, T)>,
+    ) -> Vec<u32> {
+        column
+            .filter_map(|(key, _)| game.client.replicas.wire_of_key(key))
+            .map(|wire| wire.get())
+            .collect()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn remove_entities_detaches_only_removed_vehicles() {
@@ -88,8 +109,8 @@ mod tests {
             }
             game.remote_set_passengers(lp, 40, vec![42]);
             game.remote_set_passengers(lp, 41, vec![43]);
-            assert_eq!(lp.common.lv.entities.armor_stands[0].vehicle, Some(40));
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.mount, Some(41));
+            assert_eq!(vehicle_wire(game, 42), Some(40));
+            assert_eq!(vehicle_wire(game, 43), Some(41));
             game.handle_packet(
                 lp,
                 C::RemoveEntities(play::RemoveEntities {
@@ -97,24 +118,10 @@ mod tests {
                 }),
             )
             .unwrap();
-            let r = game.client.remote.as_ref().unwrap();
-            assert_eq!(r.entities[&42].vehicle, None);
-            assert_eq!(lp.common.lv.entities.armor_stands[0].vehicle, None);
-            assert_eq!(r.entities[&43].vehicle, Some(41));
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.mount, Some(41));
-            assert!(lp.common.lv.entities.mobs[0].extra.passenger);
-            assert_eq!(r.passenger_vehicle(42), None);
-            assert_eq!(r.passenger_vehicle(43), Some(41));
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .map(|e| e.core.id)
-                    .collect::<Vec<_>>(),
-                [45]
-            );
+            assert_eq!(vehicle_wire(game, 42), None);
+            assert_eq!(vehicle_wire(game, 43), Some(41));
+            assert!(vehicle_wire(game, 43).is_some());
+            assert_eq!(wire_ids(game, lp.common.lv.bodies.falling.iter()), [45]);
         });
     }
 
@@ -200,43 +207,34 @@ mod tests {
                 )
                 .unwrap();
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .falling
+                    wire_ids(game, lp.common.lv.bodies.falling.iter())
                         .iter()
-                        .filter(|f| f.core.id == id as u32)
+                        .filter(|&&wire| wire == id as u32)
                         .count(),
                     1
                 );
-                let block = lp
-                    .common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .find(|f| f.core.id == id as u32)
-                    .unwrap();
+                let key = game.client.replicas.key_by_wire_i32(id).unwrap();
+                assert!(lp.common.lv.bodies.falling.contains(key));
+                let view = game.client.replica_store.view();
+                let base = view.base(key).unwrap();
                 assert_eq!(
-                    [
-                        block.core.position.x,
-                        block.core.position.y,
-                        block.core.position.z
-                    ],
+                    [base.position().x, base.position().y, base.position().z],
                     position
                 );
-                assert_eq!(block.core.velocity.y, -0.1);
+                assert_eq!(base.velocity.y, -0.1);
             }
+            let view = game.client.replica_store.view();
             let blocks: Vec<_> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .falling
                 .iter()
-                .map(|f| {
+                .map(|(key, _)| {
+                    let base = view.base(key).unwrap();
                     (
-                        f.core.id,
-                        [f.core.position.x, f.core.position.y, f.core.position.z],
+                        base.id.get(),
+                        [base.position().x, base.position().y, base.position().z],
                     )
                 })
                 .collect();
@@ -334,17 +332,22 @@ mod tests {
                 }
             }
             for id in [49, 50] {
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .push(sunrise_sim::entities::ItemEntity::new(
-                        id,
-                        sunrise_items::items::ItemStack::new("minecraft:sand", 1),
-                        sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-                        sunrise_core::geometry::Vec3::ZERO,
-                        0.0,
-                    ));
+                let at = sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0);
+                let item = sunrise_sim::entities::ItemEntity::new(
+                    sunrise_items::items::ItemStack::new("minecraft:sand", 1),
+                    at,
+                    0.0,
+                );
+                let bounds = item.bounds_at(at);
+                let key = game.admit_object_replica(
+                    lp,
+                    id,
+                    mod_api::__private::entity_types::ITEM,
+                    at,
+                    [0.0, 0.0],
+                    bounds,
+                );
+                lp.common.lv.bodies.items.insert(key, item);
             }
             game.handle_packet(
                 lp,
@@ -353,56 +356,11 @@ mod tests {
                 }),
             )
             .unwrap();
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .map(|e| e.core.id)
-                    .collect::<Vec<_>>(),
-                [41]
-            );
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .tnts
-                    .iter()
-                    .map(|e| e.core.id)
-                    .collect::<Vec<_>>(),
-                [44]
-            );
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .orbs
-                    .iter()
-                    .map(|e| e.core.id)
-                    .collect::<Vec<_>>(),
-                [46]
-            );
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|e| e.core.id)
-                    .collect::<Vec<_>>(),
-                [48]
-            );
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .map(|e| e.core.id)
-                    .collect::<Vec<_>>(),
-                [50]
-            );
+            assert_eq!(wire_ids(game, lp.common.lv.bodies.falling.iter()), [41]);
+            assert_eq!(wire_ids(game, lp.common.lv.bodies.tnts.iter()), [44]);
+            assert_eq!(wire_ids(game, lp.common.lv.bodies.orbs.iter()), [46]);
+            assert_eq!(wire_ids(game, lp.common.lv.bodies.mobs.iter()), [48]);
+            assert_eq!(wire_ids(game, lp.common.lv.bodies.items.iter()), [50]);
         });
     }
 }

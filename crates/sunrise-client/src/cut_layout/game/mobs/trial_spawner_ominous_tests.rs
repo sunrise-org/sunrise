@@ -78,8 +78,8 @@ fn ominous_item_target_uses_the_reloaded_player_table() {
                 [(None, [-1.5, 2.5, 0.5]), (Some(&previous), [2.5, 2.5, 0.5])]
             {
                 let mut spawner = TrialSpawner::load(&data, previous);
-                let count = lp.common.lv.entities.ominous_spawners.len();
-                lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(13));
+                let count = lp.common.lv.bodies.ominous_spawners.iter().len();
+                *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(13));
                 game.server_tick_trial_spawner(
                     lp,
                     (0, 0, 0),
@@ -88,9 +88,10 @@ fn ominous_item_target_uses_the_reloaded_player_table() {
                     true,
                 )
                 .unwrap();
-                assert_eq!(lp.common.lv.entities.ominous_spawners.len(), count + 1);
+                assert_eq!(lp.common.lv.bodies.ominous_spawners.iter().len(), count + 1);
+                let (key, _) = lp.common.lv.bodies.ominous_spawners.iter().last().unwrap();
                 assert_eq!(
-                    lp.common.lv.entities.ominous_spawners.last().unwrap().position,
+                    lp.common.lv.store.base(key).unwrap().position().components(),
                     expected
                 );
             }

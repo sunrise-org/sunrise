@@ -251,14 +251,13 @@ fn post_effects_reach_acting_and_displaced_players_and_refuse_stale_or_client() 
 
             // Stale epoch, mismatched uuid/entity, and offline handles refuse with Stale.
             let stale = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(
-                    mod_api::WorldEpoch::new(a.entity().epoch().get() + 1),
-                    a.entity().id(),
-                ),
+                mod_api::WorldEpoch::new(a.epoch().get() + 1),
+                a.record(),
                 a.uuid(),
             );
-            let wrong_uuid = mod_api::__private::game::player_ref(a.entity(), 99);
-            let wrong_entity = mod_api::__private::game::player_ref(b.entity(), a.uuid());
+            let wrong_uuid = mod_api::__private::game::player_ref(a.epoch(), a.record(), 99);
+            let wrong_entity =
+                mod_api::__private::game::player_ref(b.epoch(), b.record(), a.uuid());
             for invalid in [stale, wrong_uuid, wrong_entity] {
                 assert_eq!(
                     invalid.post_effects(&ServerAtRef { g: game, lp: &*lp }),

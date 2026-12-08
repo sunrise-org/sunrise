@@ -451,7 +451,11 @@ pub fn main() -> Result<()> {
                         amount,
                     )?;
                 }
-                "seed" => world.scene.random.set_seed(op["value"].as_i64().unwrap()),
+                "seed" => world
+                    .scene
+                    .random
+                    .get_mut()
+                    .set_seed(op["value"].as_i64().unwrap()),
                 "impulse" => world.player.impulse.set_ignore_fall_damage(
                     op["ignore"].as_bool().unwrap(),
                     if op["value"].is_null() {

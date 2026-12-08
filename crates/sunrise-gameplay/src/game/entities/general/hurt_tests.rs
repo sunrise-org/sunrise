@@ -1,9 +1,5 @@
-//! #5084: damage to a general entity row. A type's hurt part answers `Entity.hurtServer`: the
-//! engine's guards (vanilla's `isInvulnerableToBase`, then the check hook) run before it, its
-//! `accepted` is the hit's result, and projectiles and explosions reach it. The expected answers
-//! are written out by hand from vanilla's damage type tags: `generic_kill` bypasses invulnerability,
-//! `on_fire` is `#is_fire`, and `generic` is in no tag the guards read.
-use super::{GeneralEntityRecord, GeneralTypeEnvelope, Target};
+//! #5084: damage to a general entity row, whose hurt part answers `Entity.hurtServer` after the guards.
+use super::{GeneralEntityRecord, GeneralTypeEnvelope};
 use crate::game::ServerGame;
 use crate::game::native_entity_refs::tests::with_game;
 use mod_api::{
@@ -16,6 +12,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{
     Dim,
     chat_common::ChatCommonGameExt1 as _,
+    commands_common::Target,
     creatures::projectile_targets::{NonMobHit, ProjectileHitInfo, TargetQuery},
 };
 use sunrise_sim::health::{BodyImmunity, HurtSource};
@@ -84,8 +81,7 @@ impl Hooks for Declare {
     }
 }
 
-/// A game with `mymod:dummy` and `mymod:ember` (fire immune) and their part, scoped as
-/// `tick_tests::with_counter` scopes its own.
+/// A game with `mymod:dummy`, `mymod:ember` (fire immune) and their part, scoped per test.
 fn with_dummy(
     test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn, Arc<Lever>),
 ) {
@@ -103,7 +99,6 @@ fn with_dummy(
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, Dim::Overworld);
                 game.build_registries();
-                game.reset_entity_residency(lp);
                 crate::game::native_entity_refs::tests::fixture_resident_column(
                     &mut lp.common.lv.world,
                     (0, 0),
@@ -141,16 +136,15 @@ fn spawn(
     }
     .to_tag();
     game.load_listed(lp, type_key, None, None, tag).unwrap();
-    lp.common
+    let (key, _) = lp
+        .common
         .lv
-        .entities
+        .bodies
         .general
-        .rows
         .iter()
-        .find(|row| row.uuid == uuid)
-        .unwrap()
-        .core
-        .id
+        .find(|(_, row)| row.uuid == uuid)
+        .unwrap();
+    lp.common.lv.store.base(key).unwrap().id.get()
 }
 
 /// `EntityRef::hurt` and `/damage`'s entry, for a hit with no entities behind it.
@@ -225,8 +219,7 @@ fn the_guards_refuse_in_vanillas_clauses() {
     assert!(!refuses(false, false, false, false, true, &[Fire]));
 }
 
-/// `accepted` is the hit's result: a part that accepts makes the hit count, one that sets nothing
-/// or refuses does not, and the part heard the damage type and amount.
+/// `accepted` is the hit's result, and the part hears the damage type and amount.
 #[test]
 #[ignore = "daily"]
 fn the_parts_accepted_is_the_hits_result() {
@@ -248,8 +241,7 @@ fn the_parts_accepted_is_the_hits_result() {
     });
 }
 
-/// An `Invulnerable` row refuses an ordinary source, lets `#bypasses_invulnerability` through and
-/// lets a creative player's hit through; none of the refusals calls the part.
+/// An `Invulnerable` row refuses ordinary sources, not `#bypasses_invulnerability` or a creative hit.
 #[test]
 #[ignore = "daily"]
 fn an_invulnerable_row_refuses_what_vanilla_refuses() {
@@ -275,7 +267,7 @@ fn an_invulnerable_row_refuses_what_vanilla_refuses() {
     });
 }
 
-/// A fire immune type refuses `#is_fire` damage and takes the rest; a type that burns takes both.
+/// A fire immune type refuses `#is_fire` damage and takes the rest; a burning type takes both.
 #[test]
 #[ignore = "daily"]
 fn a_fire_immune_row_refuses_fire_damage() {
@@ -306,8 +298,7 @@ fn an_invulnerability_check_veto_skips_the_part() {
     });
 }
 
-/// A pickable row is a projectile target (`canBeHitByProjectile`: alive and pickable), and an arrow
-/// that hits it calls the part: accepted counts as a hit, refused bounces.
+/// A pickable row is a projectile target, and an arrow that hits it calls the part.
 #[test]
 #[ignore = "daily"]
 fn an_arrow_hits_a_pickable_row_and_calls_the_part() {
@@ -362,8 +353,7 @@ fn an_explosion_calls_the_part() {
     });
 }
 
-/// A burning row takes fire damage every twentieth tick through its part (`Entity.baseTick`), a
-/// fire immune type is put out instead, and the fire counts down by one a tick.
+/// A burning row takes fire damage every twentieth tick through its part; the fire counts down a tick.
 #[test]
 #[ignore = "daily"]
 fn a_burning_row_takes_fire_damage_through_its_part() {
@@ -373,8 +363,7 @@ fn a_burning_row_takes_fire_damage_through_its_part() {
         assert!(game.update_entity_base(lp, Target::General(id), |b| b.fire_ticks = 21));
         let tick = |game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn| {
             lp.lv.chunk_ticking.tickets.update(None);
-            game.begin_ordered_ticks(lp);
-            game.tick_general(lp).unwrap();
+            game.tick_entities_walk(lp, true).unwrap();
         };
         // 21 ticks left: no hurt; then 20: one hurt of 1.0.
         tick(game, lp);

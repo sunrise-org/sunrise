@@ -9,13 +9,17 @@ use mod_api::{
 };
 use sunrise_gameplay_common::game::{
     machine_containers::{Containers, Kind, PlacementAttempt, View},
+    resident_state::LevelBodies,
     spill_common::{put_saved_entity, saved_entity},
     transactions::After,
 };
 use sunrise_gameplay_common::hoppers::Pos;
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
-use sunrise_sim::{mobs::Mob, save};
+use sunrise_sim::{
+    save,
+    store::{entity_store::EntityStore, occupant::ServerOccupant},
+};
 
 impl crate::game::ServerGame<'_> {
     /// Vanilla containers and `WorldlyContainerHolder`s keep their direct automation path.
@@ -173,10 +177,14 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> Option<Containers<'a>> {
-        let common = self.handle_parts(lp, level).ok()?.common;
+        let parts = self.handle_parts(lp, level).ok()?;
         Some(Containers {
             brewing: Some(&self.stations().brewing),
-            ..self.level_containers(&common.world, &common.entities.mobs)
+            ..self.level_containers(
+                &parts.common.world,
+                &parts.common.store,
+                &parts.common.bodies,
+            )
         })
     }
     /// Sets the stack-limit override of each part of the container at `at`, with both of its halves kept.
@@ -244,7 +252,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn level_containers<'a>(
         &'a self,
         world: &'a World,
-        mobs: &'a [Mob],
+        store: &'a EntityStore<ServerOccupant>,
+        bodies: &'a LevelBodies,
     ) -> Containers<'a> {
         Containers {
             world,
@@ -252,7 +261,8 @@ impl crate::game::ServerGame<'_> {
             items: self.items(),
             registry: self.pack.assets.registry,
             brewing: None,
-            mobs,
+            store,
+            bodies,
         }
     }
 
@@ -260,21 +270,24 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn level_container_size(
         &self,
         world: &World,
-        mobs: &[Mob],
+        store: &EntityStore<ServerOccupant>,
+        bodies: &LevelBodies,
         at: BlockSide,
     ) -> Option<usize> {
-        self.level_containers(world, mobs).capability_size(at)
+        self.level_containers(world, store, bodies)
+            .capability_size(at)
     }
     /// Lend a resident stack from a level-bound Part's addressed world, including parked levels.
     pub(in crate::game) fn level_lend_container_stack(
         &self,
         world: &World,
-        mobs: &[Mob],
+        store: &EntityStore<ServerOccupant>,
+        bodies: &LevelBodies,
         at: BlockSide,
         slot: usize,
         read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) {
-        self.level_containers(world, mobs)
+        self.level_containers(world, store, bodies)
             .lend_capability_stack(at, slot, read);
     }
     /// Keeps what a capability write to slot `slot` of `view` changes: that slot alone where a

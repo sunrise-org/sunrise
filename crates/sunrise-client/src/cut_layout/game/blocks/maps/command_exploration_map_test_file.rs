@@ -139,8 +139,7 @@ mod added_preservation_tests {
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_items::items::ItemStack;
     use sunrise_level::containers::BlockEntity;
-    use sunrise_sim::structure_blocks;
-    use sunrise_world::loot::{ExplorationMap, LootStack};
+    use sunrise_sim::{merchant::exploration_map_from_json, structure_blocks};
 
     fn game<'a>(
         label: &str,
@@ -181,21 +180,14 @@ mod added_preservation_tests {
     }
 
     fn pending() -> ItemStack {
-        structure_blocks::loot_item_with_components(&LootStack {
-            item: "minecraft:map".into(),
-            count: 1,
-            damage: 0,
-            enchantments: Vec::new(),
-            potion: None,
-            map: true,
-            exploration: Some(Box::new(ExplorationMap::from_json(&json!({
+        let mut item = ItemStack::new("minecraft:map", 1);
+        structure_blocks::set_pending_map(
+            &mut item,
+            &exploration_map_from_json(&json!({
                 "destination": "#mapcmd:empty", "skip_existing_chunks": false
-            })))),
-            ominous_amplifier: None,
-            stew_effects: Vec::new(),
-            names: Vec::new(),
-            components: Vec::new(),
-        })
+            })),
+        );
+        item
     }
 
     #[test]

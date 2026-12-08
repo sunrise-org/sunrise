@@ -10,6 +10,7 @@
 use sunrise_core::geometry::Aabb;
 #[allow(unused_imports)]
 pub use sunrise_sim::spear_sim::hits_in_reach;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_sim::attack_strength::delay, sunrise_sim::spear_sim::HIT_FEEDBACK_TICKS,
     sunrise_sim::spear_sim::Kinetic,
@@ -18,21 +19,25 @@ use {
 /// The key of this window's own player in `Game::kinetic_feedback`.
 pub const OWN: i32 = i32::MIN;
 
-/// What a stab reaches along the view: a mob (its index in `mobs`) or
-/// another player (its index in `stab_players`).
+/// What a stab reaches: a mob by store key or another player by `stab_players` index.
 #[derive(Clone, Copy)]
 pub enum Target {
-    Mob(usize),
+    Mob(EntityKey),
     Player(usize),
 }
 
 impl crate::game::CommonGame<'_> {
-    /// The boxes of the mobs a spear can hit: alive, and not the vehicle
-    /// ridden (`PiercingWeapon.canHitEntity`), with their index.
-    pub fn hittable_mob_boxes(&self, lp: &crate::game::CommonTurn) -> Vec<(usize, Aabb)> {
-        (lp.lv.entities.mobs.iter().enumerate())
-            .filter(|(_, m)| m.alive() && !m.removed && lp.pl.riding != Some(m.core.id))
-            .map(|(i, m)| (i, m.bounds()))
+    /// The keyed boxes of the mobs a spear can hit: alive, not the vehicle ridden (`PiercingWeapon.canHitEntity`).
+    pub fn hittable_mob_boxes(&self, lp: &crate::game::CommonTurn) -> Vec<(EntityKey, Aabb)> {
+        lp.lv
+            .bodies
+            .mobs
+            .iter()
+            .filter_map(|(key, m)| {
+                let base = lp.lv.store.base(key)?;
+                (m.alive() && !base.is_removed() && lp.pl.riding != Some(base.id.get()))
+                    .then(|| (key, m.bounds(base)))
+            })
             .collect()
     }
     /// Record `LivingEntity.onKineticHit` if the feedback cooldown has elapsed.

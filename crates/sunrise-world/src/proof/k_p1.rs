@@ -6,11 +6,14 @@ use crate::loot::access::{
     ParamSet, RootModifierError, RootModifierRefusal, WeatherFacts, apply_root_modifiers,
 };
 use crate::loot::roll_random::RollRandom;
-use crate::loot::{LootStack, LootStackEditAccess};
+use crate::loot::{
+    ApiExplorationMap, LootExplorationView, LootStackAccess, LootStackEditAccess, LootToolAccess,
+};
 use crate::rows::{BlockRow, ItemRow, RegistryRows, RowRegistry};
+use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 use sunrise_core::{
-    geometry::Vec3, identifier::Identifier, position::BlockPos, random::LegacyRandom,
+    geometry::Vec3, identifier::Identifier, nbt::Tag, position::BlockPos, random::LegacyRandom,
 };
 
 pub struct ProofStack {
@@ -20,7 +23,150 @@ pub struct ProofStack {
 
 pub struct ProofCandidate {
     pub row: ItemRow,
-    pub stack: LootStack,
+    pub stack: ProofLootStack,
+}
+
+#[derive(Clone)]
+pub struct ProofLootStack {
+    item: String,
+    count: i32,
+    damage: i32,
+    map: bool,
+    enchantments: Vec<(String, i32)>,
+    potion: Option<String>,
+    stew_effects: Vec<(String, i32)>,
+    ominous_amplifier: Option<i32>,
+    exploration: Option<ApiExplorationMap>,
+    names: Vec<(String, Value)>,
+    components: Vec<(String, Option<Tag>)>,
+}
+
+impl LootToolAccess for ProofLootStack {
+    fn item_id(&self) -> &str {
+        &self.item
+    }
+    fn enchantment_at(&self, index: usize) -> Option<(&str, i32)> {
+        self.enchantments
+            .get(index)
+            .map(|(id, level)| (id.as_str(), *level))
+    }
+}
+
+impl LootStackAccess for ProofLootStack {
+    fn count(&self) -> i32 {
+        self.count
+    }
+    fn damage(&self) -> i32 {
+        self.damage
+    }
+    fn map(&self) -> bool {
+        self.map
+    }
+    fn components(&self) -> &[(String, Option<Tag>)] {
+        &self.components
+    }
+    fn enchantments(&self) -> &[(String, i32)] {
+        &self.enchantments
+    }
+    fn potion(&self) -> Option<&str> {
+        self.potion.as_deref()
+    }
+    fn stew_effects(&self) -> &[(String, i32)] {
+        &self.stew_effects
+    }
+    fn ominous_amplifier(&self) -> Option<i32> {
+        self.ominous_amplifier
+    }
+    fn exploration(&self) -> Option<LootExplorationView<'_>> {
+        let map = self.exploration.as_ref()?;
+        Some(LootExplorationView::new(
+            &map.destination,
+            &map.decoration,
+            map.zoom,
+            map.search_radius,
+            map.skip_existing_chunks,
+        ))
+    }
+    fn names(&self) -> &[(String, Value)] {
+        &self.names
+    }
+}
+
+impl LootStackEditAccess for ProofLootStack {
+    fn as_view(&self) -> &dyn LootStackAccess {
+        self
+    }
+    fn set_item_id(&mut self, id: &str) {
+        self.item = id.to_owned();
+    }
+    fn set_count(&mut self, count: i32) {
+        self.count = count;
+    }
+    fn set_damage(&mut self, damage: i32) {
+        self.damage = damage;
+    }
+    fn set_map(&mut self, map: bool) {
+        self.map = map;
+    }
+    fn set_ominous_amplifier(&mut self, amplifier: Option<i32>) {
+        self.ominous_amplifier = amplifier;
+    }
+    fn set_potion_id(&mut self, potion: Option<String>) {
+        self.potion = potion;
+    }
+    fn set_exploration(&mut self, exploration: Option<ApiExplorationMap>) {
+        self.exploration = exploration;
+    }
+    fn push_enchantment(&mut self, id: String, level: i32) {
+        self.enchantments.push((id, level));
+    }
+    fn set_enchantment(&mut self, id: String, level: i32) {
+        match self.enchantments.iter_mut().find(|(name, _)| *name == id) {
+            Some(entry) => entry.1 = level,
+            None => self.enchantments.push((id, level)),
+        }
+    }
+    fn set_enchantments(&mut self, enchantments: Vec<(String, i32)>) {
+        self.enchantments = enchantments;
+    }
+    fn clear_enchantments(&mut self) {
+        self.enchantments.clear();
+    }
+    fn push_stew_effect(&mut self, id: String, duration_ticks: i32) {
+        self.stew_effects.push((id, duration_ticks));
+    }
+    fn set_stew_effects(&mut self, effects: Vec<(String, i32)>) {
+        self.stew_effects = effects;
+    }
+    fn clear_stew_effects(&mut self) {
+        self.stew_effects.clear();
+    }
+    fn push_name_value(&mut self, id: String, value: Value) {
+        self.names.push((id, value));
+    }
+    fn set_name_value(&mut self, id: String, value: Value) {
+        self.names.retain(|(existing, _)| *existing != id);
+        self.names.push((id, value));
+    }
+    fn set_names_values(&mut self, names: Vec<(String, Value)>) {
+        self.names = names;
+    }
+    fn clear_names(&mut self) {
+        self.names.clear();
+    }
+    fn push_component(&mut self, id: String, value: Option<Tag>) {
+        self.components.push((id, value));
+    }
+    fn set_components(&mut self, components: Vec<(String, Option<Tag>)>) {
+        self.components = components;
+    }
+    fn clear_components(&mut self) {
+        self.components.clear();
+    }
+    fn retain_components(&mut self, keep: &mut dyn FnMut(&str, Option<&Tag>) -> bool) {
+        self.components
+            .retain(|(id, value)| keep(id.as_str(), value.as_ref()));
+    }
 }
 
 pub struct ProofRegistries;
@@ -137,8 +283,8 @@ impl<I: LootItems> LootRootModifier<I> for FatalRootModifier {
     }
 }
 
-fn proof_stack(row: ItemRow, count: i32) -> LootStack {
-    LootStack {
+fn proof_stack(row: ItemRow, count: i32) -> ProofLootStack {
+    ProofLootStack {
         item: format!("proof:{}", row.0),
         count,
         damage: 0,

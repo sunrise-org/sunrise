@@ -64,6 +64,41 @@ impl SideLevel for crate::game::server_side::ServerAtRef<'_, '_> {
     }
 }
 
+impl sunrise_sim::mobs::ArmorStandRows for crate::game::server_side::ServerAtRef<'_, '_> {
+    fn armor_stand(
+        &self,
+        id: u32,
+    ) -> Option<(
+        &sunrise_sim::entities::ArmorStand,
+        &sunrise_sim::store::base::EntityBase,
+    )> {
+        let lv = &self.lp.common.lv;
+        let sunrise_sim::store::occupant::ServerOccupant::Entity(key) =
+            lv.store.by_id(mod_api::EntityId::new(id)?)?
+        else {
+            return None;
+        };
+        Some((lv.bodies.armor_stands.get(key)?, lv.store.base(key)?))
+    }
+}
+
+/// The server owns entity UUIDs: a live entity's stored UUID, else one saved for its ID.
+impl sunrise_sim::mobs::WhoLookup for crate::game::server_side::ServerAtRef<'_, '_> {
+    fn who_by_uuid(&self, uuid: [i32; 4]) -> Option<sunrise_sim::mobs::Who> {
+        self.g.resolve_who_by_uuid(self.lp, uuid)
+    }
+
+    fn mob_uuid(&self, id: u32) -> Option<[i32; 4]> {
+        let lv = &self.lp.common.lv;
+        let stored = mod_api::EntityId::new(id)
+            .and_then(|eid| lv.store.by_id(eid))
+            .and_then(|occupant| occupant.entity_key())
+            .and_then(|key| lv.store.base(key))
+            .map(|base| base.uuid);
+        stored.or_else(|| lv.persist.uuids.get(&id).copied())
+    }
+}
+
 impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
     pub fn mob_world_base<'s>(&'s self, others: &'s [Seen]) -> MobWorld<'s>
     where
@@ -83,7 +118,8 @@ impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
                 player: g.player_view(lp),
                 player_identity: g.player_identity(lp),
                 leash_boats: &g.server.leash_boats,
-                teams: g.mob_teams_arc(lp),
+                teams: self.teams_view(),
+                armor_stands: Some(self),
                 lid_openers: &lp.lv.lid_openers,
                 mod_effects: Some(self),
                 mob_hooks: (authoritative && hooks.mob_hooks())

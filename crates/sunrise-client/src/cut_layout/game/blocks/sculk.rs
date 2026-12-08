@@ -79,7 +79,7 @@ pub(crate) mod shriek_capture_tests {
                 Some("true")
             );
             let clock = game.level_data.game_time;
-            let world_random = lp.common.lv.world.random.clone();
+            let world_random = lp.common.lv.world.random.get().clone();
             let dry_state = lp.common.lv.world.block(4, 200, 4);
             let wet_state = lp.common.lv.world.block(7, 200, 4);
             (clock, world_random, dry_state, wet_state)
@@ -107,7 +107,7 @@ pub(crate) mod shriek_capture_tests {
             game.server_play_sound_on(4, after, [2.5, 200.0, 4.5], 0.5, 1.25);
             assert_eq!(game.level_data.game_time, clock);
             assert_eq!(
-                lp.common.lv.world.random.next_long(),
+                lp.common.lv.world.random.get_mut().next_long(),
                 world_random.next_long(),
                 "level random continuation"
             );
@@ -177,7 +177,7 @@ pub(crate) mod shriek_capture_tests {
             client.client.particles.0.seed_randoms(6500, 6501, 6502);
             client.client.audio.0.capture = Some(Vec::new());
             let mut random = LegacyRandom::new(6500);
-            let mut client_world_random = lp.common.lv.world.random.clone();
+            let mut client_world_random = lp.common.lv.world.random.get().clone();
             lp.common.lv.level_events.push(LevelEvent::LevelEvent {
                 source: None,
                 id: 3007,
@@ -222,7 +222,7 @@ pub(crate) mod shriek_capture_tests {
                 assert_eq!(*velocity, [0.0; 3]);
             }
             assert_eq!(
-                lp.common.lv.world.random.next_long(),
+                lp.common.lv.world.random.get_mut().next_long(),
                 client_world_random.next_long(),
                 "client level random untouched"
             );

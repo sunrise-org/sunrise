@@ -1,6 +1,6 @@
 use super::*;
 use crate::game::server_side::players::{PlayerKey, PlayerRestFault};
-use mod_api::{EntityRef, LevelRef, PlayerAbilities, PlayerRef};
+use mod_api::{EntityId, EntityRef, LevelRef, PlayerAbilities, PlayerRef};
 use sunrise_command::args::GameMode;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_game_data::text::Text;
@@ -9,15 +9,22 @@ use sunrise_gameplay_common::game::{
     commands_common::Target,
     entity::Entity as _,
     held_items::attack_reach,
-    pick_entity_common::{AttackRangePickResult, CrosshairDecision, aabb_extents},
+    pick_entity_common::{AttackRangePickResult, CrosshairDecision},
     pick_ray::{PickAccumulator, PickCandidate, pick_ray_segment},
     remote::movement::MovePacket,
     view_vector,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
-    join_seq::residency::{Kind, Owner, Source},
-    lan::playerdata::ints_uuid,
+    lan::{player_record::PlayerBody, playerdata::ints_uuid},
+    store::{
+        classes_generated::kind_spec,
+        column::SlotColumn,
+        family::Family,
+        key::EntityKey,
+        occupant::ServerOccupant,
+        query::{QueryControl, QueryHit, QueryRoute},
+    },
 };
 use sunrise_world::stepped_interpolation::PosRot;
 
@@ -128,15 +135,11 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Vec3 {
-        if let Some(i) = lp.common.pl.riding.and_then(|v| {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == v)
-        }) {
-            return self.common.mob_speed(&lp.common, i).scale(1.0 / 20.0);
+        if let Some(speed) = self
+            .server_acting_body(lp)
+            .and_then(|body| self.server_riding_mob_speed(lp, body))
+        {
+            return speed;
         }
         if self.server.players.actor_conn().is_some() {
             return lp.pl.known_movement;
@@ -144,6 +147,84 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.player.as_ref().map_or(Vec3::ZERO, |p| {
             p.position.subtract(self.common.previous_position)
         })
+    }
+
+    /// The installed player's exact body: the acting guest's, else the console's.
+    pub(in crate::game) fn server_acting_body(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<PlayerBody> {
+        let guard = lp.common.pl.player.current_guard()?;
+        let key = self.server.players.actor().unwrap_or(PlayerKey::CONSOLE);
+        Some(PlayerBody { key, guard })
+    }
+
+    /// The installed player as a store occupant: the acting guest's, else the console's.
+    pub(in crate::game) fn acting_player_occupant(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<ServerOccupant> {
+        self.server_acting_body(lp).map(ServerOccupant::Player)
+    }
+
+    /// Shared actor view bound to this server game and turn.
+    pub(in crate::game) fn server_actors<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> crate::game::server_side::ServerAtRef<'a, 'a> {
+        crate::game::server_side::ServerAtRef { g: self, lp }
+    }
+
+    /// Per-occupant control facts bound to this server game.
+    pub(in crate::game) fn server_control_facts(
+        &self,
+        _lp: &crate::game::server_side::ServerTurn,
+    ) -> &crate::game::server_side::server_facts::ServerControlTable {
+        &self.server.control_table
+    }
+
+    /// The wire id of what `body` rides, from the level's riding graph.
+    pub(in crate::game) fn server_vehicle_id_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+    ) -> Option<u32> {
+        let store = &lp.common.lv.store;
+        let vehicle = store.riding().vehicle_of(ServerOccupant::Player(body))?;
+        store.base(vehicle.entity_key()?).map(|base| base.id.get())
+    }
+
+    /// The wire id of what the installed player rides.
+    pub(in crate::game) fn server_acting_vehicle_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<u32> {
+        self.server_vehicle_id_of(lp, self.server_acting_body(lp)?)
+    }
+
+    /// `Entity.getKnownSpeed` of the mob at the bottom of the mob chain `body` rides, per tick.
+    fn server_riding_mob_speed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+    ) -> Option<Vec3> {
+        let lv = &lp.common.lv;
+        let riding = lv.store.riding();
+        let mob_of = |o: ServerOccupant| o.entity_key().filter(|key| lv.bodies.mobs.contains(*key));
+        let mut key = mob_of(riding.vehicle_of(ServerOccupant::Player(body))?)?;
+        while let Some(next) = riding
+            .vehicle_of(ServerOccupant::Entity(key))
+            .and_then(mob_of)
+        {
+            key = next;
+        }
+        let mob = lv.bodies.mobs.get(key)?;
+        let moved = lv
+            .store
+            .base(key)?
+            .position()
+            .subtract(mob.previous_position());
+        Some(moved.scale(20.0).scale(1.0 / 20.0))
     }
 
     pub(in crate::game) fn server_apply_equipment(
@@ -247,15 +328,13 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        lp.common.pl.hook.discard();
-        self.common.resident_entities.local_player.retire();
         if let Some(header) = self.server.players.header_mut(PlayerKey::CONSOLE) {
             header.attachments.retire();
         }
         lp.common.pl.player.clear();
     }
 
-    /// Runs `f` with `body` leased as the console's, binding its residency and retiring it on return, error and unwind.
+    /// Runs `f` with `body` leased as the console's, retiring it on return, error and unwind.
     pub(in crate::game) fn with_console_body<R>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -295,31 +374,6 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    pub(in crate::game) fn server_bind_local_player_residency(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) {
-        if self.server.players.actor_conn().is_some() {
-            return;
-        }
-        let journal = self.common.resident_entities.table.borrow().producer();
-        let Some(player) = lp.common.pl.player.as_ref() else {
-            self.common.resident_entities.local_player.retire();
-            return;
-        };
-        let id = player.entity_id as u32;
-        let _ = self.common.resident_entities.local_player.bind(
-            &journal,
-            Owner {
-                dimension: lp.common.lv.dim().key(),
-                kind: Kind::Player,
-            },
-            id,
-            Source::LocalPlayer,
-            self.common.level.player_uuid,
-        );
-    }
-
     // Aim, raycast & targeting.
     pub(in crate::game) fn server_aim(
         &self,
@@ -352,86 +406,96 @@ impl crate::game::ServerGame<'_> {
         search_box: Aabb,
         mut visit: impl FnMut(u32, Aabb, f64),
     ) {
-        let mut emit = |id: u32, raw_bb: Aabb, radius: f64| {
-            if !self.server_is_pick_camera(lp, id) && raw_bb.intersects(search_box) {
-                visit(id, raw_bb, radius);
+        let store = &lp.common.lv.store;
+        let except = self.server_acting_body(lp).map(ServerOccupant::Player);
+        store.visit(search_box, QueryRoute::Untyped { except }, |hit| {
+            match hit {
+                QueryHit::Occupant(o) => {
+                    if let Some(key) = o.entity_key()
+                        && let Some(base) = store.base(key)
+                        && let Some(spec) = kind_spec(base.kind)
+                        && let Some((bounds, radius)) = self.server_pickable(lp, key, spec.family)
+                    {
+                        visit(base.id.get(), bounds, radius);
+                    }
+                }
+                QueryHit::Part { part_id, .. } => {
+                    if let Some(part) = store.dragon_parts().iter().find(|p| p.part_id == part_id) {
+                        visit(part_id.get(), part.bounds, 0.0);
+                    }
+                }
             }
+            QueryControl::Continue
+        });
+    }
+
+    /// The box and pick radius of a stored entity a ray can strike; none for a kind vanilla's `isPickable` refuses.
+    fn server_pickable(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        family: Family,
+    ) -> Option<(Aabb, f64)> {
+        let lv = &lp.common.lv;
+        let bodies = &lv.bodies;
+        let bounds = lv.store.bounds(key)?;
+        let radius = match family {
+            Family::Mob => bodies.mobs.get(key)?.is_pickable().then_some(0.0)?,
+            Family::ArmorStand => bodies.armor_stands.get(key)?.is_pickable().then_some(0.0)?,
+            Family::General => bodies.general.get(key)?.is_pickable().then_some(0.0)?,
+            Family::Projectile => {
+                let p = bodies.projectiles.get(key)?;
+                self.projectile_is_pickable(p)
+                    .then(|| self.projectile_pick_radius(p))?
+            }
+            Family::Trident => self
+                .trident_is_pickable(bodies.tridents.get(key)?)
+                .then_some(1.0)?,
+            Family::Rocket => self.rocket_is_pickable().then_some(1.0)?,
+            Family::Knot => {
+                return Some((server_knot_bounds(bodies.knots.get(key)?.fence), 0.0));
+            }
+            Family::Boat
+            | Family::Cart
+            | Family::Tnt
+            | Family::Falling
+            | Family::Painting
+            | Family::ItemFrame
+            | Family::Cushion
+            | Family::Crystal => 0.0,
+            _ => return None,
         };
-        for m in lp.common.lv.entities.mobs.iter() {
-            if m.is_pickable() {
-                emit(m.core.id, m.bounds(), 0.0);
+        Some((bounds, radius))
+    }
+
+    /// The nearest live body of `column` the aim ray strikes within entity reach, skipping what `skip` refuses.
+    fn server_pick_column<T>(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        column: &SlotColumn<T>,
+        skip: impl Fn(&T) -> bool,
+    ) -> Option<(EntityKey, PickCandidate)> {
+        let (eye, dir) = self.server_aim(lp)?;
+        let reach = lp.common.pl.entity_reach;
+        let (from, to) = pick_ray_segment(eye, dir, reach);
+        let mut pick = PickAccumulator::new(reach * reach);
+        let store = &lp.common.lv.store;
+        let mut best = None;
+        for (key, body) in column.iter() {
+            if skip(body) {
+                continue;
+            }
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
+            let Some(bounds) = store.bounds(key) else {
+                continue;
+            };
+            if pick.consider_box(lp, self, base.id.get(), from, to, bounds) {
+                best = pick.hovered.map(|hit| (key, hit));
             }
         }
-        for b in lp.common.lv.entities.boats.iter() {
-            emit(b.core.id, b.bounds(), 0.0);
-        }
-        for c in lp.common.lv.entities.carts.iter() {
-            emit(c.core.id, c.bounds(), 0.0);
-        }
-        for a in lp.common.lv.entities.armor_stands.iter() {
-            if a.is_pickable() {
-                emit(a.core.id, a.bounds(), 0.0);
-            }
-        }
-        for t in lp.common.lv.entities.tnts.iter() {
-            emit(t.core.id, t.bounds(), 0.0);
-        }
-        for f in lp.common.lv.entities.falling.iter() {
-            emit(f.core.id, f.bounds(), 0.0);
-        }
-        for p in lp.common.lv.entities.projectiles.iter() {
-            if self.projectile_is_pickable(p) {
-                emit(p.core.id, p.bounds(), self.projectile_pick_radius(p));
-            }
-        }
-        for t in lp.common.lv.entities.tridents.iter() {
-            if self.trident_is_pickable(t) {
-                emit(t.core.id, t.bounds(), 1.0);
-            }
-        }
-        if self.rocket_is_pickable() {
-            for r in lp.common.lv.entities.rockets.iter() {
-                emit(r.core.id, r.bounds(), 1.0);
-            }
-        }
-        for row in lp.common.lv.entities.general.rows.iter() {
-            if row.is_pickable() {
-                emit(row.core.id, row.bounds(), 0.0);
-            }
-        }
-        for p in lp.common.lv.entities.paintings.iter() {
-            emit(p.id, aabb_extents(p.bounds()), 0.0);
-        }
-        for f in lp.common.lv.entities.item_frames.iter() {
-            emit(f.id, aabb_extents(f.bounds()), 0.0);
-        }
-        for c in lp.common.lv.entities.cushions.iter() {
-            emit(c.id, aabb_extents(c.bounds()), 0.0);
-        }
-        for k in lp.common.lv.entities.knots.iter() {
-            emit(k.id, server_knot_bounds(k.fence), 0.0);
-        }
-        for c in lp.common.lv.entities.crystals.iter() {
-            emit(c.id, c.bounds(), 0.0);
-        }
-        if let Some(d) = lp
-            .common
-            .lv
-            .entities
-            .dragon
-            .as_ref()
-            .filter(|d| !self.server_is_pick_camera(lp, d.id))
-        {
-            let has_wire_id = d.id != 0;
-            for i in 0..8 {
-                let part_id = if has_wire_id {
-                    sunrise_gameplay_common::game::dragon_common::dragon_part_id(d.id, i)
-                } else {
-                    sunrise_gameplay_common::game::dragon_common::SPECIAL + i as u32
-                };
-                emit(part_id, d.part_geometry(i).1, 0.0);
-            }
-        }
+        best
     }
 
     /// Authoritative `AttackRange.getClosestHit` + block reach filter.
@@ -615,18 +679,17 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_mob_hit(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         let CrosshairDecision::Entity(hit) = self.server_pick_ray_decision(lp) else {
             return None;
         };
-        let i = self
-            .common
-            .mob_index
-            .find_ref(&lp.common.lv.entities.mobs, hit.id)?;
+        let lv = &lp.common.lv;
+        let key = lv.store.by_id(EntityId::new(hit.id)?)?.entity_key()?;
+        lv.bodies.mobs.contains(key).then_some(())?;
         let point = v3(hit.point);
-        let feet = lp.common.lv.entities.mobs[i].core.position;
+        let feet = lv.store.base(key)?.position();
         Some((
-            i,
+            key,
             hit.distance_sq.sqrt(),
             [point.x - feet.x, point.y - feet.y, point.z - feet.z],
         ))
@@ -648,90 +711,43 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_frame_hit(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(usize, f64)> {
-        let (eye, dir) = self.server_aim(lp)?;
-        let reach = lp.common.pl.entity_reach;
-        let (from, to) = pick_ray_segment(eye, dir, reach);
-        let mut pick = PickAccumulator::new(reach * reach);
-        let mut best = None;
-        for (i, f) in lp.common.lv.entities.item_frames.iter().enumerate() {
-            if pick.consider_box(lp, self, f.id, from, to, aabb_extents(f.bounds())) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
-            }
-        }
-        best
+    ) -> Option<(EntityKey, f64)> {
+        let (key, hit) =
+            self.server_pick_column(lp, &lp.common.lv.bodies.item_frames, |_| false)?;
+        Some((key, hit.distance_sq.sqrt()))
     }
 
     pub(in crate::game) fn server_boat_hit(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(usize, f64)> {
-        let (eye, dir) = self.server_aim(lp)?;
-        let reach = lp.common.pl.entity_reach;
-        let (from, to) = pick_ray_segment(eye, dir, reach);
-        let mut pick = PickAccumulator::new(reach * reach);
-        let mut best = None;
-        for (i, b) in lp.common.lv.entities.boats.iter().enumerate() {
-            if pick.consider_box(lp, self, b.core.id, from, to, b.bounds()) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
-            }
-        }
-        best
+    ) -> Option<(EntityKey, f64)> {
+        let (key, hit) = self.server_pick_column(lp, &lp.common.lv.bodies.boats, |_| false)?;
+        Some((key, hit.distance_sq.sqrt()))
     }
 
     pub(in crate::game) fn server_cart_hit(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(usize, f64)> {
-        let (eye, dir) = self.server_aim(lp)?;
-        let reach = lp.common.pl.entity_reach;
-        let (from, to) = pick_ray_segment(eye, dir, reach);
-        let mut pick = PickAccumulator::new(reach * reach);
-        let mut best = None;
-        for (i, c) in lp.common.lv.entities.carts.iter().enumerate() {
-            if pick.consider_box(lp, self, c.core.id, from, to, c.bounds()) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
-            }
-        }
-        best
+    ) -> Option<(EntityKey, f64)> {
+        let (key, hit) = self.server_pick_column(lp, &lp.common.lv.bodies.carts, |_| false)?;
+        Some((key, hit.distance_sq.sqrt()))
     }
 
     pub(in crate::game) fn server_armor_stand_hit(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(usize, f64, [f64; 3])> {
-        let (eye, dir) = self.server_aim(lp)?;
-        let reach = lp.common.pl.entity_reach;
-        let (from, to) = pick_ray_segment(eye, dir, reach);
-        let mut pick = PickAccumulator::new(reach * reach);
-        let mut best = None;
-        for (i, a) in lp.common.lv.entities.armor_stands.iter().enumerate() {
-            if a.marker {
-                continue;
-            }
-            if pick.consider_box(lp, self, a.core.id, from, to, a.bounds()) {
-                let hit = pick.hovered.unwrap();
-                best = Some((i, hit.distance_sq.sqrt(), hit.point));
-            }
-        }
-        best
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
+        let (key, hit) =
+            self.server_pick_column(lp, &lp.common.lv.bodies.armor_stands, |a| a.marker)?;
+        Some((key, hit.distance_sq.sqrt(), hit.point))
     }
 
     pub(in crate::game) fn server_painting_hit(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(usize, f64)> {
-        let (eye, dir) = self.server_aim(lp)?;
-        let reach = lp.common.pl.entity_reach;
-        let (from, to) = pick_ray_segment(eye, dir, reach);
-        let mut pick = PickAccumulator::new(reach * reach);
-        let mut best = None;
-        for (i, p) in lp.common.lv.entities.paintings.iter().enumerate() {
-            if pick.consider_box(lp, self, p.id, from, to, aabb_extents(p.bounds())) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
-            }
-        }
-        best
+    ) -> Option<(EntityKey, f64)> {
+        let (key, hit) = self.server_pick_column(lp, &lp.common.lv.bodies.paintings, |_| false)?;
+        Some((key, hit.distance_sq.sqrt()))
     }
 
     pub(in crate::game) fn server_dragon_hit(
@@ -761,16 +777,13 @@ impl crate::game::ServerGame<'_> {
         entity: u32,
     ) -> Option<u32> {
         if self.server_pick_camera_id(lp) == Some(entity) {
-            return lp.common.pl.riding;
+            return self.server_acting_vehicle_id(lp);
         }
         self.vehicle_of_any(lp, entity).or_else(|| {
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == entity)
-                .and_then(|a| a.vehicle)
+            let store = &lp.common.lv.store;
+            let rider = store.by_id(EntityId::new(entity)?)?;
+            let vehicle = store.riding().vehicle_of(rider)?;
+            store.base(vehicle.entity_key()?).map(|base| base.id.get())
         })
     }
 
@@ -814,9 +827,7 @@ impl crate::game::ServerGame<'_> {
             .server_pick_camera_id(lp)
             .and_then(|actor| self.server_pick_vehicle_root(lp, actor))
             .or_else(|| {
-                lp.common
-                    .pl
-                    .riding
+                self.server_acting_vehicle_id(lp)
                     .and_then(|v| self.server_pick_vehicle_root(lp, v))
             });
         actor_root.is_some() && self.server_pick_vehicle_root(lp, id) == actor_root
@@ -850,10 +861,22 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<[f64; 3]> {
         match self.native_entity_target(lp, entity) {
             Some(target) => self.target_position(lp, target),
-            None => self
-                .native_orb_ref(lp, entity)
-                .ok()
-                .map(|orb| orb.core.position.components()),
+            None => {
+                self.native_orb_ref(lp, entity).ok()?;
+                let id = entity.id().get();
+                let at = |store: &sunrise_sim::store::entity_store::EntityStore<ServerOccupant>| {
+                    let key =
+                        sunrise_gameplay_common::game::commands_common::entity_key_of(store, id)?;
+                    store.base(key).map(|base| base.position().components())
+                };
+                at(&lp.common.lv.store).or_else(|| {
+                    self.server
+                        .levels
+                        .0
+                        .iter_home()
+                        .find_map(|(_, parked)| at(&parked.common.store))
+                })
+            }
         }
     }
 
@@ -940,7 +963,7 @@ pub(in crate::game) struct ConsoleLease<'s, 'g> {
 }
 
 impl<'s, 'g> ConsoleLease<'s, 'g> {
-    /// Installs `body` as the console's, binds its residency and keeps the console header's identity in step.
+    /// Installs `body` as the console's and keeps the console header's identity in step.
     pub(in crate::game) fn begin(
         game: &'s mut crate::game::ServerGame<'g>,
         lp: &'s mut crate::game::server_side::ServerTurn,
@@ -958,8 +981,6 @@ impl<'s, 'g> ConsoleLease<'s, 'g> {
         lp.common.pl.player.set_live_boxed(body);
         game.server.console_lease_depth += 1;
         let lease = Self { game, lp };
-        lease.game.common.resident_entities.local_player.renew();
-        lease.game.server_bind_local_player_residency(lease.lp);
         let uuid = lease.game.common.level.player_uuid.map_or(0, ints_uuid);
         let name = lease.game.acting_player_name(lease.lp).to_owned();
         lease.game.server.players.sync_identity(

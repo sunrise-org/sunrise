@@ -4,11 +4,12 @@
 use super::super::animal_brain::{Bx, transition};
 use super::super::world::with_test_world;
 use super::*;
+use crate::mobs::TestMob;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 
-fn sniffer(types: &super::super::MobTypes) -> Mob {
-    Mob::new(
+fn sniffer(types: &super::super::MobTypes) -> TestMob {
+    TestMob::new(
         42,
         Arc::new(types.types["minecraft:sniffer"].clone()),
         Vec3::new(8.5, 100.0, 8.5),
@@ -35,11 +36,12 @@ fn silent_sniffer_mutes_the_state_and_seed_sounds() {
                 {
                     let mut cx = Bx {
                         w,
+                        base: &mut m.base,
                         level: &mut lr.level(),
                         events: &mut events,
                         now: 0,
                     };
-                    transition(&mut m, &mut cx, state);
+                    transition(&mut m.mob, &mut cx, state);
                 }
                 let sound = events
                     .iter()
@@ -55,7 +57,7 @@ fn silent_sniffer_mutes_the_state_and_seed_sounds() {
             m.age = 120;
             m.extra.ints[3] = 120;
             let mut events = Vec::new();
-            ai_step(&mut m, &mut events);
+            ai_step(&mut m.mob, &m.base, &mut events);
             assert!(
                 events
                     .iter()

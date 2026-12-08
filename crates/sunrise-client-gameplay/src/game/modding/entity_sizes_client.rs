@@ -1,10 +1,23 @@
 use crate::game::ClientGame;
-use mod_api::Pose;
+use mod_api::{EntityId, Pose};
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::entity_sizes_common::synced_pose;
 use sunrise_sim::pose::SizeAnswer;
+use sunrise_sim::store::classes_generated::kind_spec;
+use sunrise_sim::store::key::EntityKey;
 
 impl ClientGame<'_> {
+    /// The replica key of the client copy with wire id `id`.
+    fn copy_key(&self, id: u32) -> Option<EntityKey> {
+        self.client.replicas.key_by_wire(EntityId::new(id)?)
+    }
+
+    /// The type id (`EntityType`'s name) of the replica at `key`.
+    fn copy_kind(&self, key: EntityKey) -> Option<&'static str> {
+        let base = self.client.replica_store.base(key)?;
+        kind_spec(base.kind).map(|spec| spec.id)
+    }
+
     /// What the client copy `id`'s size refresh computes now: its pose and vanilla size, with
     /// the answer it holds.
     pub(in crate::game::client_side) fn client_copy_size(
@@ -13,14 +26,13 @@ impl ClientGame<'_> {
         id: u32,
         pose: Option<Pose>,
     ) -> Option<(Pose, [f32; 3], Option<SizeAnswer>)> {
-        if let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) {
-            let m = &lp.common.lv.entities.mobs[i];
+        let key = self.copy_key(id)?;
+        if let Some(m) = lp.common.lv.bodies.mobs.get(key) {
             let pose = synced_pose(m);
             return Some((pose, m.vanilla_dims_in(pose), m.size_answer));
         }
-        let remote = self.client.remote.as_ref()?;
-        let previous = remote.entities.get(&(id as i32))?.size_answer;
-        let (kind, _) = remote.tracked_entity(id as i32)?;
+        let previous = self.client.replicas.live_pose(key)?.size_answer;
+        let kind = self.copy_kind(key)?;
         let pose = pose
             .or(previous.map(|answer| answer.pose))
             .unwrap_or(Pose::Standing);
@@ -33,18 +45,12 @@ impl ClientGame<'_> {
         id: u32,
         answer: SizeAnswer,
     ) {
-        if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, id)
-        {
+        let Some(key) = self.copy_key(id) else {
+            return;
+        };
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
             m.size_answer = Some(answer);
-        } else if let Some(row) = self
-            .client
-            .remote
-            .as_mut()
-            .and_then(|remote| remote.entities.get_mut(&(id as i32)))
-        {
+        } else if let Some(row) = self.client.replicas.live_pose_mut(key) {
             row.size_answer = Some(answer);
         }
     }
@@ -78,7 +84,7 @@ impl ClientGame<'_> {
         }
         let vanilla = super::entity_type_rows::entity_type_rows(&self.common.options.resources)
             .dimensions(kind)?;
-        let entity = mod_api::EntityRef::new(self.common.native_lifecycle.epoch()?, id);
+        let entity = self.client_entity_ref_by_wire(id)?;
         let kind = mod_api::__private::resolved_entity_type_key(kind);
         let previous = self.client.constructing_size_kind.replace((entity, kind));
         let answer = self.ask_entity_size(lp, id, Pose::Standing, vanilla, None);
@@ -201,13 +207,8 @@ impl ClientGame<'_> {
         id: u32,
         kind: &str,
     ) -> Option<[f32; 3]> {
-        if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == id)
+        if let Some(key) = self.copy_key(id)
+            && let Some(a) = lp.common.lv.bodies.armor_stands.get(key)
         {
             return Some(a.default_dimensions());
         }
@@ -228,10 +229,10 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         id: u32,
     ) -> Option<[f32; 3]> {
-        let remote = self.client.remote.as_ref()?;
-        let answer = remote.entities.get(&(id as i32))?.size_answer?;
+        let key = self.copy_key(id)?;
+        let answer = self.client.replicas.live_pose(key)?.size_answer?;
         let size = answer.size?;
-        let (kind, _) = remote.tracked_entity(id as i32)?;
+        let kind = self.copy_kind(key)?;
         (self.client_object_dimensions(lp, id, kind)? == answer.vanilla).then_some(size)
     }
 
@@ -298,7 +299,7 @@ mod construction_tests {
         native_client_session::tests::logged_client,
         native_entity_refs::tests::{run_fresh_cases, with_client_game},
     };
-    use mod_api::{EntityRef, EntitySizeEvent, Hooks, Host, ModEntry};
+    use mod_api::{EntitySizeEvent, Hooks, Host, ModEntry};
     use sunrise_protocol::packets::play::{AddEntity, Clientbound};
 
     struct SizeZombie;
@@ -361,7 +362,7 @@ mod construction_tests {
                         }),
                     )
                     .unwrap();
-                    let entity = EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), 32);
+                    let entity = game.client_entity_ref_by_wire(32).unwrap();
                     assert_eq!(
                         game.client_entity_bounding_box(lp, entity),
                         Some([[7.75, 70.0, 7.75], [9.25, 74.0, 9.25]]),

@@ -8,7 +8,11 @@ use super::*;
 /// the ones the mob's box passes through along this tick's move, as
 /// `Entity.checkInsideBlocks` sweeps it, so a mob falling past a flower is
 /// inside it on the way.
-pub(super) fn flower_contact_effects(m: &mut Mob, w: &MobWorld) {
+pub(super) fn flower_contact_effects(
+    m: &mut Mob,
+    base: &crate::store::base::EntityBase,
+    w: &MobWorld,
+) {
     if !m.alive() {
         return;
     }
@@ -17,7 +21,7 @@ pub(super) fn flower_contact_effects(m: &mut Mob, w: &MobWorld) {
     if !want_rose && !want_blossom {
         return;
     }
-    let (from, to) = (m.previous, m.core.position);
+    let (from, to) = (m.previous, base.position());
     let reach = m.bounds_at(from).union_bounds(m.bounds_at(to));
     let (lo, hi) = (reach.min_position(), reach.max_position());
     if lo.x.is_finite()

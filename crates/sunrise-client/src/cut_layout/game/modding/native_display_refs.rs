@@ -3,7 +3,6 @@ use mod_api::{
     Billboard, DisplayKind, DisplayRef, EntityRef, ItemDisplayContext, TextAlignment,
     Transformation,
 };
-use std::sync::Arc;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 
@@ -11,11 +10,65 @@ use sunrise_items::items::ItemStack;
 mod tests {
     use super::super::native_entity_refs::tests::with_game;
     use super::*;
-    use mod_api::WorldEpoch;
-    use sunrise_core::{geometry::Vec3, nbt::Tag};
+    use mod_api::{EntityId, Incarnation, WorldEpoch};
+    use sunrise_core::{
+        geometry::{Aabb, Vec3},
+        nbt::Tag,
+    };
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
-    use sunrise_gameplay_common::game::commands_common::OtherEntity;
+    use sunrise_gameplay_common::game::commands_common::{OtherEntity, entity_key_of};
     use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
+    use sunrise_sim::lan::track::{pack_entity_dirty, pack_entity_non_default};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+        key::EntityKey,
+        occupant::ServerOccupant,
+    };
+
+    fn admit_other(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+        position: Vec3,
+    ) {
+        let type_key = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            type_key,
+            [0, 0, 0, id as i32],
+            position,
+            DEFAULT_MAX_AIR,
+        );
+        let other = OtherEntity {
+            size_answer: None,
+            attachment_lifetime: Default::default(),
+            knot_check: None,
+            eye: None,
+            interaction: None,
+            id,
+            kind: kind.into(),
+            position,
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            Aabb::new(position, position),
+            FamilyBody::for_kind(type_key),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.others.insert(key, other);
+            },
+        )
+        .unwrap();
+    }
 
     fn push(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -24,25 +77,32 @@ mod tests {
         kind: &str,
     ) -> DisplayRef {
         game.options.dedicated = Some(Vec::new());
-        let display = game
-            .read_display_nbt(kind, &Tag::Compound(Default::default()))
-            .map(Arc::new);
-        lp.lv.others.0.push(OtherEntity {
-            size_answer: None,
-            attachment_lifetime: Default::default(),
-            knot_check: None,
-            eye: None,
-            join: Default::default(),
-            display,
-            interaction: None,
-            id,
-            kind: kind.into(),
-            position: Vec3::new(1.0, 70.0, 1.0),
-            yaw: 0.0,
-            pitch: 0.0,
-        });
+        admit_other(game, lp, id, kind, Vec3::new(1.0, 70.0, 1.0));
         let entity = game.entity(lp, id).unwrap();
         game.display(lp, entity).unwrap()
+    }
+
+    fn key_of(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> EntityKey {
+        entity_key_of(&lp.common.lv.store, id).unwrap()
+    }
+
+    fn other(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &OtherEntity {
+        lp.common.lv.bodies.others.get(key_of(lp, id)).unwrap()
+    }
+
+    fn dirty_slots(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        pack_entity_dirty(&lp.common.lv.store, key_of(lp, id), &mut out);
+        out.iter().map(|entry| entry.index).collect()
+    }
+
+    fn spawn_metadata(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Vec<(u8, i32, sunrise_protocol::entity_data::Value)> {
+        let mut out = Vec::new();
+        pack_entity_non_default(&lp.common.lv.store, key_of(lp, id), &mut out);
+        out.iter().map(|entry| entry.to_wire()).collect()
     }
 
     #[test]
@@ -76,20 +136,7 @@ mod tests {
                     Some(DisplayKind::Item)
                 );
                 assert_eq!(text.entity(), game.entity(lp, 21).unwrap());
-                lp.lv.others.0.push(OtherEntity {
-                    size_answer: None,
-                    attachment_lifetime: Default::default(),
-                    knot_check: None,
-                    eye: None,
-                    join: Default::default(),
-                    display: None,
-                    interaction: None,
-                    id: 24,
-                    kind: "minecraft:marker".into(),
-                    position: Vec3::ZERO,
-                    yaw: 0.0,
-                    pitch: 0.0,
-                });
+                admit_other(game, lp, 24, "minecraft:marker", Vec3::ZERO);
                 assert!(game.display(lp, game.entity(lp, 24).unwrap()).is_none());
 
                 assert_eq!(
@@ -650,12 +697,8 @@ mod tests {
                     Some(2.5)
                 );
                 assert!(lp.common.lv.persist.raw[&21].get("text").is_none());
-                let o = lp.lv.others.0.iter().find(|o| o.id == 21).unwrap();
-                let mut metadata = Vec::new();
-                o.display
-                    .as_ref()
-                    .unwrap()
-                    .append_metadata(None, false, |_| None, &mut metadata);
+                let metadata = spawn_metadata(lp, 21);
+                let o = other(lp, 21);
                 assert!(metadata.contains(&(15, serializer::BYTE, Value::Byte(1))));
                 assert!(metadata.contains(&(17, serializer::FLOAT, Value::Float(2.5))));
                 assert!(metadata.contains(&(
@@ -686,8 +729,10 @@ mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let text = push(game, lp, 21, "minecraft:text_display");
-                let other = push(game, lp, 22, "minecraft:item_display");
-                assert!(lp.common.lv.persist.forced_meta.is_empty());
+                let second = push(game, lp, 22, "minecraft:item_display");
+                const START_DELAY_SLOT: u8 = 8;
+                assert!(!dirty_slots(lp, 21).contains(&START_DELAY_SLOT));
+                assert!(!dirty_slots(lp, 22).contains(&START_DELAY_SLOT));
                 for _ in 0..2 {
                     assert!(text.set_start_interpolation(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -699,19 +744,22 @@ mod tests {
                         ),
                         Some(0)
                     );
-                    assert_eq!(
-                        lp.common.lv.persist.forced_meta.get(&21),
-                        Some(&[1 << 8, 0, 0, 0])
-                    );
-                    // The tracking pass spends the force; the next write sets it again.
-                    game.spend_forced_meta(lp);
+                    assert!(dirty_slots(lp, 21).contains(&START_DELAY_SLOT));
+                    // The tracking pass spends the dirt; the next write sets it again.
+                    let occupant = ServerOccupant::Entity(key_of(lp, 21));
+                    let rest = lp.common.lv.store.level_at_rest().unwrap();
+                    lp.common
+                        .lv
+                        .store
+                        .clear_synced_dirty_at_rest(occupant, &rest);
+                    assert!(!dirty_slots(lp, 21).contains(&START_DELAY_SLOT));
                 }
                 // Other writes, and writes that fail, force nothing.
-                assert!(other.set_view_range(
+                assert!(second.set_view_range(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     3.0
                 ));
-                assert!(lp.common.lv.persist.forced_meta.is_empty());
+                assert!(!dirty_slots(lp, 22).contains(&START_DELAY_SLOT));
                 assert!(
                     text.entity()
                         .discard(&mut sunrise_gameplay::game::server_side::ServerAt {
@@ -723,7 +771,7 @@ mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     0
                 ));
-                assert!(lp.common.lv.persist.forced_meta.is_empty());
+                assert!(!dirty_slots(lp, 22).contains(&START_DELAY_SLOT));
             });
         });
     }
@@ -737,7 +785,8 @@ mod tests {
                 let text = push(game, lp, 21, "minecraft:text_display");
                 let stale = DisplayRef::new(EntityRef::new(
                     WorldEpoch::new(text.entity().epoch().get() + 1),
-                    21,
+                    EntityId::new(21).unwrap(),
+                    Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     stale.kind(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -901,9 +950,7 @@ mod tests {
                     ("text", keybind.clone()),
                 ]);
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                let id = game
-                    .load_other_transferred(lp, tag, "minecraft:text_display", None)
-                    .unwrap();
+                let id = game.load_other(lp, tag, "minecraft:text_display").unwrap();
                 let display = game.display(lp, game.entity(lp, id).unwrap()).unwrap();
                 let projected = display
                     .text(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
@@ -915,17 +962,10 @@ mod tests {
                     Some(TextHover::Item { id, .. }) if id == "minecraft:diamond"
                 ));
 
-                let entity = lp.lv.others.0.iter().find(|o| o.id == id).unwrap();
-                let saved = game.other_to_nbt(lp, entity, [1, 2, 3, 4]);
+                let saved = game.other_to_nbt(lp, other(lp, id), [1, 2, 3, 4]);
                 assert_eq!(saved.get("text"), Some(&keybind));
 
-                let mut metadata = Vec::new();
-                entity.display.as_ref().unwrap().append_metadata(
-                    None,
-                    false,
-                    |_| None,
-                    &mut metadata,
-                );
+                let metadata = spawn_metadata(lp, id);
                 let packet = Clientbound::SetEntityData(SetEntityData {
                     id: id as i32,
                     values: metadata,
@@ -972,8 +1012,7 @@ mod tests {
                         .unwrap(),
                     Some(sprint)
                 );
-                let entity = lp.lv.others.0.iter().find(|o| o.id == id).unwrap();
-                let saved = game.other_to_nbt(lp, entity, [1, 2, 3, 4]);
+                let saved = game.other_to_nbt(lp, other(lp, id), [1, 2, 3, 4]);
                 assert_eq!(
                     saved.get("text"),
                     Some(&Tag::compound([(

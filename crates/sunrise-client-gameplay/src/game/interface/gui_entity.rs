@@ -14,6 +14,7 @@ use super::mob_blocks::MobView;
 use super::stock_layer_mask::StockLayerMask;
 use crate::game::ClientGame;
 use crate::game::client_side::dragon_client::{DragonPreview, GuiDragonLook};
+use crate::game::client_side::replicas::OwnedPose;
 use glam::{DVec3, Mat4, Vec3};
 use mod_api::{GuiEntity, GuiEntityError, GuiEntityLook, GuiEntityView, StockLayer};
 use std::{cell::RefCell, sync::Arc};
@@ -23,7 +24,11 @@ use sunrise_core::{
     nbt::{Compound, JavaString, Tag},
 };
 use sunrise_gameplay_common::game::commands_common::Target;
-use sunrise_sim::mobs::Mob;
+use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+use sunrise_sim::{
+    mobs::Mob,
+    store::base::{DEFAULT_MAX_AIR, EntityBase},
+};
 
 /// How many entities made for `GuiEntity::Kind` are kept: a mob page shows a
 /// few at once, and a learner's four models.
@@ -38,6 +43,7 @@ const DRAGON_HEIGHT: f32 = 8.0;
 struct Made {
     kind: String,
     data: Compound,
+    base: EntityBase,
     mob: Mob,
 }
 
@@ -82,9 +88,46 @@ fn turn(look: GuiEntityLook, centre: [f32; 2]) -> (f32, f32, f32, f32) {
     }
 }
 
-/// `mob` posed still for the screen with the turn `turn` gives it.
-fn pose(mob: &mut Mob, (body, head, pitch, _): (f32, f32, f32, f32)) {
-    mob.previous = mob.core.position;
+/// The pose of a screen copy no replica backs: at the origin, facing zero.
+fn drawn_pose(mob: &Mob) -> OwnedPose {
+    OwnedPose {
+        pos: Position::ZERO,
+        old_pos: Position::ZERO,
+        yaw: 0.0,
+        old_yaw: 0.0,
+        pitch: 0.0,
+        old_pitch: 0.0,
+        head_yaw: 0.0,
+        old_head_yaw: 0.0,
+        eye_height: mob.eye_height() as f32,
+        kind: mob.kind.type_key,
+    }
+}
+
+/// The base of a screen copy no replica backs: at the origin, facing zero, as `drawn_pose`.
+fn drawn_base(mob: &Mob, id: u32) -> Result<EntityBase, GuiEntityError> {
+    let id = mod_api::EntityId::new(id).ok_or(GuiEntityError::NoEntity)?;
+    Ok(EntityBase::new(
+        id,
+        mob.kind.type_key,
+        Default::default(),
+        Position::ZERO,
+        DEFAULT_MAX_AIR,
+    ))
+}
+
+/// `at` held still for the screen with the turn `turn` gives it: its old position is its position.
+fn still_pose(at: OwnedPose, (_, head, _, _): (f32, f32, f32, f32)) -> OwnedPose {
+    OwnedPose {
+        old_pos: at.pos,
+        head_yaw: head,
+        old_head_yaw: head,
+        ..at
+    }
+}
+
+/// `mob` turned for the screen by the turn `turn` gives it.
+fn turn_mob(mob: &mut Mob, (body, head, pitch, _): (f32, f32, f32, f32)) {
     mob.body_yaw = body;
     mob.previous_body_yaw = body;
     mob.head_yaw = head;
@@ -183,20 +226,24 @@ impl ClientGame<'_> {
             }
             GuiEntity::Kind { kind, data } => {
                 let at = self.made_entity(&mut scratch.made, kind, data)?;
+                let base = scratch.made[at].base;
                 let mob = &mut scratch.made[at].mob;
-                pose(mob, turned);
-                self.gui_entity_geometry(lp, mob, &mut scratch.verts);
+                turn_mob(mob, turned);
+                let owned = still_pose(drawn_pose(mob), turned);
+                self.gui_entity_geometry(lp, mob, &base, u32::MAX, &owned, &mut scratch.verts);
                 mob.height()
             }
             GuiEntity::Existing(handle) => match self.native_entity_read_target(lp, *handle) {
                 Some(Target::Dragon(id)) => {
+                    let key = mod_api::EntityId::new(id)
+                        .and_then(|wire| self.client.replicas.key_by_wire(wire))
+                        .ok_or(GuiEntityError::NoEntity)?;
                     let dragon = lp
                         .common
                         .lv
-                        .entities
-                        .dragon
-                        .as_ref()
-                        .filter(|d| d.id == id)
+                        .bodies
+                        .dragons
+                        .get(key)
                         .ok_or(GuiEntityError::NoEntity)?;
                     self.gui_dragon_geometry(
                         lp,
@@ -208,9 +255,18 @@ impl ClientGame<'_> {
                     DRAGON_HEIGHT
                 }
                 Some(target) => {
-                    let mut existing = self.existing_gui_mob(lp, target)?;
-                    pose(&mut existing, turned);
-                    self.gui_entity_geometry(lp, &existing, &mut scratch.verts);
+                    let (base, mut existing, wire, base_pose) =
+                        self.existing_gui_mob(lp, target)?;
+                    turn_mob(&mut existing, turned);
+                    let owned = still_pose(base_pose, turned);
+                    self.gui_entity_geometry(
+                        lp,
+                        &existing,
+                        &base,
+                        wire,
+                        &owned,
+                        &mut scratch.verts,
+                    );
                     existing.height()
                 }
                 None => return Err(GuiEntityError::NoEntity),
@@ -260,13 +316,14 @@ impl ClientGame<'_> {
         if let Some(at) = made.iter().position(same) {
             return Ok(at);
         }
-        let mob = self.new_gui_entity(kind, data)?;
+        let (base, mob) = self.new_gui_entity(kind, data)?;
         if made.len() == KEPT {
             made.remove(0);
         }
         made.push(Made {
             kind: kind.into(),
             data: data.clone(),
+            base,
             mob,
         });
         Ok(made.len() - 1)
@@ -279,7 +336,7 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         entity: &GuiEntity,
-    ) -> Result<Mob, GuiEntityError> {
+    ) -> Result<(EntityBase, Mob), GuiEntityError> {
         match entity {
             GuiEntity::Kind { kind, data } => self.new_gui_entity(kind, data),
             GuiEntity::Existing(handle) => self.existing_gui_entity(lp, *handle),
@@ -294,34 +351,59 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         handle: mod_api::EntityRef,
-    ) -> Result<Mob, GuiEntityError> {
+    ) -> Result<(EntityBase, Mob), GuiEntityError> {
         let target = self
             .native_entity_read_target(lp, handle)
             .ok_or(GuiEntityError::NoEntity)?;
         self.existing_gui_mob(lp, target)
+            .map(|(base, mob, _, _)| (base, mob))
     }
 
+    /// The copy of `target` drawn on a screen, with its base, wire id and the pose it is drawn at.
     #[inline(always)]
     fn existing_gui_mob(
         &self,
         lp: &crate::game::ClientTurn,
         target: Target,
-    ) -> Result<Mob, GuiEntityError> {
-        let found = match target {
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id && !m.removed),
-            Target::Player => {
-                let model = self.client.player_model.as_ref();
-                return Ok(self.with_player_equipment(lp, model.ok_or(GuiEntityError::NoEntity)?));
+    ) -> Result<(EntityBase, Mob, u32, OwnedPose), GuiEntityError> {
+        match target {
+            Target::Mob(id) => {
+                let key = mod_api::EntityId::new(id)
+                    .and_then(|wire| self.client.replicas.key_by_wire(wire))
+                    .ok_or(GuiEntityError::NoEntity)?;
+                let mob = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .filter(|m| !m.removed)
+                    .ok_or(GuiEntityError::NoEntity)?;
+                let base = *self
+                    .client
+                    .replica_store
+                    .base(key)
+                    .ok_or(GuiEntityError::NoEntity)?;
+                let pose = self
+                    .replica_owned_pose(key, mob)
+                    .ok_or(GuiEntityError::NoEntity)?;
+                Ok((base, mob.clone(), id, pose))
             }
-            _ => None,
-        };
-        Ok(found.ok_or(GuiEntityError::NoEntity)?.clone())
+            Target::Player => {
+                let model = self
+                    .client
+                    .player_model
+                    .as_ref()
+                    .ok_or(GuiEntityError::NoEntity)?;
+                let mob = self.with_player_equipment(lp, model);
+                let id = self.own_entity_id(lp) as u32;
+                let base = drawn_base(&mob, id)?;
+                // A screen copy is drawn about its own origin, so the origin is its pose.
+                let pose = drawn_pose(&mob);
+                Ok((base, mob, id, pose))
+            }
+            _ => Err(GuiEntityError::NoEntity),
+        }
     }
 
     /// A copy of the local player's model wearing and holding what the player does. The model
@@ -348,13 +430,23 @@ impl ClientGame<'_> {
     }
 
     /// A new entity of living type `kind` loaded from `data`, made for drawing only.
-    fn new_gui_entity(&self, kind: &str, data: &Compound) -> Result<Mob, GuiEntityError> {
+    fn new_gui_entity(
+        &self,
+        kind: &str,
+        data: &Compound,
+    ) -> Result<(EntityBase, Mob), GuiEntityError> {
         let types = self.common.res.mob_types();
         let ty = types.get(kind).ok_or(GuiEntityError::UnknownType)?;
-        Ok(if data.is_empty() {
+        if data.is_empty() {
             // Built for drawing only, as a client's copy of a server's mob: no mod part's
             // `register_goals` or behaviour registration runs for a screen's entity.
-            Mob::new_remote(u32::MAX, ty.clone(), Position::ZERO, 0.0)
+            let mob = Mob::remote_with_random(
+                ty.clone(),
+                0.0,
+                sunrise_sim::mobs::entity_random(u32::MAX, Position::ZERO),
+            );
+            let base = drawn_base(&mob, u32::MAX)?;
+            Ok((base, mob))
         } else {
             let named = JavaString::from(kind);
             if data
@@ -372,9 +464,9 @@ impl ClientGame<'_> {
                 u32::MAX,
                 Some(self.common.pack.assets.registry),
             )
-            .filter(|m| Arc::ptr_eq(&m.kind, ty))
-            .ok_or(GuiEntityError::BadData)?
-        })
+            .filter(|(_, m)| Arc::ptr_eq(&m.kind, ty))
+            .ok_or(GuiEntityError::BadData)
+        }
     }
 
     /// `mob`'s geometry around its feet, as the world draws it: a mod's
@@ -384,9 +476,12 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        base: &EntityBase,
+        wire: u32,
+        pose: &OwnedPose,
         out: &mut Vec<Vertex>,
     ) {
-        let p = mob.core.position;
+        let p = pose.pos;
         let origin = DVec3::new(p.x, p.y, p.z);
         let camera = mod_api::Camera {
             position: origin.to_array(),
@@ -411,7 +506,7 @@ impl ClientGame<'_> {
             false,
             &[],
         );
-        self.gui_entity_geometry_at(lp, mob, 1.0, origin, Some(&view), out);
+        self.gui_entity_geometry_at(lp, mob, base, wire, pose, 1.0, origin, Some(&view), out);
     }
 
     /// `gui_entity_geometry` at `partial` into the tick, around `camera`: what a screen
@@ -420,6 +515,9 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        base: &EntityBase,
+        wire: u32,
+        pose: &OwnedPose,
         partial: f32,
         camera: DVec3,
         explicit_view: Option<&mod_api::WorldRenderView<'_>>,
@@ -435,13 +533,15 @@ impl ClientGame<'_> {
             || added.is_some()
             || super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
         .then(|| {
-            self.extract_living_render_state(lp, mob, mob.core.id, partial, view_camera, false)
+            self.extract_living_render_state(lp, mob, wire, pose, partial, view_camera, false)
         });
         // A mod's renderer for the type draws in place of the model only: the mods' layers
         // still follow, as in the world.
         let modded = self.mod_living_renderer_geometry_with_state(
             lp,
             mob,
+            wire,
+            pose,
             partial,
             camera,
             explicit_view,
@@ -476,6 +576,7 @@ impl ClientGame<'_> {
             };
             sunrise_client::mobs::render::render_with_frame(
                 mob,
+                base,
                 partial,
                 camera,
                 &lookup,
@@ -492,11 +593,14 @@ impl ClientGame<'_> {
                     alpha: f64::from(partial),
                     light: FULL_BRIGHT,
                 };
-                self.held_item_geometry(lp, mob, view, false, hidden, None, out);
+                self.held_item_geometry(lp, wire, pose, mob, base, view, false, hidden, None, out);
                 if !hidden.contains(StockLayer::CustomHead) {
                     self.head_item_geometry(
                         lp,
+                        wire,
+                        pose,
                         mob,
+                        base,
                         camera,
                         f64::from(partial),
                         FULL_BRIGHT,
@@ -525,6 +629,8 @@ impl ClientGame<'_> {
         self.mod_layer_geometry_with_state(
             lp,
             mob,
+            wire,
+            pose,
             None,
             frame_draw.model(),
             added,
@@ -760,23 +866,24 @@ mod tests {
                         Position::ZERO,
                     ));
                 game.ensure_player_model(lp);
-                let drawn = |game: &crate::game::ClientGame<'_>,
-                             lp: &crate::game::ClientTurn,
-                             mob: &Mob| {
-                    let mut out = Vec::new();
-                    game.gui_entity_geometry(lp, mob, &mut out);
-                    out.len()
-                };
+                let drawn =
+                    |game: &crate::game::ClientGame<'_>,
+                     lp: &crate::game::ClientTurn,
+                     (base, mob, wire, pose): &(EntityBase, Mob, u32, OwnedPose)| {
+                        let mut out = Vec::new();
+                        game.gui_entity_geometry(lp, mob, base, *wire, pose, &mut out);
+                        out.len()
+                    };
                 let bare = game.existing_gui_mob(lp, Target::Player).unwrap();
                 let bare_vertices = drawn(game, lp, &bare);
-                assert!(bare.equipment_stacks()[4].is_none());
+                assert!(bare.1.equipment_stacks()[4].is_none());
 
                 lp.common.pl.armor[0] = Some(ItemStack::new("minecraft:iron_helmet", 1));
                 lp.common.pl.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
                 *game.common.held_mut(&mut lp.common) =
                     Some(ItemStack::new("minecraft:iron_sword", 1));
                 let dressed = game.existing_gui_mob(lp, Target::Player).unwrap();
-                let worn = dressed.equipment_stacks();
+                let worn = dressed.1.equipment_stacks();
                 let item = |slot: usize| worn[slot].as_ref().map(|s| s.item.to_string());
                 assert_eq!(
                     item(0).as_deref(),

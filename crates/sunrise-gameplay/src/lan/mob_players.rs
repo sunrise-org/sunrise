@@ -14,6 +14,7 @@ use sunrise_sim::mobs::{Mob, PlayerView, Species, Who};
 /// nearest one that is not a spectator if none qualifies.
 pub fn player_for(
     m: &Mob,
+    at: Vec3,
     host: Option<&PlayerView>,
     guests: &GuestViews,
     bound: Option<u32>,
@@ -68,7 +69,7 @@ pub fn player_for(
         }
     }
     let aimed = m.ai.target == Some(Who::Player);
-    choose(m.core.position, targeting, aimed, host, guests, bound)
+    choose(at, targeting, aimed, host, guests, bound)
 }
 
 pub fn choose(

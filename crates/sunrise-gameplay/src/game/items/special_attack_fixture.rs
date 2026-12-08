@@ -1,14 +1,62 @@
 //! Scoped Player.attack follow-up probe; invoked by the dispenser's headless world.
 use super::minecarts::{CartKind, Minecart};
 use serde_json::Value;
-use sunrise_core::geometry::Vec3;
+use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::{boats_common::Boat, dragon_common::Dragon};
+use sunrise_gameplay_common::game::{
+    boats_common::Boat, dragon_common::Dragon, resident_state::LevelBodies,
+};
 use sunrise_items::item_data::parse_stack;
 use sunrise_sim::{
     entities::{ArmorStand, ItemFrame, Painting},
     motion::PlayerMotion,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+        key::EntityKey,
+    },
 };
+
+fn fixture_base(id: u32, kind: &str, at: Vec3) -> Result<EntityBase> {
+    let kind = mod_api::__private::resolved_entity_type_key(kind).ok_or("fixture kind missing")?;
+    let id = mod_api::EntityId::new(id).ok_or("fixture entity id missing")?;
+    Ok(EntityBase::new(
+        id,
+        kind,
+        [0, 0, 0, id.get() as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    ))
+}
+
+fn admit_fixture(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    base: EntityBase,
+    bounds: Aabb,
+    insert: impl FnOnce(&mut LevelBodies, EntityKey),
+) -> Result<()> {
+    let body = FamilyBody::for_kind(base.kind);
+    crate::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        body,
+        &[],
+        true,
+        insert,
+    )
+    .ok_or("fixture admission refused")?;
+    Ok(())
+}
+
+fn box_of((lo, hi): ([f64; 3], [f64; 3])) -> (Vec3, Aabb) {
+    let lo = Vec3::new(lo[0], lo[1], lo[2]);
+    (lo, Aabb::new(lo, Vec3::new(hi[0], hi[1], hi[2])))
+}
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fixture_special_attack(
@@ -73,32 +121,35 @@ impl crate::game::ServerGame<'_> {
             let center = match kind {
                 "boat" => {
                     let id = game.take_entity_id();
-                    lp.common
-                        .lv
-                        .entities
-                        .boats
-                        .push(Boat::new(id, "oak".into(), at, 0.0));
-                    lp.common.lv.entities.boats[0].bounds().center()
+                    let boat = Boat::new("oak".into(), at, 0.0);
+                    let center = boat.bounds_at(at).center();
+                    let base = fixture_base(id, "minecraft:oak_boat", at)?;
+                    game.admit_new_boat(lp, base, ColdBase::new(), boat);
+                    center
                 }
                 "cart" => {
                     let id = game.take_entity_id();
-                    lp.common
-                        .lv
-                        .entities
-                        .carts
-                        .push(Minecart::new(id, CartKind::Rideable, at));
-                    lp.common.lv.entities.carts[0].bounds().center()
+                    let cart = Minecart::new(CartKind::Rideable, at);
+                    let center = cart.bounds_at(at).center();
+                    let base = fixture_base(id, "minecraft:minecart", at)?;
+                    game.admit_new_cart(lp, base, ColdBase::new(), cart);
+                    center
                 }
                 "stand" => {
                     let id = game.take_entity_id();
-                    let mut stand = ArmorStand::new(id, Vec3::new(0.5, 0.0, 0.5), 0.0);
+                    let stand_at = Vec3::new(0.5, 0.0, 0.5);
+                    let mut stand = ArmorStand::new(stand_at, 0.0);
                     stand.last_hit = if op["break"].as_bool().unwrap_or(false) {
                         100
                     } else {
                         0
                     };
-                    lp.common.lv.entities.armor_stands.push(stand);
-                    lp.common.lv.entities.armor_stands[0].bounds().center()
+                    let bounds = stand.bounds_at(stand_at);
+                    let base = fixture_base(id, "minecraft:armor_stand", stand_at)?;
+                    admit_fixture(game, lp, base, bounds, |bodies, key| {
+                        bodies.armor_stands.insert(key, stand);
+                    })?;
+                    bounds.center()
                 }
                 "dragon" => {
                     let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
@@ -108,15 +159,14 @@ impl crate::game::ServerGame<'_> {
                     }
                     dragon.parts[0].0 = at;
                     dragon.parts[0].1 = at;
-                    lp.common.lv.entities.dragon.replace(dragon);
+                    game.admit_dragon(lp, dragon, None)
+                        .ok_or("fixture dragon admission refused")?;
                     game.common.special_targets(&lp.common)[0].1.center()
                 }
                 "painting" => {
                     let id = game.take_entity_id();
-                    lp.common.lv.entities.paintings.push(Painting {
+                    let painting = Painting {
                         attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id,
                         pos: [0, 1, 0],
                         facing: 2,
                         variant: Some("minecraft:kebab".into()),
@@ -125,20 +175,18 @@ impl crate::game::ServerGame<'_> {
                         height: 1,
                         check_interval: 0,
                         ticks: 0,
-                    });
-                    let (lo, hi) = lp.common.lv.entities.paintings[0].bounds();
-                    Vec3::new(
-                        (lo[0] + hi[0]) / 2.0,
-                        (lo[1] + hi[1]) / 2.0,
-                        (lo[2] + hi[2]) / 2.0,
-                    )
+                    };
+                    let (lo, bounds) = box_of(painting.bounds());
+                    let base = fixture_base(id, "minecraft:painting", lo)?;
+                    admit_fixture(game, lp, base, bounds, |bodies, key| {
+                        bodies.paintings.insert(key, painting);
+                    })?;
+                    bounds.center()
                 }
                 "frame" | "fixed_frame" | "filled_frame" => {
                     let id = game.take_entity_id();
-                    lp.common.lv.entities.item_frames.push(ItemFrame {
+                    let frame = ItemFrame {
                         attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id,
                         pos: [0, 1, 0],
                         facing: 2,
                         glow: false,
@@ -154,14 +202,13 @@ impl crate::game::ServerGame<'_> {
                         check_interval: 0,
                         ticks: 0,
                         custom_name: None,
-                        random: sunrise_core::random::LegacyRandom::new(0),
-                    });
-                    let (lo, hi) = lp.common.lv.entities.item_frames[0].bounds();
-                    Vec3::new(
-                        (lo[0] + hi[0]) / 2.0,
-                        (lo[1] + hi[1]) / 2.0,
-                        (lo[2] + hi[2]) / 2.0,
-                    )
+                    };
+                    let (lo, bounds) = box_of(frame.bounds());
+                    let base = fixture_base(id, "minecraft:item_frame", lo)?;
+                    admit_fixture(game, lp, base, bounds, |bodies, key| {
+                        bodies.item_frames.insert(key, frame);
+                    })?;
+                    bounds.center()
                 }
                 _ => return Err(format!("unknown special attack target {kind}").into()),
             };
@@ -176,37 +223,39 @@ impl crate::game::ServerGame<'_> {
             lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
             game.attack(lp);
             // A ray miss must not pass as an accepted hit with an unchanged cost.
-            let accepted =
-                match kind {
-                    "boat" => Some(
-                        lp.common
-                            .lv
-                            .entities
-                            .boats
-                            .first()
-                            .is_none_or(|b| b.hurt_time > 0),
-                    ),
-                    "cart" => Some(
-                        lp.common
-                            .lv
-                            .entities
-                            .carts
-                            .first()
-                            .is_none_or(|c| c.hurt_time > 0),
-                    ),
-                    "stand" => Some(lp.common.lv.entities.armor_stands.first().is_none_or(|s| {
-                        !op["break"].as_bool().unwrap_or(false) && s.last_hit == 100
-                    })),
-                    "dragon" => Some(
-                        lp.common
-                            .lv
-                            .entities
-                            .dragon
-                            .as_ref()
-                            .is_some_and(|d| d.health < 200.0),
-                    ),
-                    _ => None,
-                };
+            let accepted = match kind {
+                "boat" => Some(
+                    lp.common
+                        .lv
+                        .bodies
+                        .boats
+                        .iter()
+                        .next()
+                        .is_none_or(|(_, b)| b.hurt_time > 0),
+                ),
+                "cart" => Some(
+                    lp.common
+                        .lv
+                        .bodies
+                        .carts
+                        .iter()
+                        .next()
+                        .is_none_or(|(_, c)| c.hurt_time > 0),
+                ),
+                "stand" => Some(lp.common.lv.bodies.armor_stands.iter().next().is_none_or(
+                    |(_, s)| !op["break"].as_bool().unwrap_or(false) && s.last_hit == 100,
+                )),
+                "dragon" => Some(
+                    lp.common
+                        .lv
+                        .bodies
+                        .dragons
+                        .iter()
+                        .next()
+                        .is_some_and(|(_, d)| d.health < 200.0),
+                ),
+                _ => None,
+            };
             let outcome =
                 accepted.map_or("control", |hit| if hit { "accepted" } else { "unchanged" });
             let player = lp

@@ -95,7 +95,7 @@ pub(in crate::game) fn run_set_camera_follows_the_real_26_3_clients_camera_for_e
                     seen.push(if attached == local {
                         7
                     } else {
-                        attached.id() as i32
+                        attached.wire_id()
                     });
                 }
                 let seen = seen

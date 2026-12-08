@@ -4,70 +4,67 @@
 //! `teleportSameDimension` -> `calculatePassengerTransition`), and `/rotate`
 //! turns an entity without teleporting it (`RotateCommand` ->
 //! `Entity.forceSetRotation`).
+use super::actors::ActorRef;
 use super::commands::Target;
-use super::entity::{Entity as _, with_entity, with_entity_mut};
+use super::server_travel::TravelCause;
+use super::transfer::{TransferCause, TransferIntent};
 use crate::game::ServerGame;
+use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
-use sunrise_core::nbt::Tag;
 pub use sunrise_gameplay::teleport_transition::TeleportMotion;
 pub(in crate::game) use sunrise_gameplay::teleport_transition::{Pose, Transition};
 use sunrise_gameplay::teleport_transition::{absolute_pitch, is_horse};
 pub(in crate::game) use sunrise_gameplay::teleport_transition::{
-    cart_known_movement, passenger_destination, passenger_rotation,
+    cart_known_movement, passenger_destination,
 };
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::store::{
+    base::EntityBase, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
+};
 
-/// `Entity.teleportCrossDimension`'s transitions for the general rows of one tree that left their level: the root takes `transition`, each rider its own vehicle's.
-pub(in crate::game::server_side) fn transfer_general_tree(
-    rows: &mut [super::general::GeneralRow],
-    root: u32,
-    transition: Transition,
-    turn_riders: bool,
-) {
-    let mut work = vec![(root, transition)];
-    while let Some((vehicle, transition)) = work.pop() {
-        let Some(at) = rows.iter().position(|row| row.core.id == vehicle) else {
-            continue;
-        };
-        let from = Pose {
-            position: rows[at].core.position,
-            rotation: rows[at].rotation,
-        };
-        let riders: Vec<_> = rows
-            .iter()
-            .filter(|row| row.mount == Some(vehicle))
-            .map(|row| {
-                let pose = Pose {
-                    position: row.core.position,
-                    rotation: row.rotation,
-                };
-                let mut next = transition.for_passenger(from, pose);
-                next.rotation = next.rotation.filter(|_| turn_riders);
-                (row.core.id, next)
-            })
-            .collect();
-        let row = &mut rows[at];
-        row.core.position = transition.position_for(row.core.position);
-        row.previous = row.core.position;
-        row.core.velocity = transition.velocity_for(row.core.velocity);
-        if let Some(rotation) = transition.rotation_for(row.rotation) {
-            row.rotation = rotation;
-        }
-        row.previous_rotation = row.rotation;
-        work.extend(riders);
-    }
+/// The store key of the live entity wire id `id` names in the installed level.
+fn entity_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
-/// The entity id a vehicle's riders point at, for the targets that carry some.
-fn vehicle_id(t: Target) -> Option<u32> {
+/// The minecart of wire id `id` beside its base.
+fn cart_row(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<(&super::minecarts::Minecart, &EntityBase)> {
+    let key = entity_key(lp, id)?;
+    Some((
+        lp.common.lv.bodies.carts.get(key)?,
+        lp.common.lv.store.base(key)?,
+    ))
+}
+
+/// The entity id of a command target that is an entity of a level, not a player.
+fn entity_target_id(t: Target) -> Option<u32> {
     match t {
         Target::Boat(id)
         | Target::Cart(id)
         | Target::Mob(id)
         | Target::General(id)
         | Target::Stand(id)
-        | Target::Other(id) => Some(id),
+        | Target::Other(id)
+        | Target::Item(id)
+        | Target::Tnt(id)
+        | Target::Trident(id)
+        | Target::Rocket(id)
+        | Target::Orb(id)
+        | Target::Projectile(id)
+        | Target::Frame(id)
+        | Target::Painting(id)
+        | Target::Falling(id)
+        | Target::Cushion(id)
+        | Target::Fangs(id)
+        | Target::Crystal(id)
+        | Target::Dragon(id)
+        | Target::Spawner(id)
+        | Target::Cloud(id)
+        | Target::Bolt(id) => Some(id),
         _ => None,
     }
 }
@@ -80,11 +77,7 @@ impl ServerGame<'_> {
         vehicle: u32,
         rider: u32,
     ) -> Option<Vec3> {
-        self.cart_dismount_point_from(
-            lp,
-            self.cart_object(lp, vehicle)?,
-            self.common.mob_object(&lp.common, rider)?,
-        )
+        self.cart_dismount_point_from(lp, cart_row(lp, vehicle)?, self.mob_object(lp, rider)?)
     }
 
     pub(in crate::game::server_side) fn cart_dismount_mob(
@@ -93,14 +86,14 @@ impl ServerGame<'_> {
         vehicle: u32,
         rider: &sunrise_sim::mobs::Mob,
     ) -> Option<Vec3> {
-        self.cart_dismount_point_from(lp, self.cart_object(lp, vehicle)?, rider)
+        self.cart_dismount_point_from(lp, cart_row(lp, vehicle)?, rider)
     }
 
     /// The live tick snapshot may have moved beyond the cart's owning slot.
     pub(in crate::game) fn cart_dismount_point_from(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        cart: &super::minecarts::Minecart,
+        (cart, cart_base): (&super::minecarts::Minecart, &EntityBase),
         rider: &sunrise_sim::mobs::Mob,
     ) -> Option<Vec3> {
         use sunrise_core::geometry::Aabb;
@@ -118,12 +111,8 @@ impl ServerGame<'_> {
             (-fx, -fz),
             (fx, fz),
         ];
-        let [bx, by, bz] = [
-            cart.core.position.x,
-            cart.core.position.y,
-            cart.core.position.z,
-        ]
-        .map(|v| v.floor() as i32);
+        let at = cart_base.position();
+        let [bx, by, bz] = [at.x, at.y, at.z].map(|v| v.floor() as i32);
         let half = f64::from(rider.width().min(1.0) / 2.0);
         for dy in [0, 1, -1] {
             for (dx, dz) in offsets {
@@ -147,11 +136,7 @@ impl ServerGame<'_> {
                 }
             }
         }
-        Some(Vec3::new(
-            cart.core.position.x,
-            cart.core.position.y + super::minecarts::HEIGHT,
-            cart.core.position.z,
-        ))
+        Some(Vec3::new(at.x, at.y + super::minecarts::HEIGHT, at.z))
     }
 
     /// `AbstractHorse.getDismountLocationForPassenger`: try either side
@@ -162,18 +147,15 @@ impl ServerGame<'_> {
         vehicle: u32,
         rider: u32,
     ) -> Option<Vec3> {
-        self.horse_dismount_mobs(
-            lp,
-            self.common.mob_object(&lp.common, vehicle)?,
-            self.common.mob_object(&lp.common, rider)?,
-        )
+        let (_, mount, base) = self.mob_and_base(lp, vehicle)?;
+        self.horse_dismount_mobs(lp, (mount, base), self.mob_object(lp, rider)?)
     }
 
     /// The horse search for a mount and rider currently lent out of the mob list.
     pub(in crate::game::server_side) fn horse_dismount_mobs(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        mount: &sunrise_sim::mobs::Mob,
+        (mount, mount_base): (&sunrise_sim::mobs::Mob, &EntityBase),
         rider: &sunrise_sim::mobs::Mob,
     ) -> Option<Vec3> {
         use sunrise_core::geometry::{Aabb, trig};
@@ -183,14 +165,15 @@ impl ServerGame<'_> {
         let turn = if rider.main_arm_left() { -90.0 } else { 90.0 };
         let reach =
             (f64::from(mount.width()) + f64::from(rider.width()) + f64::from(1e-5_f32)) / 2.0;
-        let limit = mount.bounds().max_position().y + 0.75;
+        let at = mount_base.position();
+        let limit = mount.bounds(mount_base).max_position().y + 0.75;
         for turn in [turn, -turn] {
             let radians = f64::from((mount.yaw + turn) * 0.017_453_292);
             let (dx, dz) = (-trig::sin(radians), trig::cos(radians));
             let scale = f64::from(dx.abs().max(dz.abs()));
-            let x = mount.core.position.x + f64::from(dx) * reach / scale;
-            let z = mount.core.position.z + f64::from(dz) * reach / scale;
-            let mut y = mount.core.position.y.floor() as i32;
+            let x = at.x + f64::from(dx) * reach / scale;
+            let z = at.z + f64::from(dz) * reach / scale;
+            let mut y = at.y.floor() as i32;
             loop {
                 let p = [x.floor() as i32, y, z.floor() as i32];
                 let shape = self.block_collision_shape(lp, p);
@@ -216,29 +199,7 @@ impl ServerGame<'_> {
                 }
             }
         }
-        Some(mount.core.position)
-    }
-
-    /// `Entity.teleportCrossDimension` ejects the riders before calculating
-    /// their transitions. Dismounting also seats their own passengers again.
-    fn prepare_vehicle_transition(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        root: u32,
-    ) {
-        let riders = self.mob_passenger_ids(lp, root);
-        for &rider in riders.iter().rev() {
-            self.dismount_mob(lp, rider);
-        }
-        for rider in riders {
-            self.prepare_vehicle_transition(lp, rider);
-            if let Some(m) = self.mob_object_mut(lp, rider) {
-                // Preserve the tree for serialization after all transitions
-                // have used the positions left by ejectPassengers.
-                m.extra.mount = Some(root);
-                m.extra.passenger = true;
-            }
-        }
+        Some(at)
     }
 
     /// `Entity.teleportPassengers` on a mob dismounted during a transition.
@@ -248,34 +209,36 @@ impl ServerGame<'_> {
         root: u32,
     ) {
         use sunrise_sim::mobs::riders;
-        let Some(vehicle) = self.common.mob_object(&lp.common, root) else {
+        let Some((_, vehicle, vehicle_base)) = self.mob_and_base(lp, root) else {
             return;
         };
         let (position, yaw, width, vehicle_box) = (
-            vehicle.core.position,
+            vehicle_base.position(),
             vehicle.yaw,
             vehicle.width(),
-            vehicle.bounds(),
+            vehicle.bounds(vehicle_base),
         );
         let children = self.seated_passengers(lp, root);
         for (seat, &(_, id, player)) in children.iter().enumerate() {
             if player {
                 continue;
             }
-            let Some(m) = self.common.mob_object(&lp.common, id) else {
+            let Some((key, m, base)) = self.mob_and_base(lp, id) else {
                 continue;
             };
             let attachment = sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
-                self.common.mob_object(&lp.common, root).unwrap(),
+                self.mob_object(lp, root).unwrap(),
                 sunrise_sim::mobs::drops::is_animal(m.species()),
                 seat,
                 children.len(),
             );
             let offset = riders::vehicle_attachment(m, width);
+            let mut base = *base;
             let m = self.mob_object_mut(lp, id).unwrap();
             m.seated(root, offset, vehicle_box);
             let at = riders::seat(attachment, offset, position, yaw);
-            sunrise_sim::mobs::living::teleports::snap_to(m, at);
+            sunrise_sim::mobs::living::teleports::snap_to(m, &mut base, at);
+            self.commit_base(lp, key, &base);
         }
         for (_, child, player) in children {
             if !player {
@@ -293,11 +256,16 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<Vec3> {
-        let id = sunrise_gameplay_common::game::commands_common::target_id(t)?;
+        let id = EntityId::new(sunrise_gameplay_common::game::commands_common::target_id(
+            t,
+        )?)?;
         let motion = self
-            .in_target_level(lp, t, |g, lp| {
-                let h = g.native_walk_entity(&lp.common, id)?;
-                Some(with_entity!(lp.common, h, e => e.velocity()))
+            .in_target_level(lp, t, |_, lp| {
+                let store = &lp.common.lv.store;
+                match store.by_id(id)? {
+                    ServerOccupant::Entity(key) => store.base(key).map(|base| base.velocity),
+                    ServerOccupant::Player(_) => None,
+                }
             })
             .flatten()?;
         Some(if matches!(t, Target::Cart(_)) {
@@ -314,21 +282,22 @@ impl ServerGame<'_> {
         t: Target,
         motion: Vec3,
     ) {
-        let Some(id) = sunrise_gameplay_common::game::commands_common::target_id(t) else {
+        let Some(id) =
+            sunrise_gameplay_common::game::commands_common::target_id(t).and_then(EntityId::new)
+        else {
             return;
         };
         let _ = self.in_target_level(lp, t, |g, lp| {
-            if let Some(h) = g.native_walk_entity(&lp.common, id) {
-                with_entity_mut!(lp.common, h, e => *e.velocity_mut() = motion);
+            if let Some(ServerOccupant::Entity(key)) = lp.common.lv.store.by_id(id)
+                && let Some((mut actor, _)) = g.edit_server(lp).turn_view(key)
+            {
+                actor.set_velocity(motion);
             }
         });
     }
 
-    /// The cross-level teleport of a command's or a mod's target: a general
-    /// entity tree carries itself across (identity kept, join identity new)
-    /// and always answers; an entity that changes level alone answers; a
-    /// vehicle tree answers only when it moved. `None` leaves the target to
-    /// the caller's player path.
+    /// The cross-level teleport of a command's or a mod's entity target: its whole tree is raised as one transfer into exactly `destination`, its riding players following by their own level teleports and boarding it again on arrival. `None` leaves a player target to the caller's player path; `Some(false)` is a target no level holds or one already in `destination`; `Some(true)` is raised, or refused by a mod (`entity_travel_to_dimension`) and left where it is.
+    #[allow(clippy::too_many_arguments)]
     pub fn teleport_target_across(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -338,379 +307,139 @@ impl ServerGame<'_> {
         rotation: Option<[f32; 2]>,
         turn_riders: bool,
         motion: TeleportMotion,
+        cause: TransferCause,
     ) -> sunrise_game_data::Result<Option<bool>> {
-        let dest_dim = destination.key.dim;
-        if let Target::General(id) = target {
-            // Entity.teleport's stopRiding(): a targeted rider leaves its vehicle first.
-            if lp.common.lv.dim() != dest_dim
-                && self
-                    .common
-                    .general_row(&lp.common, id)
-                    .is_some_and(|row| row.mount.is_some())
-                && let Some(entity) = self.entity(lp, id)
-            {
-                self.entity_stop_riding(lp, entity);
-            }
-            let tree = self.vehicle_tree_ids(lp, id);
-            if tree.iter().all(|&id| {
-                self.common.general_row(&lp.common, id).is_some()
-                    && lp.common.pl.riding != Some(id)
-                    && !self.ridden_by_guest(lp, id)
-            }) {
-                return Ok(Some(self.teleport_general_tree_across(
-                    lp,
-                    id,
-                    destination,
-                    at,
-                    rotation,
-                    turn_riders,
-                    motion,
-                )?));
-            }
-            return self
-                .teleport_vehicle_across(lp, target, destination, at, rotation, turn_riders, motion)
-                .map(Some);
-        }
-        if let Target::Stand(id) | Target::Other(id) = target
-            && self
-                .common
-                .general_passengers(&lp.common, id)
-                .next()
-                .is_some()
-        {
-            return self
-                .teleport_vehicle_across(lp, target, destination, at, rotation, turn_riders, motion)
-                .map(Some);
-        }
-        if let Some(moved) =
-            self.teleport_lone_across(lp, target, destination, at, rotation, motion)?
-        {
-            return Ok(Some(moved));
-        }
-        Ok(self
-            .teleport_vehicle_across(lp, target, destination, at, rotation, turn_riders, motion)?
-            .then_some(true))
-    }
-
-    /// `Entity.teleportCrossDimension` for an entity that changes level alone
-    /// (`lone_traveller_box`: an item, a primed TNT, a trident, a firework, an
-    /// experience orb, an arrow or another saved projectile): saved, removed
-    /// from its level, and recreated at `at` in `destination` under a new id,
-    /// its stack, owner, thrower and portal cooldown kept (`restoreFrom`), its
-    /// motion as `motion` says, turned to `rotation` when there is one. None
-    /// for a target of another kind; Some(false) for one no level holds, one
-    /// already in `destination`, one with no saved form, or one carrying mobs;
-    /// Some(true) when it moved, or a mod canceled the travel
-    /// (`entity_travel_to_dimension`) and it stayed.
-    fn teleport_lone_across(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        target: Target,
-        destination: crate::game::server_side::levels::LevelId,
-        at: [f64; 3],
-        rotation: Option<[f32; 2]>,
-        motion: TeleportMotion,
-    ) -> sunrise_game_data::Result<Option<bool>> {
-        let dest_dim = destination.key.dim;
-        let (Target::Item(id)
-        | Target::Tnt(id)
-        | Target::Trident(id)
-        | Target::Rocket(id)
-        | Target::Orb(id)
-        | Target::Projectile(id)
-        | Target::Stand(id)
-        | Target::Frame(id)
-        | Target::Painting(id)
-        | Target::Falling(id)
-        | Target::Cushion(id)
-        | Target::Other(id)
-        | Target::Fangs(id)
-        | Target::Crystal(id)
-        | Target::Dragon(id)
-        | Target::Spawner(id)
-        | Target::Cloud(id)
-        | Target::Bolt(id)) = target
-        else {
+        let Some(id) = entity_target_id(target) else {
             return Ok(None);
         };
-        self.in_target_level(lp, target, |game, lp| {
-            let source = lp.common.lv.dim();
-            // Entity.teleportCrossDimension carries the riders; nothing rides
-            // these kinds but a mob a server seats on a primed TNT.
-            if source == dest_dim
-                || game.lone_traveller_box(lp, id).is_none()
-                || lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.extra.mount == Some(id))
+        let Some(entity) = EntityId::new(id) else {
+            return Ok(Some(false));
+        };
+        let levels = &self.server.levels.0;
+        let Some(to) = levels.lifetime_of_key(destination.key) else {
+            return Err("the destination level has no open storage".into());
+        };
+        match levels.directory().resolve(entity) {
+            Some(ServerTarget::Entity(entry)) if entry.level != to.instance => {}
+            _ => return Ok(Some(false)),
+        }
+        // The destination was admitted at the ingress: check it before anything is raised.
+        self.destination_enterable(lp, destination)?;
+        let root = ActorRef::Entity(entity);
+        if self.server.portals.is_pending(root) {
+            return Ok(Some(true));
+        }
+        let dest_dim = destination.key.dim;
+        let asked = self.in_target_level(lp, target, |game, lp| {
+            // Entity.teleport's stopRiding(): a targeted rider leaves its vehicle first.
+            if let Some(handle) = game.entity(lp, id)
+                && game.entity_vehicle(lp, handle).is_some()
             {
-                return Ok(Some(false));
+                game.entity_stop_riding(lp, handle);
             }
-            if !game.entity_may_travel(
+            if !game.travel_veto(lp, id, dest_dim, TravelCause::of_transfer(cause)) {
+                return None;
+            }
+            Some(game.riding_players(lp, id, Vec3::new(at[0], at[1], at[2])))
+        });
+        let Some(asked) = asked else {
+            return Ok(Some(false));
+        };
+        let Some(players) = asked else {
+            return Ok(Some(true));
+        };
+        let conns: Vec<u32> = players.iter().map(|&(conn, ..)| conn).collect();
+        self.server
+            .portals
+            .note_asked(root, TravelCause::of_transfer(cause), None, &conns);
+        for (conn, to, rider_rotation) in players {
+            match self.level_teleport(
                 lp,
-                id,
-                dest_dim,
-                super::server_travel::TravelCause::Teleport,
+                conn,
+                destination,
+                to,
+                Some(rider_rotation),
+                motion,
+                None,
             ) {
-                return Ok(Some(true));
+                Some(teleport) => self.server.level_teleports.push(teleport),
+                None => log::warn!("rider {conn} has no level to teleport from"),
             }
-            // The destination was admitted at the ingress: check it before removing the entity.
-            game.destination_enterable(lp, destination)?;
-            let cooldown = lp
-                .lv
-                .portal_states
-                .entities
-                .get(&id)
-                .map_or(0, |s| s.cooldown);
-            let Some((mut tag, state)) = game.take_lone_traveller(lp, id) else {
-                return Ok(Some(false));
-            };
-            game.native_leaves_flush(lp);
-            let [yaw, pitch] = sunrise_sim::entity_nbt::rotation(&tag);
-            // PositionMoveRotation.calculateAbsolute: an axis the teleport
-            // does not set keeps the entity's own, the pitch is clamped.
-            let [yaw, pitch] = rotation.map_or([yaw, pitch], |[y, p]| {
-                [
-                    if y.is_finite() { y } else { yaw },
-                    absolute_pitch(p).unwrap_or(pitch),
-                ]
-            });
-            let kept = match motion {
-                TeleportMotion::Keep => sunrise_sim::entity_nbt::motion(&tag),
-                TeleportMotion::Stop => Vec3::ZERO,
-            };
-            let to = Vec3::new(at[0], at[1], at[2]);
-            super::nether_portal::set_arrival_pose(&mut tag, to, kept, [yaw, pitch], 0.0);
-            if matches!(
-                target,
-                Target::Frame(_) | Target::Painting(_) | Target::Cushion(_)
-            ) && let Tag::Compound(c) = &mut tag
-            {
-                c.insert(
-                    "block_pos".into(),
-                    Tag::IntArray(at.map(|v| v.floor() as i32).to_vec()),
-                );
-            }
-            if let Tag::Compound(c) = &mut tag {
-                c.insert("PortalCooldown".into(), Tag::Int(cooldown));
-            }
-            // ServerLevel.addDuringTeleport: a fresh add, not loaded from disk.
-            super::persist::mark_fresh(&mut tag);
-            game.run_in_level(lp, destination, |g, lp| {
-                g.spawn_teleported_entity(lp, Self::chunk_of(to), tag.into(), Some(state));
-            })
-            .map_err(|e| format!("could not enter the destination level: {e:?}"))?;
-            Ok(Some(true))
-        })
-        .unwrap_or(Ok(Some(false)))
+        }
+        self.request_transfer(
+            lp,
+            TransferIntent {
+                root,
+                to,
+                at: Transition::to_level(Vec3::new(at[0], at[1], at[2]), motion, rotation),
+                cause,
+            },
+        );
+        Ok(Some(true))
     }
 
-    /// `Entity.teleportCrossDimension`: carry a command's entire vehicle tree
-    /// into the destination level, retaining UUIDs and the passengers' mounts,
-    /// the root's motion as `motion` says.
-    pub fn teleport_vehicle_across(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        target: Target,
-        destination: crate::game::server_side::levels::LevelId,
-        at: [f64; 3],
-        rotation: Option<[f32; 2]>,
-        turn_riders: bool,
-        motion: TeleportMotion,
-    ) -> sunrise_game_data::Result<bool> {
-        let dest_dim = destination.key.dim;
-        let Some(root) = vehicle_id(target) else {
-            return Ok(false);
-        };
-        self.in_target_level(lp, target, |game, lp| {
-            let source = lp.common.lv.dim();
-            if source == dest_dim {
-                return Ok(false);
-            }
-            // Refused passengers are dismounted and remain in the source level.
-            if !game.tree_may_travel(lp, root, dest_dim) {
-                return Ok(true);
-            }
-            // The destination was admitted at the ingress: check it before changing or removing any entity.
-            game.destination_enterable(lp, destination)?;
-            if game.general_transfer_conflicts(lp, root, dest_dim) {
-                return Err(
-                    "a travelling general entity UUID is already in the destination".into(),
-                );
-            }
-            if lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == root && m.extra.mount.is_some())
-            {
-                game.dismount_mob(lp, root);
-            }
-            if let Some(mount) = game.general_row(&lp.common, root).and_then(|row| row.mount) {
-                game.dismount_general(lp, root, mount);
-                if game
-                    .general_row(&lp.common, root)
-                    .is_none_or(|row| row.mount.is_some())
-                {
-                    return Ok(false);
-                }
-            }
-            game.prepare_vehicle_transition(lp, root);
-            let kept = match motion {
-                TeleportMotion::Keep => game.transition_motion(lp, target),
-                TeleportMotion::Stop => None,
-            };
-            let from = if let Target::General(id) = target {
-                let to = Vec3::new(at[0], at[1], at[2]);
-                game.teleport_riders_first(
-                    lp,
-                    target,
-                    to,
-                    [false; 3],
-                    rotation.filter(|_| turn_riders),
-                );
-                let row = lp
-                    .common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .iter_mut()
-                    .find(|row| row.core.id == id)
-                    .ok_or("missing general vehicle")?;
-                let before = row.core.position;
-                row.core.position = to;
-                row.previous = to;
-                if let Some([yaw, pitch]) = rotation {
-                    if yaw.is_finite() {
-                        row.rotation[0] = yaw;
-                    }
-                    if let Some(pitch) = absolute_pitch(pitch) {
-                        row.rotation[1] = pitch;
-                    }
-                }
-                if kept.is_none() {
-                    row.core.velocity = Vec3::ZERO;
-                }
-                Some([before.x, before.y, before.z])
-            } else {
-                game.place_teleport_in_level(lp, target, at, rotation, [false; 3], turn_riders)
-            };
-            if let Some(from) = from
-                && game.options.dedicated.is_some()
-            {
-                game.native_entity_teleport(lp, lp.common.lv.dim().id(), root, from, at);
-            }
-            match kept {
-                Some(kept) => game.restore_transition_motion(lp, target, kept),
-                None => game.teleport_stops(lp, target),
-            }
-            let tree = game.vehicle_tree_ids(lp, root);
-            let tag = game
-                .vehicle_tree_nbt_for(lp, root, true)
-                .ok_or("missing vehicle tree")?;
-            let state = game
-                .capture_vehicle_tree_state(lp, root)
-                .ok_or("missing vehicle object state")?;
-            let mut players = Vec::new();
-            // A command runs with its source player swapped out of the hub.
-            if lp.common.pl.riding.is_some_and(|id| tree.contains(&id))
-                && let (Some(conn), Some(player)) = (
-                    game.server.players.actor_conn(),
-                    lp.common.pl.player.as_ref(),
-                )
-            {
-                players.push((
-                    conn,
-                    [player.position.x, player.position.y, player.position.z],
-                    [lp.common.pl.yaw, lp.common.pl.pitch],
-                    lp.common.pl.riding.unwrap(),
-                ));
-            }
-            if let Some(host) = game.server.lan.as_ref() {
-                let records = crate::game::server_side::players::ServerPlayersRef::new(
-                    &game.server.players,
-                    &lp.common.pl,
-                    &lp.pl,
-                );
-                for guest in host
-                    .hub
-                    .guests
-                    .iter()
-                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                {
-                    if Some(guest.conn) != game.server.players.actor_conn()
-                        && guest.body.vehicle.is_some_and(|id| tree.contains(&id))
-                    {
-                        players.push((
-                            guest.conn,
-                            guest.position(),
-                            [guest.body.yaw, guest.body.pitch],
-                            guest.body.vehicle.unwrap(),
-                        ));
-                    }
-                }
-            }
-            game.extract_vehicle_rows_for_reconstruction(lp, tree);
-            game.native_leaves_flush(lp);
-            game.run_in_level(lp, destination, |g, lp| -> sunrise_game_data::Result<()> {
-                // restoreFrom reloads saved state into fresh entities, rather than
-                // retaining navigation paths or goals from the old level.
-                let restored_objects = g
-                    .restore_vehicle_tree_state(lp, tag, state)
-                    .ok_or("could not restore vehicle tree")?;
-                // AbstractHorse.addPassenger snaps a reattached passenger to the
-                // new horse's getViewYRot(0) / getViewXRot(0). A fresh living
-                // entity's previous head yaw is still zero, before its first tick.
-                let new_root = restored_objects.root;
-                let mounts: Vec<_> = g
-                    .mob_objects(lp)
-                    .map(|m| (m.core.id, m.extra.mount))
-                    .collect();
-                let restored = super::persist::vehicle_tree(new_root, &mounts);
-                let horses: Vec<_> = g
-                    .mob_objects(lp)
-                    .filter(|m| restored.contains(&m.core.id) && is_horse(m.species()))
-                    .map(|m| (m.core.id, m.head_pitch))
-                    .collect();
-                for (horse, pitch) in horses {
-                    for id in g.mob_passenger_ids(lp, horse) {
-                        let Some(rider) = g.mob_object_mut(lp, id) else {
-                            continue;
-                        };
-                        rider.yaw = 0.0;
-                        rider.previous_yaw = 0.0;
-                        rider.head_pitch = pitch;
-                        rider.previous_head_pitch = pitch;
-                    }
-                }
-                for (conn, at, rotation, mount) in players {
-                    let vehicle = restored_objects.by_source.get(&mount).copied();
-                    match g.level_teleport(
-                        lp,
-                        conn,
-                        destination,
-                        at,
-                        Some(rotation),
-                        motion,
-                        vehicle,
-                    ) {
-                        Some(teleport) => g.server.level_teleports.push(teleport),
-                        None => log::warn!("rider {conn} has no level to teleport from"),
-                    }
-                }
-                g.native_joins_flush(lp, false, 0);
-                Ok(())
+    /// The server players riding anywhere in the tree under `root` in the level in place, with where each lands when the root goes to `at` and the angles they keep.
+    fn riding_players(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        root: u32,
+        at: Vec3,
+    ) -> Vec<(u32, [f64; 3], [f32; 2])> {
+        let store = &lp.common.lv.store;
+        let Some(from) = EntityId::new(root)
+            .and_then(|id| store.by_id(id))
+            .and_then(|o| match o {
+                ServerOccupant::Entity(key) => store.base(key),
+                ServerOccupant::Player(_) => None,
             })
-            .map_err(|e| format!("could not enter the destination level: {e:?}"))??;
-            Ok(true)
-        })
-        .unwrap_or(Ok(false))
+            .map(|base| base.position())
+        else {
+            return Vec::new();
+        };
+        let tree = self.vehicle_tree_ids(lp, root);
+        let land = |position: [f64; 3]| {
+            let to =
+                passenger_destination(from, at, Vec3::new(position[0], position[1], position[2]));
+            [to.x, to.y, to.z]
+        };
+        let mut players = Vec::new();
+        // A command runs with its source player swapped out of the hub.
+        if lp.common.pl.riding.is_some_and(|id| tree.contains(&id))
+            && let (Some(conn), Some(player)) = (
+                self.server.players.actor_conn(),
+                lp.common.pl.player.as_ref(),
+            )
+        {
+            players.push((
+                conn,
+                land([player.position.x, player.position.y, player.position.z]),
+                [lp.common.pl.yaw, lp.common.pl.pitch],
+            ));
+        }
+        if let Some(host) = self.server.lan.as_ref() {
+            let records = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            );
+            for guest in host
+                .hub
+                .guests
+                .iter()
+                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
+            {
+                if Some(guest.conn) != self.server.players.actor_conn()
+                    && guest.body.vehicle.is_some_and(|id| tree.contains(&id))
+                {
+                    players.push((
+                        guest.conn,
+                        land(guest.position()),
+                        [guest.body.yaw, guest.body.pitch],
+                    ));
+                }
+            }
+        }
+        players
     }
 
     /// The exact destination admitted at the ingress is still enterable.
@@ -728,23 +457,6 @@ impl ServerGame<'_> {
         .map_err(|e| format!("the destination level cannot be entered: {e:?}").into())
     }
 
-    /// Whether the vehicle `root` and the server players riding it (or what it
-    /// carries) may all travel to `destination` by a teleport
-    /// (`entity_travel_to_dimension`).
-    fn tree_may_travel(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        root: u32,
-        destination: super::Dim,
-    ) -> bool {
-        self.entity_may_travel(
-            lp,
-            root,
-            destination,
-            super::server_travel::TravelCause::Teleport,
-        )
-    }
-
     /// `BlockAttachedEntity.setPos`: a frame or painting moves to the block
     /// holding the position; its bounds follow from it.
     pub(in crate::game) fn teleport_hanging(
@@ -756,25 +468,15 @@ impl ServerGame<'_> {
         let pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
         match t {
             Target::Frame(id) => {
-                if let Some(f) = lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter_mut()
-                    .find(|f| f.id == id)
+                if let Some(key) = entity_key(lp, id)
+                    && let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key)
                 {
                     f.pos = pos;
                 }
             }
             Target::Painting(id) => {
-                if let Some(p) = lp
-                    .common
-                    .lv
-                    .entities
-                    .paintings
-                    .iter_mut()
-                    .find(|p| p.id == id)
+                if let Some(key) = entity_key(lp, id)
+                    && let Some(p) = lp.common.lv.bodies.paintings.get_mut(key)
                 {
                     p.pos = pos;
                 }
@@ -792,7 +494,7 @@ impl ServerGame<'_> {
         relative: [bool; 3],
         rotation: Option<[f32; 2]>,
     ) -> Vec<u32> {
-        let (Some(id), Some(at)) = (vehicle_id(t), self.target_position(lp, t)) else {
+        let (Some(id), Some(at)) = (entity_target_id(t), self.target_position(lp, t)) else {
             return Vec::new();
         };
         let from = Pose {
@@ -852,22 +554,16 @@ impl ServerGame<'_> {
     }
 
     fn rider_pose(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Pose> {
-        if let Some(m) = self.common.mob_object(&lp.common, id) {
+        if let Some((_, m, base)) = self.mob_and_base(lp, id) {
             return Some(Pose {
-                position: m.core.position,
+                position: base.position(),
                 rotation: [m.yaw, m.head_pitch],
             });
         }
-        let row = lp
-            .common
-            .lv
-            .entities
-            .general
-            .rows
-            .iter()
-            .find(|r| r.core.id == id)?;
+        let key = entity_key(lp, id)?;
+        let row = lp.common.lv.bodies.general.get(key)?;
         Some(Pose {
-            position: row.core.position,
+            position: lp.common.lv.store.base(key)?.position(),
             rotation: row.rotation,
         })
     }
@@ -880,37 +576,47 @@ impl ServerGame<'_> {
         transition: Transition,
     ) {
         let mut carried = None;
-        if let Some(m) = self.mob_object_mut(lp, id) {
-            let from = m.core.position;
-            sunrise_sim::mobs::living::teleports::snap_to(m, transition.position_for(from));
-            m.core.velocity = transition.velocity_for(m.core.velocity);
-            carried = Some((from, m.core.position));
-            if let Some([yaw, pitch]) = transition.rotation_for([m.yaw, m.head_pitch]) {
-                m.yaw = yaw;
-                m.body_yaw = yaw;
-                m.head_yaw = yaw;
-                m.head_pitch = pitch;
-                m.previous_yaw = yaw;
-                m.previous_head_pitch = pitch;
+        if let Some((key, _, base)) = self.mob_and_base(lp, id) {
+            let mut base = *base;
+            if let Some(m) = self.mob_object_mut(lp, id) {
+                let from = base.position();
+                sunrise_sim::mobs::living::teleports::snap_to(
+                    m,
+                    &mut base,
+                    transition.position_for(from),
+                );
+                base.velocity = transition.velocity_for(base.velocity);
+                carried = Some((from, base.position()));
+                if let Some([yaw, pitch]) = transition.rotation_for([m.yaw, m.head_pitch]) {
+                    m.yaw = yaw;
+                    m.body_yaw = yaw;
+                    m.head_yaw = yaw;
+                    m.head_pitch = pitch;
+                    m.previous_yaw = yaw;
+                    m.previous_head_pitch = pitch;
+                    base.yaw = yaw;
+                    base.pitch = pitch;
+                }
             }
-        } else if let Some(row) = lp
-            .common
-            .lv
-            .entities
-            .general
-            .rows
-            .iter_mut()
-            .find(|row| row.core.id == id)
+            self.commit_base(lp, key, &base);
+        } else if let Some(key) = entity_key(lp, id)
+            && let Some(base) = lp.common.lv.store.base(key).copied()
+            && let Some(row) = lp.common.lv.bodies.general.get_mut(key)
         {
-            let from = row.core.position;
-            row.core.position = transition.position_for(from);
-            row.previous = row.core.position;
-            row.core.velocity = transition.velocity_for(row.core.velocity);
+            let from = base.position();
+            let to = transition.position_for(from);
+            row.previous = to;
             if let Some(rotation) = transition.rotation_for(row.rotation) {
                 row.rotation = rotation;
             }
             row.previous_rotation = row.rotation;
-            carried = Some((from, row.core.position));
+            let velocity = transition.velocity_for(base.velocity);
+            let mut edit = self.edit_server(lp);
+            let _ = edit.set_position(ServerOccupant::Entity(key), to);
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_velocity(velocity);
+            }
+            carried = Some((from, to));
         }
         if let Some((from, to)) = carried {
             self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
@@ -1036,7 +742,7 @@ impl ServerGame<'_> {
         t: Target,
         riding: &[u32],
     ) {
-        let Some(id) = vehicle_id(t) else {
+        let Some(id) = entity_target_id(t) else {
             return;
         };
         let (Some(at), [yaw, pitch]) = (self.target_position(lp, t), self.target_rotation(lp, t))
@@ -1096,13 +802,8 @@ impl ServerGame<'_> {
                 lp.pl.out.rotation_forced = self.server.players.actor_conn().is_some();
             }
             Target::Mob(id) => {
-                if let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
+                if let Some(key) = entity_key(lp, id)
+                    && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                 {
                     if yaw.is_finite() {
                         m.yaw = yaw;
@@ -1114,99 +815,100 @@ impl ServerGame<'_> {
                     }
                     m.previous_yaw = m.yaw;
                     m.previous_head_pitch = m.head_pitch;
+                    let (yaw, pitch) = (m.yaw, m.head_pitch);
+                    self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
             Target::Other(id) => {
-                if let Some(i) = lp.lv.others.0.iter().position(|e| e.id == id) {
-                    lp.lv.others.0.update(i, |o| {
-                        if yaw.is_finite() {
-                            o.yaw = yaw;
-                        }
-                        if let Some(pitch) = pitch {
-                            o.pitch = pitch;
-                        }
-                    });
+                if let Some(key) = entity_key(lp, id)
+                    && let Some(o) = lp.common.lv.bodies.others.get_mut(key)
+                {
+                    if yaw.is_finite() {
+                        o.yaw = yaw;
+                    }
+                    if let Some(pitch) = pitch {
+                        o.pitch = pitch;
+                    }
                 }
             }
             Target::Stand(id) => {
-                if let Some(a) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == id)
+                if let Some(key) = entity_key(lp, id)
+                    && let Some(base) = lp.common.lv.store.base(key).copied()
+                    && let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key)
                 {
-                    a.set_rotation([yaw, pitch.unwrap_or(a.pitch)]);
+                    let yaw = if yaw.is_finite() { yaw } else { base.yaw };
+                    let pitch = pitch.unwrap_or(base.pitch).clamp(-90.0, 90.0);
+                    // Entity.forceSetRotation calls ArmorStand.setYHeadRot.
+                    a.head_yaw = yaw;
+                    a.previous_head_yaw = yaw;
+                    a.previous_body_yaw = yaw;
+                    a.previous_yaw = yaw;
+                    a.previous_pitch = pitch;
+                    self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
             Target::Boat(id) if yaw.is_finite() => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .position(|b| b.core.id == id)
+                if let Some(key) = entity_key(lp, id)
+                    && let Some(b) = lp.common.lv.bodies.boats.get_mut(key)
                 {
-                    lp.common.lv.entities.boats.update(i, |b| {
-                        b.yaw = yaw;
-                        if let Some(pitch) = pitch {
-                            b.pitch = pitch;
-                        }
-                        // forceSetRotation ends with setOldRot.
-                        b.previous_yaw = b.yaw;
-                    });
+                    b.yaw = yaw;
+                    if let Some(pitch) = pitch {
+                        b.pitch = pitch;
+                    }
+                    // forceSetRotation ends with setOldRot.
+                    b.previous_yaw = b.yaw;
+                    let (yaw, pitch) = (b.yaw, b.pitch);
+                    self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
             Target::Cart(id) if yaw.is_finite() => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .position(|c| c.core.id == id)
+                if let Some(key) = entity_key(lp, id)
+                    && let Some(c) = lp.common.lv.bodies.carts.get_mut(key)
                 {
-                    lp.common.lv.entities.carts.update(i, |c| {
-                        c.yaw = yaw;
-                        if let Some(pitch) = pitch {
-                            c.pitch = pitch;
-                        }
-                        // forceSetRotation ends with setOldRot.
-                        c.previous_yaw = c.yaw;
-                        c.previous_pitch = c.pitch;
-                    });
+                    c.yaw = yaw;
+                    if let Some(pitch) = pitch {
+                        c.pitch = pitch;
+                    }
+                    // forceSetRotation ends with setOldRot.
+                    c.previous_yaw = c.yaw;
+                    c.previous_pitch = c.pitch;
+                    let (yaw, pitch) = (c.yaw, c.pitch);
+                    self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
             Target::Fangs(id) if yaw.is_finite() => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .fangs
-                    .list
-                    .iter()
-                    .position(|e| e.id == id)
+                if let Some(key) = entity_key(lp, id)
+                    && lp.common.lv.bodies.fangs.contains(key)
+                    && let Some(base) = lp.common.lv.store.base(key)
                 {
-                    lp.common.lv.entities.fangs.list.update(i, |f| {
-                        f.yaw = yaw;
-                    });
+                    let pitch = base.pitch;
+                    self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
             Target::Bolt(id) => {
-                if let Some(i) = lp.common.lv.entities.bolts.iter().position(|e| e.id == id) {
-                    lp.common.lv.entities.bolts.update(i, |b| {
-                        if yaw.is_finite() {
-                            b.rotation[0] = yaw;
-                        }
-                        if let Some(pitch) = pitch {
-                            b.rotation[1] = pitch;
-                        }
-                    });
+                if let Some(key) = entity_key(lp, id)
+                    && lp.common.lv.bodies.bolts.contains(key)
+                    && let Some(base) = lp.common.lv.store.base(key)
+                {
+                    let yaw = if yaw.is_finite() { yaw } else { base.yaw };
+                    let pitch = pitch.unwrap_or(base.pitch);
+                    self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Writes `key`'s yaw and pitch through the level's journal.
+    fn write_base_rotation(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        yaw: f32,
+        pitch: f32,
+    ) {
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_rotation(yaw, pitch);
         }
     }
 }

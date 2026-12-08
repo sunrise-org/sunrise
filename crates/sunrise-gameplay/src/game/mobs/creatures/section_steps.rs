@@ -1,5 +1,5 @@
 use sunrise_core::geometry::Vec3;
-use sunrise_sim::projectiles::Projectile;
+use sunrise_sim::store::base::EntityBase;
 
 pub(in crate::game) struct Steps {
     enabled: bool,
@@ -20,23 +20,21 @@ pub(in crate::game) fn record(
     lp: &mut crate::game::server_side::ServerTurn,
     game: &mut crate::game::ServerGame<'_>,
     steps: &mut Steps,
-    projectile: Option<&Projectile>,
+    projectile: Option<&EntityBase>,
     from: Vec3,
     keep: bool,
 ) -> bool {
     if let Some(p) = projectile
-        && p.core.position != from
+        && p.position() != from
         && keep
     {
-        let (from, to) = (
-            [from.x, from.y, from.z],
-            [p.core.position.x, p.core.position.y, p.core.position.z],
-        );
+        let (id, to) = (p.id.get(), p.position());
+        let (from, to) = ([from.x, from.y, from.z], [to.x, to.y, to.z]);
         if steps.enabled {
-            steps.seen.push(p.core.id);
-            return game.entity_section_step_visible(lp, p.core.id, from, to);
+            steps.seen.push(id);
+            return game.entity_section_step_visible(lp, id, from, to);
         }
-        game.entity_section_entered(p.core.id, from, to);
+        game.entity_section_moved(lp, id, Some(from), to);
     }
     true
 }
@@ -50,13 +48,13 @@ pub(in crate::game) fn finish(
         {
             let live = &mut game.common.native_lifecycle.entity_sections.projectile_live;
             live.clear();
+            let lv = &lp.common.lv;
             live.extend(
-                lp.common
-                    .lv
-                    .entities
+                lv.bodies
                     .projectiles
                     .iter()
-                    .map(|projectile| projectile.core.id),
+                    .filter_map(|(key, _)| lv.store.base(key))
+                    .map(|base| base.id.get()),
             );
         }
         for id in steps.seen.drain(..) {

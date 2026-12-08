@@ -2,11 +2,42 @@
 //! cube)`: every entity but the enderman blocks the cube, not just mobs.
 use crate::game::load_resources;
 use crate::settings::Settings;
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay::game::server_side::ServerTurn;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::{Options, execution_role, resource_load::Progress};
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
+
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+fn live_ids(lp: &ServerTurn, keys: impl Iterator<Item = EntityKey>) -> Vec<u32> {
+    keys.filter_map(|key| lp.common.lv.store.base(key))
+        .filter(|base| !base.is_removed())
+        .map(|base| base.id.get())
+        .collect()
+}
+
+fn discard_ids(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut ServerTurn,
+    ids: Vec<u32>,
+) {
+    for id in ids {
+        let entity = game.entity(lp, id).unwrap();
+        assert!(game.entity_discard(lp, entity));
+    }
+    game.native_removals_flush(lp);
+}
 
 #[test]
 #[ignore = "daily"]
@@ -71,8 +102,16 @@ fn a_carried_block_is_not_placed_into_an_entity() {
             ("the player", None),
         ];
         for (what, summon) in summons {
-            lp.common.lv.entities.dropped.clear();
-            lp.common.lv.entities.armor_stands.clear();
+            let bodies = &lp.common.lv.bodies;
+            let ids = live_ids(
+                lp,
+                bodies
+                    .items
+                    .iter()
+                    .map(|(key, _)| key)
+                    .chain(bodies.armor_stands.iter().map(|(key, _)| key)),
+            );
+            discard_ids(game, lp, ids);
             if what == "the player" {
                 lp.common
                     .pl
@@ -85,16 +124,33 @@ fn a_carried_block_is_not_placed_into_an_entity() {
                 assert!(game.run_command(lp, command), "{what}");
             }
             lp.common.lv.world.set(5, 100, 5, air).unwrap();
-            let mut mob = Mob::new(900, kind.clone(), Vec3::new(9.5, 100.0, 9.5), 0.0);
+            let mut mob = Mob::new(kind.clone(), 0.0);
             mob.extra.carried = Some(stone);
-            lp.common.lv.entities.mobs.clear();
-            lp.common.lv.entities.mobs.push(mob);
+            let base = EntityBase::new(
+                EntityId::new(900).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 900],
+                Vec3::new(9.5, 100.0, 9.5),
+                DEFAULT_MAX_AIR,
+            );
+            let ids = live_ids(lp, lp.common.lv.bodies.mobs.iter().map(|(key, _)| key));
+            discard_ids(game, lp, ids);
+            game.admit_new_mob(lp, base, ColdBase::new(), mob);
             game.enderman_place_block(lp, 900, [5, 100, 5], stone, &[])
                 .unwrap();
             let placed = lp.common.lv.world.block(5, 100, 5) == stone;
             assert_eq!(placed, what == "nothing", "{what}");
+            let key = entity_key(lp, 900).unwrap();
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.carried.is_none(),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .extra
+                    .carried
+                    .is_none(),
                 placed,
                 "{what}"
             );

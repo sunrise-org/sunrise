@@ -31,7 +31,10 @@ impl ServerGame<'_> {
             return invocation;
         };
         if let Some(player) = self.native_command_player_target(lp, target) {
-            return invocation.with_player(player);
+            return match self.server_player_body(lp, player) {
+                Some(body) => invocation.with_player(body),
+                None => invocation,
+            };
         }
         match self.native_command_entity_target(lp, target) {
             Some(entity) => invocation.with_entity(entity),
@@ -246,10 +249,18 @@ mod tests {
                     vec![br#"{"values":["test:silver","test:gold"]}"#.to_vec()],
                 ),
             ];
+            let tags = crate::game::server_side::world_entry_server::bind_tag_generation(
+                game.res.items(),
+                &game.health_resources.damage,
+                &game.res.behaviours().table,
+            )
+            .unwrap();
             let loot = LootData::load(
                 &game.options.resources,
                 &PackOverlay::new(&files),
                 game.res.item_defaults(),
+                |_| {},
+                &crate::game::loot_facts::generation_sources(&tags),
             )
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));

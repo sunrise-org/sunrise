@@ -1,5 +1,7 @@
 #![cfg(any(test, feature = "parity-fixtures"))]
 #[cfg(test)]
+use mod_api::EntityId;
+#[cfg(test)]
 use sunrise_core::geometry::Vec3;
 #[cfg(test)]
 use sunrise_items::items::EntityTypeTags;
@@ -9,6 +11,17 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::Mob;
 #[cfg(test)]
 use sunrise_sim::mobs::Who;
+#[cfg(test)]
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
+#[cfg(test)]
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 #[cfg(test)]
 pub(crate) mod tests {
 
@@ -36,11 +49,15 @@ pub(crate) mod tests {
                     .player
                     .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(21).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 21],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 lp.common.pl.riding = Some(21);
                 let mut stick = ItemStack::new("minecraft:carrot_on_a_stick", 1);
                 let max = game.items().get(&stick.item).unwrap().max_damage;
@@ -124,7 +141,6 @@ pub(crate) mod tests {
         )
         .ok()?;
         game.with_turn(|game, lp| {
-            game.reset_entity_residency(lp);
             game.native_lifecycle
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             lp.common.pl.creative = false;
@@ -160,7 +176,8 @@ pub(crate) mod tests {
                 game.start_audio_capture();
                 sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                     .with(|events| *events.borrow_mut() = Some(Vec::new()));
-                assert!(game.interact_mount(lp, 0, "minecraft:chest"), "{kind}");
+                let key = entity_key(lp, 5).unwrap();
+                assert!(game.interact_mount(lp, key, "minecraft:chest"), "{kind}");
                 let sounds: Vec<_> = std::mem::take(&mut game.server.pending_sounds)
                     .into_iter()
                     .map(|s| (s.event, s.position, s.volume, s.pitch))
@@ -172,7 +189,7 @@ pub(crate) mod tests {
                 sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                     .with(|events| *events.borrow_mut() = None);
                 assert!(
-                    lp.common.lv.entities.mobs[0].extra.chested,
+                    lp.common.lv.bodies.mobs.get(key).unwrap().extra.chested,
                     "{kind} wears the chest"
                 );
                 assert_eq!(sounds.len(), 1, "{kind}: {sounds:?}");
@@ -208,9 +225,10 @@ pub(crate) mod tests {
         // event, and no eating sound (so no pitch draws).
         game.with_turn(|game, lp| {
             mount(game, lp, "minecraft:horse", 1, [1.5, 64.0, -2.5], 7);
-            lp.common.lv.entities.mobs[0].extra.age = -24000;
-            lp.common.lv.entities.mobs[0].silent = true;
-            let level_random = lp.common.lv.world.random.clone().next_long();
+            let key = entity_key(lp, 1).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = -24000;
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().silent = true;
+            let level_random = lp.common.lv.world.random.get().clone().next_long();
             let (used, shown) = feed(game, lp, "minecraft:wheat");
             assert!(used, "wheat is horse food");
             let mut r = sunrise_core::random::LegacyRandom::new(7);
@@ -219,16 +237,25 @@ pub(crate) mod tests {
             assert!(shown.sounds.is_empty(), "Silent: {shown:?}");
             assert_eq!(shown.events, vec![("minecraft:eat", at, Some(Who::Mob(1)))]);
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.age, -23600,
+                lp.common.lv.bodies.mobs.get(key).unwrap().extra.age,
+                -23600,
                 "wheat ages a horse by 20 s"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].random.clone().next_double(),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .random
+                    .clone()
+                    .next_double(),
                 r.next_double(),
                 "three doubles for the particle, none for a silent pitch"
             );
             assert_eq!(
-                lp.common.lv.world.random.clone().next_long(),
+                lp.common.lv.world.random.get().clone().next_long(),
                 level_random,
                 "the level's own random drew nothing"
             );
@@ -236,9 +263,10 @@ pub(crate) mod tests {
             // A hurt adult draws no particle and eats at its feet, its pitch from
             // its own random, after healing.
             mount(game, lp, "minecraft:horse", 2, [0.5, 64.0, 0.5], 11);
-            lp.common.lv.entities.mobs[0].health =
-                lp.common.lv.entities.mobs[0].attrs.max_health - 5.0;
-            let max = lp.common.lv.entities.mobs[0].attrs.max_health;
+            let key = entity_key(lp, 2).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().health =
+                lp.common.lv.bodies.mobs.get(key).unwrap().attrs.max_health - 5.0;
+            let max = lp.common.lv.bodies.mobs.get(key).unwrap().attrs.max_health;
             let (used, shown) = feed(game, lp, "minecraft:wheat");
             assert!(used);
             let mut r = sunrise_core::random::LegacyRandom::new(11);
@@ -250,7 +278,7 @@ pub(crate) mod tests {
                 "{shown:?}"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].health,
+                lp.common.lv.bodies.mobs.get(key).unwrap().health,
                 max - 3.0,
                 "wheat heals 2"
             );
@@ -258,17 +286,33 @@ pub(crate) mod tests {
 
             // An age-locked baby that is tamed and whole eats nothing at all.
             mount(game, lp, "minecraft:horse", 3, [0.5, 64.0, 2.5], 13);
-            lp.common.lv.entities.mobs[0].extra.age = -24000;
-            lp.common.lv.entities.mobs[0].extra.age_locked = true;
+            let key = entity_key(lp, 3).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = -24000;
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
+                .extra
+                .age_locked = true;
             let (used, shown) = feed(game, lp, "minecraft:wheat");
             assert!(!used, "a locked baby leaves the wheat alone: {shown:?}");
             assert!(
                 shown.sounds.is_empty() && shown.events.is_empty(),
                 "{shown:?}"
             );
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.age, -24000);
+            assert_eq!(lp.common.lv.bodies.mobs.get(key).unwrap().extra.age, -24000);
             assert_eq!(
-                lp.common.lv.entities.mobs[0].random.clone().next_double(),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .random
+                    .clone()
+                    .next_double(),
                 sunrise_core::random::LegacyRandom::new(13).next_double(),
                 "nothing drawn"
             );
@@ -276,7 +320,8 @@ pub(crate) mod tests {
             // A baby camel fed cactus: `Camel.handleEating` draws the same particle,
             // then eats and posts EAT, the three doubles before the two floats.
             mount(game, lp, "minecraft:camel", 4, [0.5, 64.0, 4.5], 21);
-            lp.common.lv.entities.mobs[0].extra.age = -24000;
+            let key = entity_key(lp, 4).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = -24000;
             let (used, shown) = feed(game, lp, "minecraft:cactus");
             assert!(used, "cactus is camel food");
             let mut r = sunrise_core::random::LegacyRandom::new(21);
@@ -290,7 +335,8 @@ pub(crate) mod tests {
             );
             assert_eq!(shown.events, vec![("minecraft:eat", at, Some(Who::Mob(4)))]);
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.age, -23800,
+                lp.common.lv.bodies.mobs.get(key).unwrap().extra.age,
+                -23800,
                 "camel cactus ages 10 s"
             );
         });
@@ -311,7 +357,8 @@ pub(crate) mod tests {
         let at = [1.5, 64.0, -2.5];
         game.with_turn(|game, lp| {
             mount(game, lp, "minecraft:horse", 1, at, 7);
-            let level_random = lp.common.lv.world.random.clone().next_long();
+            let key = entity_key(lp, 1).unwrap();
+            let level_random = lp.common.lv.world.random.get().clone().next_long();
             let (used, shown) = equip(game, lp, "minecraft:saddle");
             assert!(used, "a tamed horse takes the saddle: {shown:?}");
             assert_eq!(
@@ -326,12 +373,20 @@ pub(crate) mod tests {
             let mut r = sunrise_core::random::LegacyRandom::new(7);
             r.next_long();
             assert_eq!(
-                lp.common.lv.entities.mobs[0].random.clone().next_double(),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .random
+                    .clone()
+                    .next_double(),
                 r.next_double(),
                 "one nextLong for the equip sound's seed, and nothing else"
             );
             assert_eq!(
-                lp.common.lv.world.random.clone().next_long(),
+                lp.common.lv.world.random.get().clone().next_long(),
                 level_random,
                 "the level's own random drew nothing"
             );
@@ -348,7 +403,15 @@ pub(crate) mod tests {
             r.next_long();
             r.next_long();
             assert_eq!(
-                lp.common.lv.entities.mobs[0].random.clone().next_double(),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .random
+                    .clone()
+                    .next_double(),
                 r.next_double(),
                 "a nextLong for each equip sound"
             );
@@ -357,7 +420,7 @@ pub(crate) mod tests {
             // volume 1.0 and still at its feet.
             let feet = [0.5, 64.0, 0.5];
             mount(game, lp, "minecraft:donkey", 2, feet, 11);
-            let level_random = lp.common.lv.world.random.clone().next_long();
+            let level_random = lp.common.lv.world.random.get().clone().next_long();
             let (used, shown) = equip(game, lp, "minecraft:chest");
             assert!(used, "a tamed donkey takes a chest: {shown:?}");
             let mut r = sunrise_core::random::LegacyRandom::new(11);
@@ -373,7 +436,7 @@ pub(crate) mod tests {
                 "{shown:?}"
             );
             assert_eq!(
-                lp.common.lv.world.random.clone().next_long(),
+                lp.common.lv.world.random.get().clone().next_long(),
                 level_random,
                 "the level's own random drew nothing"
             );
@@ -382,7 +445,8 @@ pub(crate) mod tests {
             // event still goes out.
             let feet = [0.5, 64.0, 2.5];
             mount(game, lp, "minecraft:horse", 3, feet, 13);
-            lp.common.lv.entities.mobs[0].silent = true;
+            let key = entity_key(lp, 3).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().silent = true;
             let (used, shown) = equip(game, lp, "minecraft:saddle");
             assert!(used, "a silent horse still takes the saddle");
             assert!(shown.sounds.is_empty(), "{shown:?}");
@@ -391,7 +455,15 @@ pub(crate) mod tests {
                 vec![("minecraft:equip", feet, Some(Who::Mob(3)))]
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].random.clone().next_double(),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
+                    .random
+                    .clone()
+                    .next_double(),
                 sunrise_core::random::LegacyRandom::new(13).next_double(),
                 "a silent mount's equip draws nothing"
             );
@@ -409,9 +481,12 @@ pub(crate) mod tests {
         };
         game.with_turn(|game, lp| {
             mount(game, lp, "minecraft:camel_husk", 7, [1.5, 64.0, -2.5], 7);
-            assert!(!lp.common.lv.entities.mobs[0].persistent);
+            let key = entity_key(lp, 7).unwrap();
+            assert!(!lp.common.lv.bodies.mobs.get(key).unwrap().persistent);
             assert!(
-                !sunrise_sim::mobs::ai::requires_custom_persistence(&lp.common.lv.entities.mobs[0]),
+                !sunrise_sim::mobs::ai::requires_custom_persistence(
+                    lp.common.lv.bodies.mobs.get(key).unwrap()
+                ),
                 "nothing else keeps it: the click must"
             );
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:saddle", 1));
@@ -421,11 +496,11 @@ pub(crate) mod tests {
             });
             assert!(game.interact_mob(lp, target).unwrap(), "the saddle is used");
             assert!(
-                lp.common.lv.entities.mobs[0].extra.saddled(),
+                lp.common.lv.bodies.mobs.get(key).unwrap().extra.saddled(),
                 "the saddle went on"
             );
             assert!(
-                lp.common.lv.entities.mobs[0].persistent,
+                lp.common.lv.bodies.mobs.get(key).unwrap().persistent,
                 "a clicked camel husk stays"
             );
         });
@@ -466,7 +541,7 @@ pub(crate) mod off_level_tests {
                             ("minecraft:cow", false),
                         ] {
                             let mob_type = game.res.mob_types().get(kind).unwrap().clone();
-                            let mob = Mob::new(0, mob_type, Vec3::ZERO, 0.0);
+                            let mob = Mob::new(mob_type, 0.0);
                             assert_eq!(dismounts_underwater(tags, &mob), expected, "{kind}");
                         }
 
@@ -477,10 +552,17 @@ pub(crate) mod off_level_tests {
                             (74, "minecraft:zombie", Some(73)),
                         ] {
                             let kind = game.res.mob_types().get(kind).unwrap().clone();
-                            let mut mob = Mob::new(id, kind, Vec3::ZERO, 0.0);
+                            let mut mob = Mob::new(kind, 0.0);
                             mob.extra.mount = mount;
                             mob.fluids.eye_in_water = true;
-                            lp.common.lv.entities.mobs.push(mob);
+                            let base = EntityBase::new(
+                                EntityId::new(id).unwrap(),
+                                mob.kind.type_key,
+                                [0, 0, 0, id as i32],
+                                Vec3::ZERO,
+                                DEFAULT_MAX_AIR,
+                            );
+                            game.admit_new_mob(lp, base, ColdBase::new(), mob);
                         }
                         let mut items = game.items().clone();
                         items.set_entity_type_tags(EntityTypeTags::from_ordered(
@@ -494,11 +576,8 @@ pub(crate) mod off_level_tests {
                         game.server_items = Some(std::sync::Arc::new(items));
 
                         game.dismount_underwater_mob_riders(lp);
-                        assert_eq!(
-                            game.mob_object(&lp.common, 72).unwrap().extra.mount,
-                            Some(71)
-                        );
-                        assert_eq!(game.mob_object(&lp.common, 74).unwrap().extra.mount, None);
+                        assert_eq!(game.mob_object(lp, 72).unwrap().extra.mount, Some(71));
+                        assert_eq!(game.mob_object(lp, 74).unwrap().extra.mount, None);
                     });
                 });
             },
@@ -512,22 +591,21 @@ pub(crate) mod off_level_tests {
             game.with_turn(|game, lp| {
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 for (id, mount) in [(73, Some(72)), (74, Some(73)), (75, None), (76, Some(75))] {
-                    let mut m = sunrise_sim::mobs::Mob::new(id, pig.clone(), Vec3::ZERO, 0.0);
+                    let mut m = sunrise_sim::mobs::Mob::new(pig.clone(), 0.0);
                     m.extra.mount = mount;
                     m.fluids.eye_in_water = true;
-                    lp.common.lv.entities.mobs.push(m);
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        m.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), m);
                 }
-                let ghost = sunrise_sim::mobs::Mob::new(72, pig, Vec3::ZERO, 0.0);
-                lp.common.lv.persist.off_level.insert(
-                    72,
-                    sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
-                );
                 game.dismount_underwater_mob_riders(lp);
-                assert_eq!(
-                    game.mob_object(&lp.common, 74).unwrap().extra.mount,
-                    Some(73)
-                );
-                assert_eq!(game.mob_object(&lp.common, 76).unwrap().extra.mount, None);
+                assert_eq!(game.mob_object(lp, 74).unwrap().extra.mount, Some(73));
+                assert_eq!(game.mob_object(lp, 76).unwrap().extra.mount, None);
             });
         });
     }

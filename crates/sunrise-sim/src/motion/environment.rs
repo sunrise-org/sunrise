@@ -101,7 +101,8 @@ impl MotionWorld<'_, '_, '_> {
                 .player
                 .attribute("minecraft:oxygen_bonus")?
                 .max(f64::from(self.player.respiration));
-            let sparing = oxygen > 0.0 && self.scene.random.next_double() >= 1.0 / (oxygen + 1.0);
+            let sparing =
+                oxygen > 0.0 && self.scene.random.get_mut().next_double() >= 1.0 / (oxygen + 1.0);
             Breath {
                 can_breathe: false,
                 consume: i32::from(!sparing),
@@ -376,7 +377,7 @@ impl MotionWorld<'_, '_, '_> {
         if empty {
             // Entity.sendBubbleColumnParticles: two splashes and two bubbles
             // over the column's top, from the level random.
-            let random = &mut self.scene.random;
+            let random = self.scene.random.get_mut();
             for bubble in [false, true, false, true] {
                 let x = f64::from(p.x) + random.next_double();
                 let z = f64::from(p.z) + random.next_double();

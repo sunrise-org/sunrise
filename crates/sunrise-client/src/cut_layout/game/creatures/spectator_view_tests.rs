@@ -12,6 +12,7 @@ use sunrise_protocol::{
     packets::play::{self, Clientbound as C},
 };
 use sunrise_sim::mobs::{Mob, MobTypes};
+use sunrise_sim::store::occupant::ClientOccupant;
 use {
     sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
     sunrise_gameplay_common::game::execution_role,
@@ -107,9 +108,12 @@ fn a_spectator_sees_the_invisible_body() {
         let profile = game.client.remote.as_ref().unwrap().profile();
         let types = MobTypes::load(&root()).unwrap();
         let kind = Arc::new(types.types["minecraft:pig"].clone());
-        let mut pig = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+        let mut pig = Mob::new(kind, 0.0);
         pig.invisible = true;
-        lp.common.lv.entities.mobs.push(pig);
+        let at = Vec3::ZERO;
+        let key =
+            game.admit_object_replica(lp, 1, pig.kind.type_key, at, [0.0, 0.0], pig.bounds_at(at));
+        lp.common.lv.bodies.mobs.insert(key, pig);
         let camera = glam::DVec3::new(6.5, 65.0, 6.5);
 
         // Anyone but a spectator sees no body at all.
@@ -195,7 +199,7 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     let camera = glam::DVec3::new(0.1, 65.0, 6.5);
     let alpha = 0.25_f64;
 
-    let mut mob = Mob::new(1, kind, mob_pos, 0.0);
+    let mut mob = Mob::new(kind, 0.0);
     mob.age = 13;
     // Vanilla `IllusionerRenderer`'s `ItemInHandLayer` shows the bow only when aggressive or casting.
     mob.ai.aggressive = true;
@@ -233,7 +237,8 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
             let mut frame = game.begin_mob_geometry(lp, cam, alpha);
             frame.living.skinning = skinning;
             let mut out = Vec::new();
-            game.mob_run_geometry(lp, &frame, 0..lp.common.lv.entities.mobs.len(), &mut out);
+            let run: Vec<_> = lp.common.lv.bodies.mobs.iter().map(|(key, _)| key).collect();
+            game.mob_run_geometry(lp, &frame, &run, &mut out);
             let skin = game.client.skin_frame.borrow();
             let matrices: Vec<[f32; 16]> = skin
                 .jobs
@@ -245,7 +250,8 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
 
     // Baseline: visible bare illusioner (both CPU and GPU-skinned positive control).
     let bare = mob.clone();
-    lp.common.lv.entities.mobs.push(bare.clone());
+    let mob_key = game.admit_object_replica(lp, 1, bare.kind.type_key, Vec3::ZERO, [0.0, 0.0], bare.bounds_at(Vec3::ZERO));
+    lp.common.lv.bodies.mobs.insert(mob_key, bare.clone());
     let (visible_body_only, bare_cpu_mats) = draw_mobs_at(game, lp, camera, false);
     assert!(bare_cpu_mats.is_empty());
     let body_verts = visible_body_only.len();
@@ -267,7 +273,7 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
         sunrise_items::equipment::HEAD,
         Some(ItemStack::new("minecraft:carved_pumpkin", 1)),
     );
-    lp.common.lv.entities.mobs[0] = mob.clone();
+    *lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap() = mob.clone();
     let (visible_with_gear, _) = draw_mobs_at(game, lp, camera, false);
     let gear_verts = visible_with_gear.len() - body_verts;
     assert!(
@@ -349,19 +355,24 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     let mut want_head_cpu_pos = Vec::with_capacity(illusioner::COPIES);
     let mut want_bow_skin_mats = Vec::with_capacity(illusioner::COPIES * bow_skin_job_count);
     for target in mirror_origins_f32 {
-        let mut ref_mob = mob.clone();
-        ref_mob.core.position = Vec3::new(
+        let target = Vec3::new(
             f64::from(target.x),
             f64::from(target.y),
             f64::from(target.z),
         );
-        ref_mob.previous = ref_mob.core.position;
+        let mut ref_mob = mob.clone();
+        ref_mob.previous = target;
+        {
+            let mut edit = game.client.replica_store.edit();
+            let _ = edit.set_position(ClientOccupant(mob_key), target);
+            edit.flush();
+        }
         // Split bow-only vs bow+head vertices cleanly so we match exact layer submission order.
         let mut bow_only_mob = ref_mob.clone();
         bow_only_mob
             .extra
             .set_slot_stack(sunrise_items::equipment::HEAD, None);
-        lp.common.lv.entities.mobs[0] = bow_only_mob;
+        *lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap() = bow_only_mob;
         let (ref_cpu_bow, _) = draw_mobs_at(game, lp, glam::DVec3::ZERO, false);
         let bow_v_count = ref_cpu_bow.len() - body_verts;
         assert!(bow_v_count > 0);
@@ -380,7 +391,7 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
         let (_, ref_skin_mats) = draw_mobs_at(game, lp, glam::DVec3::ZERO, true);
         want_bow_skin_mats.extend_from_slice(&ref_skin_mats[bare_skin_mats.len()..]);
 
-        lp.common.lv.entities.mobs[0] = ref_mob;
+        *lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap() = ref_mob;
         let (ref_cpu_all, _) = draw_mobs_at(game, lp, glam::DVec3::ZERO, false);
         let head_v_count = ref_cpu_all.len() - body_verts - bow_v_count;
         assert!(head_v_count > 0, "worn carved pumpkin draws head vertices");
@@ -400,7 +411,7 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
         ticks: 0,
         offsets: [offsets, offsets],
     });
-    lp.common.lv.entities.mobs[0] = mob.clone();
+    *lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap() = mob.clone();
 
     for skinning in [false, true] {
         let (out, skin_mats) = draw_mobs_at(game, lp, camera, skinning);
@@ -480,8 +491,9 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     // Glowing + invisible: keeps all 4 mirrors AND records outlines for all 4.
     game.client.glowing_vertices.borrow_mut().clear();
     set_shared_flags(game, lp, 0x20 | 0x40);
-    lp.common.lv.entities.mobs[0].extra.set_main_hand_stack(None);
-    lp.common.lv.entities.mobs[0]
+    let glowing_mob = lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap();
+    glowing_mob.extra.set_main_hand_stack(None);
+    glowing_mob
         .extra
         .set_slot_stack(sunrise_items::equipment::HEAD, None);
     let (glow_out, _) = draw_mobs_at(game, lp, camera, false);

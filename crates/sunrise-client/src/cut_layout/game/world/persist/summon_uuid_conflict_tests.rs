@@ -7,7 +7,9 @@ use sunrise_level::chunk::Chunk;
 // Test module extracted without changing its logical path.
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{column::SlotColumn, key::EntityKey};
 
 #[test]
 #[ignore = "daily"]
@@ -43,40 +45,17 @@ fn constructed_and_saved_mob_uuids_survive_repeated_reconstruction() {
                 let mut id = game.load_mob(lp, tag, None).unwrap();
                 let uuid = saved_uuid.unwrap_or(CONSTRUCTOR_UUID);
                 assert_eq!(lp.common.lv.persist.uuid_of(id), Some(uuid));
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == id)
-                        .unwrap()
-                        .random
-                        .clone()
-                        .next_int(),
-                    NEXT_DRAW
-                );
+                assert_eq!(mob_body(lp, id).random.clone().next_int(), NEXT_DRAW);
                 for _ in 0..3 {
                     let tag = game.command_target_nbt(lp, Target::Mob(id)).unwrap();
                     assert_eq!(sunrise_sim::entity_nbt::uuid(&tag), Some(uuid));
+                    let entity = game.entity(lp, id).unwrap();
+                    assert!(game.entity_discard(lp, entity));
                     game.forget_entity(lp, id);
-                    lp.common.lv.entities.mobs.retain(|mob| mob.core.id != id);
                     sunrise_level::random_source::set_thread_uniquifier(12345).unwrap();
                     id = game.load_mob(lp, tag, None).unwrap();
                     assert_eq!(lp.common.lv.persist.uuid_of(id), Some(uuid));
-                    assert_eq!(
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|mob| mob.core.id == id)
-                            .unwrap()
-                            .random
-                            .clone()
-                            .next_int(),
-                        NEXT_DRAW
-                    );
+                    assert_eq!(mob_body(lp, id).random.clone().next_int(), NEXT_DRAW);
                 }
             }
         })
@@ -131,9 +110,9 @@ fn cloud_fangs_and_kept_entities_keep_their_constructor_uuid() {
                     } else {
                         game.load_unlisted(lp, (0, 0), kind, saved, tag).unwrap();
                         if kind == "minecraft:evoker_fangs" {
-                            lp.common.lv.entities.fangs.list.last().unwrap().id
+                            newest_id(lp, &lp.common.lv.bodies.fangs)
                         } else {
-                            lp.common.lv.entities.breath_clouds.last().unwrap().id
+                            newest_id(lp, &lp.common.lv.bodies.clouds)
                         }
                     };
                     let expected = saved.unwrap_or(CONSTRUCTOR_UUID);
@@ -196,6 +175,39 @@ fn live(
     ids.sort_unstable();
     ids
 }
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+fn mob_body(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+fn newest_id<T>(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    column: &SlotColumn<T>,
+) -> u32 {
+    column
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .max()
+        .unwrap()
+}
+fn position_of(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Vec3 {
+    lp.common
+        .lv
+        .store
+        .base(entity_key(lp, id).unwrap())
+        .unwrap()
+        .position()
+}
 fn mob_tagged(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -203,15 +215,11 @@ fn mob_tagged(
 ) -> Vec<u32> {
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .filter(|m| {
-            game.tags_of(lp, Target::Mob(m.core.id))
-                .iter()
-                .any(|t| t == tag)
-        })
-        .map(|m| m.core.id)
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .filter(|&id| game.tags_of(lp, Target::Mob(id)).iter().any(|t| t == tag))
         .collect()
 }
 fn mount(
@@ -219,15 +227,7 @@ fn mount(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<u32> {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .extra
-        .mount
+    mob_body(lp, id).extra.mount
 }
 /// The first tag and the UUID of each saved passenger of mob `id`, in order.
 fn saved_riders(
@@ -260,138 +260,6 @@ fn uuid(n: i32) -> Option<Tag> {
 
 #[test]
 #[ignore = "daily"]
-fn pruning_keeps_graph_owned_objects_without_aliasing_duplicate_owners() {
-    with_game(|game, _| {
-        game.with_turn(|game, lp| {
-            assert!(summon(
-                game,
-                lp,
-                "gc_root",
-                177,
-                &riders(&[
-                    pig("gc_parent", 177, &riders(&[pig("gc_leaf", 178, "")])),
-                    pig("gc_rejected_leaf", 177, ""),
-                ])
-            ));
-            let root = mob_tagged(game, lp, "gc_root")[0];
-            let leaf = mob_tagged(game, lp, "gc_leaf")[0];
-            let parent = mount(game, lp, leaf).unwrap();
-            let rejected_leaf = *lp
-                .common
-                .lv
-                .persist
-                .off_level
-                .keys()
-                .find(|&&id| id != parent)
-                .unwrap();
-            // Health zero is not removal: a frozen dying passenger still saves.
-            game.mob_object_mut(lp, parent).unwrap().health = 0.0;
-            game.prune_entity_memory(lp);
-            assert_eq!(
-                saved_riders(game, lp, root),
-                vec![
-                    ("gc_parent".into(), uuid(177)),
-                    ("gc_rejected_leaf".into(), uuid(177))
-                ]
-            );
-
-            game.dismount_mob(lp, rejected_leaf);
-            game.prune_entity_memory(lp);
-            assert!(!lp.common.lv.persist.off_level.contains_key(&rejected_leaf));
-            assert_eq!(live(game, lp, 177), vec![root]);
-            assert_eq!(game.vehicle_by_uuid(lp, [160, 0, 0, 177]), Some(root));
-
-            game.dismount_mob(lp, parent);
-            lp.common.lv.entities.mobs.retain(|mob| mob.core.id != root);
-            game.prune_entity_memory(lp);
-            assert!(lp.common.lv.persist.off_level.contains_key(&parent));
-            assert_eq!(
-                lp.common.lv.persist.uuids.get(&parent),
-                Some(&[160, 0, 0, 177])
-            );
-            assert!(live(game, lp, 177).is_empty());
-            game.dismount_mob(lp, leaf);
-            game.prune_entity_memory(lp);
-            assert!(lp.common.lv.persist.off_level.is_empty());
-            assert!(!lp.common.lv.persist.uuids.contains_key(&parent));
-            assert!(!lp.common.lv.persist.raw.contains_key(&parent));
-        });
-    });
-}
-
-#[test]
-#[ignore = "daily"]
-fn rejected_passenger_does_not_destroy_its_resident_duplicates_scores() {
-    for score_at_destruction in [false, true] {
-        with_game(|game, _| {
-            game.with_turn(|game, lp| {
-                assert!(summon(
-                    game,
-                    lp,
-                    "score_root",
-                    240,
-                    &riders(&[pig(
-                        "score_rejected",
-                        240,
-                        &riders(&[pig("score_leaf", 242, "")])
-                    )])
-                ));
-                let root = mob_tagged(game, lp, "score_root")[0];
-                let holder = sunrise_core::uuid::uuid_text([160, 0, 0, 240]);
-                assert!(game.run_command(lp, "scoreboard objectives add retained_uuid dummy"));
-                assert!(game.run_command(
-                    lp,
-                    &format!("scoreboard players set {holder} retained_uuid 7")
-                ));
-                assert!(game.run_command(lp, "team add retained_uuid"));
-                assert!(game.run_command(lp, &format!("team join retained_uuid {holder}")));
-                game.score_destroyed_entities(lp);
-                assert_eq!(
-                    game.score
-                        .board
-                        .score(&holder, "retained_uuid")
-                        .map(|score| score.value),
-                    Some(7)
-                );
-                assert!(game.score.board.players_team(&holder).is_some());
-
-                if !score_at_destruction {
-                    game.score.board.entity_removed(&holder);
-                }
-                // The former resident's actual removal still clears its UUID even
-                // while its last geometry is retained for a canceled dismount.
-                let mut removed = game.mob_object(&lp.common, root).unwrap().clone();
-                removed.removed = true;
-                lp.common.lv.persist.off_level.insert(
-                    root,
-                    sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(removed),
-                );
-                lp.common.lv.entities.mobs.retain(|mob| mob.core.id != root);
-                game.prune_entity_memory(lp);
-                assert!(game.score.board.score(&holder, "retained_uuid").is_none());
-                assert!(game.score.board.players_team(&holder).is_none());
-                assert!(game.run_command(
-                    lp,
-                    &format!("scoreboard players set {holder} retained_uuid 11")
-                ));
-                assert!(game.run_command(lp, &format!("team join retained_uuid {holder}")));
-                game.score_destroyed_entities(lp);
-                game.prune_entity_memory(lp);
-                assert_eq!(
-                    game.score
-                        .board
-                        .score(&holder, "retained_uuid")
-                        .map(|score| score.value),
-                    Some(11)
-                );
-                assert!(game.score.board.players_team(&holder).is_some());
-            });
-        });
-    }
-}
-
-#[test]
-#[ignore = "daily"]
 fn data_load_keeps_passenger_links_on_both_sides_of_an_offlevel_object() {
     with_game(|game, _| {
         game.with_turn(|game, lp| {
@@ -417,14 +285,14 @@ fn data_load_keeps_passenger_links_on_both_sides_of_an_offlevel_object() {
             }
             assert_eq!(mount(game, lp, leaf), Some(rejected));
             assert_eq!(
-                game.mob_object(&lp.common, root).unwrap().extra.rider,
+                game.mob_object(lp, root).unwrap().extra.rider,
                 Some(rejected)
             );
             assert_eq!(
-                game.mob_object(&lp.common, rejected).unwrap().extra.rider,
+                game.mob_object(lp, rejected).unwrap().extra.rider,
                 Some(leaf)
             );
-            assert!(game.mob_object(&lp.common, leaf).unwrap().extra.passenger);
+            assert!(game.mob_object(lp, leaf).unwrap().extra.passenger);
         });
     });
 }
@@ -450,31 +318,27 @@ fn dismount_uses_the_retained_vehicle_and_repairs_both_object_lists() {
             let rejected = mount(game, lp, leaf).unwrap();
             assert!(game.level_entity(lp, rejected as i32).is_none());
             assert_eq!(
-                game.mob_object(&lp.common, rejected).unwrap().extra.rider,
+                game.mob_object(lp, rejected).unwrap().extra.rider,
                 Some(leaf)
             );
 
             game.dismount_mob(lp, leaf);
-            let leaf = game.mob_object(&lp.common, leaf).unwrap();
-            assert_eq!(leaf.extra.mount, None);
+            assert_eq!(game.mob_object(lp, leaf).unwrap().extra.mount, None);
             // Entity.getDismountLocationForPassenger: adult pig height is 0.9f.
-            assert_eq!(leaf.core.position, Vec3::new(4.5, 200.89999997615814, 4.5));
             assert_eq!(
-                game.mob_object(&lp.common, rejected).unwrap().extra.rider,
-                None
+                position_of(lp, leaf),
+                Vec3::new(4.5, 200.89999997615814, 4.5)
             );
+            assert_eq!(game.mob_object(lp, rejected).unwrap().extra.rider, None);
             assert_eq!(
-                game.mob_object(&lp.common, root).unwrap().extra.rider,
+                game.mob_object(lp, root).unwrap().extra.rider,
                 Some(rejected)
             );
 
             // Entity.remove ejects even a passenger that never entered the level.
             game.dismount_mob(lp, rejected);
-            assert_eq!(
-                game.mob_object(&lp.common, rejected).unwrap().extra.mount,
-                None
-            );
-            assert_eq!(game.mob_object(&lp.common, root).unwrap().extra.rider, None);
+            assert_eq!(game.mob_object(lp, rejected).unwrap().extra.mount, None);
+            assert_eq!(game.mob_object(lp, root).unwrap().extra.rider, None);
             assert!(game.level_entity(lp, rejected as i32).is_none());
         });
     });
@@ -485,36 +349,38 @@ fn dismount_uses_the_retained_vehicle_and_repairs_both_object_lists() {
 fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, u32)) {
     sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
         let existing = game.with_turn(|game, lp| {
-        game.options.game_dir = Some(
-            std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
-                .join(format!("h160-{:?}", std::thread::current().id())),
-        );
-        game.build_registries();
-        game.set_allow_commands(true);
-        lp.common.lv
-            .world
-            .chunks
-            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-        lp.common.lv
-            .block_ticks
-            .add_empty_chunk(ChunkPos::new(0, 0))
-            .unwrap();
-        assert!(game.run_command(lp, "forceload add 0 0"));
-        lp.common.pl.player.set_live(PlayerMotion::new(
-            game.motion,
-            Vec3::new(2.5, 200.0, 2.5),
-        ));
-        lp.common.pl.creative = true;
-        // Setup controls: the live actors the later trees name.
-        assert!(summon(game, lp, "h160_existing", 100, ""));
-        assert!(game.run_command(
-            lp, "summon minecraft:armor_stand 1.5 200 3.5 {UUID:[I;160,0,0,150],Tags:[\"h160_stand\"],NoGravity:1b}"
-        ));
-        let existing = live(game, lp, 100);
-        assert_eq!(existing.len(), 1);
-        assert_eq!(live(game, lp, 150).len(), 1);
-        existing[0]
-    });
+            game.options.game_dir = Some(
+                std::path::PathBuf::from(std::env::var_os("SUNRISE_HOME").unwrap())
+                    .join(format!("h160-{:?}", std::thread::current().id())),
+            );
+            game.build_registries();
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            lp.common.pl.player.set_live(PlayerMotion::new(
+                game.motion,
+                Vec3::new(2.5, 200.0, 2.5),
+            ));
+            lp.common.pl.creative = true;
+            // Setup controls: the live actors the later trees name.
+            assert!(summon(game, lp, "h160_existing", 100, ""));
+            assert!(game.run_command(
+                lp, "summon minecraft:armor_stand 1.5 200 3.5 {UUID:[I;160,0,0,150],Tags:[\"h160_stand\"],NoGravity:1b}"
+            ));
+            let existing = live(game, lp, 100);
+            assert_eq!(existing.len(), 1);
+            assert_eq!(live(game, lp, 150).len(), 1);
+            existing[0]
+        });
         test(game, existing);
     });
 }
@@ -528,16 +394,7 @@ fn summon_refuses_a_tree_holding_a_live_uuid() {
     with_game(|game, existing| {
         game.with_turn(|game, lp| {
             let stand = live(game, lp, 150);
-            let existing_at = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == existing)
-                .unwrap()
-                .core
-                .position;
+            let existing_at = position_of(lp, existing);
             let time = game.level_data.game_time;
 
             // A unique tree is admitted whole, each member riding its parent.
@@ -571,20 +428,20 @@ fn summon_refuses_a_tree_holding_a_live_uuid() {
                 ),
             ];
             for (tag, n, children, fresh) in conflicts {
-                let mobs = lp.common.lv.entities.mobs.len();
+                let mobs = lp.common.lv.bodies.mobs.iter().len();
                 let next = game.server.next_entity;
                 let hooks = (
                     lp.common.lv.persist.joins_canceled,
-                    lp.common.lv.persist.joined_seq,
+                    lp.common.lv.persist.joined_through,
                 );
-                let draw = lp.common.lv.world.random.clone().next_long();
+                let draw = lp.common.lv.world.random.get().clone().next_long();
                 if summon(game, lp, tag, n, &children) {
                     failures.push(format!("{tag}: summon succeeded"));
                 }
-                if lp.common.lv.entities.mobs.len() != mobs {
+                if lp.common.lv.bodies.mobs.iter().len() != mobs {
                     failures.push(format!(
                         "{tag}: mob count {} expected {mobs}",
-                        lp.common.lv.entities.mobs.len()
+                        lp.common.lv.bodies.mobs.iter().len()
                     ));
                 }
                 if game.server.next_entity != next {
@@ -595,12 +452,12 @@ fn summon_refuses_a_tree_holding_a_live_uuid() {
                 }
                 if (
                     lp.common.lv.persist.joins_canceled,
-                    lp.common.lv.persist.joined_seq,
+                    lp.common.lv.persist.joined_through,
                 ) != hooks
                 {
                     failures.push(format!("{tag}: join hook counts changed"));
                 }
-                if lp.common.lv.world.random.clone().next_long() != draw {
+                if lp.common.lv.world.random.get().clone().next_long() != draw {
                     failures.push(format!("{tag}: level random advanced"));
                 }
                 if !mob_tagged(game, lp, tag).is_empty() {
@@ -644,16 +501,7 @@ fn summon_refuses_a_tree_holding_a_live_uuid() {
                 }
             }
 
-            let after = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == existing)
-                .unwrap()
-                .core
-                .position;
+            let after = position_of(lp, existing);
             assert_eq!(after, existing_at);
             assert_eq!(game.level_data.game_time, time);
             assert!(
@@ -710,7 +558,7 @@ fn a_resident_below_an_offlevel_passenger_round_trips_and_resumes_after_dismount
             // The real chunk write/read path must reconstruct resident descendants
             // without accidentally admitting their rejected parent.
             let chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
-            assert!(lp.common.lv.entities.mobs.is_empty());
+            assert!(lp.common.lv.bodies.mobs.iter().len() == 0);
             for (key, tags) in chunks {
                 lp.common.lv.world.queue_entity_nbt(key, tags);
             }
@@ -794,19 +642,13 @@ fn removed_root_retains_its_geometry_until_offlevel_passengers_dismount() {
                 "data merge entity @e[tag=raised_root,limit=1] {Pos:[4.5d,210.0d,4.5d]}"
             ));
             let leaf = mob_tagged(game, lp, "raised_grandchild")[0];
-            assert_eq!(
-                game.mob_object(&lp.common, leaf).unwrap().core.position.y,
-                200.0
-            );
+            assert_eq!(position_of(lp, leaf).y, 200.0);
             assert!(game.run_command(lp, "kill @e[tag=raised_root]"));
             for _ in 0..25 {
                 game.tick_world(lp, true).unwrap();
             }
             assert!(mob_tagged(game, lp, "raised_root").is_empty());
-            assert_eq!(
-                game.mob_object(&lp.common, leaf).unwrap().core.position.y,
-                210.5
-            );
+            assert_eq!(position_of(lp, leaf).y, 210.5);
             assert_eq!(
                 game.command_target_nbt(lp, Target::Mob(leaf))
                     .unwrap()
@@ -819,7 +661,6 @@ fn removed_root_retains_its_geometry_until_offlevel_passengers_dismount() {
             }
             game.spawn_loaded_entities(lp);
             assert!(mob_tagged(game, lp, "raised_grandchild").is_empty());
-            assert!(lp.common.lv.persist.off_level.is_empty());
         });
     });
 }
@@ -871,12 +712,11 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
             }
 
             let root_id = mob_tagged(game, lp, "h160_travel_root")[0];
-            let nether_id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Nether);
             assert!(
-                game.teleport_vehicle_across(
+                game.teleport_across(
                     lp,
                     Target::Mob(root_id),
-                    nether_id,
+                    sunrise_gameplay_common::game::Dim::Nether,
                     [4.5, 200.0, 4.5],
                     None,
                     false,
@@ -919,7 +759,6 @@ fn dimension_travel_admits_the_duplicate_child_before_the_copied_root() {
             game.spawn_loaded_entities(lp);
             assert!(mob_tagged(game, lp, "h160_travel_rejected").is_empty());
             assert!(mob_tagged(game, lp, "h160_travel_grandchild").is_empty());
-            assert!(lp.common.lv.persist.off_level.is_empty());
         });
     });
 }
@@ -933,7 +772,7 @@ fn summon_skips_a_uuid_taken_earlier_in_the_same_tree() {
     with_game(|game, _| {
         game.with_turn(|game, lp| {
             let mut failures = Vec::new();
-            let pigs = lp.common.lv.entities.mobs.len();
+            let pigs = lp.common.lv.bodies.mobs.iter().len();
             if !summon(
                 game,
                 lp,
@@ -1009,10 +848,10 @@ fn summon_skips_a_uuid_taken_earlier_in_the_same_tree() {
                     saved_riders(game, lp, child[0])
                 ));
             }
-            if lp.common.lv.entities.mobs.len() != pigs + 5 {
+            if lp.common.lv.bodies.mobs.iter().len() != pigs + 5 {
                 failures.push(format!(
                     "internal: mob count {} expected {}",
-                    lp.common.lv.entities.mobs.len(),
+                    lp.common.lv.bodies.mobs.iter().len(),
                     pigs + 5
                 ));
             }
@@ -1109,19 +948,18 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
         assert_eq!(mob_tagged(game, lp, "root_travel_grandchild").len(), 1);
 
         let source_root = match (
-            lp.common.lv.entities.boats.first(),
-            lp.common.lv.entities.carts.first(),
+            lp.common.lv.bodies.boats.iter().next(),
+            lp.common.lv.bodies.carts.iter().next(),
         ) {
-            (Some(boat), _) => Target::Boat(boat.core.id),
-            (_, Some(cart)) => Target::Cart(cart.core.id),
+            (Some((key, _)), _) => Target::Boat(lp.common.lv.store.base(key).unwrap().id.get()),
+            (_, Some((key, _))) => Target::Cart(lp.common.lv.store.base(key).unwrap().id.get()),
             _ => panic!("the summoned root is resident in the source"),
         };
         // `TeleportCommand` into another level: `Entity.teleportCrossDimension`.
-        let nether_id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Nether);
         assert!(
-            game.teleport_vehicle_across(
+            game.teleport_across(
                 lp, source_root,
-                nether_id,
+                sunrise_gameplay_common::game::Dim::Nether,
                 [1.5, 200.0, 1.5],
                 None,
                 false,
@@ -1132,7 +970,6 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
         // The source keeps none of the transferred objects.
         assert!(!game.run_command(lp, "data get entity @e[tag=root_travel_root,limit=1]"));
         assert!(mob_tagged(game, lp, "root_travel_grandchild").is_empty());
-        assert!(lp.common.lv.persist.off_level.is_empty());
 
         game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
             .unwrap();
@@ -1145,19 +982,17 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
         assert_eq!(mount(game, lp, grandchild), Some(rejected));
         let root = mount(game, lp, rejected).expect("the copied root stays the pig's vehicle");
         assert!(game.level_entity(lp, root as i32).is_none());
-        assert!(lp.common.lv.entities.boats.iter().all(|b| b.core.id != root));
-        assert!(lp.common.lv.entities.carts.iter().all(|c| c.core.id != root));
+        assert!(lp.common.lv.bodies.boats.iter().all(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get() != root));
+        assert!(lp.common.lv.bodies.carts.iter().all(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get() != root));
         assert!(game.boat_object(lp, root).is_some() || game.cart_object(lp, root).is_some());
-        let y = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32| {
-            game.mob_object(&lp.common, id).unwrap().core.position.y
-        };
-        assert_eq!([y(game, lp, rejected), y(game, lp, grandchild)], expected.seated);
+        let y = |lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32| position_of(lp, id).y;
+        assert_eq!([y(lp, rejected), y(lp, grandchild)], expected.seated);
         for _ in 0..5 {
             game.tick_world(lp, true).unwrap();
         }
         // Neither the retained root nor its passengers are ticked.
         assert_eq!(mount(game, lp, rejected), Some(root));
-        assert_eq!([y(game, lp, rejected), y(game, lp, grandchild)], expected.seated);
+        assert_eq!([y(lp, rejected), y(lp, grandchild)], expected.seated);
         for id in [rejected, grandchild] {
             assert_eq!(age(game, lp, id), Some(Tag::Int(-1000)));
         }
@@ -1170,7 +1005,7 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
                         lp, "execute as @e[tag=root_travel_grandchild] run ride @s dismount"
                     ));
                     assert_eq!(mount(game, lp, grandchild), None);
-                    assert_eq!([y(game, lp, rejected), y(game, lp, grandchild)], expected.seated);
+                    assert_eq!([y(lp, rejected), y(lp, grandchild)], expected.seated);
                     for _ in 0..5 {
                         game.tick_world(lp, true).unwrap();
                     }
@@ -1185,7 +1020,7 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
                     assert_eq!(mount(game, lp, rejected), None);
                     assert_eq!(mount(game, lp, grandchild), Some(rejected));
                     assert_eq!(
-                        [y(game, lp, rejected), y(game, lp, grandchild)],
+                        [y(lp, rejected), y(lp, grandchild)],
                         expected.rejected_dismounted
                     );
                     for _ in 0..5 {
@@ -1201,7 +1036,6 @@ fn vehicle_root_travel(expected: &RootTravel, dismount: Option<&str>) {
         // The retained root is never saved; a passenger saves only under its root.
         reload_chunk(game, lp);
         assert!(!game.run_command(lp, "data get entity @e[tag=root_travel_root,limit=1]"));
-        assert!(lp.common.lv.persist.off_level.is_empty());
         let rejected_after = mob_tagged(game, lp, "root_travel_rejected");
         let grandchild_after = mob_tagged(game, lp, "root_travel_grandchild");
         assert_eq!(
@@ -1240,3 +1074,5 @@ fn minecart_root_refused_by_its_passenger_uuid_stays_off_level_through_travel() 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

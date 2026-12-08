@@ -98,7 +98,7 @@ fn installed_slot_rules_change_mod_menu_placement() {
     assert_eq!(name(&after), "3");
     assert_eq!(tab_list(&after), Some("3".to_owned()));
     // The motion value hooks read it too, and change nothing without it.
-    let cow = crate::mobs::Mob::new(
+    let cow = crate::mobs::TestMob::new(
         1,
         crate::mobs::sensor_scan_tests::kind(),
         sunrise_core::geometry::Vec3::ZERO,
@@ -106,7 +106,7 @@ fn installed_slot_rules_change_mod_menu_placement() {
     );
     let values = |context: &LoopContext| {
         let (mut jump, mut speed, mut flying) = (0.5, 0.1, 0.02);
-        let cow = crate::health::LivingLend::mob(&cow, &|| None);
+        let cow = crate::health::LivingLend::mob(&cow.mob, &cow.base, &|| None);
         crate::motion::native_living_jump_power(context, cow, &mut jump);
         crate::motion::native_living_speed(context, cow, &mut speed);
         crate::motion::native_living_flying_speed(context, cow, &mut flying);
@@ -258,13 +258,13 @@ fn installed_slot_rules_change_mod_menu_placement() {
     // Heal and drown read it as well.
     let health = |context: &LoopContext| {
         let (mut amount, mut cancel) = (2.0, false);
-        let healed_mob = crate::mobs::Mob::new(
+        let healed_mob = crate::mobs::TestMob::new(
             1,
             crate::mobs::sensor_scan_tests::kind(),
             sunrise_core::geometry::Vec3::ZERO,
             0.0,
         );
-        let healed = crate::health::LivingLend::mob(&healed_mob, &|| None);
+        let healed = crate::health::LivingLend::mob(&healed_mob.mob, &healed_mob.base, &|| None);
         crate::hunger::native_living_heal(context, healed, &mut amount, &mut cancel);
         let (mut drowning, mut damage, mut cancel_drown) = (false, 2.0, false);
         crate::breathing::native_living_drown(

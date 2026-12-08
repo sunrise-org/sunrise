@@ -2,6 +2,7 @@
 //! ask the mob's entity parts first (`EntityPart::is_shearable`), and a part that says yes
 //! shears it (`EntityPart::on_sheared`) in place of the species' own shearing.
 use super::Hand;
+use crate::game::server_side::trading::mob_body;
 use mod_api::PlayerRef;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay_common::game::{
@@ -10,23 +11,33 @@ use sunrise_gameplay_common::game::{
     native_hooks::{is_shearable::GameHooks as _, on_sheared::GameHooks as _},
 };
 use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::{Species, Who};
+use sunrise_sim::{
+    mobs::{Mob, Species, Who},
+    store::{base::EntityBase, key::EntityKey},
+};
+
+/// The mob stored under `key` with its base, unless either is removed.
+fn live_mob(
+    lp: &crate::game::server_side::ServerTurn,
+    key: EntityKey,
+) -> Option<(&Mob, &EntityBase)> {
+    mob_body(lp, key).filter(|(m, base)| !m.removed && !base.is_removed())
+}
 
 impl crate::game::ServerGame<'_> {
-    /// `IShearable.isShearable` as live mob `index`'s entity parts answer it: the answering part's
-    /// registration slot and its answer, the first part to answer winning; none when no part
-    /// answers. A type with no subscribed part costs one table lookup. Server-side.
+    /// `IShearable.isShearable` as live mob `key`'s entity parts answer it: the first part's slot and answer.
     pub(in crate::game) fn part_shearable(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         player: Option<PlayerRef>,
         shears: &ItemStack,
     ) -> Option<((usize, usize), bool)> {
-        if !lp.common.lv.entities.mobs[index].alive() {
+        let (m, base) = mob_body(lp, key)?;
+        if !m.alive() {
             return None;
         }
-        let kind = std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind);
+        let (id, kind) = (base.id.get(), std::sync::Arc::clone(&m.kind));
         let kind = &kind.id;
         if !mod_api::__private::has_scoped_hook(mod_api::HookId::IsShearable)
             || !mod_api::__private::entity_part_hooked(
@@ -37,7 +48,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let entity = self.entity(lp, lp.common.lv.entities.mobs[index].core.id)?;
+        let entity = self.entity(lp, id)?;
         let metadata = stack_read_metadata(shears).ok()?;
         let project = |metadata| project_stack(shears, metadata).ok();
         let shears_view = mod_api::ItemStackView::resident(metadata, &project);
@@ -47,22 +58,22 @@ impl crate::game::ServerGame<'_> {
         shearable.map(|answer| (slot, answer))
     }
 
-    /// `IShearable.onSheared` on mob `index`'s entity part `part` (as [`Self::part_shearable`]
-    /// named it), then `spawnShearedDrop` for each drop it returns: one block above where the mob
-    /// stands afterwards, nudged by the mob's own random as `Sheep.shear` nudges its wool.
-    /// A panicking callback is quarantined and does not count as a successful shearing.
+    /// `IShearable.onSheared` on mob `key`'s entity part `part`, then `spawnShearedDrop` for each drop it returns.
     pub(in crate::game) fn part_shear(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         part: (usize, usize),
         player: Option<PlayerRef>,
         shears: &ItemStack,
     ) -> Result<(), ()> {
+        let Some((m, base)) = mob_body(lp, key) else {
+            return Ok(());
+        };
         let (id, at, kind) = (
-            lp.common.lv.entities.mobs[index].core.id,
-            lp.common.lv.entities.mobs[index].core.position,
-            std::sync::Arc::clone(&lp.common.lv.entities.mobs[index].kind),
+            base.id.get(),
+            base.position(),
+            std::sync::Arc::clone(&m.kind),
         );
         let (Some(entity), Ok(metadata)) = (self.entity(lp, id), stack_read_metadata(shears))
         else {
@@ -82,25 +93,11 @@ impl crate::game::ServerGame<'_> {
                 .collect()
         });
         // The part may have moved or removed the mob: its drops fall where it is now.
-        let index = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id && !m.removed);
-        let at = index.map_or(at, |i| lp.common.lv.entities.mobs[i].core.position);
+        let at = live_mob(lp, key).map_or(at, |(_, base)| base.position());
         for stack in accepted {
-            // `IShearable.spawnShearedDrop`: each species' own height; a mooshroom's drop has
-            // no pickup delay and the rest fall with `Sheep.shear`'s push, drawn from the mob's
-            // random only for an item that actually joined the level.
-            let species = index.map(|i| {
-                (
-                    lp.common.lv.entities.mobs[i].species(),
-                    lp.common.lv.entities.mobs[i].eye_height(),
-                    f64::from(lp.common.lv.entities.mobs[i].height()),
-                )
-            });
+            // `IShearable.spawnShearedDrop`: each species' own height, the push drawn only for an item that joined.
+            let species = live_mob(lp, key)
+                .map(|(m, _)| (m.species(), m.eye_height(), f64::from(m.height())));
             match species {
                 Some((Species::SnowGolem, eye, _)) => {
                     self.spawn_at_location(lp, at, eye, stack);
@@ -113,44 +110,48 @@ impl crate::game::ServerGame<'_> {
                 }
                 _ => {
                     self.spawn_at_location(lp, at, 1.0, stack);
-                    let Some(i) = index else { continue };
-                    if self.just_spawned_item(lp).is_none() {
+                    if species.is_none() {
                         continue;
                     }
-                    let r = &mut lp.common.lv.entities.mobs[i].random;
+                    let Some(item_key) = mod_api::EntityId::new(self.server.next_entity)
+                        .and_then(|id| lp.common.lv.store.by_id(id))
+                        .and_then(|occupant| occupant.entity_key())
+                        .filter(|&item_key| lp.common.lv.bodies.items.contains(item_key))
+                    else {
+                        continue;
+                    };
+                    let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                        continue;
+                    };
+                    let r = &mut m.random;
                     let push = [
                         f64::from((r.next_float() - r.next_float()) * 0.1),
                         f64::from(r.next_float() * 0.05),
                         f64::from((r.next_float() - r.next_float()) * 0.1),
                     ];
-                    if let Some(item) = self.just_spawned_item(lp) {
-                        let v = item.core.velocity;
-                        item.core.velocity = Vec3::new(v.x + push[0], v.y + push[1], v.z + push[2]);
-                    }
+                    self.edit_mob_velocity(lp, item_key, |v| {
+                        Vec3::new(v.x + push[0], v.y + push[1], v.z + push[2])
+                    });
                 }
             }
         }
         Ok(())
     }
 
-    /// Shears in the acting player's hand on mob `index` (`ShearsItem.interactLivingEntity`):
-    /// the entity parts' answer, else the species' own (`Sheep`, `MushroomCow`, `SnowGolem`,
-    /// `Bogged`), and a shearable mob fires `player_shear_entity`. `Some(consumed)` ends the
-    /// interaction: a part's refusal (false), the hook's cancel or a part's shearing (true);
-    /// none leaves the shearing to the species' own interaction.
+    /// `ShearsItem.interactLivingEntity` on mob `key`: `Some(consumed)` ends the interaction, none leaves it to the species.
     pub fn player_shear(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mut index: usize,
+        key: EntityKey,
     ) -> Option<bool> {
         let shears = self.common.held(&lp.common).cloned()?;
         let player = self.native_acting_player(lp);
-        let part = self.part_shearable(lp, index, player, &shears);
+        let part = self.part_shearable(lp, key, player, &shears);
         if part.is_some_and(|(_, shearable)| !shearable) {
             return Some(false);
         }
-        let mob = &lp.common.lv.entities.mobs[index];
-        let (id, at) = (mob.core.id, mob.core.position);
+        let (mob, base) = mob_body(lp, key)?;
+        let (id, at) = (base.id.get(), base.position());
         let shearable = part.is_some()
             || match mob.species() {
                 Species::Sheep => !mob.extra.sheared && !mob.is_baby(),
@@ -170,32 +171,15 @@ impl crate::game::ServerGame<'_> {
             if cancel {
                 return Some(true);
             }
-            // The listener had the game in its hands: find the mob again by
-            // its id, and it must still be there, not removed, with the same
-            // shears in hand. Otherwise the click is spent and nothing is
-            // sheared.
-            match lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == id)
+            // The listener had the game: the mob and the same shears must still be there, else the click is spent.
+            if live_mob(lp, key).is_none()
+                || !Self::same_item_and_count(self.common.held(&lp.common), Some(&shears))
             {
-                Some(now)
-                    if !lp.common.lv.entities.mobs[now].removed
-                        && Self::same_item_and_count(
-                            self.common.held(&lp.common),
-                            Some(&shears),
-                        ) =>
-                {
-                    index = now;
-                }
-                _ => return Some(true),
+                return Some(true);
             }
         }
         let (part, _) = part?;
-        if self.part_shear(lp, index, part, player, &shears).is_err() {
+        if self.part_shear(lp, key, part, player, &shears).is_err() {
             return Some(false);
         }
         let ctx = self.who_context(lp, Some(Who::Player), None);
@@ -216,7 +200,6 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sunrise_sim::mobs::Mob;
 
     /// A cow that shears into one leather.
     struct LeatherCow;
@@ -284,21 +267,17 @@ mod tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.resolve_parts(lp).unwrap();
-                // The mobs below take ids 1 and 2 by hand: reserve them in the game's allocator, or the
-                // first drop is given id 1 too.
-                game.server.next_entity = game.server.next_entity.max(2);
                 crate::game::native_entity_refs::tests::fixture_resident_column(
                     &mut lp.common.lv.world,
                     (0, 0),
                 );
-                let add =
-                    |lp: &mut crate::game::server_side::ServerTurn, id: u32, kind: &str, x: i32| {
-                        let kind = game.res.mob_types().get(kind).unwrap().clone();
-                        let at = Vec3::new(f64::from(x) + 0.5, 64.0, 0.5);
-                        lp.common.lv.entities.mobs.push(Mob::new(id, kind, at, 0.0));
+                let mut add =
+                    |lp: &mut crate::game::server_side::ServerTurn, kind: &str, x: i32| {
+                        let at = [f64::from(x) + 0.5, 64.0, 0.5];
+                        game.spawn_mob_raw(lp, kind, at, false).unwrap()
                     };
-                add(lp, 1, "minecraft:cow", 0);
-                add(lp, 2, "minecraft:sheep", 4);
+                add(lp, "minecraft:cow", 0);
+                let sheep = add(lp, "minecraft:sheep", 4);
 
                 let mut shears = ItemStack::new("minecraft:shears", 1);
                 shears.damage = 7;
@@ -309,11 +288,11 @@ mod tests {
                 let leather: Vec<_> = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .filter(|d| &*d.stack.item == "minecraft:leather")
-                    .map(|d| d.stack.count)
+                    .filter(|(_, d)| &*d.stack.item == "minecraft:leather")
+                    .map(|(_, d)| d.stack.count)
                     .collect();
                 assert_eq!(leather, [1]);
 
@@ -321,21 +300,14 @@ mod tests {
                     !game.shear_entity(lp, (4, 64, 0), &shears).unwrap(),
                     "the sheep refuses"
                 );
+                assert!(!game.mob_object(lp, sheep).unwrap().extra.sheared);
                 assert!(
                     !lp.common
                         .lv
-                        .entities
-                        .mobs
+                        .bodies
+                        .items
                         .iter()
-                        .any(|m| m.core.id == 2 && m.extra.sheared)
-                );
-                assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .any(|d| d.stack.item.ends_with("_wool"))
+                        .any(|(_, d)| d.stack.item.ends_with("_wool"))
                 );
             });
         });

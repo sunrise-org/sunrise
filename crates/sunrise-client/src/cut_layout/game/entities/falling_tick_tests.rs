@@ -1,15 +1,21 @@
 //! A falling block's parts hear each tick it ends in the air (`falling_tick`), and not the
 //! tick it lands.
 use mod_api::{
-    BlockPart, FallingTickEvent, Hooks, ModEntry, Registrar, RegistrationContext, ServerHost,
+    BlockPart, EntityId, FallingTickEvent, Hooks, ModEntry, Registrar, RegistrationContext,
+    ServerHost,
 };
 use mod_platform::__private::part_tests::{falling_tick_game_thread, falling_ticks_heard};
 use std::sync::{Arc, Mutex};
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
-    sunrise_gameplay_common::game::FallingBlock,
+    sunrise_gameplay_common::game::{FallingBlock, commands_common::Target},
 };
 
 #[test]
@@ -26,39 +32,12 @@ fn a_falling_part_hears_each_airborne_tick_and_not_the_landing() {
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
             lp.common.lv.world.set(0, 60, 0, stone).unwrap();
-            let sand = registry.default_state("minecraft:sand").unwrap();
-            let at = Vec3::new(0.5, 70.0, 0.5);
-            lp.common.lv.entities.falling.push(FallingBlock {
-                size_answer: None,
-                ground: Default::default(),
-                fire_ticks: 0,
-                sync_velocity: false,
-                attachment_lifetime: Default::default(),
-                rotation: [0.0; 2],
-                core: sunrise_sim::entity_core::EntityCore::new(
-                    mod_api::__private::entity_types::FALLING_BLOCK,
-                    71,
-                    at,
-                    Vec3::ZERO,
-                ),
-                state: sand,
-                blocks_building: true,
-                start_pos: BlockPos::new(0, 70, 0),
-                previous: at,
-                age: 0,
-                no_gravity: false,
-                portal: Default::default(),
-                drop_item: false,
-                fall_distance: 0.0,
-                stuck: Vec3::ZERO,
-                damage: Default::default(),
-                saved: None,
-            });
+            sand_at(game, lp, 71);
+            let key = entity_key(lp, 71).unwrap();
             let mut ticks = 0;
-            while !lp.common.lv.entities.falling.is_empty() {
+            while lp.common.lv.bodies.falling.iter().len() != 0 {
                 assert!(ticks < 200, "the sand never landed");
-                game.tick_one_falling(lp, 0, &[]).unwrap();
-                game.deliver_falling_ticks(lp);
+                game.tick_falling_body(lp, key).unwrap();
                 ticks += 1;
             }
             // Every tick but the landing one.
@@ -88,7 +67,7 @@ impl BlockPart for Recorder {
         self.0
             .lock()
             .unwrap()
-            .push((event.entity.id(), event.entity.position(host)));
+            .push((event.entity.id().get(), event.entity.position(host)));
         assert!(
             event
                 .entity
@@ -110,32 +89,42 @@ fn sand_at(
         .default_state("minecraft:sand")
         .unwrap();
     let at = Vec3::new(0.5, 70.0, 0.5);
-    lp.common.lv.entities.falling.push(FallingBlock {
-        size_answer: None,
-        ground: Default::default(),
-        fire_ticks: 0,
-        sync_velocity: false,
-        attachment_lifetime: Default::default(),
-        rotation: [0.0; 2],
-        core: sunrise_sim::entity_core::EntityCore::new(
-            mod_api::__private::entity_types::FALLING_BLOCK,
-            id,
-            at,
-            Vec3::ZERO,
-        ),
-        state: sand,
-        blocks_building: true,
-        start_pos: BlockPos::new(0, 70, 0),
-        previous: at,
-        age: 0,
-        no_gravity: false,
-        portal: Default::default(),
-        drop_item: false,
-        fall_distance: 0.0,
-        stuck: Vec3::ZERO,
-        damage: Default::default(),
-        saved: None,
-    });
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::FALLING_BLOCK,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_falling(
+        lp,
+        base,
+        ColdBase::new(),
+        FallingBlock {
+            size_answer: None,
+            ground: Default::default(),
+            fire_ticks: 0,
+            sync_velocity: false,
+            attachment_lifetime: Default::default(),
+            rotation: [0.0; 2],
+            state: sand,
+            blocks_building: true,
+            start_pos: BlockPos::new(0, 70, 0),
+            previous: at,
+            age: 0,
+            no_gravity: false,
+            portal: Default::default(),
+            drop_item: false,
+            fall_distance: 0.0,
+            stuck: Vec3::ZERO,
+            damage: Default::default(),
+            saved: None,
+        },
+    );
+}
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 fn with_recorder(check: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &Heard)) {
@@ -165,38 +154,32 @@ fn a_falling_listener_reads_its_block_and_its_velocity_write_lands() {
     with_recorder(|game, heard| {
         game.with_turn(|game, lp| {
             sand_at(game, lp, 71);
-            game.tick_one_falling(lp, 0, &[]).unwrap();
-            game.deliver_falling_ticks(lp);
+            let key = entity_key(lp, 71).unwrap();
+            game.tick_falling_body(lp, key).unwrap();
             let heard = heard.lock().unwrap();
             let [(id, Some([x, y, z]))] = &heard[..] else {
                 panic!("one tick heard with a position: {heard:?}");
             };
             assert_eq!((*id, *x, *z), (71, 0.5, 0.5));
             assert!(*y < 70.0, "the sand has fallen: {y}");
-            assert_eq!(
-                lp.common.lv.entities.falling[0].core.velocity,
-                Vec3::new(0.0, 0.5, 0.0)
-            );
+            let block = lp.common.lv.store.base(key).unwrap();
+            assert_eq!(block.velocity, Vec3::new(0.0, 0.5, 0.0));
         });
     });
 }
 
-/// A falling block gone before the delivery is skipped, and the next pass starts empty.
+/// A falling block gone before its tick is skipped, and a second tick of it hears nothing either.
 #[test]
 #[ignore = "daily"]
-fn a_falling_block_gone_before_delivery_is_skipped() {
+fn a_falling_block_gone_before_its_tick_is_skipped() {
     with_recorder(|game, heard| {
         game.with_turn(|game, lp| {
             sand_at(game, lp, 71);
-            game.tick_one_falling(lp, 0, &[]).unwrap();
-            lp.common
-                .lv
-                .entities
-                .falling
-                .retain(|block| block.core.id != 71);
-            game.deliver_falling_ticks(lp);
+            let key = entity_key(lp, 71).unwrap();
+            assert!(game.kill_target(lp, Target::Falling(71)));
+            game.tick_falling_body(lp, key).unwrap();
             assert!(heard.lock().unwrap().is_empty());
-            game.deliver_falling_ticks(lp);
+            game.tick_falling_body(lp, key).unwrap();
             assert!(heard.lock().unwrap().is_empty());
         });
     });

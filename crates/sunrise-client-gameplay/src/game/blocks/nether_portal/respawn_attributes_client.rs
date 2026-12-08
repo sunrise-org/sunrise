@@ -1,5 +1,5 @@
-use super::super::Result;
-use super::respawn_attributes_state::{Carried, RespawnAttributes};
+use super::super::{Result, replicas::PendingLocalAttributes};
+use super::respawn_attributes_state::RespawnAttributes;
 use sunrise_protocol::packets::play::AttributeSnapshot;
 use sunrise_sim::{lan::attributes::apply, motion::PlayerMotion};
 
@@ -12,45 +12,55 @@ impl crate::game::ClientGame<'_> {
     ) {
         if let Some(player) = lp.common.pl.player.as_mut() {
             apply(&mut player.attributes, &values);
-        } else if let Some(carried) = self.client.respawn_attributes.carried.as_mut() {
-            carried.early.push(values);
+            return;
+        }
+        let local = self.client.replicas.local_id();
+        if let Some((bound, pending)) = self.client.replicas.pending_local_attributes_mut()
+            && Some(bound) == local
+        {
+            pending.early.push(values);
         }
     }
     /// The old player goes (`handleRespawn`, `handleLogin`): a respawn keeps its attributes, a login none.
     pub fn drop_remote_player(&mut self, lp: &mut crate::game::ClientTurn) {
-        let respawn = &mut self.client.respawn_attributes;
-        match (respawn.keep_modifiers.take(), lp.common.pl.player.as_ref()) {
-            (Some(keep_modifiers), Some(old)) => {
-                respawn.carried = Some(Carried {
-                    keep_modifiers,
-                    modifiers_lost: !keep_modifiers,
-                    instances: old
-                        .attributes
-                        .instances()
-                        .map(|(_, key, instance)| (key.name().to_owned(), instance.clone()))
-                        .collect(),
-                    early: Vec::new(),
-                });
-            }
-            // A second respawn before the position: it trims the carry the first one left.
-            (Some(keep_modifiers), None) => {
-                if let Some(carried) = respawn.carried.as_mut() {
-                    carried.modifiers_lost |= !keep_modifiers;
-                    carried.keep_modifiers = keep_modifiers && !carried.modifiers_lost;
-                    if !keep_modifiers {
-                        for snapshot in carried.early.iter_mut().flatten() {
-                            snapshot.modifiers.clear();
+        let keep_modifiers = self.client.respawn_attributes.keep_modifiers.take();
+        let replicas = &mut self.client.replicas;
+        if let Some(local) = replicas.local_id() {
+            match (keep_modifiers, lp.common.pl.player.as_ref()) {
+                (Some(keep_modifiers), Some(old)) => replicas.set_pending_local_attributes(
+                    local,
+                    PendingLocalAttributes {
+                        keep_modifiers,
+                        modifiers_lost: !keep_modifiers,
+                        instances: old
+                            .attributes
+                            .instances()
+                            .map(|(_, key, instance)| (key.name().to_owned(), instance.clone()))
+                            .collect(),
+                        early: Vec::new(),
+                    },
+                ),
+                // A second respawn before the position: it trims the carry the first one left.
+                (Some(keep_modifiers), None) => {
+                    if replicas
+                        .pending_local_attributes()
+                        .is_some_and(|(bound, _)| bound != local)
+                    {
+                        replicas.clear_pending_local_attributes();
+                    }
+                    if let Some((_, carried)) = replicas.pending_local_attributes_mut() {
+                        carried.modifiers_lost |= !keep_modifiers;
+                        carried.keep_modifiers = keep_modifiers && !carried.modifiers_lost;
+                        if !keep_modifiers {
+                            for snapshot in carried.early.iter_mut().flatten() {
+                                snapshot.modifiers.clear();
+                            }
                         }
                     }
                 }
-            }
-            (None, _) => {
-                respawn.carried = Some(Carried {
-                    keep_modifiers: false,
-                    modifiers_lost: false,
-                    instances: Vec::new(),
-                    early: Vec::new(),
-                });
+                (None, _) => {
+                    replicas.set_pending_local_attributes(local, PendingLocalAttributes::default());
+                }
             }
         }
         lp.common.pl.equipment = Default::default();
@@ -61,7 +71,11 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         player: &mut PlayerMotion,
     ) -> Result<()> {
-        let Some(carried) = self.client.respawn_attributes.carried.take() else {
+        let replicas = &mut self.client.replicas;
+        let Some(carried) = replicas
+            .local_id()
+            .and_then(|local| replicas.take_pending_local_attributes(local))
+        else {
             return Ok(());
         };
         for (name, old) in &carried.instances {

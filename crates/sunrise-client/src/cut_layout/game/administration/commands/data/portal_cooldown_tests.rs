@@ -55,6 +55,17 @@ fn load_witness() -> Witness {
     serde_json::from_str(&raw).expect("valid 26.3 mob portal cooldown witness JSON")
 }
 
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 fn cooldown(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -109,20 +120,13 @@ pub(crate) fn run_a_mob_saves_its_live_portal_cooldown() {
             let Target::Mob(id) = pig else {
                 panic!("{pig:?}")
             };
-            let i = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == id)
-                .unwrap();
-            let saved = game.mob_tree_nbt(lp, i);
+            let key = entity_key(lp, id).unwrap();
+            let saved = game.mob_tree_nbt(lp, key);
             assert_eq!(
                 saved.get("PortalCooldown"),
                 Some(&Tag::Int(expected.after_chunk_reload))
             );
-            lp.common.lv.entities.mobs.retain(|m| m.core.id != id);
+            lp.common.lv.bodies.mobs.remove(key);
             game.forget_entity(lp, id);
             let reloaded = Target::Mob(game.load_mob(lp, saved, None).unwrap());
             assert_eq!(

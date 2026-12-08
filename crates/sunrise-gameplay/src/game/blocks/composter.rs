@@ -7,20 +7,15 @@ use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::composter_data::{Effects, is_composter};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::villager;
-/// Temporarily lends the provider the composter's random owner. Even unwinding restores
-/// Level.random before the transaction guard rolls the local owner back.
-struct ScopedRandom<'a, 'w> {
-    game: &'a mut crate::game::ServerGame<'w>,
-    pos: [i32; 3],
-    world_random: Option<sunrise_core::random::LegacyRandom>,
-    pub lp: &'a mut crate::game::server_side::ServerTurn,
-}
+use sunrise_sim::store::key::EntityKey;
 
-impl Drop for ScopedRandom<'_, '_> {
-    fn drop(&mut self) {
-        let mut random = self.world_random.take().unwrap();
-        std::mem::swap(&mut *self.lp.common.lv.world.random, &mut random);
-        self.game.put_composter_random(self.lp, self.pos, random);
+/// `ComposterBlock.addLayer`'s BLOCK_INTERACT loot context: no THIS_ENTITY, ORIGIN = `Vec3.atCenterOf(pos)`.
+fn add_layer_context(pos: [i32; 3], interacting: Option<Target>) -> ComputeContext {
+    ComputeContext {
+        block: Some(pos),
+        target: None,
+        interacting,
+        without_this: Some(pos.map(|c| f64::from(c) + 0.5)),
     }
 }
 
@@ -50,13 +45,7 @@ impl crate::game::ServerGame<'_> {
         provider: &serde_json::Value,
         interacting: Option<Target>,
     ) -> i32 {
-        let context = ComputeContext {
-            block: Some(pos),
-            target: None,
-            interacting,
-            // BLOCK_INTERACT: no THIS_ENTITY, ORIGIN = Vec3.atCenterOf(pos).
-            without_this: Some(pos.map(|c| f64::from(c) + 0.5)),
-        };
+        let context = add_layer_context(pos, interacting);
         self.provider_int(lp, provider, &context).unwrap_or(0)
     }
 
@@ -70,16 +59,12 @@ impl crate::game::ServerGame<'_> {
         provider: &serde_json::Value,
     ) -> i32 {
         let mut random = self.take_composter_random(lp, pos);
-        std::mem::swap(&mut *lp.common.lv.world.random, &mut random);
-        let scope = ScopedRandom {
-            game: self,
-            pos,
-            world_random: Some(random),
-            lp: &mut *lp,
-        };
-        scope
-            .game
-            .composter_layers(&mut *scope.lp, pos, provider, None)
+        let context = add_layer_context(pos, None);
+        let layers = self
+            .provider_int_with(lp, provider, &context, &mut random)
+            .unwrap_or(0);
+        self.put_composter_random(lp, pos, random);
+        layers
     }
     /// `ComposterBlock.addLayer` and level event 1500 for immediate vanilla callers.
     fn composter_add(
@@ -257,7 +242,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn villager_compost_items(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mob: usize,
+        key: EntityKey,
         pos: [i32; 3],
     ) {
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
@@ -273,14 +258,28 @@ impl crate::game::ServerGame<'_> {
         let mut amounts: Vec<(std::sync::Arc<str>, i32)> = Vec::new();
         // Pin one world generation for the whole work batch, including callbacks.
         let maps = std::sync::Arc::clone(self.mob_map_snapshot());
-        let slots =
-            villager::ext(&lp.common.lv.entities.mobs[mob]).map_or(0, |e| e.inventory.len());
+        let slots = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .and_then(villager::ext)
+            .map_or(0, |e| e.inventory.len());
         'slots: for slot in (0..slots).rev() {
             if remaining <= 0 {
                 break;
             }
-            let stack =
-                villager::ext_mut(&mut lp.common.lv.entities.mobs[mob]).inventory[slot].clone();
+            let Some(stack) = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .map(|m| villager::ext_mut(m).inventory[slot].clone())
+            else {
+                break 'slots;
+            };
             if !maps.villager_compostable(&stack.item) {
                 continue;
             }
@@ -296,7 +295,7 @@ impl crate::game::ServerGame<'_> {
             }
             remaining -= uses;
             for _ in 0..uses {
-                self.villager_insert_item(lp, mob, slot, &stack, pos);
+                self.villager_insert_item(lp, key, slot, &stack, pos);
                 if self.composter_level(lp, pos) == Some(7) {
                     break 'slots;
                 }
@@ -313,7 +312,7 @@ impl crate::game::ServerGame<'_> {
     fn villager_insert_item(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mob: usize,
+        key: EntityKey,
         slot: usize,
         stack: &ItemStack,
         pos: [i32; 3],
@@ -324,7 +323,12 @@ impl crate::game::ServerGame<'_> {
         let Some(layers) = self.compostable(stack) else {
             return;
         };
-        let interacting = Some(Target::Mob(lp.common.lv.entities.mobs[mob].core.id));
+        let interacting = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(|b| Target::Mob(b.id.get()));
         let layers = self.composter_layers(lp, pos, &layers, interacting);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
         self.with_level(lp, |b, level, ticks| {
@@ -336,7 +340,10 @@ impl crate::game::ServerGame<'_> {
             .modified
             .insert((pos[0] >> 4, pos[2] >> 4));
         let _ = self.server_process_level_events(lp);
-        let inventory = &mut villager::ext_mut(&mut lp.common.lv.entities.mobs[mob]).inventory;
+        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
+        let inventory = &mut villager::ext_mut(mob).inventory;
         inventory[slot].count -= 1;
         if inventory[slot].count == 0 {
             inventory.remove(slot);

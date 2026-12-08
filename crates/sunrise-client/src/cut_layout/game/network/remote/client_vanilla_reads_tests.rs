@@ -99,6 +99,13 @@ pub(in crate::game) fn add(
     .unwrap();
 }
 
+fn replica_key(
+    game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    game.client.replicas.key_by_wire_i32(id as i32)
+}
+
 /// `EntityRef::tick_count` of entity `id`, read through a client host.
 pub(in crate::game) fn tick_count(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
@@ -204,11 +211,14 @@ fn the_client_count_follows_the_entity_tick_not_the_motion() {
                     let HostSide::Client(host) = host else {
                         return;
                     };
-                    let count = event.player.entity().tick_count(host);
+                    let Some(body) = event.player.body(host) else {
+                        return;
+                    };
+                    let count = body.entity().tick_count(host);
                     self.0
                         .lock()
                         .unwrap()
-                        .push((event.player.entity().id(), count));
+                        .push((body.entity().id().get(), count));
                 }
             }
             let seen = Arc::new(Mutex::new(Vec::new()));
@@ -483,15 +493,15 @@ fn the_contextual_bar_facts_read_the_jumpable_mount_and_the_tracked_waypoints() 
                         (32, "minecraft:camel"),
                     ] {
                         add(game, lp, id, kind);
-                        let mount = lp
-                            .common
+                        let key = replica_key(game, id).unwrap();
+                        lp.common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == id)
-                            .unwrap();
-                        mount.extra.set_saddled(true);
+                            .get_mut(key)
+                            .unwrap()
+                            .extra
+                            .set_saddled(true);
                     }
                     ride(game, lp, 30, vec![PLAYER as i32]);
                     let horse = game.entity(lp, 30);
@@ -514,12 +524,12 @@ fn the_contextual_bar_facts_read_the_jumpable_mount_and_the_tracked_waypoints() 
                     let camel = game.entity(lp, 32);
                     assert!(camel.is_some());
                     assert_eq!(facts(game, lp), (camel, false));
+                    let camel_key = replica_key(game, 32).unwrap();
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == 32)
+                        .get_mut(camel_key)
                         .unwrap()
                         .extra
                         .camel_sitting = true;
@@ -571,8 +581,11 @@ fn a_respawned_player_counts_from_its_admission() {
                     )
                     .unwrap();
                     assert!(lp.common.pl.player.is_none());
-                    let me =
-                        mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), PLAYER);
+                    let me = mod_api::EntityRef::new(
+                        game.native_lifecycle.epoch().unwrap(),
+                        mod_api::EntityId::new(PLAYER).unwrap(),
+                        mod_api::Incarnation::ENTITY,
+                    );
                     let count =
                         |game: &sunrise_client_gameplay::game::ClientGame<'_>,
                          lp: &sunrise_client_gameplay::game::ClientTurn| {
@@ -609,12 +622,12 @@ fn a_dying_mount_stays_the_jumpable_vehicle() {
                 game.with_here(|game, lp| {
                     let _connection = join(game, lp);
                     add(game, lp, 30, "minecraft:horse");
+                    let mount_key = replica_key(game, 30).unwrap();
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == 30)
+                        .get_mut(mount_key)
                         .unwrap()
                         .extra
                         .set_saddled(true);
@@ -630,10 +643,9 @@ fn a_dying_mount_stays_the_jumpable_vehicle() {
                     assert!(horse.is_some());
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == 30)
+                        .get_mut(replica_key(game, 30).unwrap())
                         .unwrap()
                         .health = 0.0;
                     assert_eq!(
@@ -674,15 +686,15 @@ fn the_jump_riding_scale_follows_the_charge_on_a_jumpable_mount() {
                         };
                     assert_eq!(scale(game, lp), 0.0);
                     add(game, lp, 30, "minecraft:horse");
-                    let horse = lp
-                        .common
+                    let horse = replica_key(game, 30).unwrap();
+                    lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .position(|m| m.core.id == 30)
-                        .unwrap();
-                    lp.common.lv.entities.mobs[horse].extra.set_saddled(true);
+                        .get_mut(horse)
+                        .unwrap()
+                        .extra
+                        .set_saddled(true);
                     game.handle_packet(
                         lp,
                         C::SetPassengers(play::SetPassengers {
@@ -696,8 +708,16 @@ fn the_jump_riding_scale_follows_the_charge_on_a_jumpable_mount() {
                         ..Default::default()
                     };
                     // The first held tick starts the charge at 0; each later one adds 0.1.
+                    let saddled_jumpable = lp.common.lv.bodies.mobs.get(horse).is_some_and(|m| {
+                        m.extra.saddled()
+                            && sunrise_gameplay_common::game::mounts_common::jumps(m.species())
+                    });
                     for expected in [0.0, 0.1, 0.2, 0.3] {
-                        game.charge_mount_jump(&mut lp.common, horse, held);
+                        sunrise_gameplay_common::game::mounts_common::charge_mount_jump_state(
+                            &mut lp.common.pl.mount,
+                            saddled_jumpable,
+                            held,
+                        );
                         assert!(
                             (scale(game, lp) - expected).abs() < 1e-6,
                             "{}",

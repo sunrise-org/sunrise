@@ -10,16 +10,15 @@ use std::{
 };
 use sunrise_core::{geometry::Vec3, nbt::Tag, random::LegacyRandom, version::VANILLA_VERSION};
 use sunrise_gameplay_common::game::{
-    Dim, commands_common::Target, entity::Entity as _, entity_memory::OffLevel, frames_common,
-    native_hooks::mob_kind,
+    Dim, commands_common::Target, entity::Entity as _, frames_common, native_hooks::mob_kind,
 };
 use sunrise_sim::{
-    join_seq::{JoinSeq, Joined as _},
     lan::{
         PlayerBodies as _,
         playerdata::{ints_uuid, uuid_ints},
     },
     mobs::leash,
+    store::{classes_generated::kind_spec, column::SlotColumn, occupant::ServerOccupant},
 };
 
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -122,42 +121,17 @@ pub(in crate::game) fn record_vehicle_tree_departures(
         return;
     }
     let dim = lp.common.lv.dim();
+    let store = &lp.common.lv.store;
     for &id in ids {
-        if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
-            record_departure(dim, id, mob_kind(m), reason);
-        } else if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
-            record_departure(dim, id, b.native_type().as_ref(), reason);
-        } else if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
-            record_departure(dim, id, c.kind.id(), reason);
-        } else if lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .any(|a| a.core.id == id)
-        {
-            record_departure(dim, id, "minecraft:armor_stand", reason);
-        } else if let Some(o) = lp.lv.others.0.iter().find(|o| o.id == id) {
-            record_departure(dim, id, o.kind.as_str(), reason);
-        } else if let Some(r) = lp
-            .common
-            .lv
-            .entities
-            .general
-            .rows
-            .iter()
-            .find(|r| r.core.id == id)
-        {
-            record_departure(dim, id, r.native_type().as_ref(), reason);
-        } else if let Some(off) = lp.common.lv.persist.off_level.get(&id) {
-            let ty = match off {
-                OffLevel::Mob(m) => mob_kind(m),
-                OffLevel::Boat(b) => b.native_type().into_owned(),
-                OffLevel::Cart(c) => c.kind.id().to_owned(),
-            };
-            record_departure(dim, id, ty, reason);
-        }
+        let Some(base) = mod_api::EntityId::new(id)
+            .and_then(|id| store.by_id(id))
+            .and_then(ServerOccupant::entity_key)
+            .and_then(|key| store.base(key))
+        else {
+            continue;
+        };
+        let ty = kind_spec(base.kind).map_or("?", |spec| spec.id);
+        record_departure(dim, id, ty, reason);
     }
 }
 
@@ -302,7 +276,7 @@ impl TranscriptWriter {
         ))?;
         self.write_row(&format!(
             "L\tlevel_random={}\trand_value={}\tlast_entity_id={}\tmembers={}\tday_time={}",
-            fmt_random(&lp.common.lv.world.random),
+            fmt_random(lp.common.lv.world.random.get()),
             lp.common.lv.block_ticks.random_tick_value,
             game.server.next_entity as i32,
             members.len(),
@@ -387,6 +361,29 @@ struct Member {
 }
 
 impl Member {
+    fn bare(id: u32, ty: impl Into<String>, pos: Vec3) -> Self {
+        Self {
+            order: (2, 0, id),
+            id,
+            ty: ty.into(),
+            pos,
+            motion: None,
+            rot: None,
+            ground: None,
+            tick_count: None,
+            fall_distance: None,
+            fire: None,
+            air: None,
+            invulnerable_time: None,
+            no_gravity: None,
+            vehicle: None,
+            passengers: Vec::new(),
+            random: None,
+            health: Health::NotLiving,
+            uuid: None,
+        }
+    }
+
     fn format_into(&self, i: usize, out: &mut String) {
         let _ = write!(out, "M\ti={i}\tid={}\ttype={}", self.id, self.ty);
         let _ = write!(
@@ -501,11 +498,10 @@ impl Member {
     }
 }
 
-fn joined_order(seq: JoinSeq, id: u32) -> (u8, u64, u32) {
-    if seq.is_joined() {
-        (1, seq.get(), id)
-    } else {
-        (2, 0, id)
+fn joined_order(rank: Option<u32>, id: u32) -> (u8, u64, u32) {
+    match rank {
+        Some(rank) => (1, u64::from(rank), id),
+        None => (2, 0, id),
     }
 }
 
@@ -520,90 +516,19 @@ fn owner_dim(game: &ServerGame<'_>) -> Option<Dim> {
     Dim::try_from_id(&guest.dimension)
 }
 
-fn local_player_here(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> bool {
-    game.common
-        .resident_entities
-        .local_player
-        .location()
-        .is_some_and(|location| location.owner.dimension == lp.common.lv.dim().key())
-}
-
-// Pure seat walk over shared stores; avoids replaceable game methods and vehicle rider caches.
 fn passive_passengers(
     game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
-    vehicle: u32,
+    vehicle: ServerOccupant,
 ) -> Vec<u32> {
-    let mut seats: Vec<(i64, u32)> = Vec::new();
-    let dim_id = lp.common.lv.dim().id();
-    let acting = game
-        .server
-        .players
-        .actor_conn()
-        .filter(|_| lp.common.pl.player.is_some());
-    let mut acting_listed = false;
-    if let Some(host) = game.server.lan.as_ref() {
-        let players = ServerPlayersRef::new(&game.server.players, &lp.common.pl, &lp.pl);
-        for g in host
-            .hub
-            .guests
-            .iter()
-            .filter(|g| g.placed && g.dimension == dim_id)
-        {
-            let body = players.body_view(g.player).expect(NO_RECORD);
-            let rides = if acting == Some(g.conn) {
-                acting_listed = true;
-                lp.common.pl.riding
-            } else {
-                body.vehicle
-            };
-            if rides == Some(vehicle) {
-                seats.push((body.presence.vehicle_order, g.entity_id as u32));
-            }
-        }
-    }
-    if !acting_listed && lp.common.pl.player.is_some() && lp.common.pl.riding == Some(vehicle) {
-        let riding_player = match (
-            game.server.players.actor_entity(),
-            game.server.players.actor_conn(),
-        ) {
-            (Some(id), _) if game.server.players.actor_uuid().is_some() => Some((id, i64::MIN)),
-            (_, None) => lp
-                .common
-                .pl
-                .player
-                .as_ref()
-                .map(|p| (p.entity_id as u32, game.server.riding_order)),
-            _ => None,
-        };
-        if let Some((me, place)) = riding_player {
-            seats.push((place, me));
-        }
-    }
-    for m in lp.common.lv.entities.mobs.iter().chain(
-        lp.common
-            .lv
-            .persist
-            .off_level
-            .values()
-            .filter_map(OffLevel::as_mob),
-    ) {
-        if !m.removed && m.extra.mount == Some(vehicle) {
-            seats.push((m.extra.vehicle_order, m.core.id));
-        }
-    }
-    for r in lp.common.lv.entities.general.rows.iter() {
-        if r.mount == Some(vehicle) {
-            seats.push((r.vehicle_order, r.core.id));
-        }
-    }
-    for b in lp.common.lv.entities.bolts.iter() {
-        if b.mount == Some(vehicle) {
-            seats.push((b.vehicle_order, b.id));
-        }
-    }
-    seats.sort_by_key(|&(place, _)| place);
-    seats.into_iter().map(|(_, id)| id).collect()
+    lp.common
+        .lv
+        .store
+        .riding()
+        .passengers_of(vehicle)
+        .iter()
+        .filter_map(|&rider| game.occupant_wire(lp, rider))
+        .collect()
 }
 
 fn passive_player_uuid(
@@ -718,6 +643,68 @@ pub(in crate::game) fn thrown_potion_type(item: &str) -> &'static str {
     }
 }
 
+struct Walk<'a, 'g> {
+    game: &'a ServerGame<'g>,
+    lp: &'a crate::game::server_side::ServerTurn,
+    removals: &'a [Target],
+    in_ticking: &'a dyn Fn(Vec3) -> bool,
+}
+
+impl Walk<'_, '_> {
+    fn member(&self, id: u32, ty: impl Into<String>, pos: Vec3) -> Member {
+        Member {
+            uuid: self.uuid(id, None),
+            ..Member::bare(id, ty, pos)
+        }
+    }
+
+    fn uuid(&self, id: u32, live: Option<[i32; 4]>) -> Option<u128> {
+        passive_uuid(self.game, self.lp, id, live)
+    }
+
+    fn saved_invulnerable(&self, id: u32) -> Option<i32> {
+        Some(passive_saved_invulnerable_time(self.game, self.lp, id))
+    }
+
+    fn links(&self, occupant: Option<ServerOccupant>) -> (Option<u32>, Vec<u32>) {
+        let Some(occupant) = occupant else {
+            return (None, Vec::new());
+        };
+        let riding = self.lp.common.lv.store.riding();
+        let vehicle = riding
+            .vehicle_of(occupant)
+            .and_then(|vehicle| self.game.occupant_wire(self.lp, vehicle));
+        (vehicle, passive_passengers(self.game, self.lp, occupant))
+    }
+
+    fn column<T>(
+        &self,
+        out: &mut Vec<Member>,
+        column: &SlotColumn<T>,
+        target: fn(u32) -> Target,
+        build: impl Fn(&Self, u32, &T) -> Member,
+    ) {
+        let store = &self.lp.common.lv.store;
+        for (key, e) in column.iter() {
+            let Some(base) = store.base(key).filter(|base| !base.is_removed()) else {
+                continue;
+            };
+            let id = base.id.get();
+            if self.removals.contains(&target(id)) {
+                continue;
+            }
+            let mut member = build(self, id, e);
+            if !(self.in_ticking)(member.pos) {
+                continue;
+            }
+            let occupant = ServerOccupant::Entity(key);
+            member.order = joined_order(store.tick_list().index_of(occupant), id);
+            (member.vehicle, member.passengers) = self.links(Some(occupant));
+            out.push(member);
+        }
+    }
+}
+
 fn collect_members(
     game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
@@ -729,25 +716,22 @@ fn collect_members(
         levels.entity_ticking_at(bx, bz)
             && lp.common.lv.world.chunks.contains_key(&(bx >> 4, bz >> 4))
     };
-    let removals = &lp.common.lv.persist.removals;
+    let walk = Walk {
+        game,
+        lp,
+        removals: &lp.common.lv.persist.removals,
+        in_ticking: &in_ticking,
+    };
     let mut members = Vec::new();
 
     // Players always tick and sort ahead of joined entities; local/guest alias shares one id.
     let mut local_player_id = None;
-    if let Some(p) = lp
-        .common
-        .pl
-        .player
-        .as_ref()
-        .filter(|_| local_player_here(game, lp))
-    {
+    if let Some(p) = lp.common.pl.player.as_ref() {
         let id = p.entity_id as u32;
         local_player_id = Some(id);
+        let (vehicle, passengers) =
+            walk.links(game.server_acting_body(lp).map(ServerOccupant::Player));
         members.push(Member {
-            order: (0, 0, id),
-            id,
-            ty: "minecraft:player".to_owned(),
-            pos: p.position,
             motion: Some(p.velocity),
             rot: Some([lp.common.pl.yaw, lp.common.pl.pitch]),
             ground: Some(p.ground.on_ground),
@@ -756,12 +740,13 @@ fn collect_members(
             fire: Some(p.fire_ticks),
             air: Some(p.air),
             invulnerable_time: Some(p.health.invulnerable_time),
-            no_gravity: None,
-            vehicle: lp.common.pl.riding,
-            passengers: passive_passengers(game, lp, id),
+            vehicle,
+            passengers,
             random: Some(random_pair(&p.random)),
             health: Health::Living(p.health.health()),
             uuid: passive_player_uuid(game, lp),
+            order: (0, 0, id),
+            ..Member::bare(id, "minecraft:player", p.position)
         });
     }
     let dim_id = lp.common.lv.dim().id();
@@ -780,11 +765,13 @@ fn collect_members(
             let body = players.body_view(g.player).expect(NO_RECORD);
             let motion_ref = body.body.motion();
             let at = body.body.position();
+            let (vehicle, passengers) = walk.links(
+                game.server
+                    .players
+                    .player_body_of(g.player)
+                    .map(ServerOccupant::Player),
+            );
             members.push(Member {
-                order: (0, 0, id),
-                id,
-                ty: "minecraft:player".to_owned(),
-                pos: Vec3::new(at[0], at[1], at[2]),
                 motion: motion_ref.map(|m| m.velocity),
                 rot: Some([body.yaw, body.pitch]),
                 ground: Some(body.body.on_ground()),
@@ -795,129 +782,73 @@ fn collect_members(
                 fire: motion_ref.map(|m| m.fire_ticks),
                 air: motion_ref.map(|m| m.air),
                 invulnerable_time: motion_ref.map(|m| m.health.invulnerable_time),
-                no_gravity: None,
-                vehicle: body.vehicle,
-                passengers: passive_passengers(game, lp, id),
+                vehicle,
+                passengers,
                 random: motion_ref.map(|m| random_pair(&m.random)),
                 health: Health::Living(body.body.health()),
                 uuid: Some(g.uuid),
+                order: (0, 0, id),
+                ..Member::bare(id, "minecraft:player", Vec3::new(at[0], at[1], at[2]))
             });
         }
     }
 
-    for e in lp.common.lv.entities.mobs.iter() {
-        if e.removed || removals.contains(&Target::Mob(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: mob_kind(e),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some([e.yaw, e.head_pitch]),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.age as i32),
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: Some(e.air),
-            invulnerable_time: Some(e.invulnerable_time),
-            no_gravity: Some(e.no_gravity),
-            vehicle: e.extra.mount,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::Living(e.health),
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    let bodies = &lp.common.lv.bodies;
+    let out = &mut members;
 
-    for e in lp.common.lv.entities.dropped.iter() {
-        if removals.contains(&Target::Item(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: "minecraft:item".to_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some(e.rotation),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.ticks as i32),
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.core.id)),
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    walk.column(out, &bodies.mobs, Target::Mob, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some([e.yaw, e.head_pitch]),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.age as i32),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        air: Some(e.air),
+        invulnerable_time: Some(e.invulnerable_time),
+        no_gravity: Some(e.no_gravity),
+        random: Some(random_pair(&e.random)),
+        health: Health::Living(e.health),
+        ..w.member(id, mob_kind(e), e.core.position)
+    });
 
-    for e in lp.common.lv.entities.boats.iter() {
-        if removals.contains(&Target::Boat(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: e.native_type().into_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some([e.yaw, e.pitch]),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.age),
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    walk.column(out, &bodies.items, Target::Item, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some(e.rotation),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.ticks as i32),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        invulnerable_time: w.saved_invulnerable(id),
+        no_gravity: Some(e.no_gravity),
+        random: Some(random_pair(&e.random)),
+        ..w.member(id, "minecraft:item", e.core.position)
+    });
 
-    for e in lp.common.lv.entities.carts.iter() {
-        if removals.contains(&Target::Cart(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: e.kind.id().to_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some([e.yaw, e.pitch]),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.tick_count),
-            fall_distance: Some(e.fall_distance),
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    walk.column(out, &bodies.boats, Target::Boat, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some([e.yaw, e.pitch]),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.age),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        no_gravity: Some(e.no_gravity),
+        random: Some(random_pair(&e.random)),
+        ..w.member(id, e.native_type().into_owned(), e.core.position)
+    });
 
-    for e in lp.common.lv.entities.armor_stands.iter() {
-        if removals.contains(&Target::Stand(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: "minecraft:armor_stand".to_owned(),
-            pos: e.core.position,
+    walk.column(out, &bodies.carts, Target::Cart, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some([e.yaw, e.pitch]),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.tick_count),
+        fall_distance: Some(e.fall_distance),
+        no_gravity: Some(e.no_gravity),
+        random: Some(random_pair(&e.random)),
+        ..w.member(id, e.kind.id(), e.core.position)
+    });
+
+    walk.column(out, &bodies.armor_stands, Target::Stand, |w, id, e| {
+        Member {
             motion: Some(e.core.velocity),
             rot: Some([e.yaw, e.pitch]),
             ground: Some(e.ground.on_ground),
@@ -925,622 +856,246 @@ fn collect_members(
             fall_distance: Some(e.enchantment_fall_distance),
             fire: Some(e.fire_ticks),
             air: Some(e.air),
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.core.id)),
+            invulnerable_time: w.saved_invulnerable(id),
             no_gravity: Some(e.no_gravity),
-            vehicle: e.vehicle,
-            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random)),
             health: Health::Living(e.health),
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
-
-    for e in lp.common.lv.entities.tnts.iter() {
-        if removals.contains(&Target::Tnt(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
+            ..w.member(id, "minecraft:armor_stand", e.core.position)
         }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: "minecraft:tnt".to_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some(e.rotation),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.ticks as i32),
-            fall_distance: Some(e.fall_distance),
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    });
 
-    for e in lp.common.lv.entities.falling.iter() {
-        if removals.contains(&Target::Falling(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: "minecraft:falling_block".to_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some(e.rotation),
-            ground: Some(e.ground.on_ground),
-            tick_count: None,
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, e.saved.as_ref().map(|s| s.0)),
-        });
-    }
+    walk.column(out, &bodies.tnts, Target::Tnt, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some(e.rotation),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.ticks as i32),
+        fall_distance: Some(e.fall_distance),
+        no_gravity: Some(e.no_gravity),
+        ..w.member(id, "minecraft:tnt", e.core.position)
+    });
 
-    for e in lp.common.lv.entities.orbs.iter() {
-        if removals.contains(&Target::Orb(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: "minecraft:experience_orb".to_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some(e.rotation),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.ticks as i32),
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: Some(e.air),
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.core.id)),
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    walk.column(out, &bodies.falling, Target::Falling, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some(e.rotation),
+        ground: Some(e.ground.on_ground),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        no_gravity: Some(e.no_gravity),
+        uuid: w.uuid(id, e.saved.as_ref().map(|s| s.0)),
+        ..w.member(id, "minecraft:falling_block", e.core.position)
+    });
 
-    for e in lp.common.lv.entities.projectiles.iter() {
-        if removals.contains(&Target::Projectile(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        let fire = e.arrow.as_ref().map_or(e.fire_ticks, |a| a.fire_ticks);
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: namespaced(e.entity_type()),
-            pos: e.core.position,
+    walk.column(out, &bodies.orbs, Target::Orb, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some(e.rotation),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.ticks as i32),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        air: Some(e.air),
+        invulnerable_time: w.saved_invulnerable(id),
+        no_gravity: Some(e.no_gravity),
+        ..w.member(id, "minecraft:experience_orb", e.core.position)
+    });
+
+    walk.column(out, &bodies.projectiles, Target::Projectile, |w, id, e| {
+        Member {
             motion: Some(e.core.velocity),
             rot: Some([e.yaw, e.pitch]),
             ground: Some(e.ground.on_ground),
             tick_count: Some(e.age as i32),
             fall_distance: Some(e.fall_distance()),
-            fire: Some(fire),
+            fire: Some(e.arrow.as_ref().map_or(e.fire_ticks, |a| a.fire_ticks)),
             air: Some(e.air_supply),
-            invulnerable_time: None,
             no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
             random: Some(random_pair(&e.random.0)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, e.uuid),
-        });
-    }
-
-    for e in lp.common.lv.entities.rockets.iter() {
-        if removals.contains(&Target::Rocket(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
+            uuid: w.uuid(id, e.uuid),
+            ..w.member(id, namespaced(e.entity_type()), e.core.position)
         }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: "minecraft:firework_rocket".to_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some(e.rotation),
-            ground: Some(e.ground.on_ground),
-            tick_count: None,
-            fall_distance: Some(e.fall_distance),
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    });
 
-    for e in lp.common.lv.entities.tridents.iter() {
-        if removals.contains(&Target::Trident(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty: "minecraft:trident".to_owned(),
-            pos: e.core.position,
-            motion: Some(e.core.velocity),
-            rot: Some([e.yaw, e.pitch]),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.age as i32),
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.core.id, None),
-        });
-    }
+    walk.column(out, &bodies.rockets, Target::Rocket, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some(e.rotation),
+        ground: Some(e.ground.on_ground),
+        fall_distance: Some(e.fall_distance),
+        random: Some(random_pair(&e.random)),
+        ..w.member(id, "minecraft:firework_rocket", e.core.position)
+    });
 
-    for e in lp.common.lv.entities.general.rows.iter() {
-        if removals.contains(&Target::General(e.core.id)) || !in_ticking(e.core.position) {
-            continue;
-        }
+    walk.column(out, &bodies.tridents, Target::Trident, |w, id, e| Member {
+        motion: Some(e.core.velocity),
+        rot: Some([e.yaw, e.pitch]),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.age as i32),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        no_gravity: Some(e.no_gravity),
+        random: Some(random_pair(&e.random)),
+        ..w.member(id, "minecraft:trident", e.core.position)
+    });
+
+    walk.column(out, &bodies.general, Target::General, |w, id, e| {
         let ty = namespaced(&e.native_type());
-        let health = classify_health(game, &ty);
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.core.id),
-            id: e.core.id,
-            ty,
-            pos: e.core.position,
+        Member {
             motion: Some(e.core.velocity),
             rot: Some(e.rotation),
             ground: Some(e.on_ground),
             tick_count: Some(e.tick_count),
             fall_distance: Some(e.fall_distance),
             fire: Some(e.base.fire_ticks),
-            air: None,
-            invulnerable_time: None,
             no_gravity: Some(e.base.no_gravity),
-            vehicle: e.mount,
-            passengers: passive_passengers(game, lp, e.core.id),
-            random: None,
-            health,
+            health: classify_health(w.game, &ty),
             uuid: Some(ints_uuid(e.uuid)),
-        });
-    }
-
-    for e in lp.common.lv.entities.paintings.iter() {
-        if removals.contains(&Target::Painting(e.id)) {
-            continue;
+            ..w.member(id, ty, e.core.position)
         }
+    });
+
+    walk.column(out, &bodies.paintings, Target::Painting, |w, id, e| {
         let (lo, hi) = e.bounds();
         let pos = Vec3::new(
             (lo[0] + hi[0]) / 2.0,
             (lo[1] + hi[1]) / 2.0,
             (lo[2] + hi[2]) / 2.0,
         );
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: "minecraft:painting".to_owned(),
-            pos,
-            motion: None,
+        Member {
             rot: Some([f32::from(e.facing) * 90.0, 0.0]),
-            ground: None,
             tick_count: Some(e.ticks as i32),
-            fall_distance: None,
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
-
-    for e in lp.common.lv.entities.item_frames.iter() {
-        if removals.contains(&Target::Frame(e.id)) {
-            continue;
+            ..w.member(id, "minecraft:painting", pos)
         }
+    });
+
+    walk.column(out, &bodies.item_frames, Target::Frame, |w, id, e| {
         let c = frames_common::center(e);
-        let pos = Vec3::new(c[0], c[1], c[2]);
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: e.kind().to_owned(),
-            pos,
-            motion: None,
+        Member {
             rot: Some(e.entity_rotation()),
-            ground: None,
             tick_count: Some(e.ticks as i32),
-            fall_distance: None,
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
             random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+            ..w.member(id, e.kind(), Vec3::new(c[0], c[1], c[2]))
+        }
+    });
 
-    for e in lp.common.lv.entities.cushions.iter() {
-        if removals.contains(&Target::Cushion(e.id)) || !in_ticking(e.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: "minecraft:cushion".to_owned(),
-            pos: e.position,
-            motion: None,
-            rot: Some([e.yaw, 0.0]),
-            ground: None,
-            tick_count: None,
-            fall_distance: None,
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+    walk.column(out, &bodies.cushions, Target::Cushion, |w, id, e| Member {
+        rot: Some([e.yaw, 0.0]),
+        ..w.member(id, "minecraft:cushion", e.position)
+    });
 
-    for e in lp.common.lv.entities.knots.iter() {
-        if removals.contains(&Target::Knot(e.id)) {
-            continue;
-        }
-        let pos = leash::knot_state(e.fence).position;
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: "minecraft:leash_knot".to_owned(),
-            pos,
-            motion: None,
-            rot: None,
-            ground: None,
-            tick_count: None,
-            fall_distance: None,
-            fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: Some(e.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+    walk.column(out, &bodies.knots, Target::Knot, |w, id, e| Member {
+        fire: Some(e.fire_ticks),
+        no_gravity: Some(e.no_gravity),
+        ..w.member(
+            id,
+            "minecraft:leash_knot",
+            leash::knot_state(e.fence).position,
+        )
+    });
 
-    for e in lp.lv.others.0.iter() {
-        if removals.contains(&Target::Other(e.id)) || !in_ticking(e.position) {
-            continue;
-        }
+    walk.column(out, &bodies.others, Target::Other, |w, id, e| {
         let ty = namespaced(&e.kind);
-        let health = classify_health(game, &ty);
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty,
-            pos: e.position,
+        Member {
             motion: e.eye.map(|eye| eye.motion),
             rot: Some([e.yaw, e.pitch]),
-            ground: None,
-            tick_count: None,
-            fall_distance: None,
             fire: e.eye.map(|eye| eye.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+            health: classify_health(w.game, &ty),
+            ..w.member(id, ty, e.position)
+        }
+    });
 
-    for e in lp.common.lv.entities.fangs.list.iter() {
-        if removals.contains(&Target::Fangs(e.id)) {
-            continue;
-        }
-        let pos = Vec3::new(e.pos[0], e.pos[1], e.pos[2]);
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.id),
-            id: e.id,
-            ty: "minecraft:evoker_fangs".to_owned(),
-            pos,
-            motion: Some(e.motion),
-            rot: None,
-            ground: None,
-            tick_count: None,
-            fall_distance: None,
-            fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+    walk.column(out, &bodies.fangs, Target::Fangs, |w, id, e| Member {
+        motion: Some(e.motion),
+        fire: Some(e.fire_ticks),
+        random: Some(random_pair(&e.random)),
+        ..w.member(
+            id,
+            "minecraft:evoker_fangs",
+            Vec3::new(e.pos[0], e.pos[1], e.pos[2]),
+        )
+    });
 
-    for e in lp.common.lv.entities.bolts.iter() {
-        if removals.contains(&Target::Bolt(e.id)) {
-            continue;
-        }
-        let pos = Vec3::new(e.at[0], e.at[1], e.at[2]);
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.id),
-            id: e.id,
-            ty: "minecraft:lightning_bolt".to_owned(),
-            pos,
-            motion: Some(e.velocity),
-            rot: Some(e.rotation),
-            ground: Some(e.on_ground),
-            tick_count: None,
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: Some(e.air),
-            invulnerable_time: Some(e.invulnerable_time),
-            no_gravity: Some(e.no_gravity),
-            vehicle: e.mount,
-            passengers: passive_passengers(game, lp, e.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+    walk.column(out, &bodies.bolts, Target::Bolt, |w, id, e| Member {
+        motion: Some(e.velocity),
+        rot: Some(e.rotation),
+        ground: Some(e.on_ground),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        air: Some(e.air),
+        invulnerable_time: Some(e.invulnerable_time),
+        no_gravity: Some(e.no_gravity),
+        random: Some(random_pair(&e.random)),
+        ..w.member(
+            id,
+            "minecraft:lightning_bolt",
+            Vec3::new(e.at[0], e.at[1], e.at[2]),
+        )
+    });
 
-    for e in lp.common.lv.entities.ominous_spawners.iter() {
-        if removals.contains(&Target::Spawner(e.id)) {
-            continue;
-        }
-        let pos = Vec3::new(e.position[0], e.position[1], e.position[2]);
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: "minecraft:ominous_item_spawner".to_owned(),
-            pos,
-            motion: None,
-            rot: None,
-            ground: None,
+    walk.column(
+        out,
+        &bodies.ominous_spawners,
+        Target::Spawner,
+        |w, id, e| Member {
             tick_count: Some(e.tick_count as i32),
-            fall_distance: None,
             fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, Some(e.uuid)),
-        });
-    }
+            uuid: w.uuid(id, Some(e.uuid)),
+            ..w.member(
+                id,
+                "minecraft:ominous_item_spawner",
+                Vec3::new(e.position[0], e.position[1], e.position[2]),
+            )
+        },
+    );
 
-    for e in lp.common.lv.entities.crystals.iter() {
-        if removals.contains(&Target::Crystal(e.id)) || !in_ticking(e.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: "minecraft:end_crystal".to_owned(),
-            pos: e.position,
-            motion: None,
-            rot: Some(e.rotation),
-            ground: Some(e.fall.0),
-            tick_count: None,
-            fall_distance: Some(e.fall.1),
-            fire: Some(e.fire),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+    walk.column(out, &bodies.crystals, Target::Crystal, |w, id, e| Member {
+        rot: Some(e.rotation),
+        ground: Some(e.fall.0),
+        fall_distance: Some(e.fall.1),
+        fire: Some(e.fire),
+        ..w.member(id, "minecraft:end_crystal", e.position)
+    });
 
     // Dragon parts are children updated by the dragon body, not tick-list members.
-    for e in lp.common.lv.entities.dragon.iter() {
-        if removals.contains(&Target::Dragon(e.id)) || !in_ticking(e.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: "minecraft:ender_dragon".to_owned(),
-            pos: e.position,
-            motion: Some(e.velocity),
-            rot: Some([e.yaw, e.pitch]),
-            ground: None,
-            tick_count: Some(e.ticks),
-            fall_distance: None,
-            fire: None,
-            air: None,
-            invulnerable_time: Some(passive_saved_invulnerable_time(game, lp, e.id)),
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::Living(e.health),
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
-
-    for e in lp.common.lv.entities.breath_clouds.iter() {
-        if removals.contains(&Target::Cloud(e.id)) {
-            continue;
-        }
-        let pos = Vec3::new(e.at[0], e.at[1], e.at[2]);
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join_seq(), e.id),
-            id: e.id,
-            ty: "minecraft:area_effect_cloud".to_owned(),
-            pos,
-            motion: Some(Vec3::new(e.motion[0], e.motion[1], e.motion[2])),
-            rot: None,
-            ground: None,
-            tick_count: None,
-            fall_distance: Some(e.fall_distance),
-            fire: Some(e.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
-
-    // Direct hook walk matching fishing_hooks_here without calling a replaceable method.
-    let own_hook = lp
-        .common
-        .pl
-        .hook
-        .iter()
-        .filter(|_| local_player_here(game, lp));
-    let guest_hooks = game.server.lan.iter().flat_map(|host| {
-        host.hub
-            .guests
-            .iter()
-            .filter(|g| {
-                g.placed
-                    && g.dimension == dim_id
-                    && game.server.players.actor_conn() != Some(g.conn)
-                    && !game.server.players.conn_in_action(g.conn)
-            })
-            .filter_map(|g| game.server.players.get(g.player)?.common.hook.as_ref())
+    walk.column(out, &bodies.dragons, Target::Dragon, |w, id, e| Member {
+        motion: Some(e.velocity),
+        rot: Some([e.yaw, e.pitch]),
+        tick_count: Some(e.ticks),
+        invulnerable_time: w.saved_invulnerable(id),
+        random: Some(random_pair(&e.random)),
+        health: Health::Living(e.health),
+        ..w.member(id, "minecraft:ender_dragon", e.position)
     });
-    for e in own_hook.chain(guest_hooks) {
-        if removals.contains(&Target::Hook(e.id)) || !in_ticking(e.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(e.join, e.id),
-            id: e.id,
-            ty: "minecraft:fishing_bobber".to_owned(),
-            pos: e.position,
-            motion: Some(e.velocity),
-            rot: Some([e.yaw, e.pitch]),
-            ground: Some(e.ground.on_ground),
-            tick_count: Some(e.tick_count),
-            fall_distance: None,
-            fire: Some(e.base.fire_ticks),
-            air: None,
-            invulnerable_time: None,
-            no_gravity: Some(e.base.no_gravity),
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, Some(e.uuid)),
-        });
-    }
 
-    // Thrown potions and thrown eyes have no JoinSeq; they sort in bucket 2 by id.
-    for e in game.common.potions.thrown.iter() {
-        if !in_ticking(e.position) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(JoinSeq::UNJOINED, e.id),
-            id: e.id,
-            ty: thrown_potion_type(&e.stack.item).to_owned(),
-            pos: e.position,
-            motion: Some(e.velocity),
-            rot: None,
-            ground: None,
-            tick_count: Some(e.age as i32),
-            fall_distance: None,
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: Some(random_pair(&e.random)),
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+    walk.column(out, &bodies.clouds, Target::Cloud, |w, id, e| Member {
+        motion: Some(Vec3::new(e.motion[0], e.motion[1], e.motion[2])),
+        fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
+        ..w.member(
+            id,
+            "minecraft:area_effect_cloud",
+            Vec3::new(e.at[0], e.at[1], e.at[2]),
+        )
+    });
 
-    for e in game.common.end.eyes.iter() {
-        let pos = Vec3::new(e.position.x, e.position.y, e.position.z);
-        if !in_ticking(pos) {
-            continue;
-        }
-        members.push(Member {
-            order: joined_order(JoinSeq::UNJOINED, e.id),
-            id: e.id,
-            ty: "minecraft:eye_of_ender".to_owned(),
-            pos,
-            motion: Some(Vec3::new(e.velocity.x, e.velocity.y, e.velocity.z)),
-            rot: None,
-            ground: None,
-            tick_count: None,
-            fall_distance: None,
-            fire: None,
-            air: None,
-            invulnerable_time: None,
-            no_gravity: None,
-            vehicle: None,
-            passengers: passive_passengers(game, lp, e.id),
-            random: None,
-            health: Health::NotLiving,
-            uuid: passive_uuid(game, lp, e.id, None),
-        });
-    }
+    walk.column(out, &bodies.hooks, Target::Hook, |w, id, e| Member {
+        motion: Some(e.velocity),
+        rot: Some([e.yaw, e.pitch]),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.tick_count),
+        fire: Some(e.base.fire_ticks),
+        no_gravity: Some(e.base.no_gravity),
+        random: Some(random_pair(&e.random)),
+        uuid: w.uuid(id, Some(e.uuid)),
+        ..w.member(id, "minecraft:fishing_bobber", e.position)
+    });
+
+    w.column(&lp.common.lv.bodies.eyes, |w, id, e| Member {
+        motion: Some(Vec3::new(e.velocity.x, e.velocity.y, e.velocity.z)),
+        uuid: w.uuid(id, None),
+        ..w.member(
+            id,
+            "minecraft:eye_of_ender",
+            Vec3::new(e.position.x, e.position.y, e.position.z),
+        )
+    });
 
     members.sort_by_key(|m| m.order);
     let mut seen_ids = std::collections::HashSet::with_capacity(members.len());

@@ -14,13 +14,9 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let pos = match self.native_entity_target(lp, entity) {
             Some(Target::Frame(id)) => {
-                let Some(frame) = lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter_mut()
-                    .find(|f| f.id == id)
+                let Some(frame) = self
+                    .riding_wire_key(lp, id)
+                    .and_then(|key| lp.common.lv.bodies.item_frames.get_mut(key))
                 else {
                     return false;
                 };
@@ -31,13 +27,9 @@ impl crate::game::ServerGame<'_> {
                 let Some(facing) = data_2d(direction) else {
                     return false;
                 };
-                let Some(painting) = lp
-                    .common
-                    .lv
-                    .entities
-                    .paintings
-                    .iter_mut()
-                    .find(|p| p.id == id)
+                let Some(painting) = self
+                    .riding_wire_key(lp, id)
+                    .and_then(|key| lp.common.lv.bodies.paintings.get_mut(key))
                 else {
                     return false;
                 };
@@ -64,13 +56,9 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Frame(id)) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let Some(frame) = lp
-            .common
-            .lv
-            .entities
-            .item_frames
-            .iter_mut()
-            .find(|f| f.id == id)
+        let Some(frame) = self
+            .riding_wire_key(lp, id)
+            .and_then(|key| lp.common.lv.bodies.item_frames.get_mut(key))
         else {
             return false;
         };

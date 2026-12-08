@@ -651,6 +651,16 @@ impl OwnershipAuthority {
             .is_some_and(|r| r.phase == HandoffPhase::Open && r.active == assign)
     }
 
+    /// The handoffs still waiting for a receipt whose active destination is `file`.
+    pub fn open_handoffs_to(&self, file: &SaveFile) -> Vec<HandoffGen> {
+        self.trees
+            .handoffs
+            .iter()
+            .filter(|(_, record)| record.phase == HandoffPhase::Open && record.dest == *file)
+            .map(|(handoff, _)| *handoff)
+            .collect()
+    }
+
     /// A cancelled write's receives, retires and holds move to the superseding job with exact re-pointed occurrences.
     pub fn forward_supersession(
         &self,

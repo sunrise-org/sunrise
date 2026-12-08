@@ -23,16 +23,18 @@ fn a_mob_the_listener_removed_is_not_sheared() {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 assert!(game.run_command(lp, "summon sheep 8.5 100 8.5 {NoAI:1b,Silent:1b}"));
-                sheep.store(lp.common.lv.entities.mobs[0].core.id, Ordering::SeqCst);
+                let sheep_key = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+                let sheep_id = lp.common.lv.store.base(sheep_key).unwrap().id.get();
+                sheep.store(sheep_id, Ordering::SeqCst);
                 game.server.players.forged_actor().uuid = Some(7);
                 game.server.players.forged_actor().name = Some("Alex".into());
                 let selected = lp.common.pl.selected;
                 lp.common.pl.inventory[selected] = Some(ItemStack::new("minecraft:shears", 1));
                 gate.arm();
-                assert_eq!(game.player_shear(lp, 0), Some(true));
+                assert_eq!(game.player_shear(lp, sheep_key), Some(true));
                 assert!(gate.fired());
                 assert!(
-                    lp.common.lv.entities.mobs.iter().all(|m| m.removed),
+                    lp.common.lv.bodies.mobs.iter().all(|(_, m)| m.removed),
                     "the sheep is gone"
                 );
                 assert_eq!(

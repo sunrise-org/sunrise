@@ -34,6 +34,27 @@ fn rec<'a>(
     game.server.players.get_mut(key).unwrap()
 }
 
+fn clear_dropped(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let keys: Vec<_> = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in keys {
+        game.remove_dropped(lp, key);
+    }
+}
+
+fn dropped_len(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> usize {
+    lp.common.lv.bodies.items.iter().len()
+}
+
 #[derive(Clone, Copy)]
 enum ClickAction {
     Close { commit: Option<bool> },
@@ -910,7 +931,15 @@ fn closing_discards_owned_slots_unless_the_listener_returns_their_contents() {
                 );
                 if return_contents {
                     // GiveCommand.giveItem: a fully fitting give leaves only the one-tick fake item.
-                    let [fake] = lp.common.lv.entities.dropped.as_ref() else {
+                    let fakes: Vec<_> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .map(|(_, item)| item)
+                        .collect();
+                    let [fake] = fakes.as_slice() else {
                         panic!(
                             "expected only the fake pickup, not the contents of the closed menu"
                         );
@@ -921,9 +950,9 @@ fn closing_discards_owned_slots_unless_the_listener_returns_their_contents() {
                     game.update_chunk_tickets(lp);
                     assert!(game.entity_ticking_area(lp)(0, 0));
                     game.server.ticked_entities_through = game.server.next_entity;
-                    game.tick_items(lp);
+                    game.tick_entities_walk(lp, true).unwrap();
                 }
-                assert!(lp.common.lv.entities.dropped.is_empty());
+                assert_eq!(dropped_len(lp), 0);
                 let (_, reopened) = open(game, lp, key);
                 assert_eq!(
                     reopened.slot(
@@ -1406,7 +1435,8 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                 });
                 hub.resend_menu(1, window, &lp.common.lv.world, &mut game.server.players);
                 sent(&rx);
-                let before = lp.common.lv.entities.dropped.len();
+                let before_keys: Vec<_> = lp.common.lv.bodies.items.iter().map(|(key, _)| key).collect();
+                let before = before_keys.len();
                 send_scoped_click(game, lp,flow, window, slot, button, input);
                 let packets = sent(&rx);
                 let g = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
@@ -1434,7 +1464,7 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                             .then(|| stone(2))
                             .flatten()
                     );
-                    assert_eq!(lp.common.lv.entities.dropped.len(), before);
+                    assert_eq!(dropped_len(lp), before);
                     dirt.clone()
                 } else {
                     match input {
@@ -1446,9 +1476,18 @@ fn scoped_owned_clicks_replace_or_continue_each_input_mode() {
                         THROW | PICKUP => {
                             assert_eq!(g.native_menu[0], None);
                             assert_eq!(record.common.carried, None);
-                            assert_eq!(lp.common.lv.entities.dropped.len(), before + 1);
+                            assert_eq!(dropped_len(lp), before + 1);
                             assert_eq!(
-                                lp.common.lv.entities.dropped[before].stack.count,
+                                lp.common
+                                    .lv
+                                    .bodies
+                                    .items
+                                    .iter()
+                                    .find(|(key, _)| !before_keys.contains(key))
+                                    .unwrap()
+                                    .1
+                                    .stack
+                                    .count,
                                 if input == THROW { 1 } else { 2 }
                             );
                         }
@@ -4026,7 +4065,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.native_menu = vec![stick(3), dirt(2), stone(2)];
             });
-            lp.common.lv.entities.dropped.clear();
+            clear_dropped(game, lp);
             CLOSED_OWNED_LEN.set(None);
             sent(&rx);
             game.lan_guest_packet(
@@ -4055,7 +4094,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
                 0,
                 "result slot must be discarded, never returned"
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert_eq!(dropped_len(lp), 0);
 
             // 2. Live close with full inventory: drops overflow inputs at player and discards results.
             let menu = game
@@ -4082,7 +4121,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.native_menu = vec![stick(4), dirt(5), stone(4)];
             });
-            lp.common.lv.entities.dropped.clear();
+            clear_dropped(game, lp);
             CLOSED_OWNED_LEN.set(None);
             game.lan_guest_packet(
                 lp,
@@ -4099,11 +4138,11 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
              -> u32 {
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .filter(|e| &*e.stack.item == id)
-                    .map(|e| e.stack.count)
+                    .filter(|(_, e)| &*e.stack.item == id)
+                    .map(|(_, e)| e.stack.count)
                     .sum()
             };
             assert_eq!(dropped_count(game, lp, "minecraft:stick"), 4);
@@ -4127,7 +4166,7 @@ fn processing_owned_menu_returns_inputs_on_close_drops_overflow_and_discards_res
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.native_menu = vec![stick(2), dirt(1), stone(1)];
             });
-            lp.common.lv.entities.dropped.clear();
+            clear_dropped(game, lp);
             game.guest_disconnected(lp, 1);
             game.run_native_menu_events(lp);
             assert_eq!(count_inv(rec(game, 0), "minecraft:stick"), 0);
@@ -4164,11 +4203,11 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
              -> u32 {
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .filter(|e| &*e.stack.item == id)
-                    .map(|e| e.stack.count)
+                    .filter(|(_, e)| &*e.stack.item == id)
+                    .map(|(_, e)| e.stack.count)
                     .sum()
             };
 
@@ -4192,7 +4231,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.native_menu = vec![stick(3), dirt(2), stone(2)];
             });
-            lp.common.lv.entities.dropped.clear();
+            clear_dropped(game, lp);
             game.tick_level_guests(lp);
             game.run_native_menu_events(lp);
             assert!(
@@ -4231,7 +4270,7 @@ fn processing_owned_menu_close_on_death_drops_inputs_unlike_live_close() {
             game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                 g.native_menu = vec![stick(5), dirt(4), stone(4)];
             });
-            lp.common.lv.entities.dropped.clear();
+            clear_dropped(game, lp);
             game.server
                 .lan
                 .as_mut()

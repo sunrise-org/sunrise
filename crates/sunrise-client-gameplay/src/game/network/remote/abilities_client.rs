@@ -99,15 +99,12 @@ impl crate::game::ClientGame<'_> {
             }
         }
         if let Some(r) = self.client.remote.as_ref() {
-            for i in 0..lp.common.lv.entities.mobs.len() {
-                let id = lp.common.lv.entities.mobs[i].core.id as i32;
+            for (key, mob) in lp.common.lv.bodies.mobs.iter_mut() {
+                let Some(id) = self.client.replicas.wire_of_key(key).map(|w| w.wire()) else {
+                    continue;
+                };
                 if r.level_players.contains_key(&id) {
-                    let spectator = r.remote_player_info_game_mode(id) == Some(SPECTATOR);
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .update(i, |m| m.extra.spectator = spectator);
+                    mob.extra.spectator = r.remote_player_info_game_mode(id) == Some(SPECTATOR);
                 }
             }
         }

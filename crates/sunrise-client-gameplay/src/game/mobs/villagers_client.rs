@@ -13,7 +13,12 @@ impl ClientGame<'_> {
         id: u32,
         event: i8,
     ) {
-        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(m) = self
+            .client
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .and_then(|k| lp.common.lv.bodies.mobs.get(k))
+        else {
             return;
         };
         if let Some((kind, burst)) = entity_event_burst(&m.kind.id, event as u8) {
@@ -29,10 +34,17 @@ impl ClientGame<'_> {
         kind: &'static str,
         burst: Burst,
     ) {
-        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
             return;
         };
-        let feet = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.view().base(key) else {
+            return;
+        };
+        let p = base.position();
+        let feet = [p.x, p.y, p.z];
         let size = [f64::from(m.width()), f64::from(m.height())];
         self.particles_around(kind, feet, size, burst);
     }

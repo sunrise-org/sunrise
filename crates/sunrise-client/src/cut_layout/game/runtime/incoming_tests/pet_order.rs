@@ -9,6 +9,17 @@ pub(crate) const WOLF: u32 = 50;
 #[allow(unused_imports)]
 pub(crate) use crate::game::client_side::core_tests_client::pet_order_tests::game;
 
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 pub(crate) fn use_on_wolf(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -23,10 +34,9 @@ pub(crate) fn use_on_wolf(
     let wolf = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
-        .iter()
-        .find(|m| m.core.id == WOLF)
+        .get(entity_key(lp, WOLF).unwrap())
         .unwrap();
     let left = lp.common.pl.inventory[0].as_ref().map_or(0, |s| s.count);
     (wolf.extra.sitting, wolf.extra.color, left)
@@ -38,7 +48,15 @@ fn the_collars_own_dye_leaves_a_wolf_as_it_was() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        let red = lp.common.lv.entities.mobs[0].extra.color;
+        let red = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(entity_key(lp, WOLF).unwrap())
+            .unwrap()
+            .extra
+            .color;
         assert_eq!(
             sunrise_level::dyes::DYE_NAMES[usize::from(red)],
             "red",

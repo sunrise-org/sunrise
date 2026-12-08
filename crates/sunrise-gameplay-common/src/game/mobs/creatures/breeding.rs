@@ -10,8 +10,9 @@ impl crate::game::CommonGame<'_> {
     pub fn bred_rabbit_variant(
         &mut self,
         lp: &mut crate::game::CommonTurn,
-        parent: u32,
+        parent: sunrise_sim::store::key::EntityKey,
         p: &Mob,
+        p_base: &sunrise_sim::store::base::EntityBase,
         q: Option<&Mob>,
     ) -> Option<u8> {
         if p.species() != Species::Rabbit {
@@ -22,15 +23,14 @@ impl crate::game::CommonGame<'_> {
         let mate = q
             .filter(|q| q.species() == Species::Rabbit)
             .map(|q| q.extra.variant);
-        let at =
-            [p.core.position.x, p.core.position.y, p.core.position.z].map(|c| c.floor() as i32);
+        let at = p_base.position().components().map(|c| c.floor() as i32);
         let facts = self.biome_facts(lp, at[0], at[1], at[2]);
         let fresh = sunrise_sim::mobs::rabbit::random_variant(
             facts.white_rabbit,
             facts.gold_rabbit,
-            &mut lp.lv.world.random,
+            lp.lv.world.random.get_mut(),
         );
-        let Some(m) = lp.lv.entities.mobs.iter_mut().find(|m| m.core.id == parent) else {
+        let Some(m) = lp.lv.bodies.mobs.get_mut(parent) else {
             return Some(own);
         };
         if m.random.next_int_bound(20).unwrap_or(1) == 0 {

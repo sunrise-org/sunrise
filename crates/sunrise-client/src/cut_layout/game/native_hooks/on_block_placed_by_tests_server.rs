@@ -14,10 +14,12 @@ use sunrise_level::{chunk::Chunk, containers::BlockEntity};
 use sunrise_sim::motion::PlayerMotion;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
-    sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game_at,
 };
-use {sunrise_gameplay_common::game::GuestUse, sunrise_gameplay_common::game::Hit};
+use {
+    sunrise_gameplay_common::game::GuestUse, sunrise_gameplay_common::game::Hit,
+    sunrise_gameplay_common::game::test_fixtures::run_fresh_cases,
+};
 
 #[test]
 #[ignore = "daily"]
@@ -193,7 +195,7 @@ fn block_items_notify_after_setup_and_before_consumption() {
             ] {
                 lp.common.lv.world.set(x, y, 12, state).unwrap();
             }
-            let before = lp.common.lv.entities.mobs.len();
+            let before = lp.common.lv.bodies.mobs.iter().len();
             sunrise_gameplay::game::dispense_fixture::start_recording();
             place(game, lp, [10, 66, 12], ItemStack::new(SKULL, 1));
             let effects = sunrise_gameplay::game::dispense_fixture::stop_recording();
@@ -210,7 +212,7 @@ fn block_items_notify_after_setup_and_before_consumption() {
                 .position(|line| line == "G 10,66,12 minecraft:block_place")
                 .unwrap();
             assert!(cleared < notice && notice < placed, "{effects:?}");
-            assert_eq!(lp.common.lv.entities.mobs.len(), before + 1);
+            assert_eq!(lp.common.lv.bodies.mobs.iter().len(), before + 1);
             assert_eq!(game.held(&lp.common), None);
         });
     });

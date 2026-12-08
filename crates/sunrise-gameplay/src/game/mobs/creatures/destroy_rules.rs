@@ -24,7 +24,10 @@ impl crate::game::ServerGame<'_> {
         };
         let mut may_destroy = None;
         let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
-        let entity = mod_api::EntityRef::new(epoch, entity);
+        let Some(id) = mod_api::EntityId::new(entity) else {
+            return vanilla;
+        };
+        let entity = mod_api::EntityRef::new(epoch, id, mod_api::Incarnation::ENTITY);
         if let Err(error) = sunrise_level::crash::contain(|| {
             self.native_can_entity_destroy(lp, at, state, entity, &mut may_destroy);
         }) {
@@ -44,13 +47,8 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::LivingDestroyBlock) {
             return true;
         }
-        let Some(kind) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
+        let Some(kind) = self
+            .mob_object(lp, id)
             .map(sunrise_gameplay_common::game::native_hooks::mob_kind)
         else {
             return true;

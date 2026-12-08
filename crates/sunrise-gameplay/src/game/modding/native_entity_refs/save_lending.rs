@@ -8,7 +8,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         action: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
     ) -> R {
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
+        let _save_lease = sunrise_gameplay_common::game::transactions::SaveGateLease::enter();
         if mod_api::__private::mods().is_empty() {
             return action(self, lp);
         }
@@ -18,8 +18,7 @@ impl crate::game::ServerGame<'_> {
         result
     }
 
-    /// Let a shared callback read the current stored row, without letting a later
-    /// mutable callback touch the entity before its tick finishes storing it back.
+    /// Lets a shared callback read the held entity without a later mutable callback touching it before its tick stores it back.
     pub fn with_held_entity_read<R>(&mut self, id: u32, action: impl FnOnce(&Self) -> R) -> R {
         let held = self.server.held_out.last() == Some(&id);
         if held {

@@ -6,7 +6,10 @@ use mod_api::{
 };
 use std::collections::{BTreeMap, HashMap};
 use sunrise_core::{
-    fast_hash::FxHashMap, geometry::Vec3, position::BlockPos, random::LegacyRandom,
+    fast_hash::FxHashMap,
+    geometry::Vec3,
+    position::BlockPos,
+    random::{LegacyRandom, LevelRandom},
 };
 use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_items::equipment::Equipment;
@@ -22,6 +25,7 @@ use sunrise_sim::{
     living_attributes::ModifierChanges,
     menu::QuickCraftDrag,
     mobs::{StoredEffect, gear::Gear},
+    store::key::EntityKey,
 };
 use sunrise_world::level::flags;
 
@@ -122,7 +126,92 @@ pub type Pos = (i32, i32, i32);
 /// The last pending value at this depth for a connection, menu generation and data index.
 pub type MenuDataJournal = BTreeMap<(u32, u64, usize), i32>;
 /// Each composter port's transactional random stream, by chunk and position.
-pub type ComposterRandoms = FxHashMap<(i32, i32), FxHashMap<Pos, LegacyRandom>>;
+pub type ComposterRandoms = FxHashMap<(i32, i32), FxHashMap<Pos, LevelRandom>>;
+
+static SAVE_GATES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether no save gate is held, so a save sees no tentative storage.
+pub fn save_gate_settled() -> bool {
+    SAVE_GATES.load(std::sync::atomic::Ordering::Acquire) == 0
+}
+
+/// Holds saves back while storage it guards may be tentative; dropping it lets them run.
+#[derive(Debug)]
+pub struct SaveGateLease(());
+
+impl SaveGateLease {
+    pub fn enter() -> Self {
+        SAVE_GATES.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        Self(())
+    }
+}
+
+impl Drop for SaveGateLease {
+    fn drop(&mut self) {
+        SAVE_GATES.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
+/// What the irrevocable gate reads of the open transactions, for one footprint.
+pub struct TransactionSettlementProbe<'a> {
+    tx: &'a OpenTransactions,
+    affects: crate::game::irrevocable_gate::Affects,
+    require_empty_stack: bool,
+    pin_check: &'a dyn Fn(crate::game::irrevocable_gate::LevelInstance) -> bool,
+}
+
+impl crate::game::irrevocable_gate::SettlementProbe for TransactionSettlementProbe<'_> {
+    fn open_frame_overlaps(&self, affects: &crate::game::irrevocable_gate::Affects) -> bool {
+        use crate::game::irrevocable_gate::SharedResources;
+        if self.require_empty_stack {
+            return !self.tx.is_empty();
+        }
+        let shared = affects.shared;
+        self.tx.open_frames().any(|frame| {
+            frame
+                .levels
+                .iter()
+                .any(|journal| (affects.levels.iter()).any(|level| journal.key.instance == level.0))
+                || (!affects.players.is_empty()
+                    && (!frame.players.is_empty()
+                        || !frame.player_health.is_empty()
+                        || !frame.player_attachments.is_empty()
+                        || !frame.ender_items.is_empty()
+                        || !frame.player_extra.is_empty()
+                        || !frame.player_books.is_empty()))
+                || (!affects.windows.is_empty()
+                    && (!frame.menus.is_empty()
+                        || !frame.menu_clicks.is_empty()
+                        || !frame.stations.is_empty()
+                        || !frame.mount_drags.is_empty()
+                        || !frame.native_menu_slots.is_empty()
+                        || !frame.menu_data.is_empty()
+                        || !frame.actions.is_empty()
+                        || !frame.trades.is_empty()))
+                || (shared.intersects(SharedResources::RAND_SEQUENCES)
+                    && frame.rand_sequences.is_some())
+                || (shared.intersects(SharedResources::BOARD) && frame.board.is_some())
+                || (shared.intersects(SharedResources::SNAPSHOT_JOURNALS)
+                    && !frame.snapshot_journals.is_empty())
+                || (shared.intersects(SharedResources::NEW_MAPS) && !frame.new_maps.is_empty())
+        })
+    }
+
+    fn unsealed_commit_overlaps(&self, affects: &crate::game::irrevocable_gate::Affects) -> bool {
+        if self.require_empty_stack {
+            return self.tx.is_committing();
+        }
+        matches!(self.tx.closing, Some(TransactionLifecycle::RootClosing))
+            || self.tx.committing.iter().any(|commit| {
+                commit.state != entities::TellState::Sealed
+                    && (affects.levels.iter()).any(|level| commit.level.instance == level.0)
+            })
+    }
+
+    fn pin_blocks_settlement(&self, level: crate::game::irrevocable_gate::LevelInstance) -> bool {
+        (self.pin_check)(level)
+    }
+}
 
 /// The open transactions, innermost last, and which close is running, if any: what
 /// `transaction_lifecycle` reads.
@@ -186,15 +275,13 @@ impl OpenTransactions {
         &mut self,
         token: TransactionFrame,
         parent_attachment_query_scope: u64,
-        lifetimes_mark: sunrise_sim::join_seq::JoinSeq,
-        potions_mark: usize,
+        lifetimes_mark: u32,
     ) {
         let mut frame = self.free_frames.pop().unwrap_or_default();
         frame.frame = Some(token);
         frame.parent_attachment_query_scope = parent_attachment_query_scope;
         frame.packets = sunrise_sim::lan::conn::transaction_packets::Scope::nested();
         frame.lifetimes_mark = lifetimes_mark;
-        frame.potions_mark = potions_mark;
         self.frames.push(frame);
     }
 
@@ -333,6 +420,23 @@ impl OpenTransactions {
             .any(|commit| commit.level.dim == level && commit.state != entities::TellState::Sealed)
     }
 
+    /// `IrrevocableGate::admit` over `affects`; `require_empty_stack` refuses while any frame is open or any commit is told.
+    pub fn admit_irrevocable(
+        &self,
+        affects: crate::game::irrevocable_gate::Affects,
+        require_empty_stack: bool,
+        pin_check: &dyn Fn(crate::game::irrevocable_gate::LevelInstance) -> bool,
+    ) -> Result<(), crate::game::irrevocable_gate::Refusal> {
+        let probe = TransactionSettlementProbe {
+            tx: self,
+            affects,
+            require_empty_stack,
+            pin_check,
+        };
+        crate::game::irrevocable_gate::IrrevocableGate::admit(&probe, |probe| probe.affects.clone())
+            .map(|_| ())
+    }
+
     /// Whether a root commit is running or still has joins and leaves to tell.
     pub fn is_committing(&self) -> bool {
         matches!(self.closing, Some(TransactionLifecycle::RootClosing))
@@ -439,12 +543,12 @@ impl OpenTransactions {
     pub fn journal_general_entity(
         &mut self,
         key: LevelKey,
-        join: sunrise_sim::join_seq::JoinSeq,
+        entity: EntityKey,
     ) -> Option<&mut KeptGeneralEntity> {
         Some(
             self.level_mut(key)?
                 .general_entities
-                .entry(join)
+                .entry(entity)
                 .or_default(),
         )
     }
@@ -679,11 +783,11 @@ pub struct KeptEnergy {
     pub generation: Option<u64>,
 }
 
-/// The body a player journal entry was taken from: a guest's exact body, or the console's join.
+/// The body a player journal entry was taken from: a guest's exact body, or the console's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BodyGuard {
     Row(sunrise_sim::lan::bodies::PlayerBodyId),
-    Console(sunrise_sim::join_seq::JoinSeq),
+    Console(sunrise_sim::lan::player_record::PlayerBody),
 }
 
 /// The menu window a menu journal entry was taken from.
@@ -1003,13 +1107,12 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             self.common_mut()
                 .transactions
                 .hold_retirement(level, entities);
-            let mark = sunrise_sim::join_seq::JoinSeq::upcoming();
-            let potions = self.potions.thrown.len();
+            let mark = self.side_tx_entity_watermark();
             let common = self.common_mut();
             let parent_attachment_query_scope = common.transactions.attachment_query_scopes.enter();
             common
                 .transactions
-                .open_frame(frame, parent_attachment_query_scope, mark, potions);
+                .open_frame(frame, parent_attachment_query_scope, mark);
             for slot in &common.transactions.retained_original_attachments {
                 slot.lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1219,7 +1322,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
-    ) -> sunrise_core::random::LegacyRandom {
+    ) -> LevelRandom {
         let chunk = (pos[0] >> 4, pos[2] >> 4);
         let at = (pos[0], pos[1], pos[2]);
         let random = lp
@@ -1228,7 +1331,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .composter_randoms
             .get_mut(&chunk)
             .and_then(|streams| streams.remove(&at))
-            .unwrap_or_else(|| (*lp.common.lv.world.random).clone());
+            .unwrap_or_else(|| lp.common.lv.world.random.get().clone());
         let key = LevelKey::of(&lp.common.lv);
         if let Some(journal) = self.common_mut().transactions.level_mut(key) {
             journal
@@ -1245,7 +1348,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
-        random: sunrise_core::random::LegacyRandom,
+        random: LevelRandom,
     ) {
         lp.common
             .lv
@@ -1277,7 +1380,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             });
             journal
                 .level_save_gate
-                .get_or_insert_with(sunrise_sim::join_seq::visibility::PassLease::enter);
+                .get_or_insert_with(SaveGateLease::enter);
         }
     }
 
@@ -1420,10 +1523,6 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
     }
 
-    /// Keeps entity `id`'s inventory as it is, if a transaction is open and hasn't yet.
-    fn journal_entity(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>, id: u32) {
-        self.side_journal_entity(lp, id);
-    }
     /// Keeps the scoreboard as it is, if a transaction is open and hasn't yet: a copy of the
     /// whole board, taken on the transaction's first scoreboard write and never otherwise, so a
     /// transaction that writes none pays nothing. An abort puts it back.
@@ -1447,23 +1546,13 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         if journal.equipment.contains_key(&id) {
             return;
         }
-        if let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)
-        {
+        let level = &lp.common.lv;
+        let Some(entity) = crate::game::commands_common::entity_key_of(&level.store, id) else {
+            return;
+        };
+        if let Some(mob) = level.bodies.mobs.get(entity).filter(|m| !m.removed) {
             journal.keep_equipment(id, &mob.extra.equipment, Some(&mob.extra.gear));
-        } else if let Some(stand) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == id)
-        {
+        } else if let Some(stand) = level.bodies.armor_stands.get(entity) {
             journal.keep_equipment(id, &stand.equipment, None);
         }
     }
@@ -1808,32 +1897,32 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         random: LegacyRandom,
     ) {
         self.journal_level_random(lp);
-        *lp.common.lv.world.random = random;
+        *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(random);
     }
     fn journal_level_random(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        self.journal_active_level_random(lp, LegacyRandom::clone);
+        self.journal_active_level_random(lp, LevelRandom::clone);
     }
 
     /// Keep an engine or restricted-writer draw from the stream currently in place.
     fn journal_active_level_random(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
-        before: impl FnOnce(&LegacyRandom) -> LegacyRandom,
+        before: impl FnOnce(&LevelRandom) -> LevelRandom,
     ) {
         let key = LevelKey::of(&lp.common.lv);
         if let Some(journal) = self.common_mut().transactions.level_mut(key) {
-            journal.keep_level_random(|| before(&lp.common.lv.world.random));
+            journal.keep_level_random(|| before(lp.common.lv.world.random.get()));
         }
     }
     fn journal_orb_merge(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
-        join: sunrise_sim::join_seq::JoinSeq,
+        orb: EntityKey,
         fields: (i32, u32, i32),
     ) {
         let key = LevelKey::of(&lp.common.lv);
         if let Some(journal) = self.transactions.level_mut(key) {
-            journal.orbs.entry(join).or_insert(fields);
+            journal.orbs.entry(orb).or_insert(fields);
         }
     }
     fn journal_station_click(

@@ -1,10 +1,15 @@
 use crate::game::native_server::selector_tests::SelectorCommands;
-use mod_api::CommandArgumentValue as Value;
+use mod_api::{CommandArgumentValue as Value, EntityId};
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::text::Text;
+use sunrise_gameplay::game::server_side::ServerAtRef;
 use sunrise_gameplay_common::game::{Dim, test_fixtures::fixture_resident_column};
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 /// One overworld cow (cow 1, tag `over`) and one nether cow (cow 2, tag `under`), then `lines`
 /// run as the first guest with the console's permission; each line's last invocation names the
@@ -32,7 +37,6 @@ pub(crate) fn in_two_levels(lines: &[(&str, &str, &[u32])]) {
                 assert!(game.run_command(
                     lp, r#"execute in minecraft:the_nether run summon minecraft:cow 4 64 5 {Tags:["under"]}"#
                 ));
-                game.lan_assign_ids(lp);
                 game.as_player(lp, 12, |game, lp| {
                     for (line, argument, expected) in lines {
                         game.ui.registries.permission = 4;
@@ -41,9 +45,9 @@ pub(crate) fn in_two_levels(lines: &[(&str, &str, &[u32])]) {
                         let calls = heard.lock().unwrap();
                         assert_eq!(calls.len(), before + 1, "{line} reaches the mod once");
                         let mut ids = match calls.last().unwrap().argument(argument) {
-                            Some(Value::Entity(entity)) => vec![entity.id()],
+                            Some(Value::Entity(entity)) => vec![entity.id().get()],
                             Some(Value::Entities(entities)) => {
-                                entities.iter().map(|entity| entity.id()).collect()
+                                entities.iter().map(|entity| entity.id().get()).collect()
                             }
                             other => panic!("{line}: {other:?}"),
                         };
@@ -83,12 +87,15 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                         let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                         // Deliberately neither ID order nor insertion order is distance order.
                         for (id, x) in [(101, 12.0), (103, 4.0), (102, 7.0)] {
-                            lp.common.lv.entities.mobs.push(Mob::new(
-                                id,
-                                cow.clone(),
+                            let mob = Mob::new(cow.clone(), 0.0);
+                            let base = EntityBase::new(
+                                EntityId::new(id).unwrap(),
+                                mob.kind.type_key,
+                                [0, 0, 0, id as i32],
                                 Vec3::new(x, 64.0, 5.0),
-                                0.0,
-                            ));
+                                DEFAULT_MAX_AIR,
+                            );
+                            game.admit_new_mob(lp, base, ColdBase::new(), mob);
                         }
                         let near = game.entity(lp, 103).unwrap();
                         let middle = game.entity(lp, 102).unwrap();
@@ -136,7 +143,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             }
                             // Selector permission is independent of the command's permission (all
                             // these commands are public). Names must still work at level zero.
-                            let random = lp.common.lv.world.random.state();
+                            let random = lp.common.lv.world.random.get().state();
                             for line in
                                 ["heal @a", "selectone @r", "selectall @e", "selectplayer @s"]
                             {
@@ -154,7 +161,7 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                                     "{line}"
                                 );
                             }
-                            assert_eq!(lp.common.lv.world.random.state(), random);
+                            assert_eq!(lp.common.lv.world.random.get().state(), random);
                             assert_eq!(
                                 heard.lock().unwrap().len(),
                                 4,
@@ -189,6 +196,9 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                         })
                         .unwrap();
                         {
+                            let at = ServerAtRef { g: game, lp: &*lp };
+                            let first_entity = first.body(&at).unwrap().entity();
+                            let second_entity = second.body(&at).unwrap().entity();
                             let calls = heard.lock().unwrap();
                             assert_eq!(calls.len(), 14);
                             assert_eq!(
@@ -197,11 +207,11 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             );
                             assert_eq!(
                                 calls[5].argument("target"),
-                                Some(&Value::Entity(second.entity()))
+                                Some(&Value::Entity(second_entity))
                             );
                             assert_eq!(
                                 calls[6].argument("targets"),
-                                Some(&Value::Entities(vec![second.entity()]))
+                                Some(&Value::Entities(vec![second_entity]))
                             );
                             assert_eq!(calls[7].argument("target"), Some(&Value::Player(second)));
                             assert!(calls[8..11].iter().all(|call| call.arguments.is_empty()));
@@ -211,11 +221,11 @@ fn native_selectors_deliver_ordered_handles_once_and_refuse_invalid_selections()
                             );
                             assert_eq!(
                                 calls[12].argument("target"),
-                                Some(&Value::Entity(first.entity()))
+                                Some(&Value::Entity(first_entity))
                             );
                             assert_eq!(
                                 calls[13].argument("targets"),
-                                Some(&Value::Entities(vec![first.entity()]))
+                                Some(&Value::Entities(vec![first_entity]))
                             );
                         }
                         for (line, key) in [

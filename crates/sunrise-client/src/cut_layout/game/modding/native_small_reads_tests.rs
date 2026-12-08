@@ -214,6 +214,11 @@ fn is_sitting_reads_each_mobs_own_test() {
     use sunrise_gameplay::game::ServerGame;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::mobs::{Mob, fox, panda};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
     with_game(|game| {
         game.with_turn(|game, lp| {
             let kinds = [
@@ -223,13 +228,19 @@ fn is_sitting_reads_each_mobs_own_test() {
                 "minecraft:camel",
                 "minecraft:cow",
             ];
+            let mut keys = Vec::new();
             for (i, kind) in kinds.iter().enumerate() {
                 let kind = game.res.mob_types().get(*kind).unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(40 + i as u32, kind, Vec3::ZERO, 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let id = 40 + i as u32;
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                keys.push(game.admit_new_mob(lp, base, ColdBase::new(), mob));
             }
             game.server.next_entity = game.server.next_entity.max(44);
             // An entity is found only in a loaded column.
@@ -247,29 +258,29 @@ fn is_sitting_reads_each_mobs_own_test() {
                 assert_eq!(read(game, lp, id), Some(false), "mob {id} stands");
             }
             assert_eq!(read(game, lp, 44), None, "a cow has no sitting test");
-            fn mob(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                    .unwrap()
+            fn mob(
+                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                key: EntityKey,
+            ) -> &mut Mob {
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap()
             }
-            mob(lp, 40).extra.sitting_pose = true;
-            mob(lp, 41).extra.ints[0] = fox::SITTING;
-            panda::set_flags(mob(lp, 42), panda::FLAG_SIT);
-            mob(lp, 43).extra.camel_sitting = true;
+            mob(lp, keys[0]).extra.sitting_pose = true;
+            mob(lp, keys[1]).extra.ints[0] = fox::SITTING;
+            let base = lp.common.lv.store.base(keys[2]).unwrap();
+            let panda_mob = lp.common.lv.bodies.mobs.get_mut(keys[2]).unwrap();
+            panda::set_flags(panda_mob, base, panda::FLAG_SIT);
+            mob(lp, keys[3]).extra.camel_sitting = true;
             for id in 40..44 {
                 assert_eq!(read(game, lp, id), Some(true), "mob {id} sits");
             }
             // A fox's other flags are not sitting.
-            mob(lp, 41).extra.ints[0] = fox::CROUCHING;
+            mob(lp, keys[1]).extra.ints[0] = fox::CROUCHING;
             assert_eq!(read(game, lp, 41), Some(false));
             let entity = game.entity(lp, 40).unwrap();
             let stale = mod_api::EntityRef::new(
                 mod_api::WorldEpoch::new(entity.epoch().get() + 1),
                 entity.id(),
+                mod_api::Incarnation::ENTITY,
             );
             assert_eq!(game.entity_is_sitting(lp, stale), None);
         });
@@ -283,7 +294,8 @@ fn is_sitting_reads_each_mobs_own_test() {
 fn a_guests_sprinting_survives_a_turn() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
-            let entity = game.player(lp, 13).unwrap().entity();
+            let host = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
+            let entity = game.player(lp, 13).unwrap().body(&host).unwrap().entity();
             // A guest has no body until its first turn.
             assert!(game.as_player(lp, 13, |_, _| ()).is_some());
             assert_eq!(game.entity_is_sprinting(lp, entity), Some(false));
@@ -319,6 +331,7 @@ fn a_guests_sprinting_survives_a_turn() {
             let stale = mod_api::EntityRef::new(
                 mod_api::WorldEpoch::new(entity.epoch().get() + 1),
                 entity.id(),
+                mod_api::Incarnation::ENTITY,
             );
             assert!(!game.entity_set_sprinting(lp, stale, true));
         });
@@ -333,40 +346,25 @@ fn armor_stand_pose_and_flags_read_the_stand() {
     use super::native_entity_refs::tests::with_client_game;
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::entities::ArmorStand;
+    use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
     fn check<'g, G: NativeEntityStateCommonGameExt1<'g>>(
         game: &mut G,
         lp: &mut sunrise_gameplay_common::game::Turn<
             <G as sunrise_gameplay_common::game::SideGame<'g>>::TurnSide,
         >,
+        key: EntityKey,
     ) {
         // An entity is found only in a loaded column.
         lp.common.lv.world.chunks.insert(
             (0, 0),
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
-        // A server spawns the stand here; a client has it from the server's AddEntity.
-        if !lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .any(|s| s.core.id == 21)
-        {
-            lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                21,
-                Vec3::new(0.5, 64.0, 0.5),
-                0.0,
-            ));
-        }
-        let stand = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter_mut()
-            .find(|s| s.core.id == 21)
-            .unwrap();
+        let stand = lp.common.lv.bodies.armor_stands.get_mut(key).unwrap();
         stand.pose = [
             [1.0, 2.0, 3.0],
             [4.0, 5.0, 6.0],
@@ -402,6 +400,7 @@ fn armor_stand_pose_and_flags_read_the_stand() {
         let stale = mod_api::EntityRef::new(
             mod_api::WorldEpoch::new(entity.epoch().get() + 1),
             entity.id(),
+            mod_api::Incarnation::ENTITY,
         );
         assert_eq!(game.entity_armor_stand_pose(lp, stale), None);
         assert_eq!(game.entity_armor_stand_flags(lp, stale), None);
@@ -409,14 +408,27 @@ fn armor_stand_pose_and_flags_read_the_stand() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             game.server.next_entity = game.server.next_entity.max(21);
-            check(game, lp);
+            let at = Vec3::new(0.5, 64.0, 0.5);
+            let base = EntityBase::new(
+                mod_api::EntityId::new(21).unwrap(),
+                mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap(),
+                [0, 0, 0, 21],
+                at,
+                DEFAULT_MAX_AIR,
+            );
+            let stand =
+                game.admit_new_armor_stand(lp, base, ColdBase::new(), ArmorStand::new(at, 0.0));
+            check(game, lp, stand);
             // Another kind has neither.
             let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(sunrise_sim::mobs::Mob::new(22, cow, Vec3::ZERO, 0.0));
+            let base = EntityBase::new(
+                mod_api::EntityId::new(22).unwrap(),
+                cow.type_key,
+                [0, 0, 0, 22],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), Mob::new(cow, 0.0));
             game.server.next_entity = game.server.next_entity.max(22);
             let cow = game.entity(lp, 22).unwrap();
             assert_eq!(game.entity_armor_stand_pose(lp, cow), None);
@@ -455,7 +467,8 @@ fn armor_stand_pose_and_flags_read_the_stand() {
                 }),
             )
             .unwrap();
-            check(game, lp);
+            let stand = game.client.replicas.key_by_wire_i32(21).unwrap();
+            check(game, lp, stand);
         });
     });
 }
@@ -487,10 +500,8 @@ fn a_client_reads_only_its_own_menu() {
                 game.connect_local(lp, client, "MenuReadTest").unwrap();
                 game.client.remote.as_mut().unwrap().logged_in = true;
                 let player = game.local_player().unwrap();
-                let other = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(player.entity().epoch(), player.entity().id() + 1),
-                    42,
-                );
+                let other =
+                    mod_api::__private::game::player_ref(player.epoch(), player.record(), 42);
                 assert_eq!(game.player_container_menu(lp, other), None);
                 let stack = sunrise_items::items::ItemStack::new("minecraft:stone", 7);
                 lp.common.pl.inventory[0] = Some(stack.clone());
@@ -599,7 +610,7 @@ fn client_merchant_offers_follow_the_open_menu() {
                 );
                 let player = menu.fields().player;
                 let foreign = mod_api::__private::game::menu_ref(
-                    mod_api::__private::game::player_ref(player.entity(), 99),
+                    mod_api::__private::game::player_ref(player.epoch(), player.record(), 99),
                     window,
                     menu.fields().generation,
                 );
@@ -754,11 +765,26 @@ fn client_player_state_reads_its_own_copy_only() {
                     Vec3::new(8.5, 64.0, 8.5),
                 ));
                 let local = game.local_player().unwrap();
-                let entity = local.entity();
+                let entity = {
+                    let at = sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: &*game,
+                        lp: &*lp2,
+                    };
+                    let host: &dyn mod_api::Host = &at;
+                    local.body(host).unwrap().entity()
+                };
                 let living = mod_api::LivingRef::new(entity);
-                let other = mod_api::EntityRef::new(entity.epoch(), 99);
+                let other = mod_api::EntityRef::new(
+                    entity.epoch(),
+                    mod_api::EntityId::new(99).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 let other_living = mod_api::LivingRef::new(other);
-                let other_player = mod_api::__private::game::player_ref(other, 99);
+                let other_player = mod_api::__private::game::player_ref(
+                    entity.epoch(),
+                    mod_api::PlayerRecord::new(99).unwrap(),
+                    99,
+                );
                 let air = lp2.common.lv.world.air;
                 let lava = game
                     .pack
@@ -1024,13 +1050,24 @@ fn client_tracked_entities_read_their_synced_pose() {
                 game.handle_packet(lp, pkt).unwrap();
                 // As SetEntityData's DATA_POSE leaves them: a player's in `synced_pose`, a mob's in
                 // `pose` (crouching is 5, swimming 3).
-                for mob in lp.common.lv.entities.mobs.iter_mut() {
-                    match mob.core.id {
-                        301 => mob.extra.synced_pose = 5,
-                        302 => mob.extra.pose = 3,
-                        _ => {}
-                    }
-                }
+                let player_key = game.client.replicas.key_by_wire_i32(301).unwrap();
+                let zombie_key = game.client.replicas.key_by_wire_i32(302).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(player_key)
+                    .unwrap()
+                    .extra
+                    .synced_pose = 5;
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(zombie_key)
+                    .unwrap()
+                    .extra
+                    .pose = 3;
                 let player = game.entity(lp, 301).expect("the tracked player");
                 let zombie = game.entity(lp, 302).expect("the tracked zombie");
                 let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -1076,13 +1113,13 @@ fn a_server_reads_a_mobs_jump_cooldown() {
                 .expect("a level write")
                 .expect("a pig");
             let id = entity.id();
+            let key = lp.common.lv.store.by_id(id).unwrap().entity_key().unwrap();
             for delay in [7, 0] {
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
+                    .get_mut(key)
                     .unwrap()
                     .ai
                     .no_jump_delay = delay;

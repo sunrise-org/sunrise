@@ -49,7 +49,6 @@ fn game<'a>(
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        game.reset_entity_residency(lp);
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
         game.build_registries();
@@ -94,20 +93,20 @@ fn drop_pig(x: f64) -> (f32, Option<[i32; 3]>, f64) {
             assert!(game.run_command(lp, "tick step 1"));
             game.tick_server(lp, false).unwrap();
         }
-        let pig = lp
+        let (pig_key, pig) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.species() == sunrise_sim::mobs::Species::Pig)
+            .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::Pig)
             .expect("the pig");
         assert!(pig.ground.on_ground, "the pig has landed");
         let support = pig.ground.supporting_block.map(|p| [p.x, p.y, p.z]);
-        let (health, y) = (pig.health, pig.core.position.y);
-        let handle = game
-            .entity(lp, pig.core.id)
-            .expect("the landed pig's live handle");
+        let health = pig.health;
+        let base = lp.common.lv.store.base(pig_key).unwrap();
+        let (y, id) = (base.position().y, base.id.get());
+        let handle = game.entity(lp, id).expect("the landed pig's live handle");
         assert!(game.run_command(lp, "fill 8 99 8 9 99 8 air"));
         assert_eq!(
             game.entity_on_block(lp, handle),

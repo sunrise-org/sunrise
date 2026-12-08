@@ -30,6 +30,11 @@ const KILLER: &str = "H039Killer";
 const HOST: u32 = 100;
 const FRESH: &str = "SUNRISE_TEST_PLAYER_KILL_CREDIT";
 
+fn last_mob_id(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+    let (key, _) = lp.common.lv.bodies.mobs.iter().last().unwrap();
+    lp.common.lv.store.base(key).unwrap().id.get()
+}
+
 fn fresh(name: &str, cases: &[&str]) -> bool {
     let (_, module) = module_path!().split_once("::").unwrap();
     run_fresh_cases(&format!("{module}::{name}"), FRESH, cases)
@@ -510,22 +515,30 @@ fn a_displaced_archer_receives_resistance_credit() {
     assert!(
         game.run_command(lp, "effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true")
     );
-    let pig = lp.common.lv.entities.mobs.last().unwrap().core.id;
+    let pig = last_mob_id(lp);
+    let at = Vec3::new(5.5, 100.0, 6.5);
     let mut arrow = Projectile::new(
         ProjectileKind::Arrow {
             base_damage: 2.0,
             critical: false,
             effect: None,
         },
-        Vec3::new(5.5, 100.0, 6.5),
+        at,
         Some(Who::Player),
     );
-    arrow.core.id = game.take_entity_id();
     arrow.guest = Some(KILLER_CONN);
+    let (_, shot) = game
+        .add_projectile(
+            lp,
+            arrow.clone(),
+            Vec3::ZERO,
+            sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(0)),
+        )
+        .unwrap();
     let source = Damage {
         kind: game.projectile_damage_kind(&arrow),
         attacker: arrow.owner,
-        from: Some(arrow.core.position.components()),
+        from: Some(at.components()),
         direct: None,
         direct_on_fire: false,
         attacker_species: None,
@@ -538,7 +551,7 @@ fn a_displaced_archer_receives_resistance_credit() {
                 Some(sunrise_gameplay::game::server_side::lan_actions_server::turn_state::CombatPlayer::Home { row: Some(guest), .. })
                     if g.test_lan_guest_swaps().contains(&guest.conn)
             ));
-            assert!(g.damage_projectile_with_weapon(lp, &arrow, pig, 5.25, source, None));
+            assert!(g.damage_projectile_with_weapon(lp, shot, &arrow, pig, 5.25, source, None));
             assert_eq!(lp.common.pl.stats.get("custom", stat), 0);
         })
         .unwrap();
@@ -608,10 +621,10 @@ fn surviving_mob_hit_awards_resistance_before_pre_and_post() {
                 lp,
                 "effect give @e[type=pig,limit=1] minecraft:resistance infinite 0 true"
             ));
-            let pig = lp.common.lv.entities.mobs.last().unwrap().core.id;
+            let pig = last_mob_id(lp);
             game.as_player(lp, CONN, |game, lp| {
                 assert!(game.mob_hits_mob(lp, pig, 2.5, Damage::player([5.5, 100.0, 6.5])));
-                let victim = game.mob_object(&lp.common, pig).unwrap();
+                let victim = game.mob_object(lp, pig).unwrap();
                 assert!(victim.alive());
                 assert_eq!(victim.health, 8.0);
             })
@@ -837,7 +850,7 @@ fn a_wither_killing_a_player_leaves_a_rose() {
             lp,
             "summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
         ));
-        let wither = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        let wither = last_mob_id(lp);
         kill(game, lp, Attacker::Mob(wither), "minecraft:mob_attack");
         let name = &*game
             .res
@@ -855,7 +868,7 @@ fn a_wither_killing_a_player_leaves_a_rose() {
             0
         );
         assert!(
-            lp.common.lv.entities.dropped.is_empty(),
+            lp.common.lv.bodies.items.iter().len() == 0,
             "the block leaves no item"
         );
     });
@@ -889,26 +902,31 @@ fn a_wither_killing_a_player_without_mob_griefing_drops_the_rose() {
             lp,
             "summon wither 8.5 100 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}"
         ));
-        let wither = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        let wither = last_mob_id(lp);
         kill(game, lp, Attacker::Mob(wither), "minecraft:mob_attack");
-        let rose = lp.common.lv.entities.dropped.last().expect("a rose item");
+        let (rose_key, rose) = lp
+            .common
+            .lv
+            .bodies
+            .items
+            .iter()
+            .last()
+            .expect("a rose item");
+        let rose_base = lp.common.lv.store.base(rose_key).unwrap();
         assert_eq!(&*rose.stack.item, "minecraft:wither_rose");
         assert_eq!(rose.stack.count, 1);
-        let p = rose.core.position;
+        let p = rose_base.position();
         assert_eq!((p.x, p.y, p.z), (22.5, 100.0, 9.5));
         // `dropAllDeathLoot` drops the experience first: the orbs take their ids
         // and their own randoms' seeds before the rose's item entity.
         assert!(
-            !lp.common.lv.entities.orbs.is_empty(),
+            lp.common.lv.bodies.orbs.iter().len() != 0,
             "the experience orbs"
         );
         assert!(
-            lp.common
-                .lv
-                .entities
-                .orbs
-                .iter()
-                .all(|o| o.core.id < rose.core.id),
+            lp.common.lv.bodies.orbs.iter().all(|(k, _)| {
+                lp.common.lv.store.base(k).unwrap().id.get() < rose_base.id.get()
+            }),
             "the rose's item entity comes after the orbs"
         );
     });

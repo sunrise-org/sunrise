@@ -42,7 +42,6 @@ fn failed_modifier_value_get_leaves_the_attribute_store_and_its_save_alone() {
                 .pl
                 .player
                 .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 4.5)));
-            game.reset_entity_residency(lp);
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
             let key = lp
                 .common

@@ -2,6 +2,7 @@
 //! (`anger_end_time`) beside Sunrise's per-tick countdown (`Extra::anger`).
 
 use super::{Mob, Species};
+use crate::store::base::EntityBase;
 
 /// `NeutralMob.readPersistentAngerSaveData`: the anger runs until its end
 /// time, so a mob that is loaded again is angry for what is left of it.
@@ -91,13 +92,14 @@ pub fn around_tick(m: &mut Mob, game_time: i64, tick: impl FnOnce(&mut Mob) -> b
 /// pause; the resumed segment completes the same tick.
 pub(super) fn tick_until_consumption(
     m: &mut Mob,
+    base: &mut EntityBase,
     w: &super::MobWorld,
     level: &mut super::DamageLevel<'_>,
     events: &mut Vec<super::MobEvent>,
     movement: &mut Option<super::ai::MobMovement>,
 ) -> super::ai::TickProgress {
     before_tick(m, w.game_time);
-    let progress = super::ai::tick_until_consumption(m, w, level, events, movement);
+    let progress = super::ai::tick_until_consumption(m, base, w, level, events, movement);
     if matches!(progress, super::ai::TickProgress::Complete(_)) {
         after_tick(m, w.game_time);
     }
@@ -123,7 +125,6 @@ mod tests {
     use super::*;
     use crate::mobs::sensor_scan_tests;
     use std::sync::Arc;
-    use sunrise_core::geometry::Vec3;
 
     /// A `NeutralMob` of `species`; no resources are needed, only the species
     /// decides how its anger is kept.
@@ -131,7 +132,7 @@ mod tests {
         let mut kind = (*sensor_scan_tests::kind()).clone();
         kind.id = id.into();
         kind.species = species;
-        Mob::new(1, Arc::new(kind), Vec3::ZERO, 0.0)
+        Mob::new(Arc::new(kind), 0.0)
     }
     /// The mob as `readPersistentAngerSaveData` leaves it at `game_time`.
     fn loaded(species: Species, id: &str, end: i64, game_time: i64) -> Mob {

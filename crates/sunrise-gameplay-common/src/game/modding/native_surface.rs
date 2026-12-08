@@ -12,6 +12,7 @@ use sunrise_core::position::BlockPos;
 use sunrise_items::items::Items;
 use sunrise_level::world::World;
 pub use sunrise_sim::motion::{FrictionLevel, read_friction};
+use sunrise_sim::store::base::EntityBase;
 use sunrise_world::{
     native_load_context::LoopSide,
     registry::{BlockRegistry, BlockStateId},
@@ -182,7 +183,11 @@ pub fn friction(
         return true;
     }
     let entity = entity.and_then(|(id, kind)| {
-        let handle = EntityRef::new(level.side.world_epoch()?, id);
+        let handle = EntityRef::new(
+            level.side.world_epoch()?,
+            mod_api::EntityId::new(id)?,
+            mod_api::Incarnation::ENTITY,
+        );
         Some((handle, mod_api::__private::resolved_entity_type_key(kind)))
     });
     FrictionView(level, entity).adjust(pos, state, friction)
@@ -450,6 +455,7 @@ pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         b: &Boat,
+        base: &EntityBase,
         pos: BlockPos,
         state: BlockStateId,
         own: f32,
@@ -470,7 +476,7 @@ pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
         };
         read_friction(
             level,
-            Some((b.core.id, b.entity_type_name())),
+            Some((base.id.get(), b.entity_type_name())),
             pos,
             state,
             own,

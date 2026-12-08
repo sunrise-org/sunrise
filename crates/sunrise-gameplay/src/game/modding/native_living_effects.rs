@@ -9,6 +9,7 @@
 //! on a client, for the local player, from the effects the server sent it, and
 //! `effect_blend_factor` reads only there, from the fades the client ticks.
 use super::commands::Target;
+use super::native_mob_refs::mob_body;
 use crate::game::ServerGame;
 use mod_api::{ActiveEffect, EffectKey, LivingRef};
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
@@ -31,11 +32,11 @@ impl ServerGame<'_> {
         match target {
             t @ (Target::Player | Target::Guest(_)) => self
                 .for_player(lp, t, |g, lp| {
-                    g.apply_consume_effect(lp, stack, effect, None, living.entity())
+                    g.apply_consume_effect(lp, stack, effect, None, Some(living.entity()))
                 })
                 .flatten(),
             Target::Mob(_) => {
-                self.apply_consume_effect(lp, stack, effect, Some(living), living.entity())
+                self.apply_consume_effect(lp, stack, effect, Some(living), Some(living.entity()))
             }
             _ => None,
         }
@@ -96,21 +97,13 @@ impl ServerGame<'_> {
         let Some(def) = sunrise_game_data::potions::effect_by_index(effect_index) else {
             return false;
         };
-        let Some(amplifier) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)
-            .and_then(|m| {
-                m.extra
-                    .effects
-                    .iter()
-                    .find(|e| e.registry_index == Some(def.index))
-                    .map(|e| e.amplifier)
-            })
-        else {
+        let Some(amplifier) = mob_body(lp, id).filter(|m| !m.removed).and_then(|m| {
+            m.extra
+                .effects
+                .iter()
+                .find(|e| e.registry_index == Some(def.index))
+                .map(|e| e.amplifier)
+        }) else {
             return false;
         };
         // `MobEffectEvent.Remove`: refusing the removal keeps it.
@@ -163,13 +156,8 @@ impl ServerGame<'_> {
                 .for_player(lp, t, |g, lp| g.remove_player_effects(lp, None))
                 .unwrap_or(false),
             Some(Target::Mob(id)) => {
-                let held: Vec<(usize, i32)> = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)
+                let held: Vec<(usize, i32)> = mob_body(lp, id)
+                    .filter(|m| !m.removed)
                     .map(|m| {
                         m.extra
                             .effects

@@ -7,12 +7,19 @@ use sunrise_client_gameplay::game::{ClientGame, ClientTurn};
 use sunrise_gameplay::game::ServerGame;
 use sunrise_gameplay::game::native_guest_turn_tests::open_fixture_hub;
 use sunrise_gameplay::game::server_side::ServerTurn;
+use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
 use sunrise_gameplay::game::server_side::integrated::{
     ClientHandoff, Serving, run_test_owner_tasks, test_owner_request,
 };
 use sunrise_gameplay::game::server_side::lan::Owner;
 use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
 use sunrise_protocol::crypto::offline_uuid;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+    key::EntityKey,
+};
 use sunrise_sim::ticket_levels::{PLAYER_SPAWN_RADIUS, SpawnTicketKind};
 
 use super::server_side::native_entity_refs::tests::{with_client_game, with_resident_game};
@@ -227,6 +234,47 @@ fn observe_published_packets(
     }
 }
 
+fn admit_item(
+    game: &mut ServerGame<'_>,
+    lp: &mut ServerTurn,
+    id: u32,
+    stack: sunrise_items::items::ItemStack,
+    at: sunrise_core::geometry::Vec3,
+) -> EntityKey {
+    let kind = mod_api::__private::entity_types::ITEM;
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    let item = sunrise_sim::entities::ItemEntity::new(stack, at, 0.0);
+    let bounds = item.bounds_at(at);
+    admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.items.insert(key, item);
+        },
+    )
+    .expect("the test's item id and UUID are free")
+}
+
+fn fire_ticks(lp: &ServerTurn, key: EntityKey) -> i32 {
+    lp.common.lv.store.base(key).unwrap().fire_ticks
+}
+
+fn synced_fire(lp: &ServerTurn, key: EntityKey) -> bool {
+    lp.common.lv.bodies.items.get(key).unwrap().synced_fire
+}
+
 #[test]
 #[ignore = "daily"]
 fn inventory_boxes_follow_menu_indices_and_the_input_layout() {
@@ -261,8 +309,10 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
     }
     use sunrise_core::{geometry::Vec3, nbt::Tag};
     use sunrise_gameplay::game::native_guest_turn_tests::with_guests_at;
+    use sunrise_gameplay::game::server_side::ServerAt;
     use sunrise_gameplay_common::game::{
-        execution_role::ExecutionRole,
+        GameGameExt1 as _, execution_role::ExecutionRole,
+        native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
         native_entity_state_common::NativeEntityStateCommonGameExt1 as _,
     };
     use sunrise_items::items::ItemStack;
@@ -272,10 +322,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
         entity_data::{Value, serializer},
         packets::play::Clientbound,
     };
-    use sunrise_sim::{
-        entities::ItemEntity,
-        lan::entity::{Entities, Riding, States, Tracker, Viewer},
-    };
+    use sunrise_sim::lan::entity::{Entities, Riding, States, Tracker, Viewer};
 
     let root = crate::prepared_test_root::prepared_root(&[
         sunrise_core::prepared_test_support::STREAMING_INPUTS,
@@ -311,21 +358,23 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
 
                 let stick_id = 601_u32;
                 let sword_id = 602_u32;
-                lp.common.lv.entities.dropped.push(ItemEntity::new(
+                let stick_key = admit_item(
+                    server,
+                    lp,
                     stick_id,
                     ItemStack::new("minecraft:stick", 1),
                     Vec3::new(4.5, 64.0, 4.5),
-                    Vec3::ZERO,
-                    0.0,
-                ));
-                lp.common.lv.entities.dropped.push(ItemEntity::new(
+                );
+                admit_item(
+                    server,
+                    lp,
                     sword_id,
                     ItemStack::new("minecraft:netherite_sword", 1),
                     Vec3::new(5.5, 64.0, 4.5),
-                    Vec3::ZERO,
-                    0.0,
-                ));
+                );
                 server.server.ticked_entities_through = sword_id;
+                server.update_chunk_tickets(lp);
+                assert!(server.entity_ticking_area(lp)(4, 4));
 
                 let mut level = Entities::default();
                 let mut tracker = Tracker::default();
@@ -338,8 +387,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                                  tracker: &mut Tracker|
                  -> Vec<Clientbound> {
                     let mut rows = States::default();
-                    server.lan_entities(lp, &mut rows, false, 0, None);
-                    let rows: Vec<_> = rows.as_slice().iter().collect();
+                    server.lan_entities(lp, &mut rows, false, 0);
                     let mut raw = Vec::new();
                     let sync = server.server.lan.as_ref().unwrap().hub.sync_data();
                     let mut viewers = [Viewer {
@@ -358,8 +406,11 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                         tracker,
                         out: &mut raw,
                     }];
-                    level.tick(&rows, &riding, &mut viewers, None, |kind| {
-                        sync.id("minecraft:entity_type", kind)
+                    level.tick(rows.as_slice(), &riding, &mut viewers, None, |kind, custom| {
+                        let name = custom.or_else(|| {
+                            sunrise_sim::store::classes_generated::kind_spec(kind).map(|s| s.id)
+                        })?;
+                        sync.id("minecraft:entity_type", name)
                     });
                     let mut packets = Vec::with_capacity(raw.len());
                     for body in raw {
@@ -385,14 +436,29 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 };
 
                 let epoch = client.common.native_lifecycle.epoch().unwrap();
-                let stick_ref = mod_api::EntityRef::new(epoch, stick_id);
-                let sword_ref = mod_api::EntityRef::new(epoch, sword_id);
+                let stick_ref = mod_api::EntityRef::new(
+                    epoch,
+                    mod_api::EntityId::new(stick_id).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
+                let sword_ref = mod_api::EntityRef::new(
+                    epoch,
+                    mod_api::EntityId::new(sword_id).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
 
                 // 1. Cold baseline: neither stick nor netherite sword sends bit 0 or burns.
                 let paired = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&paired, stick_id), None);
                 assert_eq!(shared_flags(&paired, sword_id), None);
-                assert_eq!(lp2.common.lv.entities.dropped.len(), 2);
+                assert_eq!(lp2.common.lv.bodies.items.iter().len(), 2);
+                let replica_key = |client: &ClientGame<'_>, id: u32| {
+                    client.client.replicas.key_by_wire_i32(id as i32).unwrap()
+                };
+                let (stick_replica, sword_replica) = (
+                    replica_key(client, stick_id),
+                    replica_key(client, sword_id),
+                );
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(false));
                 assert_eq!(client.entity_is_on_fire(lp2, sword_ref), Some(false));
                 let mut additive = Vec::new();
@@ -405,21 +471,21 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 // 2. Post-movement fire contact on tick 1 ignites the stick after `baseTick`, so
                 //    wire bit 0 does not arrive early; tick 2's `baseTick` transmits exact `0x01`.
                 lp.common.lv.world.set(4, 64, 4, fire).unwrap();
-                server.tick_items(lp);
-                assert!(lp.common.lv.entities.dropped[0].fire_ticks > 0);
-                assert!(!lp.common.lv.entities.dropped[0].synced_fire);
+                server.tick_entities_walk(lp, true).unwrap();
+                assert!(fire_ticks(lp, stick_key) > 0);
+                assert!(!synced_fire(lp, stick_key));
                 let contact_tick = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&contact_tick, stick_id), None);
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(false));
 
-                server.tick_items(lp);
-                assert!(lp.common.lv.entities.dropped[0].synced_fire);
+                server.tick_entities_walk(lp, true).unwrap();
+                assert!(synced_fire(lp, stick_key));
                 let ignited = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&ignited, stick_id), Some(0x01));
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(true));
                 assert_eq!(client.entity_is_on_fire(lp2, sword_ref), Some(false));
                 let mut stick_verts = Vec::new();
-                client.dropped_item_geometry(lp2, camera, 0.0, &mut stick_verts, 0..1);
+                client.dropped_item_geometry(lp2, camera, 0.0, &mut stick_verts, &[stick_replica]);
                 assert!(!stick_verts.is_empty());
                 assert!(
                     stick_verts
@@ -434,13 +500,18 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 // 3. Extinguish stick on server: next `baseTick` clears bit 0 (`0x00`);
                 //    block light and flames go out.
                 lp.common.lv.world.set(4, 64, 4, air).unwrap();
-                lp.common.lv.entities.dropped[0].fire_ticks = 0;
-                server.tick_items(lp);
+                assert!(
+                    server
+                        .entity(lp, stick_id)
+                        .unwrap()
+                        .set_remaining_fire_ticks(&mut ServerAt { g: server, lp }, 0)
+                );
+                server.tick_entities_walk(lp, true).unwrap();
                 let extinguished = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&extinguished, stick_id), Some(0x00));
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(false));
                 stick_verts.clear();
-                client.dropped_item_geometry(lp2, camera, 0.0, &mut stick_verts, 0..1);
+                client.dropped_item_geometry(lp2, camera, 0.0, &mut stick_verts, &[stick_replica]);
                 assert!(!stick_verts.is_empty());
                 assert!(
                     stick_verts
@@ -458,8 +529,8 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                     stick_id,
                     Tag::compound([("HasVisualFire", Tag::Short(256))]),
                 );
-                server.tick_items(lp);
-                assert!(!lp.common.lv.entities.dropped[0].synced_fire);
+                server.tick_entities_walk(lp, true).unwrap();
+                assert!(!synced_fire(lp, stick_key));
                 let narrow_zero = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&narrow_zero, stick_id), None);
                 assert_eq!(client.entity_is_on_fire(lp2, stick_ref), Some(false));
@@ -475,7 +546,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                         ("HasVisualFire", Tag::Byte(1)),
                     ]),
                 );
-                server.tick_items(lp);
+                server.tick_entities_walk(lp, true).unwrap();
                 let narrow_glowing = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&narrow_glowing, sword_id), Some(0x01));
                 assert!(
@@ -493,7 +564,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                     sword_id,
                     Tag::compound([("Glowing", Tag::Byte(1)), ("HasVisualFire", Tag::Byte(1))]),
                 );
-                server.tick_items(lp);
+                server.tick_entities_walk(lp, true).unwrap();
                 let visual_fire = sync_once(server, lp, client, lp2, &mut level, &mut tracker);
                 assert_eq!(shared_flags(&visual_fire, sword_id), Some(0x41));
                 assert!(
@@ -507,7 +578,7 @@ fn joined_server_and_client_sync_dropped_item_fire_ignition_and_extinguish() {
                 );
                 assert_eq!(client.entity_is_on_fire(lp2, sword_ref), Some(false));
                 let mut sword_verts = Vec::new();
-                client.dropped_item_geometry(lp2, camera, 0.0, &mut sword_verts, 1..2);
+                client.dropped_item_geometry(lp2, camera, 0.0, &mut sword_verts, &[sword_replica]);
                 assert!(!sword_verts.is_empty());
                 assert!(
                     sword_verts

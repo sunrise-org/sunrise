@@ -411,10 +411,8 @@ mod tests {
                 assert!(seen(game, 456).is_some());
                 // A player handle from an earlier session cannot edit membership.
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        mod_api::WorldEpoch::new(b.entity().epoch().get() + 1),
-                        b.entity().id(),
-                    ),
+                    mod_api::WorldEpoch::new(b.epoch().get() + 1),
+                    b.fields().record,
                     456,
                 );
                 assert!(!bar.remove_player(
@@ -443,7 +441,8 @@ mod tests {
                     }),
                     Some(vec![])
                 );
-                let offline = mod_api::__private::game::player_ref(b.fields().entity, 999);
+                let offline =
+                    mod_api::__private::game::player_ref(b.epoch(), b.fields().record, 999);
                 assert!(bar.add_player(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     a

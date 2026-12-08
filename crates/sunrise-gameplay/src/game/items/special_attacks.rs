@@ -36,18 +36,9 @@ impl crate::game::ServerGame<'_> {
         if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
             return false;
         }
+        let dragon = dragon_entity_id(lp);
         // A dragon part is no LivingEntity: `canCriticalAttack` is false.
-        let (amount, scale, _, _) = self.melee_damage(
-            lp,
-            "minecraft:ender_dragon",
-            false,
-            lp.common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .map(|dragon| dragon.id),
-        );
+        let (amount, scale, _, _) = self.melee_damage(lp, "minecraft:ender_dragon", false, dragon);
         self.swing_arm(lp);
         // The part's box.
         let area = self
@@ -63,12 +54,7 @@ impl crate::game::ServerGame<'_> {
             let (knockback, _) = self.extra_knockback(
                 lp,
                 "minecraft:ender_dragon",
-                lp.common
-                    .lv
-                    .entities
-                    .dragon
-                    .as_ref()
-                    .map_or(0, |dragon| dragon.id),
+                dragon.unwrap_or(0),
                 scale,
                 None,
             );
@@ -94,7 +80,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> bool {
-        let Some((i, d)) = self.cart_hit(lp) else {
+        let Some((key, d)) = self.cart_hit(lp) else {
             return false;
         };
         if !self.before_block(lp, d) || self.mob_hit(lp).is_some_and(|m| m.1 < d) {
@@ -104,10 +90,17 @@ impl crate::game::ServerGame<'_> {
             .common
             .held(&lp.common)
             .is_some_and(|s| s.enchantment_level("minecraft:fire_aspect") > 0);
-        let area = lp.common.lv.entities.carts[i].bounds();
+        let lv = &lp.common.lv;
+        let (Some(area), Some(base), Some(cart)) = (
+            lv.store.bounds(key),
+            lv.store.base(key),
+            lv.bodies.carts.get(key),
+        ) else {
+            return false;
+        };
         // Player.attack's full damage against the cart's entity type.
-        let id = lp.common.lv.entities.carts[i].core.id as i32;
-        let kind = lp.common.lv.entities.carts[i].kind.id();
+        let id = base.id.get() as i32;
+        let kind = cart.kind.id();
         let (damage, scale, _, magic) = self.melee_damage(lp, kind, false, Some(id as u32));
         let sweep = self.sweep_before_hit(lp, kind, false);
         let attacker = self.own_entity_id(lp);
@@ -135,7 +128,7 @@ impl crate::game::ServerGame<'_> {
             vanilla,
         ) && self.hurt_cart_result(
             lp,
-            i,
+            key,
             damage,
             lp.common.pl.creative,
             burning,
@@ -154,6 +147,13 @@ impl crate::game::ServerGame<'_> {
         self.swing_arm(lp);
         true
     }
+}
+
+/// The first dragon's entity id, the one a player's attack and its damage log name.
+fn dragon_entity_id(lp: &crate::game::server_side::ServerTurn) -> Option<u32> {
+    let lv = &lp.common.lv;
+    let (key, _) = lv.bodies.dragons.iter().next()?;
+    Some(lv.store.base(key)?.id.get())
 }
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;

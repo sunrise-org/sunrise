@@ -3,11 +3,9 @@ use sunrise_gameplay::game::native_entity_refs::tests::{with_game, with_resident
 use sunrise_mod_runtime::attachments::{
     AttachmentType, Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,
 };
-use sunrise_sim::join_seq::Joined;
 
-// Use the real NBT spawn loader, including its id allocation and join hooks,
-// while every list is held by the production take/restore boundary.
-macro_rules! restore_cases {
+// Use the real NBT spawn loader: each spawn files one body under a fresh store id, behind the earlier ones.
+macro_rules! spawn_cases {
     ($($name:ident: $kind:literal, $nbt:literal, $($field:ident).+;)*) => {$ (
         #[test]
         #[ignore = "needs prepared resources in SUNRISE_TEST_RESOURCES"]
@@ -15,37 +13,35 @@ macro_rules! restore_cases {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.summon_with_nbt(lp, $kind, [0.5, 70.0, 0.5], $nbt).unwrap();
-                    game.lan_assign_ids(lp);
-                    let prefix: Vec<_> = lp.common$(.$field)+.iter().map(|e| (e.core.id, e.join_seq())).collect();
+                    let prefix: Vec<_> = lp.common$(.$field)+.iter().map(|(key, _)| key).collect();
                     assert_eq!(prefix.len(), 1);
-                    let taken = game.take_entities(lp);
                     game.summon_with_nbt(lp, $kind, [4.5, 70.0, 0.5], $nbt).unwrap();
-                    game.lan_assign_ids(lp);
-                    let suffix: Vec<_> = lp.common$(.$field)+.iter().map(|e| (e.core.id, e.join_seq())).collect();
-                    assert_eq!(suffix.len(), 1);
-                    assert!(prefix[0].1 < suffix[0].1);
-                    assert_ne!(prefix[0].0, suffix[0].0);
-                    game.restore_entities(lp, taken);
-                    let restored: Vec<_> = lp.common$(.$field)+.iter().map(|e| (e.core.id, e.join_seq())).collect();
-                    assert_eq!(restored, [prefix, suffix].concat());
+                    let both: Vec<_> = lp.common$(.$field)+.iter().map(|(key, _)| key).collect();
+                    assert_eq!(both.len(), 2);
+                    assert_eq!(both[0], prefix[0]);
+                    let ids: Vec<_> = both
+                        .iter()
+                        .map(|&key| lp.common.lv.store.base(key).unwrap().id.get())
+                        .collect();
+                    assert_ne!(ids[0], ids[1]);
                 });
             });
         }
     )*};
 }
 
-restore_cases! {
-    restores_mob_spawns: "minecraft:pig", "{}", lv.entities.mobs;
-    restores_item_spawns: "minecraft:item", "{Item:{id:\"minecraft:stone\",count:1}}", lv.entities.dropped;
-    restores_boat_spawns: "minecraft:oak_boat", "{}", lv.entities.boats;
-    restores_cart_spawns: "minecraft:minecart", "{}", lv.entities.carts;
-    restores_stand_spawns: "minecraft:armor_stand", "{}", lv.entities.armor_stands;
-    restores_tnt_spawns: "minecraft:tnt", "{fuse:80s}", lv.entities.tnts;
-    restores_falling_spawns: "minecraft:falling_block", "{BlockState:{Name:\"minecraft:sand\"},Time:1}", lv.entities.falling;
-    restores_orb_spawns: "minecraft:experience_orb", "{Value:3s}", lv.entities.orbs;
-    restores_projectile_spawns: "minecraft:arrow", "{}", lv.entities.projectiles;
-    restores_rocket_spawns: "minecraft:firework_rocket", "{LifeTime:20}", lv.entities.rockets;
-    restores_trident_spawns: "minecraft:trident", "{}", lv.entities.tridents;
+spawn_cases! {
+    spawns_mob_bodies: "minecraft:pig", "{}", lv.bodies.mobs;
+    spawns_item_bodies: "minecraft:item", "{Item:{id:\"minecraft:stone\",count:1}}", lv.bodies.items;
+    spawns_boat_bodies: "minecraft:oak_boat", "{}", lv.bodies.boats;
+    spawns_cart_bodies: "minecraft:minecart", "{}", lv.bodies.carts;
+    spawns_stand_bodies: "minecraft:armor_stand", "{}", lv.bodies.armor_stands;
+    spawns_tnt_bodies: "minecraft:tnt", "{fuse:80s}", lv.bodies.tnts;
+    spawns_falling_bodies: "minecraft:falling_block", "{BlockState:{Name:\"minecraft:sand\"},Time:1}", lv.bodies.falling;
+    spawns_orb_bodies: "minecraft:experience_orb", "{Value:3s}", lv.bodies.orbs;
+    spawns_projectile_bodies: "minecraft:arrow", "{}", lv.bodies.projectiles;
+    spawns_rocket_bodies: "minecraft:firework_rocket", "{LifeTime:20}", lv.bodies.rockets;
+    spawns_trident_bodies: "minecraft:trident", "{}", lv.bodies.tridents;
 }
 
 static VALUE: AttachmentType<i32> = AttachmentType {
@@ -59,7 +55,7 @@ static VALUE: AttachmentType<i32> = AttachmentType {
 
 #[test]
 #[ignore = "daily"]
-fn restoring_keeps_both_owners_bound_and_old_batches_immutable() {
+fn two_boats_keep_both_owners_bound_and_old_batches_immutable() {
     with_resident_game(|game| {
         game.with_turn(|game, lp| {
             let index = Arc::new(Mutex::new(AttachmentIndex::default()));
@@ -67,50 +63,63 @@ fn restoring_keeps_both_owners_bound_and_old_batches_immutable() {
             let mut values = Attachments::default();
             game.summon_with_nbt(lp, "minecraft:oak_boat", [0.5, 70.0, 0.5], "{}")
                 .unwrap();
-            let original = lp.common.lv.entities.boats[0].core.id;
+            let original_key = lp.common.lv.bodies.boats.iter().next().unwrap().0;
+            let original = lp.common.lv.store.base(original_key).unwrap().id.get();
             let holder = game.entity(lp, original).unwrap();
             VALUE
                 .set(&mut values, Holder::Entity(original), 10)
                 .unwrap();
-            let registration = lp.common.lv.entities.boats.update(0, |boat| {
-                boat.attachment_lifetime().bind(&mut values, &index, holder);
-                boat.attachment_lifetime().registration().unwrap()
-            });
+            let boat = lp.common.lv.bodies.boats.get_mut(original_key).unwrap();
+            boat.attachment_lifetime().bind(&mut values, &index, holder);
+            let registration = boat.attachment_lifetime().registration().unwrap();
             let before = index.lock().unwrap().snapshot(&key);
-            let taken = game.take_entities(lp);
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
             game.summon_with_nbt(lp, "minecraft:oak_boat", [4.5, 70.0, 0.5], "{}")
                 .unwrap();
-            let spawned = lp.common.lv.entities.boats[0].core.id;
+            let spawned_key = lp
+                .common
+                .lv
+                .bodies
+                .boats
+                .iter()
+                .map(|(k, _)| k)
+                .find(|&k| k != original_key)
+                .unwrap();
+            let spawned = lp.common.lv.store.base(spawned_key).unwrap().id.get();
             let holder = game.entity(lp, spawned).unwrap();
             let mut spawned_values = Attachments::default();
             VALUE
                 .set(&mut spawned_values, Holder::Entity(spawned), 20)
                 .unwrap();
-            let spawn_registration = lp.common.lv.entities.boats.update(0, |boat| {
-                boat.attachment_lifetime()
-                    .bind(&mut spawned_values, &index, holder);
-                boat.attachment_lifetime().registration().unwrap()
-            });
-            game.restore_entities(lp, taken);
+            let boat = lp.common.lv.bodies.boats.get_mut(spawned_key).unwrap();
+            boat.attachment_lifetime()
+                .bind(&mut spawned_values, &index, holder);
+            let spawn_registration = boat.attachment_lifetime().registration().unwrap();
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .boats
                     .iter()
-                    .map(|b| b.core.id)
+                    .map(|(k, _)| lp.common.lv.store.base(k).unwrap().id.get())
                     .collect::<Vec<_>>(),
                 [original, spawned]
             );
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 2);
-            for (i, expected) in [(0, registration), (1, spawn_registration)] {
+            for (k, expected) in [
+                (original_key, registration),
+                (spawned_key, spawn_registration),
+            ] {
                 let actual = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .boats
-                    .update(i, |boat| boat.attachment_lifetime().registration().unwrap());
+                    .get_mut(k)
+                    .unwrap()
+                    .attachment_lifetime()
+                    .registration()
+                    .unwrap();
                 assert!(expected.same_registration(&actual));
             }
             assert_eq!(VALUE.get(&mut values, Holder::Entity(original)), Ok(10));
@@ -123,7 +132,7 @@ fn restoring_keeps_both_owners_bound_and_old_batches_immutable() {
                 .unwrap();
             let after = index.lock().unwrap().snapshot(&key);
             assert_eq!(after.len(), 2);
-            drop(lp.common.lv.entities.boats.remove(0));
+            drop(lp.common.lv.bodies.boats.remove(original_key));
             let surviving = index.lock().unwrap().snapshot(&key);
             assert_eq!(surviving.len(), 1);
             assert_eq!(surviving[0].holder, holder);

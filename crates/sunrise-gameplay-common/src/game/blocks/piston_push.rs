@@ -1,41 +1,37 @@
-//! `PistonMovingBlockEntity.moveCollidedEntities` and `moveStuckEntities` for
-//! the entities the game moves itself: shared geometry, types, dispatchers,
-//! and role-neutral helpers; server and client passes live in
-//! `piston_push_server.rs` and `piston_push_client.rs`.
+//! `PistonMovingBlockEntity.moveCollidedEntities` and `moveStuckEntities` for the entities the game moves itself: shared geometry, types and role-neutral helpers.
 #[path = "piston_push/carrying.rs"]
 pub mod carrying;
 pub use super::move_gate::MoveWho;
 use crate::game::collision_source::Mover;
-use crate::game::entity::{Entity, EntityHandle, with_entity, with_entity_mut};
+use mod_api::EntityTypeKey;
 pub use sunrise_core::geometry::{Aabb, Direction, Vec3, border::BorderGeometry};
 use sunrise_core::position::BlockPos;
 use sunrise_level::collisions::{EntityCollisions, SceneCollisions, no_collision_empty};
-use sunrise_sim::join_seq::{JoinSeq, Joined as _};
-use sunrise_sim::mobs::Species;
+use sunrise_sim::store::base::BaseFlags;
+use sunrise_sim::store::classes_generated::kind_spec;
+use sunrise_sim::store::column::OccupantKey;
+use sunrise_sim::store::entity_store::StoreView;
+use sunrise_sim::store::family::Family;
+use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::move_gate::MoveGate;
 use sunrise_world::{
     block_collision_scan::BlockCollisionWorld, collision_context::CollisionContext,
     entity_move::MoverType, level::data::PushReaction, level::pistons::MovingPiston,
-    move_gate::MoveGate, piston_movement::PistonMovement, world_movement::EntityMovementWorld,
+    move_gate::MoveGate as ArmedGate, world_movement::EntityMovementWorld,
 };
 
-/// What one piston asks for this tick: where it is, its state, and the progress
-/// `moveCollidedEntities` runs at (before the tick stores it).
+/// What one piston asks for this tick: where it is, its state, and the progress `moveCollidedEntities` runs at (before the tick stores it).
 pub type Push = (BlockPos, MovingPiston, f32);
 
-/// What one shulker box asks for this tick (`moveCollidedEntities`): where it
-/// is, its facing as a 3D data value, and the lid box it swept
-/// (`Shulker.getProgressDeltaAabb`).
+/// What one shulker box asks for this tick: where it is, its facing as a 3D data value, and the lid box it swept (`Shulker.getProgressDeltaAabb`).
 pub type ShulkerPush = ([i32; 3], u8, [f64; 6]);
 
-/// What an opening lid pushes with: `Entity.move`'s mover, and for a
-/// shulker's, whom it leaves out.
+/// What an opening lid pushes with: `Entity.move`'s mover, and for a shulker's, whom it leaves out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lid {
     /// `ShulkerBoxBlockEntity.moveCollidedEntities` (`MoverType.SHULKER_BOX`).
     Box,
-    /// `Shulker.onPeekAmountChange` of the shulker with this id
-    /// (`MoverType.SHULKER`): it leaves out the shulkers, the bodies with
-    /// `noPhysics` and those sharing its root vehicle (`isPassengerOfSameVehicle`).
+    /// `Shulker.onPeekAmountChange` of the shulker with this id (`MoverType.SHULKER`).
     Shulker(u32),
 }
 
@@ -52,10 +48,21 @@ impl Lid {
             Lid::Shulker(id) => Some(id),
         }
     }
+
+    /// Whether a shulker's lid leaves a body where it is: another shulker, a `noPhysics` body, or one sharing its root vehicle (`isPassengerOfSameVehicle`).
+    pub fn spares(
+        self,
+        root: Option<u32>,
+        target_is_shulker: bool,
+        target_root: Option<u32>,
+        no_physics: bool,
+    ) -> bool {
+        self.shulker().is_some()
+            && (no_physics || target_is_shulker || root.is_some() && target_root == root)
+    }
 }
 
-/// The first position of each moving piston in `block_ticks.moving_pistons`
-/// and in `World::moving_pistons`, taken before a tick's pushes.
+/// The first position of each moving piston in `block_ticks.moving_pistons` and in `World::moving_pistons`, taken before a tick's pushes.
 #[derive(Default)]
 pub struct PistonIndex {
     pub(in crate::game) ticked: sunrise_level::fast_hash::FxHashMap<BlockPos, usize>,
@@ -68,12 +75,11 @@ pub struct StepHeights {
     pub guests: std::collections::HashMap<u32, f32>,
 }
 
-/// One selected body; the handle is only a hint once a move can reenter the level.
-#[derive(Clone, Copy)]
+/// One selected body; the key's generation, or the player's id, is what tells a stale pick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PushTarget {
     pub hint: MoveWho,
     pub id: u32,
-    pub join: Option<JoinSeq>,
 }
 
 /// What the push needs from one entity.
@@ -86,6 +92,14 @@ pub struct Body {
     pub piston_reaction: PushReaction,
     /// Standing on the piston's own block (`Entity.isSupportedBy`).
     pub supported: bool,
+}
+
+/// The per-kind answers a push asks of a stored entity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PushFacts {
+    pub step_height: f32,
+    pub piston_reaction: PushReaction,
+    pub supporting_block: Option<BlockPos>,
 }
 
 impl crate::game::CommonGame<'_> {
@@ -101,9 +115,7 @@ impl crate::game::CommonGame<'_> {
         index
     }
 
-    /// The collision view of the moving piston at `pos` takes the progress
-    /// its tick gave it. One no longer moving keeps its entry until
-    /// `sync_moving_pistons`.
+    /// The collision view of the moving piston at `pos` takes the progress its tick gave it; one no longer moving keeps its entry until `sync_moving_pistons`.
     pub fn advance_piston_collision(
         &mut self,
         lp: &mut crate::game::CommonTurn,
@@ -111,8 +123,6 @@ impl crate::game::CommonGame<'_> {
         index: &PistonIndex,
     ) {
         let ticked = &lp.lv.block_ticks.moving_pistons;
-        // The index holds while the pushes leave both lists as they were;
-        // otherwise the first match is searched for, as before.
         let found = index
             .ticked
             .get(&pos)
@@ -135,114 +145,100 @@ impl crate::game::CommonGame<'_> {
         }
     }
 
-    /// Whether a shulker's lid leaves a body it meets where it is, given the
-    /// already-resolved root vehicle ids of the shulker and the target.
-    pub fn lid_spares_with_root(
+    /// Whether a body moves with `noPhysics`, which `Entity.move` follows with `setPos` the whole way.
+    pub fn pushed_no_physics<O: OccupantKey>(
         &self,
-        lp: &crate::game::CommonTurn,
-        lid: Lid,
-        root: Option<u32>,
-        target: MoveWho,
-        target_root: Option<u32>,
-        no_physics: bool,
-    ) -> bool {
-        lid.shulker().is_some()
-            && (no_physics
-                || self.pushed_shulker(lp, target)
-                || root.is_some() && target_root == root)
-    }
-
-    /// Whether a pushed body is a shulker, which a shulker's lid leaves out.
-    pub(in crate::game) fn pushed_shulker(
-        &self,
-        lp: &crate::game::CommonTurn,
+        view: StoreView<'_, O>,
         target: MoveWho,
     ) -> bool {
-        matches!(target, MoveWho::Entity(EntityHandle::Mob(i)) if lp.lv.entities.mobs[i].species() == Species::Shulker)
+        let MoveWho::Entity(key) = target else {
+            return false;
+        };
+        view.base(key)
+            .is_some_and(|base| base.flags.contains(BaseFlags::NO_PHYSICS))
     }
 
-    /// Whether a body moves with `noPhysics`, which `Entity.move` follows with `setPos` the
-    /// whole way. The four kinds whose struct keeps no such field (a shulker bullet among
-    /// them) hold a mod's write in `persist`.
-    pub fn pushed_no_physics(&self, lp: &crate::game::CommonTurn, target: MoveWho) -> bool {
-        match target {
-            MoveWho::Entity(handle) => with_entity!(lp, handle, entity => {
-                let stored = lp.lv.persist.no_physics.get(&entity.id()).copied();
-                entity.no_physics(stored)
-            }),
-            _ => false,
+    /// The step height, push reaction and supporting block of the pushable body `key` holds in its family's column; none for a family a piston never moves.
+    pub fn push_facts<O: OccupantKey>(
+        &self,
+        view: StoreView<'_, O>,
+        bodies: &crate::game::resident_state::LevelBodies,
+        key: EntityKey,
+    ) -> Option<PushFacts> {
+        use crate::game::entity::Entity;
+        macro_rules! facts {
+            ($column:ident) => {
+                bodies.$column.get(key).map(|row| PushFacts {
+                    step_height: Entity::get_step_height(row),
+                    piston_reaction: Entity::get_piston_push_reaction(row),
+                    supporting_block: Entity::ground_state(row)
+                        .and_then(|ground| ground.supporting_block),
+                })
+            };
+        }
+        match kind_spec(view.base(key)?.kind)?.family {
+            Family::Mob => facts!(mobs),
+            Family::Item => facts!(items),
+            Family::Orb => facts!(orbs),
+            Family::Projectile => facts!(projectiles),
+            Family::Trident => facts!(tridents),
+            Family::Rocket => facts!(rockets),
+            Family::Tnt => facts!(tnts),
+            Family::Falling => facts!(falling),
+            Family::Boat => facts!(boats),
+            Family::Cart => facts!(carts),
+            Family::ArmorStand => facts!(armor_stands),
+            Family::General => facts!(general),
+            _ => None,
         }
     }
 
-    /// What a move needs from a listed entity.
-    pub fn listed_body(
+    /// What a move needs from a stored entity; none once it is gone.
+    pub fn listed_body<O: OccupantKey>(
         &self,
-        lp: &crate::game::CommonTurn,
-        handle: EntityHandle,
+        view: StoreView<'_, O>,
+        bodies: &crate::game::resident_state::LevelBodies,
+        key: EntityKey,
         pos: Option<BlockPos>,
-    ) -> Body {
-        with_entity!(lp, handle, entity => Body {
-            bounds: Entity::bounds(entity),
-            position: entity.position(),
-            on_ground: entity.on_ground(),
-            step_height: entity.get_step_height(),
-            piston_reaction: entity.get_piston_push_reaction(),
-            supported: pos.is_some_and(|pos| entity.is_supported_by(pos)),
+    ) -> Option<Body> {
+        let base = view.base(key).filter(|base| !base.is_removed())?;
+        let bounds = view.bounds(key)?;
+        let facts = self.push_facts(view, bodies, key)?;
+        Some(Body {
+            bounds,
+            position: base.position(),
+            on_ground: base.flags.contains(BaseFlags::ON_GROUND),
+            step_height: facts.step_height,
+            piston_reaction: facts.piston_reaction,
+            supported: pos.is_some_and(|pos| facts.supporting_block == Some(pos)),
         })
     }
 
-    /// `Entity.limitPistonMovement` for a listed entity: each axis may travel at most 0.51
-    /// blocks per game tick, shared across engine piston passes and mod `move_by` on both sides.
+    /// `Entity.limitPistonMovement` for a stored entity: each axis may travel at most 0.51 blocks per game tick, shared across engine piston passes and mod `move_by` on both sides.
     pub fn limit_listed_piston(
         &mut self,
         lp: &mut crate::game::CommonTurn,
-        handle: EntityHandle,
+        id: u32,
         movement: Vec3,
     ) -> Option<Vec3> {
         let time = self.level_data.game_time;
-        let limit = |state: &mut PistonMovement| state.limit(movement, || Ok::<i64, ()>(time)).ok();
-        match handle {
-            EntityHandle::Mob(i) => limit(&mut lp.lv.entities.mobs[i].piston),
-            _ => {
-                let (id, join) =
-                    with_entity!(lp, handle, entity => (entity.id(), entity.join_seq()));
-                let entry = lp
-                    .lv
-                    .persist
-                    .piston_movement
-                    .entry(id)
-                    .or_insert_with(|| (join, PistonMovement::default()));
-                if entry.0 != join {
-                    *entry = (join, PistonMovement::default());
-                }
-                limit(&mut entry.1)
-            }
-        }
+        lp.lv
+            .persist
+            .piston_movement
+            .entry(id)
+            .or_default()
+            .limit(movement, || Ok::<i64, ()>(time))
+            .ok()
     }
 
-    /// `AbstractArrow.move` with a mover other than the arrow itself (a
-    /// piston, a shulker lid): after `Entity.move`, whether or not it went
-    /// anywhere, a stuck arrow or trident with nothing to collide with within
-    /// 0.06 starts falling (`shouldFall`, `startFalling`).
-    pub fn release_after_block_move(&mut self, lp: &mut crate::game::CommonTurn, target: MoveWho) {
-        let MoveWho::Entity(handle) = target else {
-            return;
+    /// `AbstractArrow.move` with a mover other than the arrow itself: whether nothing is within 0.06 of the stuck arrow's `bounds`, which decides `shouldFall`.
+    pub fn piston_release_clear(&self, lp: &crate::game::CommonTurn, bounds: Aabb) -> bool {
+        let mut scene = SceneCollisions {
+            world: &lp.lv.world,
+            binding: self.collision,
+            subject: None,
         };
-        let Some(bounds) = with_entity!(lp, handle, entity => entity.piston_release_bounds())
-        else {
-            return;
-        };
-        let no_block_collision = {
-            let mut scene = SceneCollisions {
-                world: &lp.lv.world,
-                binding: self.collision,
-                subject: None,
-            };
-            no_collision_empty(&mut scene, bounds)
-        };
-        with_entity_mut!(lp, handle, entity => {
-            entity.release_after_piston(no_block_collision)
-        });
+        no_collision_empty(&mut scene, bounds)
     }
 }
 
@@ -267,53 +263,27 @@ pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_push_piston_entities(lp, pushes);
     }
 
-    /// `Entity.collide`'s `getEntityCollisions` for a body a piston or a
-    /// shulker lid pushes.
+    /// `Entity.collide`'s `getEntityCollisions` for a body of `kind` and box `own` that a piston or a shulker lid pushes; boats and minecarts collide with none.
     fn pushed_entity_colliders(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
-        target: MoveWho,
+        kind: EntityTypeKey,
+        own: Aabb,
     ) -> Vec<Aabb> {
-        match target {
-            MoveWho::Entity(EntityHandle::Boat(_) | EntityHandle::Cart(_)) => Vec::new(),
-            MoveWho::Entity(handle) => {
-                let own = with_entity!(lp.common, handle, entity => Entity::bounds(entity));
-                let mut boxes = self.entity_collisions(lp, Mover::Passive);
-                boxes.retain(|b| *b != own);
-                boxes
-            }
-            _ => Vec::new(),
+        if matches!(
+            kind_spec(kind).map(|spec| spec.family),
+            Some(Family::Boat | Family::Cart)
+        ) {
+            return Vec::new();
         }
-    }
-
-    fn pushed_living_collision<'__loan>(
-        &'__loan self,
-        lp: &'__loan crate::game::Turn<Self::TurnSide>,
-        target: MoveWho,
-    ) -> Option<(
-        CollisionContext<'__loan>,
-        sunrise_level::collisions::PowderSnowSubject<'__loan>,
-    )>
-    where
-        '__sg: '__loan,
-    {
-        match target {
-            MoveWho::Entity(EntityHandle::Mob(i)) => Some(
-                lp.common.lv.entities.mobs[i]
-                    .support_collision(Some(&self.items().entity_type_tags)),
-            ),
-            MoveWho::Entity(EntityHandle::ArmorStand(i)) => {
-                Some(lp.common.lv.entities.armor_stands[i].support_collision())
-            }
-            _ => None,
-        }
+        let mut boxes = self.entity_collisions(lp, Mover::Passive);
+        boxes.retain(|b| *b != own);
+        boxes
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> PistonPushGameExt1<'__sg> for G {}
 
-/// The lid's push: the swept box in world space (`Shulker.
-/// getProgressDeltaAabb`) and the movement out along the facing, the box's own
-/// size plus 0.01 (`ShulkerBoxBlockEntity.moveCollidedEntities`).
+/// The lid's push: the swept box in world space (`Shulker.getProgressDeltaAabb`) and the movement out along the facing, the box's own size plus 0.01 (`ShulkerBoxBlockEntity.moveCollidedEntities`).
 pub fn shulker_lid(facing: u8, lid: [f64; 6]) -> (Vec3, Aabb) {
     let direction = Direction::ALL[usize::from(facing) % Direction::ALL.len()];
     let [x, y, z] = direction.normal();
@@ -355,13 +325,10 @@ pub fn first_axis_direction(movement: Vec3) -> Option<Direction> {
     }
 }
 
-/// `Entity.move(MoverType.PISTON, movement)` for a pushed body: the movement
-/// it makes. The world's blocks stop it, and so does the world border:
-/// `Entity.collectCollidersIgnoringWorldBorder` adds the border's walls when
-/// the body is inside close to the border, as ordinary movement does. The
-/// `gate` is the push's armed move gate (#2414); the resolve goes through it.
+/// `Entity.move(MoverType.PISTON, movement)` for a pushed body of id `mover`: the movement it makes, stopped by the world's blocks and the world border (`Entity.collectCollidersIgnoringWorldBorder`), recorded on the push's armed store gate.
 pub fn pushed_movement<W>(
     gate: &mut MoveGate,
+    mover: u32,
     blocks: W,
     border: &BorderGeometry,
     at: [f64; 2],
@@ -375,24 +342,25 @@ pub fn pushed_movement<W>(
 where
     W: BlockCollisionWorld<Error = std::io::Error> + EntityMovementWorld<Error = std::io::Error>,
 {
-    // Without the entity's own context, the one `resolve` reads at its feet.
     let context = context.unwrap_or_else(|| CollisionContext::position(before.min_position().y));
     let mut collisions = EntityCollisions::with_border(blocks, border, at);
     collisions.entities = entities;
-    sunrise_sim::move_gate::entities_resolve_with_context(
-        gate,
+    let mut armed = ArmedGate::new();
+    armed.arm(mover, gate.cause(), gate.requested());
+    let moved = sunrise_sim::move_gate::entities_resolve_with_context(
+        &mut armed,
         &mut collisions,
         before,
         movement,
         step_height,
         on_ground,
         context,
-    )
+    )?;
+    gate.resolve(moved, Some(before.move_by(moved)));
+    Ok(moved)
 }
 
 use crate::game::side_ops::blocks::BlocksSideGameExt as _;
-
-use crate::game::tables::GameItems as _;
 
 use crate::game::collision_source::CollisionSourceGameExt1 as _;
 
@@ -406,31 +374,36 @@ pub mod tests {
         BorderGeometry::new([0.0, 0.0], 10.0, 29_999_984).expect("a border")
     }
 
-    /// `Entity.collectCollidersIgnoringWorldBorder`: the border's walls stop a
-    /// pushed body that is inside close to the border.
+    fn armed(movement: Vec3) -> MoveGate {
+        MoveGate::arm(MoverType::Piston, movement)
+    }
+
+    /// `Entity.collectCollidersIgnoringWorldBorder`: the border's walls stop a pushed body that is inside close to the border.
     #[test]
     fn a_pushed_body_stops_at_the_world_border() {
-        // A body 0.6 wide, 0.4 blocks short of the wall, pushed east into it.
         let before = Aabb::new(Vec3::new(4.0, 0.0, 0.0), Vec3::new(4.6, 1.8, 0.6));
         let border = border();
+        let push = Vec3::new(0.51, 0.0, 0.0);
+        let mut gate = armed(push);
         let moved = pushed_movement(
-            &mut MoveGate::new(),
+            &mut gate,
+            1,
             EmptyCollisions,
             &border,
             [4.3, 0.3],
             before,
-            Vec3::new(0.51, 0.0, 0.0),
+            push,
             0.0,
             false,
             None,
             &[],
         )
         .expect("the push resolves");
-        // The wall stops the body 0.4 blocks short of the whole push.
         assert!(
             (moved.x - 0.4).abs() < 1.0e-9,
             "the body was not stopped by the border: {moved:?}"
         );
+        assert_eq!(gate.resolved(), moved);
     }
 
     /// Away from the border, the same push moves the whole way.
@@ -438,13 +411,16 @@ pub mod tests {
     fn a_pushed_body_moves_whole_away_from_the_border() {
         let before = Aabb::new(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.6, 1.8, 0.6));
         let border = border();
+        let push = Vec3::new(0.51, 0.0, 0.0);
+        let mut gate = armed(push);
         let moved = pushed_movement(
-            &mut MoveGate::new(),
+            &mut gate,
+            1,
             EmptyCollisions,
             &border,
             [0.3, 0.3],
             before,
-            Vec3::new(0.51, 0.0, 0.0),
+            push,
             0.0,
             false,
             None,
@@ -455,5 +431,6 @@ pub mod tests {
             (moved.x - 0.51).abs() < 1.0e-9,
             "the body did not move the whole push: {moved:?}"
         );
+        assert_eq!(gate.bounds(), Some(before.move_by(moved)));
     }
 }

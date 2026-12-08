@@ -6,6 +6,7 @@
 use mod_api::{Hooks, ModEntry, PayloadBytes, PayloadId, Registrar, ServerHost};
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::{buf::Reader, ids::play::clientbound as id};
@@ -185,7 +186,7 @@ pub(crate) fn with_two_items(
                         [0.0; 3],
                         32767,
                     );
-                    items[i] = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    items[i] = game.server.next_entity;
                 }
                 (transport, readers, items)
             });
@@ -312,15 +313,9 @@ fn starts_and_stops_are_heard_at_their_packets() {
                 .body_parts()
                 .body
                 .set_position([4000.5, 64.0, 8.5]);
-            let index = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .position(|d| d.core.id == near)
-                .unwrap();
-            let _ = lp.common.lv.entities.dropped.remove(index);
+            let item = game.entity(lp, near).unwrap();
+            assert!(game.entity_discard(lp, item));
+            game.native_removals_flush(lp);
             assert_eq!(
                 sorted(tick_until_heard(game, lp, heard)),
                 [

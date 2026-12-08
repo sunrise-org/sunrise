@@ -10,7 +10,7 @@ use std::{error::Error, io::Write};
 use sunrise_client::{
     hud::{HudAtlas, HudBatch},
     hud_layout::background_color,
-    text_display::{self, Lines, TextDisplayData},
+    text_display::{self, Lines},
 };
 use sunrise_protocol::{ids, packets::play::Clientbound};
 
@@ -35,8 +35,7 @@ pub fn main() -> Result<(), Box<dyn Error>> {
         else {
             return Err("not entity data".into());
         };
-        let mut d = TextDisplayData::default();
-        d.apply(&packet.values);
+        let d = super::text_display_fixture::display_data(&packet.values)?;
         let lines = Lines::split(&atlas.font, &d.text, d.line_width);
         let mut batch = HudBatch::scratch([1, 1]);
         let default_background = background_color(

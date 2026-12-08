@@ -1293,10 +1293,10 @@ mod request_save_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.server.levels.0.request_save(Dim::Overworld);
-                let pass = lp.common.lv.entities.dropped.lift();
+                let lease = sunrise_gameplay_common::game::transactions::SaveGateLease::enter();
                 game.run_requested_saves(lp);
                 assert_eq!(game.server.levels.0.requested_saves, [Dim::Overworld]);
-                drop(pass);
+                drop(lease);
                 game.run_requested_saves(lp);
                 assert!(game.server.levels.0.requested_saves.is_empty());
             });

@@ -1,10 +1,24 @@
 //! Owner launch boundary regression with vanilla's deterministic sequence.
 #![cfg(test)]
-use mod_api::Identifier;
+use mod_api::{EntityId, Identifier};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay::game::native_entity_refs::tests::with_resident_game;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::projectiles::Projectile;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
+
+fn projectile_of(lp: &ServerTurn, id: EntityId) -> (&EntityBase, &Projectile) {
+    let key = lp.common.lv.store.by_id(id).unwrap().entity_key().unwrap();
+    (
+        lp.common.lv.store.base(key).unwrap(),
+        lp.common.lv.bodies.projectiles.get(key).unwrap(),
+    )
+}
 
 #[test]
 #[ignore = "daily"]
@@ -25,14 +39,21 @@ fn owner_launch_sets_owner_before_insertion_and_uses_projectile_random() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut mob = Mob::new(21, kind, Vec3::new(0.0, 64.0, 0.0), 0.0);
+            let mut mob = Mob::new(kind, 0.0);
             mob.previous = Vec3::new(-0.2, 63.7, 0.4);
             mob.ground.on_ground = false;
-            lp.common.lv.entities.mobs.push(mob);
+            let base = EntityBase::new(
+                EntityId::new(21).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 21],
+                Vec3::new(0.0, 64.0, 0.0),
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), mob);
             let source = game.entity(lp, 21).unwrap();
             let owner = game.living(lp, source).unwrap();
             game.entity_uuid(lp, source).unwrap();
-            let mut level_before = lp.common.lv.world.random.clone();
+            let mut level_before = lp.common.lv.world.random.get().clone();
             let stack = ItemStack::new("minecraft:snowball", 64);
             let eye = game.entity_eye_position(lp, source).unwrap();
             let entity_type = Identifier::parse("minecraft:snowball").unwrap();
@@ -43,32 +64,42 @@ fn owner_launch_sets_owner_before_insertion_and_uses_projectile_random() {
                 .spawn_projectile_from_rotation(lp, owner, &entity_type, &stack, 0.0, 1.5, 1.0)
                 .unwrap();
             assert_eq!(game.projectile_owner(lp, shot), Some(source));
-            let projectile = lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == shot.entity().id())
-                .unwrap();
+            let (base, projectile) = projectile_of(lp, shot.entity().id());
             assert_eq!(projectile.item.as_ref().unwrap().count, 1);
             assert_eq!(stack.count, 64);
-            assert_eq!(projectile.core.position.y, eye[1] - 0.10000000149011612);
+            assert_eq!(base.position().y, eye[1] - 0.10000000149011612);
             // Computed with an independent implementation of the documented
             // java.util.Random algorithm, not from the game's output: seed 1234,
             // four next(32) advances for the UUID's two nextLong calls, then
             // twelve advances for the shot's six nextDouble calls. The following
             // double uses advances 17 and 18. Include the owner's inherited motion.
-            assert!((projectile.core.velocity.x - 0.2103198363925326).abs() < 1e-12);
-            assert!((projectile.core.velocity.y - 0.3034130508130313).abs() < 1e-12);
-            assert!((projectile.core.velocity.z - 1.093012354329919).abs() < 1e-12);
-            let mut random = projectile.random.0.clone();
+            assert!((base.velocity.x - 0.2103198363925326).abs() < 1e-12);
+            assert!((base.velocity.y - 0.3034130508130313).abs() < 1e-12);
+            assert!((base.velocity.z - 1.093012354329919).abs() < 1e-12);
+            let key = lp
+                .common
+                .lv
+                .store
+                .by_id(shot.entity().id())
+                .unwrap()
+                .entity_key()
+                .unwrap();
+            let mut random = lp
+                .common
+                .lv
+                .store
+                .cold(key)
+                .unwrap()
+                .random
+                .as_ref()
+                .unwrap()
+                .clone();
             assert_eq!(random.next_double(), 0.9468595742485053);
             assert_eq!(
-                lp.common.lv.world.random.next_long(),
+                lp.common.lv.world.random.get_mut().next_long(),
                 level_before.next_long()
             );
-            let count = lp.common.lv.entities.projectiles.len();
+            let count = lp.common.lv.bodies.projectiles.iter().len();
             assert!(
                 game.spawn_projectile_from_rotation(
                     lp,
@@ -86,7 +117,7 @@ fn owner_launch_sets_owner_before_insertion_and_uses_projectile_random() {
                 game.spawn_projectile_from_rotation(lp, owner, &unknown, &stack, 0.0, 1.5, 1.0)
                     .is_none()
             );
-            assert_eq!(lp.common.lv.entities.projectiles.len(), count);
+            assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), count);
             // Flame's projectile_spawned Ignite(100) runs once the snowball is in
             // the level: 100 seconds, 2000 ticks.
             let mut enchanted = stack.clone();
@@ -94,14 +125,7 @@ fn owner_launch_sets_owner_before_insertion_and_uses_projectile_random() {
             let shot = game
                 .spawn_projectile_from_rotation(lp, owner, &entity_type, &enchanted, 0.0, 1.5, 1.0)
                 .unwrap();
-            let projectile = lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == shot.entity().id())
-                .unwrap();
+            let (_, projectile) = projectile_of(lp, shot.entity().id());
             assert_eq!(projectile.fire_ticks, 2000);
             assert_eq!(enchanted.count, 64);
             let potion = ItemStack::new("minecraft:splash_potion", 16);
@@ -109,14 +133,7 @@ fn owner_launch_sets_owner_before_insertion_and_uses_projectile_random() {
             let shot = game
                 .spawn_projectile_from_rotation(lp, owner, &potion_type, &potion, 0.0, 1.5, 1.0)
                 .unwrap();
-            let projectile = lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == shot.entity().id())
-                .unwrap();
+            let (_, projectile) = projectile_of(lp, shot.entity().id());
             match &projectile.kind {
                 sunrise_sim::projectiles::ProjectileKind::Potion(stack, false) => {
                     assert_eq!(stack.count, 1)
@@ -210,15 +227,18 @@ fn owner_launch_reports_explicit_guest_to_join_listeners() {
                         guest.dimension = "minecraft:the_nether".to_owned();
                     })
                     .unwrap();
-                let count = lp.common.lv.entities.projectiles.len();
-                let mut before = lp.common.lv.world.random.clone();
+                let count = lp.common.lv.bodies.projectiles.iter().len();
+                let mut before = lp.common.lv.world.random.get().clone();
                 sunrise_level::random_source::set_thread_uniquifier(2709830126447559882).unwrap();
                 assert!(
                     game.spawn_projectile_from_rotation(lp, owner, &kind, &stack, 0.0, 1.5, 1.0)
                         .is_none()
                 );
-                assert_eq!(lp.common.lv.entities.projectiles.len(), count);
-                assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+                assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), count);
+                assert_eq!(
+                    lp.common.lv.world.random.get_mut().next_long(),
+                    before.next_long()
+                );
                 assert_eq!(
                     sunrise_level::random_source::create().next_double(),
                     0.6465821602909256
@@ -238,7 +258,7 @@ fn owner_launch_reports_explicit_guest_to_join_listeners() {
                     game.spawn_projectile_from_rotation(lp, owner, &kind, &stack, 0.0, 1.5, 1.0)
                         .is_none()
                 );
-                assert_eq!(lp.common.lv.entities.projectiles.len(), count);
+                assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), count);
                 game.native_joins_flush(lp, false, 0);
                 assert_eq!(*observed.lock().unwrap(), [Some(12), Some(12)]);
             });

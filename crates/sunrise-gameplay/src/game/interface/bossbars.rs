@@ -200,7 +200,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(sunrise_sim::save::insecure_uuid(
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
         ));
         self.server.bosses.bars.get_mut(id)?.uuid = uuid;
         Some(uuid)
@@ -691,19 +691,22 @@ impl crate::game::ServerGame<'_> {
         let ticks = lp
             .common
             .lv
-            .entities
-            .dragon
-            .as_ref()
-            .is_some_and(|d| !d.alive() || !d.no_ai);
+            .bodies
+            .dragons
+            .iter()
+            .next()
+            .is_some_and(|(_, d)| !d.alive() || !d.no_ai);
         if !ticks || !self.is_fight_dragon(lp) {
             return;
         }
         let custom = lp
             .common
             .lv
-            .entities
-            .dragon
-            .as_ref()
+            .bodies
+            .dragons
+            .iter()
+            .next()
+            .map(|(_, d)| d)
             .filter(|d| d.id != 0)
             .and_then(|d| self.common.persist_raw(&lp.common, d.id))
             .and_then(|raw| raw.get("CustomName"))
@@ -771,18 +774,19 @@ impl crate::game::ServerGame<'_> {
         out.extend(self.dragon_bar_for(lp, viewer));
         if viewer.here {
             let range = f64::from(10.min(viewer.view_chunks.max(0)) * 16);
-            for m in lp
+            for (key, m) in lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .filter(|m| m.species() == Species::Wither && m.alive() && !m.removed)
+                .filter(|(_, m)| m.species() == Species::Wither && m.alive() && !m.removed)
             {
-                let (dx, dz) = (
-                    m.core.position.x - viewer.at[0],
-                    m.core.position.z - viewer.at[2],
-                );
+                let Some(base) = lp.common.lv.store.base(key) else {
+                    continue;
+                };
+                let at = base.position();
+                let (dx, dz) = (at.x - viewer.at[0], at.z - viewer.at[2]);
                 if dx * dx + dz * dz > range * range {
                     continue;
                 }
@@ -799,7 +803,7 @@ impl crate::game::ServerGame<'_> {
                     translate_tag("entity.minecraft.wither")
                 };
                 out.push(Offer {
-                    id: super::lan::entity_uuid(m.core.id),
+                    id: super::lan::entity_uuid(base.id.get()),
                     name,
                     progress,
                     color: 5,

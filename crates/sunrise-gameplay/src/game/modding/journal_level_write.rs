@@ -393,7 +393,7 @@ impl LevelRandomHost for JournalLevelWrite<'_, '_> {
     fn lend_random(&mut self, draw: RandomDraw<'_>) {
         self.at.g.journal_level_random(&mut *self.at.lp);
         sunrise_gameplay_common::game::api_values::with_live_level_random(
-            &mut self.at.lp.common.lv.world.random,
+            self.at.lp.common.lv.world.random.get_mut(),
             draw,
         );
     }
@@ -806,7 +806,7 @@ impl ServerGame<'_> {
                         {
                             return;
                         }
-                        let seed = lp.common.lv.world.random.next_long();
+                        let seed = lp.common.lv.world.random.get_mut().next_long();
                         game.deliver_player_sound(
                             lp, target, &sound, at, volume, pitch, source, seed,
                         );

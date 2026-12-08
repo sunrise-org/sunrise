@@ -1,7 +1,40 @@
 //! The chunk-unload sweep: rows leave with their chunks independently
 //! of whether they wrote records to the world snapshot.
 use super::*;
-use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::lan::PlayerBodies;
+use sunrise_sim::store::{
+    base::{EntityBase, RemovalReason},
+    classes_generated::kind_spec,
+    column::SlotColumn,
+    entity_store::EntityStore,
+    family::Family,
+    key::EntityKey,
+    occupant::ServerOccupant,
+};
+
+#[derive(Clone, Copy)]
+enum Forget {
+    Entity,
+    Transient,
+}
+
+fn kind_id(kind: mod_api::EntityTypeKey) -> &'static str {
+    kind_spec(kind).map_or("", |spec| spec.id)
+}
+
+fn leaving_keys<T>(
+    store: &EntityStore<ServerOccupant>,
+    column: &SlotColumn<T>,
+    mut leaves: impl FnMut(&T, &EntityBase) -> bool,
+) -> Vec<EntityKey> {
+    column
+        .iter()
+        .filter_map(|(key, body)| {
+            let base = store.base(key)?;
+            leaves(body, base).then_some(key)
+        })
+        .collect()
+}
 
 impl crate::game::ServerGame<'_> {
     /// Remove entities with the chunks in `keys`, except for a family's
@@ -12,15 +45,6 @@ impl crate::game::ServerGame<'_> {
         keys: &HashSet<(i32, i32)>,
     ) {
         let gone = |p: Vec3| keys.contains(&chunk_of(p));
-        // Clear just the opt-out for rows that don't use `forget_entity` here.
-        let keep_row = |id, at, transient: &mut HashSet<u32>| {
-            if gone(at) {
-                transient.remove(&id);
-                false
-            } else {
-                true
-            }
-        };
         let mut removed: Vec<u32> = Vec::new();
         let riding = lp.common.pl.riding;
         let players = crate::game::server_side::players::ServerPlayersRef::new(
@@ -44,375 +68,152 @@ impl crate::game::ServerGame<'_> {
             let Some(root) = mount.and_then(|vehicle| self.riding_root(lp, vehicle)) else {
                 return !ridden_roots.contains(&id) && gone(at);
             };
-            !ridden_roots.contains(&root)
-                && gone(self.saved_vehicle_position(lp, root).unwrap_or(at))
+            let root_at = object_memory::key_of_id(lp, root)
+                .and_then(|key| lp.common.lv.store.base(key))
+                .map_or(at, EntityBase::position);
+            !ridden_roots.contains(&root) && gone(root_at)
         };
-        let leaving: HashSet<u32> = self
-            .mob_objects(lp)
-            .filter(|m| leaves(m.core.id, m.core.position, m.extra.mount))
-            .map(|m| m.core.id)
-            .chain(
-                lp.common
-                    .lv
-                    .entities
-                    .general
-                    .rows
-                    .iter()
-                    .filter(|r| leaves(r.core.id, r.core.position, r.mount))
-                    .map(|r| r.core.id),
-            )
-            .collect();
-        #[cfg(feature = "state-digest")]
-        let dim = lp.common.lv.dim();
-        lp.common.lv.entities.boats.retain(|b| {
-            let keep = !gone(b.core.position) || ridden_roots.contains(&b.core.id);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    b.core.id,
-                    sunrise_gameplay_common::game::entity::Entity::native_type(b).as_ref(),
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(b.core.id);
-            }
-            keep
-        });
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            for c in lp.common.lv.entities.crystals.iter() {
-                if gone(c.position) {
-                    crate::game::state_transcript::record_departure(
-                        dim,
-                        c.id,
-                        "minecraft:end_crystal",
-                        Some("unloaded_to_chunk"),
-                    );
+        let mut leaving: HashSet<u32> = HashSet::new();
+        {
+            let lv = &lp.common.lv;
+            let mobs = lv
+                .bodies
+                .mobs
+                .iter()
+                .map(|(key, mob)| (key, mob.extra.mount));
+            let rows = lv.bodies.general.iter().filter_map(|(key, _)| {
+                let id = lv.store.base(key)?.id.get();
+                Some((key, self.vehicle_of(lp, id)))
+            });
+            for (key, mount) in mobs.chain(rows) {
+                if let Some(base) = lv.store.base(key)
+                    && leaves(base.id.get(), base.position(), mount)
+                {
+                    leaving.insert(base.id.get());
                 }
             }
         }
-        lp.common
-            .lv
-            .entities
-            .crystals
-            .retain(|c| keep_row(c.id, c.position, &mut lp.common.lv.persist.transient));
-        lp.common.lv.entities.ominous_spawners.retain(|s| {
-            let keep = !gone(Vec3::new(s.position[0], s.position[1], s.position[2]));
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    s.id,
-                    "minecraft:ominous_item_spawner",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(s.id);
-            }
-            keep
+        let held = |base: &EntityBase| ridden_roots.contains(&base.id.get());
+        let at = |base: &EntityBase| base.position();
+        let lv = &lp.common.lv;
+        let boats = leaving_keys(&lv.store, &lv.bodies.boats, |_, b| gone(at(b)) && !held(b));
+        let crystals = leaving_keys(&lv.store, &lv.bodies.crystals, |_, b| gone(at(b)));
+        let spawners = leaving_keys(&lv.store, &lv.bodies.ominous_spawners, |_, b| gone(at(b)));
+        let dragons = leaving_keys(&lv.store, &lv.bodies.dragons, |_, b| gone(at(b)));
+        let carts = leaving_keys(&lv.store, &lv.bodies.carts, |_, b| gone(at(b)) && !held(b));
+        let fangs = leaving_keys(&lv.store, &lv.bodies.fangs, |_, b| gone(at(b)));
+        let others = leaving_keys(&lv.store, &lv.bodies.others, |_, b| gone(at(b)) && !held(b));
+        let stands = leaving_keys(&lv.store, &lv.bodies.armor_stands, |_, b| {
+            gone(at(b)) && !held(b)
         });
-        if lp
-            .common
-            .lv
-            .entities
-            .dragon
-            .as_ref()
-            .is_some_and(|d| gone(d.position))
-        {
+        let frames = leaving_keys(&lv.store, &lv.bodies.item_frames, |f, _| {
+            let (lo, hi) = f.bounds();
+            gone(Vec3::new(
+                (lo[0] + hi[0]) / 2.0,
+                (lo[1] + hi[1]) / 2.0,
+                (lo[2] + hi[2]) / 2.0,
+            ))
+        });
+        let paintings = leaving_keys(&lv.store, &lv.bodies.paintings, |p, _| {
+            gone(painting_center(p))
+        });
+        let cushions = leaving_keys(&lv.store, &lv.bodies.cushions, |_, b| gone(at(b)));
+        // The potion clouds written above leave with their chunk; a
+        // dragon's breath (no potion) was not written and stays.
+        let clouds = leaving_keys(&lv.store, &lv.bodies.clouds, |c, b| {
+            c.potion.is_some() && gone(at(b))
+        });
+        // Lightning bolts never save (`EntityType.noSave()`); drop them when their chunk unloads.
+        let bolts = leaving_keys(&lv.store, &lv.bodies.bolts, |_, b| gone(at(b)));
+        let mobs = leaving_keys(&lv.store, &lv.bodies.mobs, |_, b| {
+            leaving.contains(&b.id.get())
+        });
+        let items = leaving_keys(&lv.store, &lv.bodies.items, |_, b| gone(at(b)));
+        let orbs = leaving_keys(&lv.store, &lv.bodies.orbs, |_, b| gone(at(b)));
+        self.evict_unloaded(lp, Family::Boat, boats, Forget::Entity, &mut removed);
+        self.evict_unloaded(
+            lp,
+            Family::Crystal,
+            crystals,
+            Forget::Transient,
+            &mut removed,
+        );
+        self.evict_unloaded(
+            lp,
+            Family::OminousSpawner,
+            spawners,
+            Forget::Entity,
+            &mut removed,
+        );
+        for key in dragons {
             #[cfg(feature = "state-digest")]
-            if let Some(d) = lp.common.lv.entities.dragon.as_ref() {
+            let dim = lp.common.lv.dim();
+            if let Some(base) = lp.common.lv.store.base(key) {
                 crate::game::record_departure!(
                     dim,
-                    d.id,
+                    base.id.get(),
                     "minecraft:ender_dragon",
                     Some("unloaded_to_chunk")
                 );
             }
-            self.discard_resident_dragon(lp);
+            self.discard_resident_dragon(lp, key);
         }
-        lp.common.lv.entities.carts.retain(|c| {
-            let keep = !gone(c.core.position) || ridden_roots.contains(&c.core.id);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    c.core.id,
-                    c.kind.id(),
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(c.core.id);
-            }
-            keep
-        });
-        lp.common.lv.entities.fangs.list.retain(|f| {
-            let keep = !gone(Vec3::new(f.pos[0], f.pos[1], f.pos[2]));
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    f.id,
-                    "minecraft:evoker_fangs",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(f.id);
-            }
-            keep
-        });
-        lp.lv.others.0.retain(|o| {
-            let keep = !gone(o.position) || ridden_roots.contains(&o.id);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    o.id,
-                    o.kind.as_str(),
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(o.id);
-            }
-            keep
-        });
-        lp.common.lv.entities.armor_stands.retain(|a| {
-            let keep = !gone(a.core.position) || ridden_roots.contains(&a.core.id);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    a.core.id,
-                    "minecraft:armor_stand",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(a.core.id);
-            }
-            keep
-        });
-        lp.common.lv.entities.item_frames.retain(|f| {
-            let (lo, hi) = f.bounds();
-            let keep = !gone(Vec3::new(
-                (lo[0] + hi[0]) / 2.0,
-                (lo[1] + hi[1]) / 2.0,
-                (lo[2] + hi[2]) / 2.0,
-            ));
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    f.id,
-                    if f.glow {
-                        "minecraft:glow_item_frame"
-                    } else {
-                        "minecraft:item_frame"
-                    },
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(f.id);
-            }
-            keep
-        });
-        lp.common.lv.entities.paintings.retain(|p| {
-            let keep = !gone(painting_center(p));
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    p.id,
-                    "minecraft:painting",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(p.id);
-            }
-            keep
-        });
-        lp.common.lv.entities.cushions.retain(|c| {
-            let keep = !gone(c.position);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    c.id,
-                    "minecraft:cushion",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(c.id);
-            }
-            keep
-        });
-        // The potion clouds written above leave with their chunk; a
-        // dragon's breath (no potion) was not written and stays.
-        lp.common.lv.entities.breath_clouds.retain(|c| {
-            let keep = c.potion.is_none() || !gone(Vec3::new(c.at[0], c.at[1], c.at[2]));
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    c.id,
-                    "minecraft:area_effect_cloud",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(c.id);
-            }
-            keep
-        });
-        // Lightning bolts never save (`EntityType.noSave()`); drop them when their chunk unloads.
-        lp.common.lv.entities.bolts.retain(|b| {
-            let keep = !gone(Vec3::new(b.at[0], b.at[1], b.at[2]));
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    b.id,
-                    "minecraft:lightning_bolt",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(b.id);
-            }
-            keep
-        });
-        lp.common.lv.entities.mobs.retain(|m| {
-            let keep = !leaving.contains(&m.core.id);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    m.core.id,
-                    crate::game::native_hooks::mob_kind(m),
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(m.core.id);
-            }
-            keep
-        });
-        self.evict_refused_admission_objects(lp, &leaving, &ridden_roots, &mut removed);
-        lp.common.lv.entities.dropped.retain(|e| {
-            let keep = !gone(e.core.position);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    e.core.id,
-                    "minecraft:item",
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(e.core.id);
-            }
-            keep
-        });
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            for o in lp.common.lv.entities.orbs.iter() {
-                if gone(o.core.position) {
-                    crate::game::state_transcript::record_departure(
-                        dim,
-                        o.core.id,
-                        "minecraft:experience_orb",
-                        Some("unloaded_to_chunk"),
-                    );
-                }
-            }
-        }
-        lp.common.lv.entities.orbs.retain(|o| {
-            keep_row(
-                o.core.id,
-                o.core.position,
-                &mut lp.common.lv.persist.transient,
-            )
-        });
+        self.evict_unloaded(lp, Family::Cart, carts, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::Fangs, fangs, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::Other, others, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::ArmorStand, stands, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::ItemFrame, frames, Forget::Entity, &mut removed);
+        self.evict_unloaded(
+            lp,
+            Family::Painting,
+            paintings,
+            Forget::Entity,
+            &mut removed,
+        );
+        self.evict_unloaded(lp, Family::Cushion, cushions, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::Cloud, clouds, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::Bolt, bolts, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::Mob, mobs, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::Item, items, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::Orb, orbs, Forget::Transient, &mut removed);
         // Unloaded with their chunk: PersistentEntitySectionManager.stopTracking.
         self.native_leaves_flush(lp);
+        let lv = &lp.common.lv;
         // the ones saved with the chunk go with it (a trident too, unsaved).
-        lp.common.lv.entities.projectiles.retain(|p| {
-            let leaves = entity_nbt::saved_with_chunk(p) || p.arrow.is_some();
-            let keep = !leaves || !gone(p.core.position);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    p.core.id,
-                    p.entity_type(),
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(p.core.id);
-            }
-            keep
+        let projectiles = leaving_keys(&lv.store, &lv.bodies.projectiles, |p, b| {
+            (entity_nbt::saved_with_chunk(p) || p.arrow.is_some()) && gone(at(b))
         });
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            for f in lp.common.lv.entities.falling.iter() {
-                if gone(f.core.position) {
-                    crate::game::state_transcript::record_departure(
-                        dim,
-                        f.core.id,
-                        "minecraft:falling_block",
-                        Some("unloaded_to_chunk"),
-                    );
-                }
-            }
-        }
-        lp.common.lv.entities.falling.retain(|f| {
-            keep_row(
-                f.core.id,
-                f.core.position,
-                &mut lp.common.lv.persist.transient,
-            )
+        let falling = leaving_keys(&lv.store, &lv.bodies.falling, |_, b| gone(at(b)));
+        let rockets = leaving_keys(&lv.store, &lv.bodies.rockets, |_, b| gone(at(b)));
+        let tridents = leaving_keys(&lv.store, &lv.bodies.tridents, |_, b| gone(at(b)));
+        let tnts = leaving_keys(&lv.store, &lv.bodies.tnts, |_, b| gone(at(b)));
+        let general = leaving_keys(&lv.store, &lv.bodies.general, |_, b| {
+            leaving.contains(&b.id.get())
         });
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            for r in lp.common.lv.entities.rockets.iter() {
-                if gone(r.core.position) {
-                    crate::game::state_transcript::record_departure(
-                        dim,
-                        r.core.id,
-                        "minecraft:firework_rocket",
-                        Some("unloaded_to_chunk"),
-                    );
-                }
-            }
-        }
-        lp.common.lv.entities.rockets.retain(|r| {
-            keep_row(
-                r.core.id,
-                r.core.position,
-                &mut lp.common.lv.persist.transient,
-            )
-        });
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            for t in lp.common.lv.entities.tridents.iter() {
-                if gone(t.core.position) {
-                    crate::game::state_transcript::record_departure(
-                        dim,
-                        t.core.id,
-                        "minecraft:trident",
-                        Some("unloaded_to_chunk"),
-                    );
-                }
-            }
-        }
-        lp.common.lv.entities.tridents.retain(|t| {
-            keep_row(
-                t.core.id,
-                t.core.position,
-                &mut lp.common.lv.persist.transient,
-            )
-        });
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            for t in lp.common.lv.entities.tnts.iter() {
-                if gone(t.core.position) {
-                    crate::game::state_transcript::record_departure(
-                        dim,
-                        t.core.id,
-                        "minecraft:tnt",
-                        Some("unloaded_to_chunk"),
-                    );
-                }
-            }
-        }
-        lp.common.lv.entities.tnts.retain(|t| {
-            keep_row(
-                t.core.id,
-                t.core.position,
-                &mut lp.common.lv.persist.transient,
-            )
-        });
-        lp.common.lv.entities.general.rows.retain(|row| {
-            let keep = !leaving.contains(&row.core.id);
-            if !keep {
-                crate::game::record_departure!(
-                    dim,
-                    row.core.id,
-                    sunrise_gameplay_common::game::entity::Entity::native_type(row).as_ref(),
-                    Some("unloaded_to_chunk")
-                );
-                removed.push(row.core.id);
-            }
-            keep
-        });
+        self.evict_unloaded(
+            lp,
+            Family::Projectile,
+            projectiles,
+            Forget::Entity,
+            &mut removed,
+        );
+        self.evict_unloaded(
+            lp,
+            Family::Falling,
+            falling,
+            Forget::Transient,
+            &mut removed,
+        );
+        self.evict_unloaded(lp, Family::Rocket, rockets, Forget::Transient, &mut removed);
+        self.evict_unloaded(
+            lp,
+            Family::Trident,
+            tridents,
+            Forget::Transient,
+            &mut removed,
+        );
+        self.evict_unloaded(lp, Family::Tnt, tnts, Forget::Transient, &mut removed);
+        self.evict_unloaded(lp, Family::General, general, Forget::Entity, &mut removed);
         lp.common
             .lv
             .persist
@@ -424,130 +225,31 @@ impl crate::game::ServerGame<'_> {
     }
 
     #[inline(always)]
-    fn evict_refused_admission_objects(
+    fn evict_unloaded(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        leaving: &HashSet<u32>,
-        ridden_roots: &HashSet<u32>,
+        family: Family,
+        keys: Vec<EntityKey>,
+        forget: Forget,
         removed: &mut Vec<u32>,
     ) {
-        lp.common.lv.persist.retain_off_level_payloads(|id, _| {
-            let keep = !leaving.contains(id);
-            if !keep {
-                removed.push(*id);
+        #[cfg(feature = "state-digest")]
+        let dim = lp.common.lv.dim();
+        for key in keys {
+            let Some(base) = lp.common.lv.store.base(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            crate::game::record_departure!(dim, id, kind_id(base.kind), Some("unloaded_to_chunk"));
+            self.edit_server(lp)
+                .remove(key, RemovalReason::UnloadedToChunk);
+            lp.common.lv.bodies.remove(family, key);
+            match forget {
+                Forget::Entity => removed.push(id),
+                Forget::Transient => {
+                    lp.common.lv.persist.transient.remove(&id);
+                }
             }
-            keep
-        });
-        if !lp.common.lv.persist.off_level.is_empty() {
-            // Rejected boats and carts have no section and survive only while ridden.
-            let ridden: HashSet<u32> = self
-                .mob_objects(lp)
-                .filter_map(|m| m.extra.mount)
-                .chain(
-                    lp.common
-                        .lv
-                        .entities
-                        .general
-                        .rows
-                        .iter()
-                        .filter(|row| !leaving.contains(&row.core.id))
-                        .filter_map(|row| row.mount),
-                )
-                .chain(ridden_roots.iter().copied())
-                .collect();
-            lp.common
-                .lv
-                .persist
-                .retain_off_level_payloads(|id, object| {
-                    let keep = object.as_mob().is_some() || ridden.contains(id);
-                    if !keep {
-                        removed.push(*id);
-                    }
-                    keep
-                });
         }
-    }
-}
-
-#[cfg(test)]
-mod departure_order_tests {
-    use super::*;
-    use crate::game::native_entity_refs::tests::with_resident_game;
-    use sunrise_gameplay_common::game::boats_common::Boat;
-
-    #[test]
-    #[ignore = "daily"]
-    fn refused_vehicle_eviction_uses_only_surviving_riders() {
-        with_resident_game(|game| {
-            game.with_turn(|game, lp| {
-                let mob_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut setup = |x| {
-                    let at = Vec3::new(x, 64.0, 0.5);
-                    let boat = game.take_entity_id();
-                    let rider = game.take_entity_id();
-                    game.retain_refused_admission(
-                        lp,
-                        boat,
-                        OffLevel::Boat(Boat::new(boat, "oak".into(), at, 0.0)),
-                    );
-                    let mut mob = Mob::new(rider, mob_type.clone(), at, 0.0);
-                    mob.extra.mount = Some(boat);
-                    lp.common.lv.entities.mobs.push(mob);
-                    (boat, rider)
-                };
-                let (leaving, leaving_rider) = setup(0.5);
-                let (staying, staying_rider) = setup(32.5);
-                let orphan = game.take_entity_id();
-                game.retain_refused_admission(
-                    lp,
-                    orphan,
-                    OffLevel::Boat(Boat::new(orphan, "oak".into(), Vec3::ZERO, 0.0)),
-                );
-                lp.common
-                    .lv
-                    .persist
-                    .unknown
-                    .insert((0, 0), vec![Tag::Int(1)]);
-                lp.common
-                    .lv
-                    .persist
-                    .unknown
-                    .insert((2, 0), vec![Tag::Int(2)]);
-                for id in [leaving, leaving_rider, staying, orphan] {
-                    lp.common.lv.persist.uuids.insert(id, [0, 0, 0, id as i32]);
-                }
-
-                game.remove_unloading_entities(lp, &HashSet::from([(0, 0)]));
-
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .map(|mob| mob.core.id)
-                        .collect::<Vec<_>>(),
-                    [staying_rider]
-                );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .persist
-                        .off_level
-                        .keys()
-                        .copied()
-                        .collect::<Vec<_>>(),
-                    [staying]
-                );
-                for id in [leaving, leaving_rider, orphan] {
-                    assert!(!lp.common.lv.persist.uuids.contains_key(&id));
-                }
-                assert!(lp.common.lv.persist.uuids.contains_key(&staying));
-                assert_eq!(
-                    lp.common.lv.persist.unknown,
-                    HashMap::from([((2, 0), vec![Tag::Int(2)])])
-                );
-            });
-        });
     }
 }

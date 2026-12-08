@@ -8,9 +8,22 @@ use sunrise_core::random::{LegacyRandom, RandomSource};
 use sunrise_gameplay_common::game::InteractTarget;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Mob, Species, Who};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 
 #[allow(unused_imports)]
 pub(crate) use crate::game::client_side::creatures_client::spawn_egg_mob_tests::game;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 pub(crate) fn spawn(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -19,13 +32,19 @@ pub(crate) fn spawn(
     id: u32,
     at: [f64; 3],
 ) {
-    lp.common.lv.entities.mobs.clear();
+    sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(
+        game, lp,
+    );
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(at[0], at[1], at[2]),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
 }
 
 pub(crate) fn target(id: u32) -> Option<InteractTarget> {
@@ -68,10 +87,10 @@ fn an_egg_used_on_a_mob_posts_entity_interact() {
         let babies = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .filter(|m| m.species() == Species::Cow && m.is_baby())
+            .filter(|(_, m)| m.species() == Species::Cow && m.is_baby())
             .count();
         assert_eq!(babies, 1, "the egg's baby");
         // A click that consumes nothing (a stick on a cow) posts nothing.
@@ -101,18 +120,21 @@ fn a_mooshroom_egg_child_rolls_the_colour_flip() {
     game.with_turn(|game, lp| {
         for (seed, parent) in [(flip, 0), (flip, 1), (keep, 0), (keep, 1)] {
             spawn(game, lp, "minecraft:mooshroom", 9, [2.5, 64.0, 2.5]);
-            lp.common.lv.entities.mobs[0].extra.variant = parent;
-            lp.common.lv.entities.mobs[0].random = LegacyRandom::new(seed);
+            let key = entity_key(lp, 9).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.variant = parent;
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().random = LegacyRandom::new(seed);
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:mooshroom_spawn_egg", 1));
             assert!(game.interact_mob(lp, target(9)).unwrap());
-            let child = lp
+            let child_key = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.core.id != 9)
+                .map(|(key, _)| key)
+                .find(|key| lp.common.lv.store.base(*key).unwrap().id.get() != 9)
                 .expect("the egg's baby");
+            let child = lp.common.lv.bodies.mobs.get(child_key).unwrap();
             assert_eq!(child.species(), Species::Mooshroom);
             assert!(child.is_baby(), "seed {seed}");
             let flipped = seed == flip;
@@ -129,7 +151,7 @@ fn a_mooshroom_egg_child_rolls_the_colour_flip() {
                 let _ = rolled.next_boolean();
             }
             assert_eq!(
-                lp.common.lv.entities.mobs[0].random.state(),
+                lp.common.lv.bodies.mobs.get(key).unwrap().random.state(),
                 rolled.state(),
                 "seed {seed}: the draws"
             );

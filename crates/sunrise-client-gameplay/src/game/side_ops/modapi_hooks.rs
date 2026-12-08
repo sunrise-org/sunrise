@@ -61,9 +61,13 @@ impl SideOps for crate::game::client_side::ClientState {
         if uuid != game.client_acting_id(lp) {
             return None;
         }
+        let guard = lp.common.pl.player.current_guard()?;
         Some(PlayerCapture {
             player: PlayerKey::CONSOLE,
-            body: BodyGuard::Console(game.common.resident_entities.local_player.join()),
+            body: BodyGuard::Console(sunrise_sim::lan::player_record::PlayerBody {
+                key: PlayerKey::CONSOLE,
+                guard,
+            }),
             level: LevelKey::of(&lp.common.lv),
             eye: game.common.eye_position(&lp.common)?,
         })

@@ -3,14 +3,25 @@
 //! `passengerAttachments`), a mob as a minecart's passenger, and the entity
 //! vanilla lets nobody ride.
 use crate::game::server_side::mounts::tests::server_game;
-use sunrise_core::geometry::Vec3;
+use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
 use sunrise_gameplay_common::game::commands_common::{OtherEntity, Target};
 use sunrise_gameplay_common::game::server_side::tnt::tests::on_big_stack;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+    key::EntityKey,
+};
 use {
-    sunrise_gameplay_common::game::minecarts::CartKind,
+    mod_api::EntityId, sunrise_gameplay_common::game::minecarts::CartKind,
     sunrise_gameplay_common::game::minecarts::Minecart,
 };
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 /// `EntityTypes`' `passengerAttachments` of 26.3: the rider's attachment point
 /// above the vehicle's feet, and how far forward it sits. A type that lists
@@ -36,24 +47,45 @@ fn mob_at(
     at: [f64; 3],
 ) {
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let m = sunrise_sim::mobs::Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
-    lp.common.lv.entities.mobs.clear();
-    lp.common.lv.entities.mobs.push(m);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(at[0], at[1], at[2]),
+        DEFAULT_MAX_AIR,
+    );
+    sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(
+        game, lp,
+    );
+    game.admit_new_mob(
+        lp,
+        base,
+        ColdBase::new(),
+        sunrise_sim::mobs::Mob::new(kind, 0.0),
+    );
 }
 
 /// A rideable minecart with id `id` at `at`.
 fn cart_at(
-    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     at: [f64; 3],
 ) {
-    lp.common.lv.entities.carts.clear();
-    lp.common.lv.entities.carts.push(Minecart::new(
-        id,
-        CartKind::Rideable,
-        Vec3::new(at[0], at[1], at[2]),
-    ));
+    let position = Vec3::new(at[0], at[1], at[2]);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::MINECART,
+        [0, 0, 0, id as i32],
+        position,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_cart(
+        lp,
+        base,
+        ColdBase::new(),
+        Minecart::new(CartKind::Rideable, position),
+    );
 }
 
 /// `Entity.positionRider`: the player sits at the vehicle type's own passenger
@@ -75,7 +107,7 @@ fn a_rider_sits_at_the_vehicle_types_own_passenger_attachment() {
             ));
             for (kind, y, z) in SEATS {
                 mob_at(game, lp, kind, 1, at);
-                lp.common.pl.riding = Some(1);
+                game.start_riding(lp, 1);
                 game.position_rider(lp);
                 let p = lp.common.pl.player.as_ref().expect("a player").position;
                 let (want_y, want_z) = (at[1] + y - 0.6, at[2] + z);
@@ -110,13 +142,14 @@ fn a_mob_rides_a_minecart() {
             cart_at(game, lp, 7, at);
             game.ride_mount(lp, Target::Mob(1), Target::Cart(7))
                 .expect("a minecart takes a mob as its passenger");
+            let zombie = entity_key(lp, 1).unwrap();
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.mount,
+                lp.common.lv.bodies.mobs.get(zombie).unwrap().extra.mount,
                 Some(7),
                 "the zombie rides the cart"
             );
-            game.sync_riders(lp);
-            let p = lp.common.lv.entities.mobs[0].core.position;
+            game.seat_mob(lp, 1);
+            let p = lp.common.lv.store.base(zombie).unwrap().position();
             let want = at[1] + 0.1875 - f64::from(0.7_f32);
             assert_eq!(
                 p.y, want,
@@ -145,20 +178,41 @@ fn a_marker_takes_no_rider() {
         };
         game.with_turn(|game, lp| {
             for (id, kind) in [(9, "minecraft:marker"), (10, "minecraft:item_display")] {
-                lp.lv.others.0.push(OtherEntity {
+                let at = Vec3::new(0.5, 64.0, 0.5);
+                let type_key = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+                let base = EntityBase::new(
+                    EntityId::new(id).unwrap(),
+                    type_key,
+                    [0, 0, 0, id as i32],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                let other = OtherEntity {
                     size_answer: None,
                     id,
                     kind: kind.into(),
-                    position: Vec3::new(0.5, 64.0, 0.5),
+                    position: at,
                     yaw: 0.0,
                     pitch: 0.0,
-                    display: None,
                     interaction: None,
                     knot_check: None,
                     eye: None,
                     attachment_lifetime: Default::default(),
-                    join: Default::default(),
-                });
+                };
+                admit_loaded_body(
+                    game,
+                    lp,
+                    base,
+                    ColdBase::new(),
+                    Aabb::new(at, at),
+                    FamilyBody::for_kind(type_key),
+                    &[],
+                    true,
+                    move |bodies, key| {
+                        bodies.others.insert(key, other);
+                    },
+                )
+                .unwrap();
             }
             let failed = game
                 .ride_mount(lp, Target::Player, Target::Other(9))
@@ -184,5 +238,3 @@ fn a_marker_takes_no_rider() {
         });
     });
 }
-
-use sunrise_gameplay_common::game::mounts_common::MountsCommonGameExt1 as _;

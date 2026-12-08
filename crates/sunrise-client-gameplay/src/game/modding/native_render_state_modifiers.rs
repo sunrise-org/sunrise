@@ -11,6 +11,7 @@
 use super::entity_type_rows::EntityTypeRows;
 use super::native_mob_draw::entity_render_state;
 use crate::game::ClientGame;
+use crate::game::client_side::replicas::OwnedPose;
 use glam::DVec3;
 use mod_api::{
     __private::game::{CallbackOwner, discard_registration},
@@ -352,12 +353,7 @@ impl ClientGame<'_> {
         let Some(modifiers) = modifiers_for(entity_type, player_model) else {
             return;
         };
-        let entity = entity_id.and_then(|id| {
-            self.common
-                .native_lifecycle
-                .epoch()
-                .map(|epoch| EntityRef::new(epoch, id))
-        });
+        let entity = entity_id.and_then(|id| self.client_entity_ref_by_wire(id));
         run_modifiers(
             &modifiers,
             &crate::game::client_side::ClientAtRef { g: self, lp },
@@ -374,11 +370,12 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         mob: &Mob,
         id: u32,
+        pose: &OwnedPose,
         partial: f32,
         view_camera: DVec3,
         in_world: bool,
     ) -> EntityRenderState {
-        let mut state = entity_render_state(mob, id, partial, view_camera);
+        let mut state = entity_render_state(mob, id, pose, partial, view_camera);
         let player_model = (&*mob.kind.id == PLAYER).then_some(if mob.slim {
             PlayerModel::Slim
         } else {
@@ -404,12 +401,7 @@ impl ClientGame<'_> {
         };
         let mut state = build();
         let entity = (entity_id != 0)
-            .then(|| {
-                self.common
-                    .native_lifecycle
-                    .epoch()
-                    .map(|epoch| EntityRef::new(epoch, entity_id))
-            })
+            .then(|| self.client_entity_ref_by_wire(entity_id))
             .flatten();
         run_modifiers(
             &modifiers,
@@ -431,14 +423,9 @@ impl ClientGame<'_> {
         cached: &'a EntityRenderState,
     ) -> Cow<'a, EntityRenderState> {
         let modifiers = modifiers_for(entity_type, player_model);
-        let entity = modifiers.as_ref().and_then(|_| {
-            entity_id.and_then(|id| {
-                self.common
-                    .native_lifecycle
-                    .epoch()
-                    .map(|epoch| EntityRef::new(epoch, id))
-            })
-        });
+        let entity = modifiers
+            .as_ref()
+            .and_then(|_| entity_id.and_then(|id| self.client_entity_ref_by_wire(id)));
         project_with_modifiers(
             modifiers.as_ref(),
             &crate::game::client_side::ClientAtRef { g: self, lp },
@@ -450,9 +437,26 @@ impl ClientGame<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::native_render_pair_tests::spawn_entity;
     use super::*;
-    use mod_api::{Identifier, RenderDataKey};
+    use mod_api::{EntityId, Identifier, Incarnation, RenderDataKey};
     use std::sync::atomic::AtomicU64;
+    use sunrise_sim::store::key::EntityKey;
+
+    fn key_of(game: &ClientGame<'_>, wire: u32) -> EntityKey {
+        game.client
+            .replicas
+            .key_by_wire(EntityId::new(wire).unwrap())
+            .unwrap()
+    }
+
+    fn entity_ref(epoch: mod_api::WorldEpoch, id: u32) -> EntityRef {
+        EntityRef::new(
+            epoch,
+            EntityId::new(id).unwrap(),
+            Incarnation::new(1).unwrap(),
+        )
+    }
 
     fn blank_state(id: u32) -> EntityRenderState {
         mod_api::__private::built::EntityRenderState {
@@ -497,7 +501,7 @@ mod tests {
                 state: &mut EntityRenderState,
             ) {
                 let f = self.frame.load(Ordering::Relaxed);
-                let eid = entity.map(EntityRef::id).unwrap_or(state.id);
+                let eid = entity.map(|e| e.id().get()).unwrap_or(state.id);
                 // Frame 1 attaches to both 101 and 202; frame 2 attaches only to 101.
                 if eid == 101 || (eid == 202 && f == 1) {
                     state.set_render_data(&self.key, f * 1000 + u64::from(eid));
@@ -536,8 +540,8 @@ mod tests {
         // Frame 1: two distinct entities extract into fresh states.
         let mut a1 = blank_state(101);
         let mut b1 = blank_state(202);
-        run_modifiers(&modifiers, &host, Some(EntityRef::new(epoch, 101)), &mut a1);
-        run_modifiers(&modifiers, &host, Some(EntityRef::new(epoch, 202)), &mut b1);
+        run_modifiers(&modifiers, &host, Some(entity_ref(epoch, 101)), &mut a1);
+        run_modifiers(&modifiers, &host, Some(entity_ref(epoch, 202)), &mut b1);
         assert_eq!(a1.render_data(&key), Some(&1101));
         assert_eq!(b1.render_data(&key), Some(&1202));
 
@@ -545,8 +549,8 @@ mod tests {
         frame.store(2, Ordering::Relaxed);
         let mut a2 = blank_state(101);
         let mut b2 = blank_state(202);
-        run_modifiers(&modifiers, &host, Some(EntityRef::new(epoch, 101)), &mut a2);
-        run_modifiers(&modifiers, &host, Some(EntityRef::new(epoch, 202)), &mut b2);
+        run_modifiers(&modifiers, &host, Some(entity_ref(epoch, 101)), &mut a2);
+        run_modifiers(&modifiers, &host, Some(entity_ref(epoch, 202)), &mut b2);
         assert_eq!(a2.render_data(&key), Some(&2101));
         assert_eq!(b2.render_data(&key), None);
         assert!(!b2.has_render_data(&key));
@@ -600,7 +604,7 @@ mod tests {
         let cow_proj = project_with_modifiers(
             table.of("minecraft:cow", None).as_ref(),
             &host,
-            Some(EntityRef::new(epoch, 11)),
+            Some(entity_ref(epoch, 11)),
             &cached_cow,
         );
         assert!(matches!(cow_proj, Cow::Borrowed(_)));
@@ -614,7 +618,7 @@ mod tests {
                 .of("minecraft:player", Some(PlayerModel::Wide))
                 .as_ref(),
             &host,
-            Some(EntityRef::new(epoch, 12)),
+            Some(entity_ref(epoch, 12)),
             &cached_player,
         );
         assert!(matches!(player_proj, Cow::Borrowed(_)));
@@ -629,7 +633,7 @@ mod tests {
         let zombie_proj = project_with_modifiers(
             table.of("minecraft:zombie", None).as_ref(),
             &host,
-            Some(EntityRef::new(epoch, 13)),
+            Some(entity_ref(epoch, 13)),
             &cached_zombie,
         );
         assert!(matches!(zombie_proj, Cow::Owned(_)));
@@ -774,20 +778,6 @@ mod tests {
 
         super::super::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                let make_mob = |id: u32| {
-                    Mob::new(
-                        id,
-                        kind.clone(),
-                        sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
-                        0.0,
-                    )
-                };
                 let frame = LivingFrame {
                     camera: DVec3::new(0.0, 65.62, 0.0),
                     alpha: 0.5,
@@ -934,11 +924,13 @@ mod tests {
                                 register_render_state_modifiers(ExecutionRole::Client);
                                 game.resolve_entity_renderers(lp);
 
-                                let zombie_a = make_mob(11);
-                                let zombie_b = make_mob(22);
+                                spawn_entity(game, lp, "minecraft:zombie", 11, [0.0, 64.0, 4.0], 0);
+                                spawn_entity(game, lp, "minecraft:zombie", 22, [0.0, 64.0, 4.0], 0);
+                                let zombie_a = key_of(game, 11);
+                                let zombie_b = key_of(game, 22);
                                 let mut out = Vec::new();
-                                game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
-                                game.living_geometry::<false>(lp, &zombie_b, &frame, &mut out);
+                                game.mob_run::<false>(lp, &frame, &[zombie_a], &mut out);
+                                game.mob_run::<false>(lp, &frame, &[zombie_b], &mut out);
 
                                 assert_eq!(modifier_calls.load(Ordering::Relaxed), 2);
                                 assert_eq!(
@@ -952,7 +944,7 @@ mod tests {
 
                                 // Next frame: modifier omits the key -> neither consumer sees stale data.
                                 emit.store(false, Ordering::Relaxed);
-                                game.living_geometry::<false>(lp, &zombie_a, &frame, &mut out);
+                                game.mob_run::<false>(lp, &frame, &[zombie_a], &mut out);
                                 assert_eq!(modifier_calls.load(Ordering::Relaxed), 3);
                                 assert_eq!(renderer_seen.lock().unwrap().last(), Some(&(11, None)));
                                 assert_eq!(layer_seen.lock().unwrap().last(), Some(&(11, None)));
@@ -1046,9 +1038,10 @@ mod tests {
                                 register_render_state_modifiers(ExecutionRole::Client);
                                 game.resolve_entity_renderers(lp);
 
-                                let zombie = make_mob(33);
+                                spawn_entity(game, lp, "minecraft:zombie", 33, [0.0, 64.0, 4.0], 0);
+                                let zombie = key_of(game, 33);
                                 let mut out = Vec::new();
-                                game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
+                                game.mob_run::<false>(lp, &frame, &[zombie], &mut out);
                                 assert_eq!(modifier_calls.load(Ordering::Relaxed), 1);
                                 assert_eq!(layer_calls.load(Ordering::Relaxed), 0);
                             },
@@ -1107,9 +1100,10 @@ mod tests {
                                 game.resolve_entity_renderers(lp);
 
                                 // No replacement renderer and no entity layer: modifier still runs.
-                                let zombie = make_mob(44);
+                                spawn_entity(game, lp, "minecraft:zombie", 44, [0.0, 64.0, 4.0], 0);
+                                let zombie = key_of(game, 44);
                                 let mut out = Vec::new();
-                                game.living_geometry::<false>(lp, &zombie, &frame, &mut out);
+                                game.mob_run::<false>(lp, &frame, &[zombie], &mut out);
                                 assert_eq!(calls.load(Ordering::Relaxed), 1);
                             },
                         );
@@ -1195,33 +1189,22 @@ mod tests {
                                 register_render_state_modifiers(ExecutionRole::Client);
                                 game.resolve_entity_renderers(lp);
 
-                                let stand = sunrise_sim::entities::ArmorStand::new(
+                                spawn_entity(
+                                    game,
+                                    lp,
+                                    "minecraft:armor_stand",
                                     55,
-                                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 4.0),
-                                    0.0,
+                                    [0.0, 64.0, 4.0],
+                                    0,
                                 );
-                                lp.common.lv.entities.armor_stands.clear();
-                                lp.common.lv.entities.armor_stands.push(stand);
-
-                                let item_frame = sunrise_sim::entities::ItemFrame {
-                                    attachment_lifetime: Default::default(),
-                                    join: Default::default(),
-                                    id: 66,
-                                    pos: [0, 64, 0],
-                                    facing: 3,
-                                    glow: false,
-                                    item: None,
-                                    rotation: 0,
-                                    drop_chance: 1.0,
-                                    fixed: false,
-                                    invisible: false,
-                                    check_interval: 0,
-                                    ticks: 0,
-                                    custom_name: None,
-                                    random: sunrise_level::random_source::entity(),
-                                };
-                                lp.common.lv.entities.item_frames.clear();
-                                lp.common.lv.entities.item_frames.push(item_frame);
+                                spawn_entity(
+                                    game,
+                                    lp,
+                                    "minecraft:item_frame",
+                                    66,
+                                    [0.0, 64.0, 0.0],
+                                    3,
+                                );
 
                                 let mut out = Vec::new();
                                 game.armor_stand_geometry(
@@ -1229,7 +1212,7 @@ mod tests {
                                     DVec3::new(0.0, 65.62, 0.0),
                                     0.5,
                                     &mut out,
-                                    0..1,
+                                    &[key_of(game, 55)],
                                 );
                                 game.frame_geometry(lp, DVec3::new(0.5, 64.5, 4.5), 0.5, &mut out);
 

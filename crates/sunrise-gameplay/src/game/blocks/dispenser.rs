@@ -5,12 +5,16 @@
 //! event and the smoke animation, event 2000).
 #[allow(unused_imports)]
 use super::{Dim, item_abilities::ability};
+use crate::game::loot_facts::{level_id_for_loan, loot_operands};
+use crate::game::server_side::acting_state::mob_key_of;
 #[allow(unused_imports)]
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
+use crate::game::server_side::level_loan::LevelLoanScope;
 #[allow(unused_imports)]
-use mod_api::{LevelRef, LevelWriteError, SoundSource};
+use mod_api::{EntityId, LevelRef, LevelWriteError, SoundSource};
 #[allow(unused_imports)]
 use std::ops::ControlFlow;
+use sunrise_core::identifier::Identifier;
 #[allow(unused_imports)]
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3},
@@ -33,6 +37,16 @@ use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEnginePreserv
 use sunrise_gameplay_common::game::level_sounds_common::LevelSound;
 use sunrise_gameplay_common::game::spill_common;
 use sunrise_gameplay_common::game::tool_modification::ToolModificationGameExt1 as _;
+use sunrise_level::world::loan::RandomLoan;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
+use sunrise_world::loot::access::{
+    LootFacts, LootOps, LootParam, LootSequences, LootStreams, ParamSet,
+};
+use sunrise_world::loot::{LootToolAccess, eval};
 #[allow(unused_imports)]
 use sunrise_world::{
     fluid::FluidKind,
@@ -87,8 +101,18 @@ pub(in crate::game) enum Target {
     Player,
     /// A server player, by connection: the integrated owner and every guest.
     Guest(u32),
-    Mob(usize),
-    Stand(usize),
+    Mob(EntityKey),
+    Stand(EntityKey),
+}
+
+/// The wire id of the live entity `key` names.
+fn key_id(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> Option<u32> {
+    Some(lp.common.lv.store.base(key)?.id.get())
+}
+
+/// The position of the live entity `key` names.
+fn key_position(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> Option<Vec3> {
+    Some(lp.common.lv.store.base(key)?.position())
 }
 
 #[derive(Clone, Copy)]
@@ -189,7 +213,7 @@ impl crate::game::ServerGame<'_> {
         // Vanilla constructs the entity and samples the source level's RNG before adding it.
         // Keep those draws in order even when publication is deferred by the journal.
         let random = spill_common::prepare_item_random(None);
-        let r = &mut lp.common.lv.world.random;
+        let r = lp.common.lv.world.random.get_mut();
         let pow = r.next_double() * 0.1 + 0.2;
         let spread = 0.017_227_5 * 6.0;
         let v = [
@@ -765,26 +789,23 @@ impl crate::game::ServerGame<'_> {
     ) -> Vec<Target> {
         let block = block_box(p);
         let key = |at: Vec3, id: u32| (section_order(at), id);
-        let mut found: Vec<(_, Target)> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| !m.removed && overlaps(m.bounds(), block))
-            .map(|(i, m)| (key(m.core.position, m.core.id), Target::Mob(i)))
+        let view = lp.common.lv.store.view();
+        let mut found: Vec<(_, Target)> = view
+            .iter_bases()
+            .filter(|(_, base)| !base.is_removed())
+            .filter_map(|(at, base)| {
+                let target = if lp.common.lv.bodies.mobs.contains(at) {
+                    Target::Mob(at)
+                } else if lp.common.lv.bodies.armor_stands.contains(at) {
+                    Target::Stand(at)
+                } else {
+                    return None;
+                };
+                view.bounds(at)
+                    .is_some_and(|b| overlaps(b, block))
+                    .then(|| (key(base.position(), base.id.get()), target))
+            })
             .collect();
-        found.extend(
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| overlaps(s.bounds(), block))
-                .map(|(i, s)| (key(s.core.position, s.core.id), Target::Stand(i))),
-        );
         // `ServerLevel.getEntities`: every player placed in this level, the
         // integrated owner included (a server has no player of its own), its
         // client loaded or not (it joins the level at placeNewPlayer/respawn).
@@ -969,29 +990,6 @@ impl crate::game::ServerGame<'_> {
         self.player_equipped(lp, name, Some(one));
         self.apply_equipment(lp);
     }
-    #[inline(always)]
-    fn with_extracted_mob_global_lease<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            &mut sunrise_sim::mobs::Mob,
-        ) -> R,
-    ) -> (sunrise_sim::join_seq::visibility::PassLease, R) {
-        let lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let mut mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .extract(lp.common.lv.entities.mobs[index].core.join)
-            .unwrap();
-        let result = work(self, lp, &mut mob);
-        lp.common.lv.entities.mobs.put_back(index, mob);
-        (lease, result)
-    }
     /// After `EntityType.spawn` / `MobBucketItem.spawn`: `mob.playAmbientSound()`.
     pub(in crate::game::server_side) fn mob_ambient(
         &mut self,
@@ -1001,28 +999,25 @@ impl crate::game::ServerGame<'_> {
         if self.dragon_spawn_ambient(lp, id) {
             return Ok(());
         }
-        let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-        else {
+        let Some(key) = mob_key_of(lp, id) else {
             return Ok(());
         };
-        let (_save_lease, events) = self.with_extracted_mob_global_lease(lp, i, |game, lp, m| {
-            let mut events = Vec::new();
-            {
-                let mob_at = crate::game::server_side::ServerAtRef {
-                    g: &*game,
-                    lp: &*lp,
-                };
-                let w = mob_at.mob_world_base(&[]);
-                sunrise_sim::mobs::ai::ambient_sound(m, &w, &mut events);
-            }
-            events
-        });
+        let Some(base) = lp.common.lv.store.base(key).copied() else {
+            return Ok(());
+        };
+        let Some(mut mob) = lp.common.lv.bodies.mobs.remove(key) else {
+            return Ok(());
+        };
+        let mut events = Vec::new();
+        {
+            let mob_at = crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
+            };
+            let w = mob_at.mob_world_base(&[]);
+            sunrise_sim::mobs::ai::ambient_sound(&mut mob, &base, &w, &mut events);
+        }
+        lp.common.lv.bodies.mobs.insert(key, mob);
         self.handle_mob_events(lp, events)
     }
     /// A mob a bucket emptied (`MobBucketItem.spawn`): the bucket's components
@@ -1038,16 +1033,13 @@ impl crate::game::ServerGame<'_> {
         stack: &ItemStack,
     ) -> Result<()> {
         let variants = world_variants!(self);
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        let key = mob_key_of(lp, id);
+        let lv = &mut lp.common.lv;
+        if let Some(key) = key
+            && let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
         {
             m.persistent = false;
-            sunrise_sim::entity_nbt::apply_item_components(m, stack);
+            sunrise_sim::entity_nbt::apply_item_components(m, base, stack);
             sunrise_sim::entity_nbt::apply_item_variant_components(m, stack, variants);
             match m.species() {
                 Species::Cod
@@ -1094,19 +1086,16 @@ impl crate::game::ServerGame<'_> {
         };
         // EntityType.create: `finalizeSpawn` first, the egg's components after.
         let variants = world_variants!(self);
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        let key = mob_key_of(lp, id);
+        let lv = &mut lp.common.lv;
+        if let Some(key) = key
+            && let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
         {
             // SpawnEggItemBehavior's `EntityType.spawn` never calls
             // `setPersistenceRequired`, as a spawn egg used by hand doesn't;
             // only the elder guardian's and copper golem's constructors do.
             m.persistent = matches!(m.species(), Species::ElderGuardian | Species::CopperGolem);
-            sunrise_sim::entity_nbt::apply_item_components(m, &stack);
+            sunrise_sim::entity_nbt::apply_item_components(m, base, &stack);
             sunrise_sim::entity_nbt::apply_item_variant_components(m, &stack, variants);
         }
         // EntityType.updateCustomEntityTag: a configured egg
@@ -1197,8 +1186,9 @@ impl crate::game::ServerGame<'_> {
         if item == "minecraft:firework_rocket" {
             self.launch_angled_rocket(lp, at, &one, None, |own| {
                 let mut shot = Projectile::new(ProjectileKind::Snowball, at, None);
-                shot.shoot(own, dir, power, uncertainty);
-                shot.core.velocity
+                let mut velocity = Vec3::ZERO;
+                shot.shoot(&mut velocity, own, dir, power, uncertainty);
+                velocity
             });
             return;
         }
@@ -1209,8 +1199,10 @@ impl crate::game::ServerGame<'_> {
             | "minecraft:lingering_potion" => {
                 let mut shot =
                     crate::game::server_side::potions_server::thrown_projectile(one, at, false);
-                shot.shoot_own(dir, power, uncertainty);
-                self.add_fresh_projectile(lp, shot);
+                let mut random = sunrise_level::random_source::fresh_entity_random();
+                let mut velocity = Vec3::ZERO;
+                shot.shoot(&mut velocity, &mut random, dir, power, uncertainty);
+                self.add_fresh_projectile(lp, shot, velocity, random);
             }
             _ => {
                 let kind = match item.as_str() {
@@ -1231,7 +1223,7 @@ impl crate::game::ServerGame<'_> {
                     "minecraft:fire_charge" | "minecraft:wind_charge" => {
                         // asProjectile aims with the level's random first; the
                         // shot along the facing then replaces that motion.
-                        let r = &mut lp.common.lv.world.random;
+                        let r = lp.common.lv.world.random.get_mut();
                         let _ = (
                             r.triangle(dir[0], 0.114_85),
                             r.triangle(dir[1], 0.114_85),
@@ -1256,8 +1248,10 @@ impl crate::game::ServerGame<'_> {
                     a.set_item(&one);
                     a.pickup = sunrise_sim::entities::arrows::Pickup::Allowed;
                 }
-                shot.shoot_own(dir, power, uncertainty);
-                self.spawn_projectile(lp, shot, &one);
+                let mut random = sunrise_level::random_source::fresh_entity_random();
+                let mut velocity = Vec3::ZERO;
+                shot.shoot(&mut velocity, &mut random, dir, power, uncertainty);
+                self.spawn_projectile(lp, shot, velocity, random, &one);
             }
         }
     }
@@ -1278,7 +1272,7 @@ impl crate::game::ServerGame<'_> {
             f64::from(front.2) + 0.5,
         );
         // EntityType.create rolls a yaw from the level random before the stack config turns it.
-        let _ = lp.common.lv.world.random.next_float();
+        let _ = lp.common.lv.world.random.get_mut().next_float();
         self.install_dispensed_stand_before_stack_config(lp, front, foot, facing, &stack);
         (shrink(stack), CLICK)
     }
@@ -1292,28 +1286,29 @@ impl crate::game::ServerGame<'_> {
         facing: Direction,
         stack: &ItemStack,
     ) {
-        advance_entity_id_counter(&mut self.server.next_entity);
-        let (stand, uuid) = sunrise_sim::entities::ArmorStand::new_with_uuid(
-            self.server.next_entity,
+        let id = self.take_entity_id();
+        let entity_id = EntityId::new(id).expect("take_entity_id mints non-zero ids");
+        let yaw = y_rot(facing);
+        let (stand, uuid, random) = sunrise_sim::entities::ArmorStand::new_with_uuid(foot, yaw);
+        let mut base = EntityBase::new(
+            entity_id,
+            mod_api::__private::entity_types::ARMOR_STAND,
+            uuid,
             foot,
-            y_rot(facing),
+            DEFAULT_MAX_AIR,
         );
-        lp.common
-            .lv
-            .persist
-            .uuids
-            .insert(self.server.next_entity, uuid);
+        base.yaw = yaw;
         lp.common
             .lv
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
-        lp.common.lv.entities.armor_stands.push(stand);
+        self.admit_new_armor_stand(lp, base, ColdBase::with_random(random), stand);
         // EntityType.appendDefaultStackConfig: the dispenser's yaw first, then
         // the item's createDefaultStackConfig with no user.
         self.apply_item_stack_config(
             lp,
-            super::commands::Target::Stand(self.server.next_entity),
+            super::commands::Target::Stand(id),
             "minecraft:armor_stand",
             stack,
             false,
@@ -1329,8 +1324,10 @@ impl crate::game::ServerGame<'_> {
     ) -> Dispensed {
         let front = offset(pos, facing);
         for target in self.targets_at(lp, front) {
-            let Target::Mob(i) = target else { continue };
-            let m = &mut lp.common.lv.entities.mobs[i];
+            let Target::Mob(key) = target else { continue };
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                continue;
+            };
             if matches!(
                 m.species(),
                 Species::Donkey | Species::Mule | Species::Llama | Species::TraderLlama
@@ -1388,38 +1385,30 @@ impl crate::game::ServerGame<'_> {
                 CLICK,
             );
         };
-        advance_entity_id_counter(&mut self.server.next_entity);
-        let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
-            self.server.next_entity,
-            wood.into(),
-            Vec3::new(x, y + y_offset, z),
-            y_rot(facing),
-        );
+        let at = Vec3::new(x, y + y_offset, z);
+        let mut boat =
+            sunrise_gameplay_common::game::boats_common::Boat::new(wood.into(), at, y_rot(facing));
         if chest {
             boat = boat.with_chest();
         }
+        let id = self.take_entity_id();
+        let entity_id = EntityId::new(id).expect("take_entity_id mints non-zero ids");
+        let uuid = self.mob_uuid(lp, id);
+        let (kind, yaw) = (boat.entity_type(), boat.yaw);
+        let mut base = EntityBase::new(entity_id, boat.kind(), uuid, at, DEFAULT_MAX_AIR);
+        base.yaw = yaw;
         lp.common
             .lv
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
-        let (id, kind, yaw) = (boat.core.id, boat.entity_type(), boat.yaw);
-        lp.common.lv.entities.boats.push(boat);
+        self.admit_new_boat(lp, base, ColdBase::new(), boat);
         // BoatDispenseItemBehavior: createDefaultStackConfig with no user,
         // then setYRot(direction.toYRot()).
         self.apply_item_stack_config(lp, super::commands::Target::Boat(id), &kind, &stack, false);
         self.set_boat_yaw(lp, id, yaw);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
-            let boat = lp.common.lv.entities.boats.last().unwrap();
-            self.native_vehicle_create(
-                lp,
-                boat.entity_type().as_str(),
-                [
-                    boat.core.position.x,
-                    boat.core.position.y,
-                    boat.core.position.z,
-                ],
-            );
+            self.native_vehicle_create(lp, &kind, [at.x, at.y, at.z]);
         }
         (shrink(stack), CLICK)
     }
@@ -1467,20 +1456,25 @@ impl crate::game::ServerGame<'_> {
                 -0.9
             }
         };
-        advance_entity_id_counter(&mut self.server.next_entity);
-        let cart = super::minecarts::Minecart::new(
-            self.server.next_entity,
-            kind,
-            Vec3::new(x, base_y + y_offset, z),
+        let at = Vec3::new(x, base_y + y_offset, z);
+        let id = self.take_entity_id();
+        let base = EntityBase::new(
+            EntityId::new(id).expect("take_entity_id mints non-zero ids"),
+            sunrise_gameplay_common::game::minecarts::cart_key(kind),
+            sunrise_sim::save::random_uuid(),
+            at,
+            DEFAULT_MAX_AIR,
         );
+        let cold = ColdBase::with_random(sunrise_core::random::EntityRandom::own(
+            sunrise_level::random_source::entity(),
+        ));
         lp.common
             .lv
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
-        lp.common.lv.entities.carts.push(cart);
+        self.admit_new_cart(lp, base, cold, super::minecarts::Minecart::new(kind, at));
         // AbstractMinecart.createMinecart: createDefaultStackConfig with no user.
-        let id = self.server.next_entity;
         self.apply_item_stack_config(
             lp,
             super::commands::Target::Cart(id),
@@ -1489,16 +1483,7 @@ impl crate::game::ServerGame<'_> {
             false,
         );
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
-            let cart = lp.common.lv.entities.carts.last().unwrap();
-            self.native_vehicle_create(
-                lp,
-                cart.kind.id(),
-                [
-                    cart.core.position.x,
-                    cart.core.position.y,
-                    cart.core.position.z,
-                ],
-            );
+            self.native_vehicle_create(lp, kind.id(), [at.x, at.y, at.z]);
         }
         (shrink(stack), CLICK)
     }
@@ -1555,28 +1540,30 @@ impl crate::game::ServerGame<'_> {
             .targets_at(lp, target)
             .into_iter()
             .find_map(|t| match t {
-                Target::Mob(i) => {
-                    let m = &lp.common.lv.entities.mobs[i];
+                Target::Mob(key) => {
+                    let m = lp.common.lv.bodies.mobs.get(key)?;
                     (m.species() == Species::SulfurCube
                         && m.alive()
                         && !sulfur_cube::primed(m)
                         && sulfur_cube::archetype(m).is_some_and(|a| a.explosion.is_some()))
-                    .then_some(i)
+                    .then_some(key)
                 }
                 _ => None,
             });
-        if let Some(i) = cube {
+        if let Some(key) = cube {
             // primeTime(false): the fuse is lit only while TNT explodes; the
             // ignition counts either way.
+            let lv = &mut lp.common.lv;
             if self
                 .common
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES)
-                && sulfur_cube::prime(&mut lp.common.lv.entities.mobs[i], false)
+                && let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
+                && sulfur_cube::prime(m, base, false)
             {
                 // primeTime's sound and PRIME_FUSE, which the priming queued.
-                let events = std::mem::take(&mut lp.common.lv.entities.mobs[i].outbox);
+                let events = std::mem::take(&mut m.outbox);
                 self.handle_mob_events(lp, events)?;
             }
             return Ok((self.hurt_and_break(lp, stack, 1), CLICK));
@@ -1933,20 +1920,89 @@ impl crate::game::ServerGame<'_> {
         table: &str,
         held: Option<&ItemStack>,
     ) -> Vec<ItemStack> {
-        match server_world_items!(self).loot_sequence(parent) {
-            Some(sequence) => {
-                let random = self
-                    .server
-                    .rand_sequences
-                    .get(&sequence, self.common.level.seed);
-                server_world_items!(self).loot_table_from(table, false, held, random)
+        let Some(level) = level_id_for_loan(self, lp) else {
+            log::error!("loot {table}: the level is not loaded");
+            return Vec::new();
+        };
+        let mut scope = match LevelLoanScope::<RandomLoan>::open(&mut *self, lp, level) {
+            Ok(scope) => scope,
+            Err(error) => {
+                log::error!("loot {table}: the level random cannot be lent: {error:?}");
+                return Vec::new();
             }
-            None => server_world_items!(self).loot_table(
-                table,
-                false,
-                held,
-                &mut lp.common.lv.world.random,
-            ),
+        };
+        let rolled = scope.run(|game, lp, loan| {
+            let mut operands = loot_operands(game, &*lp)?;
+            let items = operands.items;
+            let generation = items.loot_generation();
+            let Some(id) = Identifier::parse(table)
+                .ok()
+                .and_then(|id| generation.table_id(&id))
+            else {
+                return Some(Ok(Vec::new()));
+            };
+            let sequence = Identifier::parse(parent)
+                .ok()
+                .and_then(|parent| generation.table_id(&parent))
+                .and_then(|parent| generation.table(parent).random_sequence());
+            let set = if held.is_some() {
+                ParamSet::default().with(LootParam::Tool)
+            } else {
+                ParamSet::default()
+            };
+            let facts = LootFacts {
+                set,
+                origin: None,
+                this: None,
+                interacting: None,
+                attacker: None,
+                direct_attacker: None,
+                last_damage_player: None,
+                damage: None,
+                tool: held.map(|held| held as &dyn LootToolAccess),
+                explosion_radius: None,
+                block: None,
+                enchantment_level: None,
+                luck: 0.0,
+            };
+            let (reads, mut pool, mut effects, caps) = operands.split();
+            let stream: &mut dyn sunrise_world::loot::roll_random::RollRandom = match sequence {
+                Some(sequence) => pool.sequence(sequence),
+                None => &mut loan.random,
+            };
+            Some(
+                eval::roll_root(
+                    generation,
+                    id,
+                    LootStreams::Given(stream),
+                    LootOps {
+                        facts: &facts,
+                        reads: &reads,
+                        items: &caps,
+                        dynamic: None,
+                        effects: &mut effects,
+                    },
+                )
+                .map(|rolled| rolled.stacks),
+            )
+        });
+        if let Err(fault) = scope.finish() {
+            log::error!("loot {table}: the level random was not restored: {fault:?}");
+        }
+        match rolled {
+            Ok(Some(Ok(stacks))) => stacks,
+            Ok(Some(Err(error))) => {
+                log::error!("loot {table}: {error}");
+                Vec::new()
+            }
+            Ok(None) => {
+                log::error!("loot {table}: the world's loot tables are not loaded");
+                Vec::new()
+            }
+            Err(fault) => {
+                log::error!("loot {table}: the level random is not lent: {fault:?}");
+                Vec::new()
+            }
         }
     }
     /// `Entity.spawnAtLocation(level, stack, offset)`: an item at the entity's
@@ -1964,12 +2020,22 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn shear_mooshroom(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         player: Option<u128>,
         tool: &ItemStack,
     ) {
-        let old = lp.common.lv.entities.mobs[index].clone();
-        let at = old.core.position;
+        let Some(old) = lp.common.lv.bodies.mobs.get(key).cloned() else {
+            return;
+        };
+        let Some((at, old_id)) = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(|base| (base.position(), base.id.get()))
+        else {
+            return;
+        };
         let height = f64::from(old.height());
         let table = if old.extra.variant == 1 {
             "minecraft:shearing/mooshroom/brown"
@@ -1990,9 +2056,10 @@ impl crate::game::ServerGame<'_> {
             1.0,
         )
         .in_source(source);
-        self.play_bound_sound(shear, old.core.id, None);
+        self.play_bound_sound(shear, old_id, None);
         self.convert_to(
             lp,
+            key,
             &old,
             "minecraft:cow",
             sunrise_sim::mobs::conversion::Params {
@@ -2009,7 +2076,7 @@ impl crate::game::ServerGame<'_> {
                     table,
                     [at.x, at.y, at.z],
                     None,
-                    Some((old.core.id, "minecraft:mooshroom")),
+                    Some((old_id, "minecraft:mooshroom")),
                     player,
                     Some(tool),
                     &mut drops,
@@ -2040,6 +2107,17 @@ pub mod tests {
     use sunrise_sim::mobs::Mob;
 
     #[cfg(test)]
+    fn mob_keys(lp: &crate::game::server_side::ServerTurn) -> Vec<EntityKey> {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .collect()
+    }
+
+    #[cfg(test)]
     #[test]
     #[ignore = "daily"]
     fn a_dispenser_keeps_the_egg_if_its_type_cannot_spawn_in_peaceful() {
@@ -2060,12 +2138,13 @@ pub mod tests {
                             .0
                     };
                 assert_eq!(dispense(game, lp).unwrap().count, 1);
-                assert!(lp.common.lv.entities.mobs.is_empty());
+                assert!(mob_keys(lp).is_empty());
                 game.set_difficulty_forced(lp, 2);
                 assert!(dispense(game, lp).is_none());
-                assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+                let mobs = mob_keys(lp);
+                assert_eq!(mobs.len(), 1);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].kind.id,
+                    lp.common.lv.bodies.mobs.get(mobs[0]).unwrap().kind.id,
                     peaceful_tests::TRADER
                 );
             });
@@ -2086,6 +2165,7 @@ pub mod tests {
         (lp.common.lv.world.chunks)
             .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
         let kind = game
+            .common
             .res
             .mob_types()
             .get("minecraft:zombie")
@@ -2093,35 +2173,34 @@ pub mod tests {
             .clone();
         let z = 2 + 3 * row as i32;
         let at = Vec3::new(6.5, 64.0, f64::from(z) + 0.5);
-        let mut zombie = sunrise_sim::mobs::Mob::new(10 + row, kind, at, 0.0);
+        let mut zombie_base = EntityBase::new(
+            EntityId::new(10 + row).unwrap(),
+            kind.type_key,
+            [0, 0, 0, 10 + row as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        zombie_base.yaw = 0.0;
+        let mut zombie = sunrise_sim::mobs::Mob::new(kind, 0.0);
         zombie.extra.pick_up_loot = true;
-        lp.common.lv.entities.mobs.push(zombie);
-        lp.common
-            .lv
-            .entities
-            .armor_stands
-            .push(sunrise_sim::entities::ArmorStand::new(20 + row, at, 0.0));
+        let zombie_key = game.admit_new_mob(lp, zombie_base, ColdBase::new(), zombie);
+        let (stand, uuid, random) = sunrise_sim::entities::ArmorStand::new_with_uuid(at, 0.0);
+        let stand_base = EntityBase::new(
+            EntityId::new(20 + row).unwrap(),
+            mod_api::__private::entity_types::ARMOR_STAND,
+            uuid,
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        let stand_key =
+            game.admit_new_armor_stand(lp, stand_base, ColdBase::with_random(random), stand);
         let mut stack = stack;
         let done = game.dispense_equipment(lp, (5, 64, z), Direction::East, &mut stack);
-        let zombie = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == 10 + row)
-            .unwrap();
+        let zombie = lp.common.lv.bodies.mobs.get(zombie_key).unwrap();
         let worn = [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet]
             .into_iter()
             .find(|slot| mob_slot_item(zombie, *slot).is_some());
-        let stand = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|s| s.core.id == 20 + row)
-            .unwrap();
+        let stand = lp.common.lv.bodies.armor_stands.get(stand_key).unwrap();
         (
             done,
             worn,
@@ -2211,23 +2290,41 @@ impl crate::game::ServerGame<'_> {
         stack: ItemStack,
     ) -> Dispensed {
         let target = offset(pos, facing);
-        let armadillos: Vec<usize> = self
+        let armadillos: Vec<EntityKey> = self
             .targets_at(lp, target)
             .into_iter()
             .filter_map(|t| match t {
-                Target::Mob(i) if lp.common.lv.entities.mobs[i].species() == Species::Armadillo => {
-                    Some(i)
+                Target::Mob(key)
+                    if lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(key)
+                        .is_some_and(|m| m.species() == Species::Armadillo) =>
+                {
+                    Some(key)
                 }
                 _ => None,
             })
             .collect();
-        for i in armadillos {
-            if lp.common.lv.entities.mobs[i].is_baby() {
+        for key in armadillos {
+            if lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(key)
+                .is_none_or(|m| m.is_baby())
+            {
                 continue;
             }
-            let at = lp.common.lv.entities.mobs[i].core.position;
-            let mob_id = lp.common.lv.entities.mobs[i].core.id;
-            let target = self.target_loot_entity(lp, crate::game::commands::Target::Mob(mob_id));
+            let (Some(at), Some(mob_id)) = (key_position(lp, key), key_id(lp, key)) else {
+                continue;
+            };
+            let Some(target) = self.mob_loot_facts(lp, key) else {
+                continue;
+            };
             let drops = self.entity_interact_loot_at(
                 lp,
                 "minecraft:brush/armadillo",
@@ -2244,7 +2341,7 @@ impl crate::game::ServerGame<'_> {
                 1.0,
                 1.0,
             );
-            let who = sunrise_sim::mobs::Who::Mob(lp.common.lv.entities.mobs[i].core.id);
+            let who = sunrise_sim::mobs::Who::Mob(mob_id);
             let ctx = self.who_context(lp, Some(who), None);
             self.post_game_event(lp, "minecraft:entity_interact", [at.x, at.y, at.z], ctx);
             return (self.hurt_and_break(lp, stack, 16), optional_event("brush"));
@@ -2328,17 +2425,24 @@ impl crate::game::ServerGame<'_> {
                 .find(|(c, ..)| *c == conn)
                 .is_some_and(|&(_, entity, free)| allows(entity, "minecraft:player") && free),
             // ArmorStand.canUseSlot: not a locked slot, and a hand needs arms.
-            Target::Stand(i) => slot.stand_index().is_some_and(|s| {
-                let stand = &lp.common.lv.entities.armor_stands[i];
-                allows(stand.core.id, "minecraft:armor_stand")
+            Target::Stand(key) => slot.stand_index().is_some_and(|s| {
+                let (Some(stand), Some(id)) =
+                    (lp.common.lv.bodies.armor_stands.get(key), key_id(lp, key))
+                else {
+                    return false;
+                };
+                allows(id, "minecraft:armor_stand")
                     && !stand.is_disabled(s)
                     && stand.equipment[s].is_none()
             }),
-            Target::Mob(i) => {
-                let m = &lp.common.lv.entities.mobs[i];
+            Target::Mob(key) => {
+                let (Some(m), Some(id)) = (lp.common.lv.bodies.mobs.get(key), key_id(lp, key))
+                else {
+                    return false;
+                };
                 m.alive()
                     && mob_can_use_slot(m, slot)
-                    && allows(m.core.id, &m.kind.id)
+                    && allows(id, &m.kind.id)
                     && mob_slot_item(m, slot).is_none()
                     && mob_can_dispenser_equip(m, slot)
             }
@@ -2381,24 +2485,26 @@ impl crate::game::ServerGame<'_> {
                 );
                 return true;
             }
-            Target::Stand(i) => {
-                let stand = &mut lp.common.lv.entities.armor_stands[i];
-                if let Some(s) = slot.stand_index() {
+            Target::Stand(key) => {
+                if let Some(stand) = lp.common.lv.bodies.armor_stands.get_mut(key)
+                    && let Some(s) = slot.stand_index()
+                {
                     stand.equipment[s] = Some(one);
                 }
-                (Some(stand.core.position), sound)
+                (key_position(lp, key), sound)
             }
-            Target::Mob(i) => {
-                let m = &mut lp.common.lv.entities.mobs[i];
-                mob_set_slot(m, slot, one);
-                // setGuaranteedDrop / setPersistenceRequired.
-                m.persistent = true;
-                let sound = if m.silent {
-                    None
-                } else {
-                    equip_sound(m, slot, sound)
-                };
-                (Some(m.core.position), sound)
+            Target::Mob(key) => {
+                let sound = lp.common.lv.bodies.mobs.get_mut(key).and_then(|m| {
+                    mob_set_slot(m, slot, one);
+                    // setGuaranteedDrop / setPersistenceRequired.
+                    m.persistent = true;
+                    if m.silent {
+                        None
+                    } else {
+                        equip_sound(m, slot, sound)
+                    }
+                });
+                (key_position(lp, key), sound)
             }
         };
         if let Some(at) = at {
@@ -2406,9 +2512,7 @@ impl crate::game::ServerGame<'_> {
                 self.server_play_sound(&sound, [at.x, at.y, at.z], 1.0, 1.0);
             }
             let who = match target {
-                Target::Mob(i) => Some(sunrise_sim::mobs::Who::Mob(
-                    lp.common.lv.entities.mobs[i].core.id,
-                )),
+                Target::Mob(key) => key_id(lp, key).map(sunrise_sim::mobs::Who::Mob),
                 Target::Player | Target::Guest(_) | Target::Stand(_) => None,
             };
             let ctx = self.who_context(lp, who, None);
@@ -2525,7 +2629,7 @@ impl crate::game::ServerGame<'_> {
         }
         // The server picks the splash positions with the level random.
         for _ in 0..5 {
-            let r = &mut lp.common.lv.world.random;
+            let r = lp.common.lv.world.random.get_mut();
             let p = [
                 f64::from(pos.0) + r.next_double(),
                 f64::from(pos.1 + 1),
@@ -2588,7 +2692,8 @@ impl crate::game::ServerGame<'_> {
         }
         set_success("tnt", true);
         // new PrimedTnt(level, x + 0.5, y, z + 0.5, null), its sound and ENTITY_PLACE.
-        let rot = lp.common.lv.world.random.next_double() * f64::from(std::f32::consts::TAU);
+        let rot =
+            lp.common.lv.world.random.get_mut().next_double() * f64::from(std::f32::consts::TAU);
         self.add_primed_tnt(lp, target, rot, 80, None, None);
         self.server_play_sound(
             "minecraft:entity.tnt.primed",
@@ -2659,20 +2764,25 @@ impl crate::game::ServerGame<'_> {
             if self.shear_off_leashes(lp, t) {
                 return Ok(true);
             }
-            let Target::Mob(i) = t else { continue };
-            let part = self.part_shearable(lp, i, None, shears);
-            let m = &lp.common.lv.entities.mobs[i];
+            let Target::Mob(key) = t else { continue };
+            let part = self.part_shearable(lp, key, None, shears);
+            let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                continue;
+            };
+            let (Some(at), Some(entity_id)) = (key_position(lp, key), key_id(lp, key)) else {
+                continue;
+            };
             if !m.alive() || part.is_some_and(|(_, shearable)| !shearable) {
                 continue;
             }
-            let (at, entity_id, kind) = (m.core.position, m.core.id, m.kind.id.clone());
+            let kind = m.kind.id.clone();
             // shear(level, BLOCKS, tool): level.playSound(null, this, sound, BLOCKS, 1, 1).
             let shear_sound = |name: &'static str| {
                 LevelSound::new(name, [at.x, at.y, at.z], 1.0, 1.0).in_source(SoundSource::Blocks)
             };
             match m.species() {
                 _ if let Some((part, _)) = part => {
-                    if self.part_shear(lp, i, part, None, shears).is_err() {
+                    if self.part_shear(lp, key, part, None, shears).is_err() {
                         continue;
                     }
                 }
@@ -2680,14 +2790,23 @@ impl crate::game::ServerGame<'_> {
                     // SulfurCube.shear: the swallowed block comes out at the
                     // passenger attachment, and nothing is swallowed for 5 s.
                     let height = f64::from(m.height());
-                    let id = m.core.id;
-                    if let Some(body) = lp.common.lv.entities.mobs[i].take_body_equipment() {
+                    let body = lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(key)
+                        .and_then(|m| m.take_body_equipment());
+                    if let Some(body) = body {
                         self.spawn_at_location(lp, at, height, body);
                     }
                     // setItemSlot(BODY, EMPTY): an unequip.
-                    let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(id)), None);
+                    let ctx =
+                        self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(entity_id)), None);
                     self.post_game_event(lp, "minecraft:unequip", [at.x, at.y, at.z], ctx);
-                    lp.common.lv.entities.mobs[i].extra.ints[3] = sulfur_cube::PICKUP_TIMER;
+                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                        m.extra.ints[3] = sulfur_cube::PICKUP_TIMER;
+                    }
                     self.server_play_sound(
                         "minecraft:entity.sulfur_cube.eject",
                         [at.x, at.y, at.z],
@@ -2716,22 +2835,30 @@ impl crate::game::ServerGame<'_> {
                             };
                             self.spawn_at_location(lp, at, 1.0, one);
                             // Sheep.shear nudges each item with the sheep's own random.
-                            let r = &mut lp.common.lv.entities.mobs[i].random;
-                            let push = [
-                                f64::from((r.next_float() - r.next_float()) * 0.1),
-                                f64::from(r.next_float() * 0.05),
-                                f64::from((r.next_float() - r.next_float()) * 0.1),
-                            ];
-                            if let Some(item) = self.just_spawned_item(lp) {
-                                item.core.velocity = Vec3::new(
-                                    item.core.velocity.x + push[0],
-                                    item.core.velocity.y + push[1],
-                                    item.core.velocity.z + push[2],
-                                );
+                            let push = lp.common.lv.bodies.mobs.get_mut(key).map(|m| {
+                                let r = &mut m.random;
+                                [
+                                    f64::from((r.next_float() - r.next_float()) * 0.1),
+                                    f64::from(r.next_float() * 0.05),
+                                    f64::from((r.next_float() - r.next_float()) * 0.1),
+                                ]
+                            });
+                            let Some(push) = push else { continue };
+                            let spawned = EntityId::new(self.server.next_entity)
+                                .and_then(|id| lp.common.lv.store.by_id(id))
+                                .and_then(|occupant| occupant.entity_key());
+                            if let Some(item) = spawned {
+                                let mut edit = self.edit_server(lp);
+                                if let Some((mut actor, _)) = edit.turn_view(item) {
+                                    let v = actor.velocity_mut();
+                                    *v = Vec3::new(v.x + push[0], v.y + push[1], v.z + push[2]);
+                                }
                             }
                         }
                     }
-                    lp.common.lv.entities.mobs[i].extra.sheared = true;
+                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                        m.extra.sheared = true;
+                    }
                 }
                 Species::Bogged if !m.extra.sheared => {
                     let height = f64::from(m.height());
@@ -2749,7 +2876,9 @@ impl crate::game::ServerGame<'_> {
                     for stack in drops {
                         self.spawn_at_location(lp, at, height, stack);
                     }
-                    lp.common.lv.entities.mobs[i].extra.sheared = true;
+                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                        m.extra.sheared = true;
+                    }
                 }
                 Species::SnowGolem if !m.extra.sheared => {
                     let eye = m.eye_height();
@@ -2758,7 +2887,9 @@ impl crate::game::ServerGame<'_> {
                         entity_id,
                         None,
                     );
-                    lp.common.lv.entities.mobs[i].extra.sheared = true;
+                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                        m.extra.sheared = true;
+                    }
                     let drops = self.sequence_loot(
                         lp,
                         "minecraft:shearing/snow_golem",
@@ -2770,24 +2901,27 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 // CopperGolem.shear: the antenna's flower drops 1.5 up.
-                Species::CopperGolem if self.common.golem_shearable(&lp.common, i) => {
+                Species::CopperGolem if self.common.golem_shearable(&lp.common, key) => {
                     self.play_bound_sound(
                         shear_sound("minecraft:entity.copper_golem.shear"),
                         entity_id,
                         None,
                     );
-                    let antenna = lp.common.lv.entities.mobs[i].saddle_item();
-                    let id = lp.common.lv.entities.mobs[i].core.id;
-                    // setItemSlot(EQUIPMENT_SLOT_ANTENNA, EMPTY): an unequip.
-                    lp.common.lv.entities.mobs[i].set_saddle(None);
-                    let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(id)), None);
+                    let antenna = lp.common.lv.bodies.mobs.get_mut(key).and_then(|m| {
+                        let antenna = m.saddle_item();
+                        // setItemSlot(EQUIPMENT_SLOT_ANTENNA, EMPTY): an unequip.
+                        m.set_saddle(None);
+                        antenna
+                    });
+                    let ctx =
+                        self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(entity_id)), None);
                     self.post_game_event(lp, "minecraft:unequip", [at.x, at.y, at.z], ctx);
                     if let Some(antenna) = antenna {
                         self.spawn_at_location(lp, at, 1.5, antenna);
                     }
                 }
                 Species::Mooshroom if !m.is_baby() => {
-                    self.shear_mooshroom(lp, i, None, shears);
+                    self.shear_mooshroom(lp, key, None, shears);
                 }
                 _ => continue,
             }
@@ -2819,10 +2953,12 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         use sunrise_sim::mobs::{Who, leash::Holder};
         let (holder, centre, own) = match t {
-            Target::Mob(i) => {
-                let m = &lp.common.lv.entities.mobs[i];
-                let b = m.bounds();
-                (Holder::Mob(m.core.id), b.center(), Some(i))
+            Target::Mob(key) => {
+                let Some((id, b)) = key_id(lp, key).zip(lp.common.lv.store.view().bounds(key))
+                else {
+                    return false;
+                };
+                (Holder::Mob(id), b.center(), Some(key))
             }
             Target::Player => {
                 let Some(v) = self.player_view(lp) else {
@@ -2833,40 +2969,54 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(_) | Target::Stand(_) => return false,
         };
         let area = Aabb::new(centre, centre).inflate(Vec3::new(16.0, 16.0, 16.0));
-        let mut leashed: Vec<(u32, usize)> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| {
-                !m.removed && m.extra.leash == Some(holder) && overlaps(m.bounds(), area)
+        let view = lp.common.lv.store.view();
+        let mut leashed: Vec<(u32, EntityKey)> = view
+            .iter_bases()
+            .filter(|(_, base)| !base.is_removed())
+            .filter_map(|(at, base)| {
+                let m = lp.common.lv.bodies.mobs.get(at)?;
+                (m.extra.leash == Some(holder)
+                    && view.bounds(at).is_some_and(|b| overlaps(b, area)))
+                .then(|| (base.id.get(), at))
             })
-            .map(|(j, m)| (m.core.id, j))
             .collect();
-        leashed.sort_unstable();
-        let own_leashed = own.is_some_and(|i| lp.common.lv.entities.mobs[i].extra.leash.is_some());
+        leashed.sort_unstable_by_key(|&(id, _)| id);
+        let own_leashed = own.is_some_and(|key| {
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get(key)
+                .is_some_and(|m| m.extra.leash.is_some())
+        });
         if leashed.is_empty() && !own_leashed {
             return false;
         }
         // Leashable.dropLeash: a lead item at the leashed entity's feet.
-        let mut drop = |game: &mut Self, j: usize| {
-            if sunrise_sim::mobs::leash::remove(&mut lp.common.lv.entities.mobs[j]).is_some() {
-                let at = lp.common.lv.entities.mobs[j].core.position;
+        let mut drop = |game: &mut Self, key: EntityKey| {
+            let removed = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .is_some_and(|m| sunrise_sim::mobs::leash::remove(m).is_some());
+            if removed && let Some(at) = key_position(lp, key) {
                 game.spawn_at_location(lp, at, 0.0, ItemStack::new("minecraft:lead", 1));
             }
         };
-        if let Some(i) = own.filter(|_| own_leashed) {
-            drop(self, i);
+        if let Some(key) = own.filter(|_| own_leashed) {
+            drop(self, key);
         }
-        for (_, j) in leashed {
-            drop(self, j);
+        for (_, key) in leashed {
+            drop(self, key);
         }
         let (at, who) = match t {
-            Target::Mob(i) => {
-                let m = &lp.common.lv.entities.mobs[i];
-                (m.core.position, Who::Mob(m.core.id))
+            Target::Mob(key) => {
+                let (Some(at), Some(id)) = (key_position(lp, key), key_id(lp, key)) else {
+                    return true;
+                };
+                (at, Who::Mob(id))
             }
             _ => (
                 lp.common
@@ -2891,35 +3041,54 @@ impl crate::game::ServerGame<'_> {
         target: Pos,
         stack: &ItemStack,
     ) -> bool {
-        let cubes: Vec<usize> = self
+        let cubes: Vec<EntityKey> = self
             .targets_at(lp, target)
             .into_iter()
             .filter_map(|t| match t {
-                Target::Mob(i)
-                    if lp.common.lv.entities.mobs[i].species() == Species::SulfurCube =>
+                Target::Mob(key)
+                    if lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(key)
+                        .is_some_and(|m| m.species() == Species::SulfurCube) =>
                 {
-                    Some(i)
+                    Some(key)
                 }
                 _ => None,
             })
             .collect();
-        for i in cubes {
-            let m = &lp.common.lv.entities.mobs[i];
+        for key in cubes {
+            let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                continue;
+            };
             if m.is_baby() || m.extra.body_id() == Some(&*stack.item) {
                 continue;
             }
-            let (at, height) = (m.core.position, f64::from(m.height()));
+            let height = f64::from(m.height());
+            let (Some(at), Some(id)) = (key_position(lp, key), key_id(lp, key)) else {
+                continue;
+            };
             // The swallowed block comes out on top (the passenger attachment).
-            if let Some(old) = lp.common.lv.entities.mobs[i].take_body_equipment() {
+            let old = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .and_then(|m| m.take_body_equipment());
+            if let Some(old) = old {
                 self.spawn_at_location(lp, at, height, old);
             }
-            let m = &mut lp.common.lv.entities.mobs[i];
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                continue;
+            };
             m.extra.set_body_stack(Some(ItemStack {
                 count: 1,
                 ..stack.clone()
             }));
             m.persistent = true;
-            let (at, id) = (m.core.position, m.core.id);
             // setItemSlot: a body item without `equippable` posts UNEQUIP.
             let ctx = self.who_context(lp, Some(sunrise_sim::mobs::Who::Mob(id)), None);
             self.post_game_event(lp, "minecraft:unequip", [at.x, at.y, at.z], ctx);

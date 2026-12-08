@@ -99,13 +99,16 @@ pub(in crate::game) mod tests {
                         assert_eq!(break_gravel(game, lp, gravel, None).0, ROLLS);
                         reads.lock().unwrap().clear();
 
-                        lp.common.lv.entities.dropped.clear();
+                        let before: Vec<_> = (lp.common.lv.bodies.items.iter())
+                            .map(|(key, _)| key)
+                            .collect();
                         let at = BlockPos::new(POS[0], POS[1], POS[2]);
                         game.with_level(lp, |_, level, _| level.drop_resources_now(at, gravel));
-                        assert_eq!(
-                            &*lp.common.lv.entities.dropped[0].stack.item,
-                            "minecraft:flint"
-                        );
+                        let dropped = (lp.common.lv.bodies.items.iter())
+                            .find(|(key, _)| !before.contains(key))
+                            .map(|(_, item)| item)
+                            .expect("the level-side break dropped an item");
+                        assert_eq!(&*dropped.stack.item, "minecraft:flint");
                         let level_side = reads.lock().unwrap().swap_remove(0);
                         assert_eq!(level_side.entity, None);
                         reads.lock().unwrap().clear();
@@ -136,7 +139,7 @@ pub(in crate::game) mod tests {
         gravel: BlockStateId,
         tool: Option<&ItemStack>,
     ) -> (usize, i32, i32) {
-        *lp.common.lv.world.random = LegacyRandom::new(7);
+        **lp.common.lv.world.random.get_mut() = LegacyRandom::new(7);
         game.server.rand_sequences = Default::default();
         let flint = (0..ROLLS)
             .flat_map(|_| game.block_loot_at(lp, POS, gravel, tool))
@@ -149,7 +152,7 @@ pub(in crate::game) mod tests {
             .get("minecraft:blocks/gravel", seed);
         (
             flint,
-            lp.common.lv.world.random.next_int(),
+            lp.common.lv.world.random.get_mut().next_int(),
             sequence.next_int(),
         )
     }

@@ -1,8 +1,8 @@
 use mod_api::{
-    BlockPos, EntityTypeKey, GeneralEntityCategory, GeneralSavePolicy, Heightmap, Hooks, Host,
-    LegacyRandomSource, MobSpawnPlacementCheckEvent, ModEntry, Registrar, RegistrationContext,
-    SpawnCheck, SpawnPlacementContext, SpawnPlacementOperation, SpawnPlacementPredicate,
-    SpawnPlacementType, SpawnReason,
+    BlockPos, EntityId, EntityTypeKey, GeneralEntityCategory, GeneralSavePolicy, Heightmap, Hooks,
+    Host, LegacyRandomSource, MobSpawnPlacementCheckEvent, ModEntry, Registrar,
+    RegistrationContext, SpawnCheck, SpawnPlacementContext, SpawnPlacementOperation,
+    SpawnPlacementPredicate, SpawnPlacementType, SpawnReason,
 };
 use std::sync::{Arc, Mutex};
 use sunrise_core::nbt::{Compound, Tag};
@@ -14,6 +14,7 @@ use sunrise_core::{
 use sunrise_gameplay::village_siege::VillageSiege;
 use sunrise_level::chunk::{Chunk, Light, block_entity::Next};
 use sunrise_sim::mobs::Species;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{
     mobs::{
         data::Placement,
@@ -42,6 +43,15 @@ enum Draw {
 struct SpawnProbe {
     predicate_result: bool,
     draws: Arc<Mutex<Vec<Draw>>>,
+}
+
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
 }
 
 #[mod_api::__subscriptions]
@@ -220,7 +230,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                         next: Some(Next::Own(SpawnData::new(entity.clone(), None, None))),
                         ..Default::default()
                     };
-                    lp.common.lv.world.random.set_seed(7);
+                    lp.common.lv.world.random.get_mut().set_seed(7);
                     game.server_tick_spawner_of(lp, key, &mut ordinary, None)
                         .unwrap();
                     assert_eq!(
@@ -231,7 +241,10 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                         ordinary.spawn_delay, 0,
                         "the refusal stopped before creation"
                     );
-                    assert_eq!(lp.common.lv.world.random.next_int(), -1_552_468_968);
+                    assert_eq!(
+                        lp.common.lv.world.random.get_mut().next_int(),
+                        -1_552_468_968
+                    );
 
                     ordinary.next = Some(Next::Own(SpawnData::new(
                         entity.clone(),
@@ -266,7 +279,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                             )),
                             ..Default::default()
                         };
-                        lp.common.lv.world.random.set_seed(7);
+                        lp.common.lv.world.random.get_mut().set_seed(7);
                         game.server_tick_trial_spawner(
                             lp,
                             key,
@@ -276,7 +289,7 @@ fn spawners_check_registered_placements_for_types_outside_the_mob_table() {
                         )
                         .unwrap();
                         assert_eq!(
-                            lp.common.lv.world.random.next_int(),
+                            lp.common.lv.world.random.get_mut().next_int(),
                             -1_552_468_968,
                             "{id} advanced the live stream"
                         );
@@ -384,7 +397,8 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                         .unwrap();
 
                     // Java's Random(3) wins the 1-in-5 roll and picks (37, -42) from the origin.
-                    lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(3));
+                    *lp.common.lv.world.random.get_mut() =
+                        LevelRandom::for_level(LegacyRandom::new(3));
                     for cx in 1..=2 {
                         for cz in -4..=-2 {
                             lp.common
@@ -399,11 +413,13 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                     assert!(
                         lp.common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
                             .iter()
-                            .any(|mob| mob.species() == Species::Pillager
-                                && mob.core.position == Vec3::new(37.0, 64.0, -42.0)),
+                            .any(|(key, mob)| mob.species() == Species::Pillager
+                                && lp.common.lv.store.base(key).is_some_and(|base| base
+                                    .position()
+                                    == Vec3::new(37.0, 64.0, -42.0))),
                         "the patrol leader passes its direct vanilla predicate"
                     );
 
@@ -423,16 +439,17 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                             SpawnSite::Plain,
                         )
                         .unwrap();
+                    let villager = entity_key(lp, id).unwrap();
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter_mut()
-                        .find(|mob| mob.core.id == id)
+                        .get_mut(villager)
                         .unwrap()
                         .extra
                         .home = Some([8, 64, 8]);
-                    lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(7));
+                    *lp.common.lv.world.random.get_mut() =
+                        LevelRandom::for_level(LegacyRandom::new(7));
                     game.server.raiding.0.siege = VillageSiege {
                         tonight: true,
                         set_up: true,
@@ -442,13 +459,12 @@ fn patrols_and_sieges_bypass_registered_predicates_and_placement_listeners() {
                     };
                     game.tick_village_siege(lp);
                     assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .any(|mob| mob.species() == Species::Zombie
-                                && mob.core.position == Vec3::new(11.5, 64.0, 10.5)),
+                        lp.common.lv.bodies.mobs.iter().any(|(key, mob)| {
+                            mob.species() == Species::Zombie
+                                && lp.common.lv.store.base(key).is_some_and(|base| {
+                                    base.position() == Vec3::new(11.5, 64.0, 10.5)
+                                })
+                        }),
                         "the siege zombie passes its direct vanilla predicate"
                     );
                     assert!(

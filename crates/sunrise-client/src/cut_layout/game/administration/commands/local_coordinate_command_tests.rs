@@ -4,6 +4,15 @@ use sunrise_core::nbt::Tag;
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_sim::store::key::EntityKey;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 fn pos_bits(tag: &Tag) -> [u64; 3] {
     let Some(Tag::List(pos)) = tag.get("Pos") else {
@@ -149,7 +158,7 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
                 .find(|(_, u)| **u == uuid)
                 .unwrap()
                 .0;
-            assert!(lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id));
+            assert!(entity_key(lp, id).is_some_and(|key| lp.common.lv.bodies.mobs.contains(key)));
             assert!(game.run_command(lp, &format!("execute if entity @e[type=pig,nbt={{UUID:[I;149,1,0,{number}],Health:10f,NoAI:1b,NoGravity:1b,Pos:[4.5d,200d,4.5d],Motion:[0d,0d,0d],Rotation:[11f,7f]}}]")));
             assert!(lp.common.lv.world.loaded(4, 4));
             let before = game.command_target_nbt(lp, Target::Mob(id)).unwrap();
@@ -168,18 +177,8 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
             );
             assert_eq!(game.score.board.score("#r", "h149").unwrap().value, 1);
             assert_eq!(game.score.board.score("#s", "h149").unwrap().value, 1);
-            let model = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap();
-            let model_bits = [
-                model.core.position.x,
-                model.core.position.y,
-                model.core.position.z,
-            ]
-            .map(f64::to_bits);
+            let model = lp.common.lv.store.base(entity_key(lp, id).unwrap()).unwrap().position();
+            let model_bits = [model.x, model.y, model.z].map(f64::to_bits);
             let saved = game.command_target_nbt(lp, Target::Mob(id)).unwrap();
             let got = pos_bits(&saved);
             assert_eq!(

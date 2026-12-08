@@ -6,10 +6,18 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
-use mod_api::{self, Flow, Hooks, ItemDrop, LivingDropsEvent, ServerHost};
+use mod_api::{self, EntityId, Flow, Hooks, ItemDrop, LivingDropsEvent, ServerHost};
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
-use sunrise_sim::{entities::ItemEntity, lan::playerdata::uuid_ints};
+use sunrise_sim::{
+    entities::ItemEntity,
+    lan::playerdata::uuid_ints,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    },
+};
 
 use {
     sunrise_gameplay_common::game::spill_common::BlockItemDrop,
@@ -67,15 +75,7 @@ fn a_drop_with_state_carries_it_into_its_random() {
 
 #[test]
 fn the_state_reaches_the_item_entity() {
-    let fresh = || {
-        ItemEntity::new(
-            1,
-            ItemStack::new("minecraft:stone", 1),
-            Vec3::ZERO,
-            Vec3::ZERO,
-            0.0,
-        )
-    };
+    let fresh = || ItemEntity::new(ItemStack::new("minecraft:stone", 1), Vec3::ZERO, 0.0);
     let item = set().apply(fresh());
     assert_eq!(item.thrower, Some(uuid_ints(THROWER)));
     assert_eq!(item.target, Some(uuid_ints(KILLER)));
@@ -145,7 +145,7 @@ fn golem_dies(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     at: [f64; 3],
-) -> Vec<ItemEntity> {
+) -> Vec<(u32, ItemEntity)> {
     let kind = game
         .res
         .mob_types()
@@ -153,21 +153,47 @@ fn golem_dies(
         .unwrap()
         .clone();
     game.server.next_entity += 1;
+    let id = game.server.next_entity;
     let position = Vec3::new(at[0], at[1], at[2]);
-    let mut golem = sunrise_sim::mobs::Mob::new(game.server.next_entity, kind, position, 0.0);
+    let mut golem = sunrise_sim::mobs::Mob::new(kind, 0.0);
     sunrise_sim::mobs::transport_items::set_held(
         &mut golem,
         Some(ItemStack::new("minecraft:diamond", 1)),
     );
     golem.health = 0.0;
-    lp.common.lv.entities.mobs.push(golem.clone());
-    let before = lp.common.lv.entities.dropped.len();
-    game.mob_die(lp, &golem);
-    lp.common.lv.entities.dropped[before..].to_vec()
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        golem.kind.type_key,
+        [0, 0, 0, id as i32],
+        position,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), golem.clone());
+    let before: Vec<EntityKey> = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    game.mob_die(lp, &golem, &base);
+    lp.common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .filter(|(key, _)| !before.contains(key))
+        .map(|(key, item)| (item_id(lp, key), item.clone()))
+        .collect()
 }
 
-fn ids(items: &[ItemEntity]) -> Vec<u32> {
-    items.iter().map(|d| d.core.id).collect()
+fn item_id(lp: &sunrise_gameplay::game::server_side::ServerTurn, key: EntityKey) -> u32 {
+    lp.common.lv.store.base(key).unwrap().id.get()
+}
+
+fn ids(items: &[(u32, ItemEntity)]) -> Vec<u32> {
+    items.iter().map(|(id, _)| *id).collect()
 }
 
 fn on_ground(
@@ -177,10 +203,10 @@ fn on_ground(
 ) -> usize {
     lp.common
         .lv
-        .entities
-        .dropped
+        .bodies
+        .items
         .iter()
-        .filter(|d| ids.contains(&d.core.id))
+        .filter(|(key, _)| ids.contains(&item_id(lp, *key)))
         .count()
 }
 
@@ -198,7 +224,7 @@ fn living_drops_state_reaches_the_dropped_item_entities() {
                 mode.store(MARK, Ordering::SeqCst);
                 let marked = golem_dies(game, lp, [0.5, 64.0, 0.5]);
                 assert!(!marked.is_empty());
-                for item in &marked {
+                for (_, item) in &marked {
                     assert_eq!(item.thrower, Some(uuid_ints(0x5678)));
                     assert_eq!(item.target, Some(uuid_ints(0x1234)));
                     assert!(item.no_gravity);
@@ -207,7 +233,7 @@ fn living_drops_state_reaches_the_dropped_item_entities() {
                 mode.store(LEAVE, Ordering::SeqCst);
                 let plain = golem_dies(game, lp, [0.5, 64.0, 0.5]);
                 assert!(!plain.is_empty());
-                for item in &plain {
+                for (_, item) in &plain {
                     assert_eq!((item.thrower, item.target), (None, None));
                     assert!(!item.no_gravity);
                     assert_eq!(item.age, 0);
@@ -279,26 +305,21 @@ fn an_unlimited_lifetime_drop_outlives_an_ordinary_one() {
                 assert!(!ordinary.is_empty() && !forever.is_empty());
                 game.server.ticked_entities_through = game.server.next_entity;
                 for _ in 0..5999 {
-                    game.tick_items(lp);
+                    game.tick_entities_walk(lp, true).unwrap();
                 }
                 // Ordinary drops of one kind may merge (`mergeWithNeighbours`), so count what is left.
                 assert!(on_ground(game, lp, &ordinary) > 0, "still there at 5999");
-                game.tick_items(lp);
+                game.tick_entities_walk(lp, true).unwrap();
                 assert_eq!(on_ground(game, lp, &ordinary), 0, "despawned at 6000");
                 assert_eq!(
                     on_ground(game, lp, &forever),
                     forever.len(),
                     "unlimited: still there"
                 );
-                for item in lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .filter(|d| forever.contains(&d.core.id))
-                {
-                    assert_eq!(item.age, -32768);
+                for (key, item) in lp.common.lv.bodies.items.iter() {
+                    if forever.contains(&item_id(lp, key)) {
+                        assert_eq!(item.age, -32768);
+                    }
                 }
             })
         });
@@ -318,15 +339,15 @@ fn the_largest_age_wraps_on_its_first_tick() {
                 let oldest = ids(&golem_dies(game, lp, CENTRE));
                 assert!(!oldest.is_empty());
                 game.server.ticked_entities_through = game.server.next_entity;
-                game.tick_items(lp);
+                game.tick_entities_walk(lp, true).unwrap();
                 let ages: Vec<i32> = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .filter(|d| oldest.contains(&d.core.id))
-                    .map(|d| d.age)
+                    .filter(|(key, _)| oldest.contains(&item_id(lp, *key)))
+                    .map(|(_, item)| item.age)
                     .collect();
                 assert!(!ages.is_empty());
                 assert!(ages.iter().all(|&age| age == i32::MIN), "{ages:?}");

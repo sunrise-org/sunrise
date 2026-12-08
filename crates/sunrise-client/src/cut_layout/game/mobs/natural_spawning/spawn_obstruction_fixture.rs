@@ -215,26 +215,30 @@ fn spawner_batch(
         Ok(rest) => rest,
         Err(early) => return early,
     };
-    let mob_start = lp.common.lv.entities.mobs.len();
-    let general_start = lp.common.lv.entities.general.rows.len();
+    let mob_start = lp.common.lv.bodies.mobs.iter().len();
+    let general_start = lp.common.lv.bodies.general.iter().len();
     let roots = game.add_planned(lp, planned, created, rides);
     let mut installed: Vec<_> = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
         .skip(mob_start)
-        .map(|mob| (mob.core.id, mob.kind.id.strip_prefix("minecraft:").unwrap()))
+        .map(|(key, mob)| {
+            (
+                lp.common.lv.store.base(key).unwrap().id.get(),
+                mob.kind.id.strip_prefix("minecraft:").unwrap(),
+            )
+        })
         .chain(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .general
-                .rows
                 .iter()
                 .skip(general_start)
-                .map(|row| (row.core.id, "relay")),
+                .map(|(key, _)| (lp.common.lv.store.base(key).unwrap().id.get(), "relay")),
         )
         .collect();
     installed.sort_unstable_by_key(|&(id, _)| id);
@@ -252,11 +256,11 @@ fn spawner_batch(
         match event {
             SpawnerEvent::LevelEvent(2004) => effects[0] += 1,
             SpawnerEvent::EntityPlace(key, _) => {
-                assert!(roots.contains_key(&key));
+                assert!(roots.contains_key(&mod_api::EntityId::new(key).unwrap()));
                 effects[1] += 1;
             }
             SpawnerEvent::SpawnAnim(key) => {
-                assert!(roots.contains_key(&key));
+                assert!(roots.contains_key(&mod_api::EntityId::new(key).unwrap()));
                 effects[2] += 1;
             }
             SpawnerEvent::BlockEvent(1) => effects[3] += 1,
@@ -358,7 +362,17 @@ fn spawn_entity_obstruction() {
                             game.server_process_level_events(lp).unwrap();
                         } else if id == "minecraft:ender_dragon" {
                             // Game stores one dragon; install each independent case anew.
-                            game.discard_resident_dragon(lp);
+                            let dragon = lp
+                                .common
+                                .lv
+                                .bodies
+                                .dragons
+                                .iter()
+                                .next()
+                                .map(|(key, _)| key);
+                            if let Some(key) = dragon {
+                                game.discard_resident_dragon(lp, key);
+                            }
                             game.spawn_dragon_facing(
                                 lp,
                                 at,
@@ -367,16 +381,18 @@ fn spawn_entity_obstruction() {
                             )
                             .expect(name);
                             if installation == "dragon-part" {
-                                lp.common.lv.entities.dragon.as_mut().unwrap().parts[0].0 =
-                                    Vec3::new(8.5, 64.0, z);
+                                let dragon =
+                                    lp.common.lv.bodies.dragons.iter_mut().next().unwrap().1;
+                                dragon.parts[0].0 = Vec3::new(8.5, 64.0, z);
                             }
                         } else if matches!(installation, "live" | "removed") {
                             let summoned = game.summon_with_nbt(lp, id, at, data);
                             assert!(matches!(summoned, Ok(Some(_))), "failed to summon {name}");
                             if installation == "removed" {
-                                let mob = lp.common.lv.entities.mobs.last_mut().unwrap();
+                                let (key, mob) = lp.common.lv.bodies.mobs.iter().last().unwrap();
                                 assert_eq!(mob.kind.id, id);
-                                mob.removed = true;
+                                let mob_id = lp.common.lv.store.base(key).unwrap().id.get();
+                                game.remove_mob_now(lp, mob_id, false);
                             }
                         }
                         let view = sunrise_gameplay::game::server_side::ServerAtRef {

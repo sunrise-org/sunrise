@@ -6,17 +6,71 @@ pub(crate) mod tests {
     use super::*;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
 
-    macro_rules! pending_core {
-        ($list:expr) => {{
-            let mut owner = $list.pop().unwrap();
-            owner.core.id = 0;
-            $list.push(owner);
-        }};
-    }
-
     use crate::game::native_entity_refs::tests::collect_entities_in;
 
     use mod_api::ServerHost;
+
+    /// Admits a body of kind `kind` under the already-minted `id`, filed by `insert`.
+    fn admit_as(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+        at: sunrise_core::geometry::Vec3,
+        insert: impl FnOnce(
+            &mut sunrise_gameplay_common::game::resident_state::LevelBodies,
+            sunrise_sim::store::key::EntityKey,
+        ),
+    ) {
+        use sunrise_core::geometry::Aabb;
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+            entity_store::FamilyBody,
+        };
+        let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            Aabb::new(at, at),
+            FamilyBody::for_kind(kind),
+            &[],
+            true,
+            insert,
+        )
+        .unwrap();
+    }
+
+    /// Admits a mob of type `kind` at the origin, minting its id in admission order.
+    fn admit_mob(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        kind: std::sync::Arc<sunrise_sim::mobs::MobType>,
+    ) -> u32 {
+        use sunrise_core::geometry::Vec3;
+        use sunrise_sim::mobs::Mob;
+        use sunrise_sim::store::{base::DEFAULT_MAX_AIR, base::EntityBase, cold::ColdBase};
+        let id = game.take_entity_id();
+        let mob = Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        id
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -32,7 +86,9 @@ pub(crate) mod tests {
                 host: &mut dyn ServerHost,
                 event: &mut EntityJoinLevelEvent<'_>,
             ) -> Flow {
-                let entity = host.entity(event.subject.id()).expect("joining handle");
+                let entity = host
+                    .entity(event.subject.id().into())
+                    .expect("joining handle");
                 assert_eq!(
                     entity.kind(host).and_then(|kind| kind.id(host)).as_deref(),
                     Some(event.kind)
@@ -153,19 +209,19 @@ pub(crate) mod tests {
                         Some(&("minecraft:eye_of_ender".to_owned(), false))
                     );
                     // A quarantined missing-mod record shares storage, not level membership.
-                    game.server.next_entity += 1;
-                    let mut record = Tag::compound([(
-                        "Pos",
-                        Tag::List(
-                            [5.0_f64, 64.0, 5.0]
-                                .map(|n| Tag::Double(n.to_bits()))
-                                .to_vec(),
+                    let record = Tag::compound([
+                        ("id", Tag::String("missing:object".into())),
+                        (
+                            "Pos",
+                            Tag::List(
+                                [5.0_f64, 64.0, 5.0]
+                                    .map(|n| Tag::Double(n.to_bits()))
+                                    .to_vec(),
+                            ),
                         ),
-                    )]);
-                    let opaque = game
-                        .other_from_nbt(&mut record, game.server.next_entity, "missing:object")
-                        .unwrap();
-                    lp.lv.others.0.push(opaque);
+                    ]);
+                    lp.common.lv.world.queue_entity_nbt((0, 0), vec![record]);
+                    game.spawn_loaded_entities(lp);
                     game.native_joins_flush(lp, true, 0);
                     assert_eq!(
                         joins.lock().unwrap().len(),
@@ -176,71 +232,20 @@ pub(crate) mod tests {
             });
         });
     }
-    #[test]
-    #[ignore = "daily"]
-    fn pending_ids_keep_counter_order_and_assign_zero_only_once() {
-        super::super::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                for (kind, nbt) in [
-                    ("minecraft:tnt", "{fuse:80s}"),
-                    (
-                        "minecraft:falling_block",
-                        "{BlockState:{Name:\"minecraft:sand\"},Time:1}",
-                    ),
-                    ("minecraft:arrow", "{}"),
-                    ("minecraft:trident", "{}"),
-                    ("minecraft:firework_rocket", "{LifeTime:20}"),
-                ] {
-                    game.summon_with_nbt(lp, kind, [1.0, 70.0, 1.0], nbt)
-                        .unwrap();
-                }
-                pending_core!(lp.common.lv.entities.tnts);
-                pending_core!(lp.common.lv.entities.falling);
-                pending_core!(lp.common.lv.entities.projectiles);
-                pending_core!(lp.common.lv.entities.tridents);
-                pending_core!(lp.common.lv.entities.rockets);
-                let base = game.server.next_entity;
-                let joined = lp.common.lv.persist.joined_seq;
-                let announced = lp.common.lv.persist.live.clone();
-                game.assign_pending_join_ids(lp);
-                let ids = [
-                    lp.common.lv.entities.tnts[0].core.id,
-                    lp.common.lv.entities.falling[0].core.id,
-                    lp.common.lv.entities.projectiles[0].core.id,
-                    lp.common.lv.entities.tridents[0].core.id,
-                    lp.common.lv.entities.rockets[0].core.id,
-                ];
-                assert_eq!(ids, [base + 1, base + 2, base + 3, base + 4, base + 5]);
-                let mut identities =
-                crate::game::server_side::entity_server::taken_pass_tests::SlotIdentities::default(
-                );
-                identities.observe(
-                    &mut lp.common.lv.entities.falling,
-                    game.common.native_lifecycle.epoch().unwrap(),
-                    |f| f.core.id,
-                );
-                game.assign_pending_join_ids(lp);
-                identities.observe(
-                    &mut lp.common.lv.entities.falling,
-                    game.common.native_lifecycle.epoch().unwrap(),
-                    |f| f.core.id,
-                );
-                assert_eq!(game.server.next_entity, base + 5);
-                assert_eq!(lp.common.lv.persist.joined_seq, joined);
-                assert_eq!(lp.common.lv.persist.live, announced);
-                assert_eq!(
-                    [
-                        lp.common.lv.entities.tnts[0].core.id,
-                        lp.common.lv.entities.falling[0].core.id,
-                        lp.common.lv.entities.projectiles[0].core.id,
-                        lp.common.lv.entities.tridents[0].core.id,
-                        lp.common.lv.entities.rockets[0].core.id
-                    ],
-                    ids
-                );
-            });
-        });
+
+    fn falling_body(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<&sunrise_gameplay_common::game::FallingBlock> {
+        let key = lp
+            .common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()?;
+        lp.common.lv.bodies.falling.get(key)
     }
+
     #[test]
     #[ignore = "daily"]
     fn native_roots_keep_the_loaded_id_and_do_not_allocate_twice() {
@@ -263,11 +268,6 @@ pub(crate) mod tests {
                         .insert((0, 0), std::sync::Arc::new(Chunk::empty(0, 0)));
                     game.summon_with_nbt(lp, kind, [2.0, 70.0, 1.0], nbt)
                         .unwrap();
-                    match kind {
-                        "minecraft:tnt" => pending_core!(lp.common.lv.entities.tnts),
-                        "minecraft:falling_block" => pending_core!(lp.common.lv.entities.falling),
-                        _ => pending_core!(lp.common.lv.entities.rockets),
-                    }
                     let base = game.server.next_entity;
                     let (Tag::Compound(tag), _) = sunrise_core::nbt::parse_snbt(nbt).unwrap()
                     else {
@@ -278,16 +278,10 @@ pub(crate) mod tests {
                         .level_summon(lp, level, kind, [1.0, 70.0, 1.0], tag)
                         .unwrap()
                         .unwrap();
-                    let id = entity.id();
+                    let id = entity.id().get();
                     assert_eq!(id, base + 1);
                     assert_eq!(game.server.next_entity, base + 1);
                     assert_eq!(game.entity(lp, id), Some(entity));
-                    let waiting = match kind {
-                        "minecraft:tnt" => lp.common.lv.entities.tnts[0].core.id,
-                        "minecraft:falling_block" => lp.common.lv.entities.falling[0].core.id,
-                        _ => lp.common.lv.entities.rockets[0].core.id,
-                    };
-                    assert_eq!(waiting, 0);
                     if kind == "minecraft:falling_block" {
                         let (Tag::Compound(unknown_state), _) = sunrise_core::nbt::parse_snbt(
                             "{BlockState:{Name:\"test:missing\"},Time:1}",
@@ -299,161 +293,34 @@ pub(crate) mod tests {
                             .level_summon(lp, level, kind, [1.0, 70.0, 1.0], unknown_state)
                             .unwrap()
                             .unwrap()
-                            .id();
+                            .id()
+                            .get();
                         assert_eq!(fallback, base + 2);
                         assert_eq!(game.server.next_entity, base + 2);
-                        assert_eq!(lp.common.lv.entities.falling.len(), 3);
-                        assert_eq!(lp.common.lv.entities.falling[0].core.id, 0);
-                        assert_eq!(lp.common.lv.entities.falling[1].core.id, id);
-                        assert_eq!(lp.common.lv.entities.falling[2].core.id, fallback);
+                        assert_eq!(lp.common.lv.bodies.falling.iter().len(), 3);
+                        assert!(falling_body(lp, id).is_some());
                         assert_eq!(
-                            lp.common.lv.entities.falling[2].state,
-                            game.pack
-                                .assets
-                                .registry
-                                .default_state("minecraft:sand")
-                                .unwrap()
+                            falling_body(lp, fallback).map(|f| f.state),
+                            Some(
+                                game.pack
+                                    .assets
+                                    .registry
+                                    .default_state("minecraft:sand")
+                                    .unwrap()
+                            )
                         );
                     }
                 })
             });
         }
     }
+
     #[test]
     #[ignore = "daily"]
-    fn portal_ids_follow_only_the_existing_moving_entity_filters() {
-        super::super::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                for _ in 0..3 {
-                    game.summon_with_nbt(lp, "minecraft:trident", [1.0, 70.0, 1.0], "{}")
-                        .unwrap();
-                    game.summon_with_nbt(
-                        lp,
-                        "minecraft:firework_rocket",
-                        [1.0, 70.0, 1.0],
-                        "{LifeTime:20}",
-                    )
-                    .unwrap();
-                }
-                for t in &mut lp.common.lv.entities.tridents {
-                    t.core.id = 0;
-                    t.in_ground = true;
-                    t.previous = t.core.position;
-                }
-                lp.common.lv.entities.tridents[0].in_ground = false;
-                lp.common.lv.entities.tridents[2].previous.x -= 1.0;
-                for r in &mut lp.common.lv.entities.rockets {
-                    r.core.id = 0;
-                    r.attached = false;
-                    r.attached_to = None;
-                }
-                lp.common.lv.entities.rockets[1].attached_to = Some(123);
-                lp.common.lv.entities.rockets[2].attached = true;
-                let base = game.server.next_entity;
-                game.find_ridden_vehicle_portals(lp, &[999]);
-                assert_eq!(game.server.next_entity, base);
-                game.find_entity_portals(lp);
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .tridents
-                        .iter()
-                        .map(|t| t.core.id)
-                        .collect::<Vec<_>>(),
-                    [base + 1, 0, base + 2]
-                );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .rockets
-                        .iter()
-                        .map(|r| r.core.id)
-                        .collect::<Vec<_>>(),
-                    [base + 3, 0, 0]
-                );
-                game.find_entity_portals(lp);
-                assert_eq!(game.server.next_entity, base + 3);
-            });
-        });
-    }
-    #[test]
-    #[ignore = "daily"]
-    fn pending_assignment_refuses_a_bound_zero_owner_before_consuming_an_id() {
-        use std::sync::{Arc, Mutex};
-        use sunrise_mod_runtime::attachments::{
-            AttachmentType, Attachments, Holder, index::AttachmentIndex,
-        };
-        static VALUE: AttachmentType<i32> = AttachmentType {
-            namespace: "test",
-            name: "pending_id",
-            default: || 0,
-            codec: None,
-            copy_on_death: false,
-            sync_codec: None,
-        };
-        for (kind, nbt) in [
-            (
-                "minecraft:falling_block",
-                "{BlockState:{Name:\"minecraft:sand\"},Time:1}",
-            ),
-            ("minecraft:arrow", "{}"),
-        ] {
-            super::super::native_entity_refs::tests::with_game(|game| {
-                game.with_turn(|game, lp| {
-                    game.summon_with_nbt(lp, kind, [1.0, 70.0, 1.0], nbt)
-                        .unwrap();
-                    let mut values = Attachments::default();
-                    VALUE.set(&mut values, Holder::Entity(0), 7).unwrap();
-                    let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-                    let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 0);
-                    macro_rules! bind_zero {
-                        ($list:expr) => {{
-                            let mut owner = $list.pop().unwrap();
-                            owner.core.id = 0;
-                            owner.attachment_lifetime.bind(&mut values, &index, holder);
-                            $list.push(owner);
-                        }};
-                    }
-                    if kind == "minecraft:arrow" {
-                        bind_zero!(lp.common.lv.entities.projectiles);
-                    } else {
-                        bind_zero!(lp.common.lv.entities.falling);
-                    }
-                    let before = game.server.next_entity;
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        game.assign_pending_join_ids(lp)
-                    }));
-                    assert!(result.is_err());
-                    assert_eq!(game.server.next_entity, before);
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .falling
-                            .iter()
-                            .all(|owner| owner.core.id == 0)
-                    );
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .projectiles
-                            .iter()
-                            .all(|owner| owner.core.id == 0)
-                    );
-                });
-            });
-        }
-    }
-    #[test]
-    #[ignore = "daily"]
-    fn joins_follow_insertion_order_and_canceled_entities_never_leave() {
+    fn joins_follow_admission_order_and_canceled_entities_never_leave() {
         use mod_api::{self, EntityJoinLevelEvent, EntityLeaveLevelEvent, Flow, Hooks};
         use std::sync::{Arc, Mutex};
         use sunrise_core::geometry::Vec3;
-        use sunrise_sim::mobs::Mob;
 
         type Joins = Arc<Mutex<Vec<(u32, String, bool)>>>;
         struct Observer {
@@ -468,7 +335,7 @@ pub(crate) mod tests {
                 event: &mut EntityJoinLevelEvent<'_>,
             ) -> Flow {
                 self.joins.lock().unwrap().push((
-                    event.subject.id(),
+                    event.subject.id().into(),
                     event.kind.into(),
                     event.loaded_from_disk,
                 ));
@@ -500,165 +367,185 @@ pub(crate) mod tests {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.native_joins_skip(lp);
-                    let base = game.server.next_entity;
                     let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                     let sheep = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
-                    let child = Mob::new(base + 1, cow.clone(), Vec3::ZERO, 0.0);
-                    game.server.next_entity += 2;
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(base + 2, cow, Vec3::ZERO, 0.0));
-                    game.native_joins_flush(lp, false, 0);
-                    lp.common.lv.entities.mobs.push(child);
-                    game.native_joins_flush(lp, false, 0);
+                    let first = admit_mob(game, lp, cow.clone());
+                    let second = admit_mob(game, lp, cow);
                     game.native_joins_flush(lp, false, 0);
                     assert_eq!(
                         *joins.lock().unwrap(),
                         vec![
-                            (base + 2, "minecraft:cow".into(), false),
-                            (base + 1, "minecraft:cow".into(), false)
+                            (first, "minecraft:cow".into(), false),
+                            (second, "minecraft:cow".into(), false)
                         ]
                     );
-                    game.server.next_entity += 1;
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(base + 3, sheep, Vec3::ZERO, 0.0));
-                    assert!(!game.native_joins_flush(lp, true, base + 3));
-                    assert!(
-                        !lp.common
+                    let canceled = admit_mob(game, lp, sheep);
+                    assert!(!game.native_joins_flush(lp, true, canceled));
+                    assert!(!lp.common.lv.bodies.mobs.iter().any(|(key, _)| {
+                        lp.common
                             .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .any(|mob| mob.core.id == base + 3)
-                    );
-                    game.native_entity_left(lp, base + 3);
+                            .store
+                            .base(key)
+                            .is_some_and(|base| base.id.get() == canceled)
+                    }));
+                    game.native_entity_left(lp, canceled);
                     assert!(leaves.lock().unwrap().is_empty());
                     assert_eq!(
                         joins.lock().unwrap().last(),
-                        Some(&(base + 3, "minecraft:sheep".into(), true))
+                        Some(&(canceled, "minecraft:sheep".into(), true))
                     );
 
-                    lp.common.lv.entities.crystals.push(
-                        sunrise_gameplay_common::game::dragon_common::Crystal::new(
-                            base + 4,
-                            Vec3::ZERO,
-                            true,
-                            0,
-                        ),
+                    let crystal = game.take_entity_id();
+                    admit_as(
+                        game,
+                        lp,
+                        crystal,
+                        "minecraft:end_crystal",
+                        Vec3::ZERO,
+                        |b, key| {
+                            b.crystals.insert(
+                                key,
+                                sunrise_gameplay_common::game::dragon_common::Crystal::new(
+                                    crystal,
+                                    Vec3::ZERO,
+                                    true,
+                                    0,
+                                ),
+                            );
+                        },
                     );
-                    lp.common
-                        .lv
-                        .entities
-                        .cushions
-                        .push(sunrise_sim::entities::Cushion {
-                            attachment_lifetime: Default::default(),
-                            join: Default::default(),
-                            id: base + 5,
-                            position: Vec3::ZERO,
-                            pos: [0; 3],
-                            yaw: 0.0,
-                            color: 0,
-                            check_interval: 0,
-                            custom_name: None,
-                        });
-                    lp.common
-                        .lv
-                        .entities
-                        .paintings
-                        .push(sunrise_sim::entities::Painting {
-                            attachment_lifetime: Default::default(),
-                            join: Default::default(),
-                            id: base + 6,
-                            pos: [0; 3],
-                            facing: 0,
-                            variant: Some("minecraft:kebab".into()),
-                            asset: None,
-                            width: 1,
-                            height: 1,
-                            check_interval: 0,
-                            ticks: 0,
-                        });
-                    lp.common
-                        .lv
-                        .entities
-                        .item_frames
-                        .push(sunrise_sim::entities::ItemFrame {
-                            attachment_lifetime: Default::default(),
-                            join: Default::default(),
-                            id: base + 7,
-                            pos: [0; 3],
-                            facing: 0,
-                            glow: false,
-                            item: None,
-                            rotation: 0,
-                            drop_chance: 1.0,
-                            fixed: false,
-                            invisible: false,
-                            custom_name: None,
-                            random: sunrise_core::random::LegacyRandom::new(0),
-                            check_interval: 0,
-                            ticks: 0,
-                        });
+                    let cushion = game.take_entity_id();
+                    admit_as(
+                        game,
+                        lp,
+                        cushion,
+                        "minecraft:cushion",
+                        Vec3::ZERO,
+                        |b, key| {
+                            b.cushions.insert(
+                                key,
+                                sunrise_sim::entities::Cushion {
+                                    attachment_lifetime: Default::default(),
+                                    pos: [0; 3],
+                                    yaw: 0.0,
+                                    color: 0,
+                                    check_interval: 0,
+                                    custom_name: None,
+                                },
+                            );
+                        },
+                    );
+                    let painting = game.take_entity_id();
+                    admit_as(
+                        game,
+                        lp,
+                        painting,
+                        "minecraft:painting",
+                        Vec3::ZERO,
+                        |b, key| {
+                            b.paintings.insert(
+                                key,
+                                sunrise_sim::entities::Painting {
+                                    attachment_lifetime: Default::default(),
+                                    pos: [0; 3],
+                                    facing: 0,
+                                    variant: Some("minecraft:kebab".into()),
+                                    asset: None,
+                                    width: 1,
+                                    height: 1,
+                                    check_interval: 0,
+                                    ticks: 0,
+                                },
+                            );
+                        },
+                    );
+                    let frame = game.take_entity_id();
+                    admit_as(
+                        game,
+                        lp,
+                        frame,
+                        "minecraft:item_frame",
+                        Vec3::ZERO,
+                        |b, key| {
+                            b.item_frames.insert(
+                                key,
+                                sunrise_sim::entities::ItemFrame {
+                                    attachment_lifetime: Default::default(),
+                                    pos: [0; 3],
+                                    facing: 0,
+                                    glow: false,
+                                    item: None,
+                                    rotation: 0,
+                                    drop_chance: 1.0,
+                                    fixed: false,
+                                    invisible: false,
+                                    custom_name: None,
+                                    check_interval: 0,
+                                    ticks: 0,
+                                },
+                            );
+                        },
+                    );
+                    let dragon_id = game.take_entity_id();
                     let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
                         Vec3::ZERO,
                         0.0,
                         0,
                     );
-                    dragon.id = base + 8;
-                    dragon.join = sunrise_sim::join_seq::JoinSeq::next();
-                    lp.common.lv.entities.dragon.replace(dragon);
-                    game.server.next_entity = base + 8;
+                    dragon.id = dragon_id;
+                    admit_as(
+                        game,
+                        lp,
+                        dragon_id,
+                        "minecraft:ender_dragon",
+                        Vec3::ZERO,
+                        |b, key| {
+                            b.dragons.insert(key, dragon);
+                        },
+                    );
                     game.native_joins_flush(lp, true, 0);
                     game.native_joins_flush(lp, true, 0);
                     let seen = joins.lock().unwrap();
                     assert_eq!(
                         &seen[3..],
                         &[
-                            (base + 4, "minecraft:end_crystal".into(), true),
-                            (base + 5, "minecraft:cushion".into(), true),
-                            (base + 6, "minecraft:painting".into(), true),
-                            (base + 7, "minecraft:item_frame".into(), true),
-                            (base + 8, "minecraft:ender_dragon".into(), true)
+                            (crystal, "minecraft:end_crystal".into(), true),
+                            (cushion, "minecraft:cushion".into(), true),
+                            (painting, "minecraft:painting".into(), true),
+                            (frame, "minecraft:item_frame".into(), true),
+                            (dragon_id, "minecraft:ender_dragon".into(), true)
                         ]
                     );
                     drop(seen);
-                    lp.common.lv.entities.tnts.push(
-                        sunrise_gameplay_common::game::tnt_common::PrimedTnt {
-                            size_answer: None,
-                            attachment_lifetime: Default::default(),
-                            rotation: [0.0, 0.0],
-                            core: sunrise_sim::entity_core::EntityCore::new(
-                                mod_api::__private::entity_types::TNT,
-                                0,
-                                Vec3::ZERO,
-                                Vec3::ZERO,
-                            ),
-                            previous: Vec3::ZERO,
-                            fuse: 80,
-                            ticks: 0,
-                            ground: Default::default(),
-                            in_water: false,
-                            stuck: Vec3::ZERO,
-                            fall_distance: 0.0,
-                            owner: None,
-                            guest: None,
-                            no_gravity: false,
-                            power: 4.0,
-                            used_portal: false,
-                            block_state: None,
-                        },
-                    );
+                    let tnt = game.take_entity_id();
+                    admit_as(game, lp, tnt, "minecraft:tnt", Vec3::ZERO, |b, key| {
+                        b.tnts.insert(
+                            key,
+                            sunrise_gameplay_common::game::tnt_common::PrimedTnt {
+                                size_answer: None,
+                                attachment_lifetime: Default::default(),
+                                rotation: [0.0, 0.0],
+                                previous: Vec3::ZERO,
+                                fuse: 80,
+                                ticks: 0,
+                                ground: Default::default(),
+                                in_water: false,
+                                stuck: Vec3::ZERO,
+                                fall_distance: 0.0,
+                                owner: None,
+                                guest: None,
+                                no_gravity: false,
+                                power: 4.0,
+                                used_portal: false,
+                                block_state: None,
+                            },
+                        );
+                    });
                     game.native_joins_flush(lp, false, 0);
                     game.native_joins_flush(lp, false, 0);
-                    assert_eq!(lp.common.lv.entities.tnts.last().unwrap().core.id, base + 9);
                     assert_eq!(
                         joins.lock().unwrap().last(),
-                        Some(&(base + 9, "minecraft:tnt".into(), false))
+                        Some(&(tnt, "minecraft:tnt".into(), false))
                     );
                     assert_eq!(joins.lock().unwrap().len(), 9);
                 });

@@ -5,14 +5,17 @@ use mod_api::{
 };
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{
-    commands_common::{Target, entity_pitch},
+    commands_common::{Target, entity_key_of, entity_pitch},
     general::GeneralRow,
     transactions::OpenTransactions,
 };
 use sunrise_sim::lan::playerdata::ints_uuid;
+use sunrise_sim::store::base::EntityBase;
 
 pub(in crate::game) struct ResidentGeneralRow<'a> {
     pub(in crate::game) row: &'a mut GeneralRow,
+    pub(in crate::game) base: &'a EntityBase,
+    pub(in crate::game) staged_velocity: &'a mut Option<Vec3>,
     pub(in crate::game) journal: &'a mut OpenTransactions,
     pub(in crate::game) level: sunrise_gameplay_common::game::transactions::LevelKey,
     pub(in crate::game) kind: &'a str,
@@ -68,31 +71,36 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
                 .lv
                 .persist
                 .removals
-                .contains(&Target::General(self.subject.id()))
+                .contains(&Target::General(self.subject.id().get()))
         {
             return;
         }
         let level =
             sunrise_gameplay_common::game::transactions::LevelKey::of(&self.at.lp.common.lv);
-        let common = &mut self.at.g.common;
-        let Some(row) = self
-            .at
-            .lp
-            .common
-            .lv
-            .entities
-            .general
-            .row_mut(self.subject.id())
-        else {
+        let Some(key) = entity_key_of(&self.at.lp.common.lv.store, self.subject.id().get()) else {
             return;
         };
+        let common = &mut self.at.g.common;
+        let lv = &mut self.at.lp.common.lv;
+        let (Some(row), Some(base)) = (lv.bodies.general.get_mut(key), lv.store.base(key)) else {
+            return;
+        };
+        let mut staged_velocity = None;
         let mut data = ResidentGeneralRow {
             row,
+            base,
+            staged_velocity: &mut staged_velocity,
             journal: &mut common.transactions,
             level,
             kind: self.kind,
         };
         call(EntitySubjectView::new(self.subject, &mut data));
+        if let Some(velocity) = staged_velocity {
+            let mut edit = self.at.g.edit_server(self.at.lp);
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_velocity(velocity);
+            }
+        }
     }
 
     fn host(&mut self) -> &mut dyn ServerHost {
@@ -133,23 +141,23 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
     }
 }
 
+impl ResidentGeneralRow<'_> {
+    fn velocity(&self) -> Vec3 {
+        (*self.staged_velocity).unwrap_or(self.base.velocity)
+    }
+}
+
 impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
     fn kind(&self) -> &str {
         self.kind
     }
     fn position(&self) -> [f64; 3] {
-        [
-            self.row.core.position.x,
-            self.row.core.position.y,
-            self.row.core.position.z,
-        ]
+        let p = self.base.position();
+        [p.x, p.y, p.z]
     }
     fn delta_movement(&self) -> [f64; 3] {
-        [
-            self.row.core.velocity.x,
-            self.row.core.velocity.y,
-            self.row.core.velocity.z,
-        ]
+        let v = self.velocity();
+        [v.x, v.y, v.z]
     }
     fn rotation(&self) -> [f32; 2] {
         self.row.rotation
@@ -161,13 +169,14 @@ impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
+        let current = self.velocity();
         if let Some(kept) = self
             .journal
-            .journal_general_entity(self.level, self.row.core.join)
+            .journal_general_entity(self.level, self.base.key())
         {
-            kept.velocity.get_or_insert(self.row.core.velocity);
+            kept.velocity.get_or_insert(current);
         }
-        self.row.core.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
+        *self.staged_velocity = Some(Vec3::new(velocity[0], velocity[1], velocity[2]));
         true
     }
     fn set_rotation(&mut self, yaw: f32, pitch: f32) -> bool {
@@ -176,7 +185,7 @@ impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
         }
         if let Some(kept) = self
             .journal
-            .journal_general_entity(self.level, self.row.core.join)
+            .journal_general_entity(self.level, self.base.key())
         {
             kept.rotation.get_or_insert(self.row.rotation);
         }
@@ -186,7 +195,7 @@ impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
     fn reset_fall_distance(&mut self) {
         if let Some(kept) = self
             .journal
-            .journal_general_entity(self.level, self.row.core.join)
+            .journal_general_entity(self.level, self.base.key())
         {
             kept.fall_distance.get_or_insert(self.row.fall_distance);
         }

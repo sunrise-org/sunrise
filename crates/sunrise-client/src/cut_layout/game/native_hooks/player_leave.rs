@@ -73,7 +73,9 @@ pub(crate) mod player_leave_tests {
                 .map(|player| player.uuid())
                 .collect();
             let player = host.player(event.player);
-            let living = player.and_then(|player| host.living(player.entity()));
+            let living = player
+                .and_then(|player| player.body(host))
+                .and_then(|body| host.living(body.entity()));
             let asleep = living.is_some_and(|living| living.sleeping_pos(host).is_some());
             let value = self.value.lock().unwrap().clone().unwrap();
             let attached = value.set(host, Holder::Player(event.player), 77);

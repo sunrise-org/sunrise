@@ -42,6 +42,7 @@ fn summon(
         .expect("a level write")
         .expect("summoned")
         .id()
+        .get()
 }
 
 fn doubles(values: [f64; 3]) -> Tag {
@@ -52,15 +53,34 @@ fn floats(values: [f32; 2]) -> Tag {
     Tag::List(values.map(|v| Tag::Float(v.to_bits())).to_vec())
 }
 
-/// The mob `id` of the game's list.
-fn mob(lp: &mut crate::game::server_side::ServerTurn, id: u32) -> &mut Mob {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == id)
-        .expect("the mob")
+/// The mob `id` of the level's mob column.
+fn mob<'a>(
+    game: &ServerGame<'_>,
+    lp: &'a mut crate::game::server_side::ServerTurn,
+    id: u32,
+) -> &'a mut Mob {
+    let key = game.mob_key_by_id(lp, id).expect("the mob");
+    lp.common.lv.bodies.mobs.get_mut(key).expect("the mob")
+}
+
+/// Moves the mob `id` in the store as its travel would.
+fn move_mob(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    to: Vec3,
+) {
+    let key = game.mob_key_by_id(lp, id).expect("the mob");
+    game.put_body_position(lp, key, to);
+}
+
+/// A handle no entity holds.
+fn stale_handle(entity: mod_api::EntityRef) -> mod_api::EntityRef {
+    mod_api::EntityRef::new(
+        entity.epoch(),
+        mod_api::EntityId::new(9_999).unwrap(),
+        mod_api::Incarnation::ENTITY,
+    )
 }
 
 /// A villager walking on a server: after each tick's `commonTick`, its previous position and
@@ -82,8 +102,8 @@ fn a_walking_villagers_previous_tick_on_the_server() {
                 let entity = game.entity(lp, id).expect("its handle");
                 game.tick_mobs(lp).unwrap();
                 // Its walk this tick, as its travel leaves it.
-                let m = mob(lp, id);
-                m.core.position = Vec3::new(1.75, 70.0, 1.25);
+                move_mob(game, lp, id, Vec3::new(1.75, 70.0, 1.25));
+                let m = mob(game, lp, id);
                 m.yaw = 40.0;
                 m.head_pitch = 5.0;
                 let at = game.at_ref(lp);
@@ -97,7 +117,7 @@ fn a_walking_villagers_previous_tick_on_the_server() {
                 let host: &dyn mod_api::Host = &at;
                 assert_eq!(entity.previous_position(host), Some([1.75, 70.0, 1.25]));
                 assert_eq!(entity.previous_rotation(host), Some([40.0, 5.0]));
-                let stale = mod_api::EntityRef::new(entity.epoch(), 9_999);
+                let stale = stale_handle(entity);
                 assert_eq!(stale.previous_position(host), None);
                 assert_eq!(stale.previous_rotation(host), None);
             })
@@ -149,7 +169,7 @@ fn position_at_eases_from_the_previous_position() {
                 );
                 let entity = game.entity(lp, id).expect("its handle");
                 game.tick_mobs(lp).unwrap();
-                mob(lp, id).core.position = Vec3::new(2.25, 70.5, 1.0);
+                move_mob(game, lp, id, Vec3::new(2.25, 70.5, 1.0));
                 let at = game.at_ref(lp);
                 let host: &dyn mod_api::Host = &at;
                 // 1.5 + 0.5 * (2.25 - 1.5), 70 + 0.5 * 0.5, 1.5 + 0.5 * (1.0 - 1.5).
@@ -160,7 +180,7 @@ fn position_at_eases_from_the_previous_position() {
                 );
                 assert_eq!(entity.position_at(host, 0.0), Some([1.5, 70.0, 1.5]));
                 assert_eq!(entity.position_at(host, 1.0), Some([2.25, 70.5, 1.0]));
-                let stale = mod_api::EntityRef::new(entity.epoch(), 9_999);
+                let stale = stale_handle(entity);
                 assert_eq!(stale.position_at(host, 0.5), None);
             })
         });

@@ -1,7 +1,7 @@
 //! Context int and float providers, level-based values, value effects and cooking fuel over the bound loot tree.
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::access::{LootCx, LootEntityFacts, LootError, LootFacts, LootItems, LootParam};
-use super::bind::LootGeneration;
+use super::bind::{InlineKind, InlineNode, InlineRoot, LootGeneration};
 use super::kinds::EntityTarget;
 use super::number::{self, Arithmetic};
 use super::roll_random::{InvalidBound, RollRandom};
@@ -12,6 +12,7 @@ use super::tree::{
 };
 use super::visit::VisitStack;
 use crate::nbt_path::NbtPath as ParsedNbtPath;
+use serde_json::Value;
 use std::cmp::Ordering;
 use sunrise_core::identifier::Identifier;
 use sunrise_core::java_number::float_to_string;
@@ -107,6 +108,255 @@ pub fn eval_float_unsafe<I: LootItems>(
         .expect("a float provider leaves one result"))
 }
 
+/// A provider value with no roll around it: a constant, or a named or inline provider over a fixed seed-0 stream and no entity, block or level state; a value that fails to bind or evaluate reads as 0.
+pub fn eval_const_int(gen_: &LootGeneration, value: &Value) -> i32 {
+    let Some(node) = bind_provider(gen_, InlineKind::IntProvider, value) else {
+        return 0;
+    };
+    let InlineRoot::Int(id) = node.root else {
+        return 0;
+    };
+    context_free::with_cx(|cx| {
+        eval_int(&node.generation, id, cx, &mut VisitStack::default()).unwrap_or(0)
+    })
+}
+
+/// Evaluates a context-free float provider against `gen_`, returning `default` on refusal.
+pub fn eval_const_float(gen_: &LootGeneration, value: &Value, default: f32) -> f32 {
+    let Some(node) = bind_provider(gen_, InlineKind::FloatProvider, value) else {
+        return default;
+    };
+    let InlineRoot::Float(id) = node.root else {
+        return default;
+    };
+    context_free::with_cx(|cx| {
+        eval_float(&node.generation, id, cx, &mut VisitStack::default()).unwrap_or(default)
+    })
+}
+
+/// The chance a `compostable` layers provider adds a layer: a plain number as it is, a constant as its value, a weighted list as the weight of its positive constants over the total weight, anything else 0.
+pub fn eval_layer_chance(gen_: &LootGeneration, value: &Value) -> f32 {
+    if value.is_number() {
+        let Some(node) = bind_provider(gen_, InlineKind::FloatProvider, value) else {
+            return 0.0;
+        };
+        return match node.root {
+            InlineRoot::Float(id) => match node.generation.float(id) {
+                FloatBody::Constant { value } => *value,
+                _ => 0.0,
+            },
+            _ => 0.0,
+        };
+    }
+    let Some(node) = bind_provider(gen_, InlineKind::IntProvider, value) else {
+        return 0.0;
+    };
+    let InlineRoot::Int(id) = node.root else {
+        return 0.0;
+    };
+    let layers = &node.generation;
+    match layers.int(id) {
+        IntBody::Constant { value } => *value as f32,
+        IntBody::WeightedList { distribution } => {
+            let total: f64 = distribution.iter().map(|e| f64::from(e.weight)).sum();
+            if total <= 0.0 {
+                return 0.0;
+            }
+            let raising: f64 = distribution
+                .iter()
+                .filter(|e| matches!(layers.int(e.data), IntBody::Constant { value } if *value > 0))
+                .map(|e| f64::from(e.weight))
+                .sum();
+            (raising / total) as f32
+        }
+        _ => 0.0,
+    }
+}
+
+fn bind_provider(gen_: &LootGeneration, kind: InlineKind, value: &Value) -> Option<InlineNode> {
+    gen_.bind_inline(kind, value, &crate::loot::EmptySources, "$")
+        .ok()
+}
+
+mod context_free {
+    use super::super::access::{
+        BlockFacts, BlockPropertyKind, ClockLayout, ClockValues, EnvAttr, EnvValue, HolderSetRef,
+        LevelFacts, LootBlockDefinition, LootCx, LootEffects, LootError, LootFacts, LootItems,
+        LootLevelReads, LootNbtRead, LootOps, LootRegistries, LootRootModifier, MapId, MapSpec,
+        ParamSet, WeatherFacts,
+    };
+    use crate::loot::LootStackEditAccess;
+    use crate::rows::{BlockRow, ItemRow, RegistryRows, RowRegistry};
+    use std::sync::Arc;
+    use sunrise_core::{
+        geometry::Vec3,
+        identifier::Identifier,
+        position::BlockPos,
+        random::{LegacyRandom, SeededLootRandom},
+    };
+
+    pub(super) enum NoCandidate {}
+
+    pub(super) struct NoItems;
+
+    impl RegistryRows for NoItems {
+        fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+            None
+        }
+        fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+            false
+        }
+    }
+
+    impl LootRegistries for NoItems {
+        fn item_id(&self, _: ItemRow) -> Option<&Identifier> {
+            None
+        }
+        fn id_of(&self, _: RowRegistry, _: u32) -> Option<&Identifier> {
+            None
+        }
+    }
+
+    impl LootItems for NoItems {
+        type Stack = NoCandidate;
+        type Candidate = NoCandidate;
+        fn registries(&self) -> &dyn LootRegistries {
+            self
+        }
+        fn candidate(&self, _: ItemRow, _: i32) -> NoCandidate {
+            unreachable!("a provider evaluation rolls no table")
+        }
+        fn from_stack(&self, stack: NoCandidate) -> NoCandidate {
+            stack
+        }
+        fn edit<'c>(&self, c: &'c mut NoCandidate) -> &'c mut dyn LootStackEditAccess {
+            match *c {}
+        }
+        fn max_stack(&self, c: &NoCandidate) -> i32 {
+            match *c {}
+        }
+        fn split(&self, c: NoCandidate, _: i32) -> (NoCandidate, NoCandidate) {
+            match c {}
+        }
+        fn into_stack(&self, c: NoCandidate) -> NoCandidate {
+            c
+        }
+        fn root_modifiers(&self) -> &[Arc<dyn LootRootModifier<Self>>] {
+            &[]
+        }
+    }
+
+    struct Stone(Identifier);
+
+    impl LootBlockDefinition for Stone {
+        fn id(&self) -> &Identifier {
+            &self.0
+        }
+        fn property(&self, _: &str) -> Option<BlockPropertyKind<'_>> {
+            None
+        }
+    }
+
+    struct Reads {
+        level: Identifier,
+        clocks: ClockValues,
+        block: Stone,
+    }
+
+    impl LootLevelReads for Reads {
+        fn level(&self) -> LevelFacts<'_> {
+            LevelFacts {
+                id: &self.level,
+                game_time: 0,
+                day_time: 0,
+            }
+        }
+        fn clocks(&self) -> &ClockValues {
+            &self.clocks
+        }
+        fn weather(&self) -> WeatherFacts {
+            WeatherFacts::default()
+        }
+        fn block(&self, _: BlockPos) -> BlockFacts<'_> {
+            BlockFacts {
+                block: BlockRow(0),
+                properties: &[],
+                definition: &self.block,
+                entity: None,
+            }
+        }
+        fn biome_in(&self, _: BlockPos, _: HolderSetRef) -> bool {
+            false
+        }
+        fn env(&self, _: EnvAttr, _: Vec3) -> EnvValue {
+            EnvValue::Bool(false)
+        }
+        fn storage(&self, _: &Identifier) -> Option<&dyn LootNbtRead> {
+            None
+        }
+        fn score(&self, _: &str, _: &str) -> Option<i32> {
+            None
+        }
+    }
+
+    struct NoEffects;
+
+    impl LootEffects for NoEffects {
+        fn nearest_structure(
+            &mut self,
+            _: HolderSetRef,
+            _: BlockPos,
+            _: i32,
+            _: bool,
+        ) -> Option<BlockPos> {
+            None
+        }
+        fn create_map(&mut self, _: MapSpec) -> Result<MapId, LootError> {
+            Err(LootError::Effect(
+                "a provider evaluation has no level".into(),
+            ))
+        }
+    }
+
+    pub(super) fn with_cx<R>(run: impl FnOnce(&mut LootCx<'_, '_, NoItems>) -> R) -> R {
+        let layout = ClockLayout::builtin();
+        let totals: Arc<[i64]> = layout.ids().map(|_| 0).collect();
+        let reads = Reads {
+            level: Identifier::parse("minecraft:overworld").expect("valid level id"),
+            clocks: ClockValues::new(layout, totals).expect("zero totals match the layout"),
+            block: Stone(Identifier::parse("minecraft:stone").expect("valid block id")),
+        };
+        let facts = LootFacts {
+            set: ParamSet::default(),
+            origin: None,
+            this: None,
+            interacting: None,
+            attacker: None,
+            direct_attacker: None,
+            last_damage_player: None,
+            damage: None,
+            tool: None,
+            explosion_radius: None,
+            block: None,
+            enchantment_level: None,
+            luck: 0.0,
+        };
+        let mut effects = NoEffects;
+        let mut stream = SeededLootRandom::for_loot(LegacyRandom::new(0));
+        let mut cx = LootCx {
+            ops: LootOps {
+                facts: &facts,
+                reads: &reads,
+                items: &NoItems,
+                dynamic: None,
+                effects: &mut effects,
+            },
+            stream: &mut stream,
+        };
+        run(&mut cx)
+    }
+}
+
 /// `LevelBasedValue.calculate`; a `lookup` below level 1 is refused where vanilla throws `IndexOutOfBoundsException`.
 pub fn eval_level_value<I: LootItems>(
     gen_: &LootGeneration,
@@ -127,18 +377,29 @@ pub fn eval_value_effect<I: LootItems>(
     cx: &mut LootCx<'_, '_, I>,
     _visit: &mut VisitStack,
 ) -> Result<f32, LootError> {
+    run_value_effect(gen_, id, level, value, &mut *cx.stream)
+}
+
+/// `EnchantmentValueEffect.process` drawing from `random`, for a caller with no roll context.
+pub(crate) fn run_value_effect(
+    gen_: &LootGeneration,
+    id: ValueEffectId,
+    level: i32,
+    value: f32,
+    random: &mut dyn RollRandom,
+) -> Result<f32, LootError> {
     Ok(match gen_.value_effect(id) {
         ValueEffectBody::Add { value: amount } => value + level_calc(gen_, *amount, level)?,
         ValueEffectBody::AllOf { effects } => {
             let mut running = value;
             for effect in effects.iter() {
-                running = eval_value_effect(gen_, *effect, level, running, cx, _visit)?;
+                running = run_value_effect(gen_, *effect, level, running, &mut *random)?;
             }
             running
         }
         ValueEffectBody::Multiply { factor } => value * level_calc(gen_, *factor, level)?,
         ValueEffectBody::RemoveBinomial { chance } => {
-            remove_binomial(level_calc(gen_, *chance, level)?, value, &mut *cx.stream)
+            remove_binomial(level_calc(gen_, *chance, level)?, value, random)
         }
         ValueEffectBody::Exponential { base, exponent } => {
             let base = level_calc(gen_, *base, level)?;
@@ -175,7 +436,11 @@ pub fn eval_cooking_speed<I: LootItems>(
     }
 }
 
-fn level_calc(gen_: &LootGeneration, id: LevelValueId, level: i32) -> Result<f32, LootError> {
+pub(crate) fn level_calc(
+    gen_: &LootGeneration,
+    id: LevelValueId,
+    level: i32,
+) -> Result<f32, LootError> {
     Ok(match gen_.level_value(id) {
         LevelValueBody::Constant { value } => *value,
         LevelValueBody::Clamped { value, min, max } => {

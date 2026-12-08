@@ -3,14 +3,24 @@
 //! keys players insert (`VaultBlock.useItemOn`) and the display item spinning
 //! inside (`VaultRenderer`).
 use crate::game::ServerGame;
-use sunrise_core::random::LegacyRandom;
+use crate::game::loot_facts::loot_operands_with;
+use crate::game::server_side::level_loan::LevelLoanScope;
+use crate::game::server_side::levels::LevelId;
+use sunrise_core::geometry::Vec3;
+use sunrise_core::identifier::Identifier;
+use sunrise_core::random::LevelRandom;
 use sunrise_game_data::Result;
+use sunrise_gameplay_common::game::container_loot_level::OwnedEntityFacts;
 use sunrise_items::items::ItemStack;
+use sunrise_items::random_sequences::RandomSequences;
 use sunrise_level::{
     block_entities::BlockEntityLease,
     containers::BlockEntity,
     vault::{Vault, VaultEvent, VaultLevel, VaultPlayer, VaultState},
+    world::loan::RandomLoan,
 };
+use sunrise_world::loot::access::{LootFacts, LootOps, LootParam, LootStreams, ParamSet};
+use sunrise_world::loot::{LootToolAccess, eval};
 
 pub(in crate::game) type Pos = (i32, i32, i32);
 
@@ -25,9 +35,17 @@ pub(in crate::game) struct TakenVault {
 /// (`VaultBlockEntity.resolveItemsToEject`): the player, the inserted stack and
 /// the player's luck.
 pub(in crate::game) struct VaultEject {
-    pub(in crate::game) player: sunrise_world::loot::LootEntity,
-    pub(in crate::game) tool: sunrise_world::loot::LootStack,
+    pub(in crate::game) player: Option<OwnedEntityFacts>,
+    pub(in crate::game) tool: ItemStack,
     pub(in crate::game) luck: f32,
+}
+
+/// One table roll of a vault: `reward` is the key's player, and only a `sequence` roll uses the table's random sequence.
+struct VaultRoll<'a> {
+    table: &'a str,
+    origin: Vec3,
+    reward: Option<&'a VaultEject>,
+    sequence: bool,
 }
 
 /// What a vault reads: the game time and the players. The players are listed
@@ -105,10 +123,10 @@ impl ServerGame<'_> {
         f: impl FnOnce(
             &mut Vault,
             &Players<'_, '_>,
-            &mut LegacyRandom,
+            &mut LevelRandom,
             VaultState,
             bool,
-            &mut sunrise_level::vault::Roll<LegacyRandom>,
+            &mut sunrise_level::vault::Roll<LevelRandom>,
             &mut Vec<VaultEvent>,
         ) -> T,
     ) -> Option<Result<T>> {
@@ -118,71 +136,83 @@ impl ServerGame<'_> {
             current,
             ominous,
         } = self.take_vault(lp, key)?;
-        let mut random = std::mem::replace(
-            &mut lp.common.lv.world.random,
-            crate::rng_count::placeholder_level(LegacyRandom::new(0)),
-        );
-        let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
-        let mut sequences = std::mem::take(&mut self.server.rand_sequences);
-        let loot = self.server.server_loot.0.get();
-        let players = Players {
-            time: self.level_data.game_time,
-            game: self,
-            lp: &*lp,
-            players: std::cell::OnceCell::new(),
-        };
-        let seed = self.common.level.seed;
-        let mut events = Vec::new();
-        let out = {
-            // LootTable.getRandomItems, stacks split; the reward rolls with the
-            // table's random sequence.
-            let mut roll = |table: &str, random: &mut LegacyRandom, sequence: bool| {
-                let Some(loot) = &loot else {
-                    return Vec::new();
-                };
-                // `LootContextParamSets.VAULT`: the vault's centre is the ORIGIN of
-                // every roll; the reward adds THIS_ENTITY, TOOL and luck.
-                let reward = eject.filter(|_| sequence);
-                let context = sunrise_world::loot::ContainerLootContext {
-                    luck: reward.map_or(0.0, |e| e.luck),
-                    entity: reward.map(|e| &e.player),
-                    ..Default::default()
-                };
-                let caller = players.game.caller_loot(
-                    lp,
-                    Some([key.0, key.1, key.2].map(|v| f64::from(v) + 0.5)),
-                    reward.map(|e| e.tool.clone()),
-                );
-                let drops = caller
-                    .with(|| match loot.random_sequence(table).filter(|_| sequence) {
-                        Some(s) => loot.roll_container_with(table, sequences.get(s, seed), context),
-                        None => loot.roll_container_with(table, random, context),
-                    })
-                    .unwrap_or_default();
-                drops
-                    .iter()
-                    .map(sunrise_sim::structure_blocks::loot_item_with_components)
-                    .collect()
+        let level = lp.common.lv.dim();
+        let outcome = {
+            let lent = match LevelId::loaded(lp, self, level) {
+                Some(id) => LevelLoanScope::<RandomLoan>::open(self, lp, id)
+                    .map_err(|error| format!("the level random cannot be lent: {error:?}")),
+                None => Err(format!(
+                    "{} is not loaded: its random cannot be lent",
+                    level.id()
+                )),
             };
-            f(
-                &mut vault,
-                &players,
-                &mut random,
-                current,
-                ominous,
-                &mut roll,
-                &mut events,
-            )
+            match lent {
+                Ok(mut scope) => {
+                    let ran = scope.run(|game, lp, loan| {
+                        let lp = &*lp;
+                        let mut sequences = std::mem::take(&mut game.server.rand_sequences);
+                        let time = game.level_data.game_time;
+                        let mut events = Vec::new();
+                        let out = {
+                            let players = Players {
+                                time,
+                                game: &*game,
+                                lp,
+                                players: std::cell::OnceCell::new(),
+                            };
+                            let mut roll =
+                                |table: &str, random: &mut LevelRandom, sequence: bool| {
+                                    let request = VaultRoll {
+                                        table,
+                                        origin: Vec3::new(
+                                            f64::from(key.0) + 0.5,
+                                            f64::from(key.1) + 0.5,
+                                            f64::from(key.2) + 0.5,
+                                        ),
+                                        reward: eject.filter(|_| sequence),
+                                        sequence,
+                                    };
+                                    players.game.roll_vault_table(
+                                        lp,
+                                        &mut sequences,
+                                        random,
+                                        &request,
+                                    )
+                                };
+                            f(
+                                &mut vault,
+                                &players,
+                                &mut loan.random,
+                                current,
+                                ominous,
+                                &mut roll,
+                                &mut events,
+                            )
+                        };
+                        game.server.rand_sequences = sequences;
+                        (out, events)
+                    });
+                    let settled = scope.finish();
+                    Ok((ran, settled))
+                }
+                Err(error) => Err(error),
+            }
         };
-        drop(players);
-        drop(lent);
-        lp.common.lv.world.random = random;
-        self.server.rand_sequences = sequences;
         lp.common
             .lv
             .world
             .block_entities
             .put(lease, BlockEntity::Vault(vault));
+        let (out, events) = match outcome {
+            Err(error) => return Some(Err(error.into())),
+            Ok((Ok(ran), Ok(()))) => ran,
+            Ok((Err(fault), _) | (_, Err(fault))) => {
+                return Some(Err(format!(
+                    "the level random was not lent cleanly: {fault:?}"
+                )
+                .into()));
+            }
+        };
         Some(self.vault_events(lp, key, events).map(|()| out))
     }
     /// The server tick of the vault at `key`, then its client tick when there
@@ -219,8 +249,8 @@ impl ServerGame<'_> {
         };
         let player = self.acting_uuid(lp);
         let eject = VaultEject {
-            player: self.killer_loot_entity(lp, None),
-            tool: sunrise_gameplay_common::game::creatures::to_loot(&stack),
+            player: self.acting_loot_facts(lp),
+            tool: stack.clone(),
             luck: self.acting_luck(lp),
         };
         let used = self.with_vault(
@@ -282,6 +312,86 @@ impl ServerGame<'_> {
 }
 
 impl ServerGame<'_> {
+    /// `LootTable.getRandomItems` for a vault, the vault's centre as `ORIGIN` and the key's player as `THIS_ENTITY`.
+    fn roll_vault_table(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        sequences: &mut RandomSequences,
+        random: &mut LevelRandom,
+        roll: &VaultRoll<'_>,
+    ) -> Vec<ItemStack> {
+        let Some(tables) = self.server.world_tables.0.as_ref() else {
+            return Vec::new();
+        };
+        let tags = tables.tag_generation();
+        let items = world_items!(self);
+        let generation = items.loot_generation();
+        let Some(table_id) = Identifier::parse(roll.table)
+            .ok()
+            .and_then(|id| generation.table_id(&id))
+        else {
+            log::error!("vault loot table {} does not exist", roll.table);
+            return Vec::new();
+        };
+        let this = roll
+            .reward
+            .and_then(|reward| reward.player.as_ref())
+            .map(OwnedEntityFacts::as_facts);
+        let tool = roll
+            .reward
+            .map(|reward| &reward.tool as &dyn LootToolAccess);
+        let mut set = ParamSet::default().with(LootParam::Origin);
+        if this.is_some() {
+            set = set.with(LootParam::ThisEntity);
+        }
+        if tool.is_some() {
+            set = set.with(LootParam::Tool);
+        }
+        let facts = LootFacts {
+            set,
+            origin: Some(roll.origin),
+            this,
+            interacting: None,
+            attacker: None,
+            direct_attacker: None,
+            last_damage_player: None,
+            damage: None,
+            tool,
+            explosion_radius: None,
+            block: None,
+            enchantment_level: None,
+            luck: roll.reward.map_or(0.0, |reward| reward.luck),
+        };
+        let mut operands = loot_operands_with(&self.common, tags, items, sequences, lp);
+        let (reads, mut pool, mut effects, caps) = operands.split();
+        let streams = if roll.sequence {
+            LootStreams::Level {
+                level: random,
+                sequences: &mut pool,
+            }
+        } else {
+            LootStreams::Given(random)
+        };
+        let rolled = eval::roll_root(
+            generation,
+            table_id,
+            streams,
+            LootOps {
+                facts: &facts,
+                reads: &reads,
+                items: &caps,
+                dynamic: None,
+                effects: &mut effects,
+            },
+        );
+        match rolled {
+            Ok(rolled) => rolled.stacks,
+            Err(error) => {
+                log::error!("vault loot table {}: {error}", roll.table);
+                Vec::new()
+            }
+        }
+    }
     pub(in crate::game::server_side) fn vault_events(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

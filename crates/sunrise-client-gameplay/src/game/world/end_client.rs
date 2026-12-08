@@ -9,6 +9,8 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::environment::Environment;
 #[cfg(feature = "client")]
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
+#[cfg(feature = "client")]
+use sunrise_sim::store::key::EntityKey;
 
 #[cfg(feature = "client")]
 pub(in crate::game) struct CrystalDrawFrame<'a> {
@@ -161,23 +163,31 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn end_crystal_geometry(
         &self,
         lp: &crate::game::ClientTurn,
+        key: EntityKey,
         crystal: &sunrise_gameplay_common::game::dragon_common::Crystal,
         frame: &CrystalDrawFrame<'_>,
         camera: glam::DVec3,
         out: &mut Vec<Vertex>,
     ) {
-        if self.hides_as_camera(lp, crystal.id) {
+        let store = self.client.replica_store.view();
+        let (Some(base), Some(wire)) = (store.base(key), self.client.replicas.wire_of_key(key))
+        else {
+            return;
+        };
+        let id = wire.get();
+        if self.hides_as_camera(lp, id) {
             return;
         }
-        let feet = glam::DVec3::new(crystal.position.x, crystal.position.y, crystal.position.z);
+        let p = base.position();
+        let feet = glam::DVec3::new(p.x, p.y, p.z);
         let rel = feet - camera;
         if rel.length_squared() > 256.0 * 256.0 {
             return;
         }
         let age = crystal.time as f32 + frame.partial;
-        self.run_stock_render_state_modifiers(lp, "minecraft:end_crystal", crystal.id, || {
+        self.run_stock_render_state_modifiers(lp, "minecraft:end_crystal", id, || {
             super::native_render_state_modifiers::basic_entity_render_state(
-                crystal.id,
+                id,
                 frame.partial,
                 age,
                 0.0,
@@ -217,7 +227,7 @@ impl crate::game::ClientGame<'_> {
             v.layer |= u32::from(sunrise_client::mesher::BRIGHT) << 16;
         }
         #[cfg(test)]
-        super::native_render_pair_tests::witness_body(crystal.id, start, out.len());
+        super::native_render_pair_tests::witness_body(id, start, out.len());
         if let Some(target) = crystal.beam {
             // The beam from the target's centre up to the bobbing crystal.
             let from = glam::DVec3::new(
@@ -265,7 +275,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Option<CrystalDrawFrame<'_>> {
-        if lp.common.lv.entities.crystals.is_empty() {
+        if lp.common.lv.bodies.crystals.is_empty() {
             return None;
         }
         let model = self.client.crystal_model.as_ref()?;

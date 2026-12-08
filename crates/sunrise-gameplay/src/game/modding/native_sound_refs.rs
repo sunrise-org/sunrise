@@ -20,10 +20,8 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<Target> {
-        if self.player(lp, player.uuid()) != Some(player) {
-            return None;
-        }
-        match self.native_entity_target(lp, player.entity())? {
+        let body = self.server_player_body(lp, player)?;
+        match self.native_entity_target(lp, body.entity())? {
             t @ (Target::Player | Target::Guest(_)) => Some(t),
             _ => None,
         }
@@ -108,7 +106,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         if !self.has_open_transaction() {
-            let seed = lp.common.lv.world.random.next_long();
+            let seed = lp.common.lv.world.random.get_mut().next_long();
             self.play_sound_to(lp, target, sound, at, volume, pitch, source.index(), seed);
         } else {
             let Some((body, window)) = self.native_player_sound_guards(lp, player, target) else {
@@ -184,7 +182,7 @@ impl crate::game::ServerGame<'_> {
         let (Some(level), Some(at), id) = (
             self.entity_level(lp, entity),
             self.target_position(lp, target),
-            sunrise_gameplay_common::game::entity_ids::wire_entity_id(entity.id()),
+            entity.wire_id(),
         ) else {
             return false;
         };

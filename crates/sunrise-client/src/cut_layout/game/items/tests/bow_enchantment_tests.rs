@@ -10,10 +10,45 @@ pub(crate) use crate::game::client_side::use_hand_client::bow_enchantment_tests:
 /// The horizontal heading `p` was shot with, in degrees:
 /// `Projectile.shootFromRotation` sends it along `(-sin(yaw), ..., cos(yaw))`.
 #[cfg(feature = "client")]
-pub(crate) fn heading(p: &sunrise_sim::projectiles::Projectile) -> f32 {
-    (-p.core.velocity.x as f32)
-        .atan2(p.core.velocity.z as f32)
+pub(crate) fn heading(base: &sunrise_sim::store::base::EntityBase) -> f32 {
+    (-base.velocity.x as f32)
+        .atan2(base.velocity.z as f32)
         .to_degrees()
+}
+
+#[cfg(feature = "client")]
+fn projectile_keys(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Vec<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .bodies
+        .projectiles
+        .iter()
+        .map(|(key, _)| key)
+        .collect()
+}
+
+/// The projectiles admitted since `before`, in the order they were shot.
+#[cfg(feature = "client")]
+fn shot_since<'a>(
+    lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
+    before: &[sunrise_sim::store::key::EntityKey],
+) -> Vec<(
+    &'a sunrise_sim::store::base::EntityBase,
+    &'a sunrise_sim::projectiles::Projectile,
+)> {
+    let mut shot: Vec<_> = lp
+        .common
+        .lv
+        .bodies
+        .projectiles
+        .iter()
+        .filter(|(key, _)| !before.contains(key))
+        .map(|(key, p)| (lp.common.lv.store.base(key).unwrap(), p))
+        .collect();
+    shot.sort_by_key(|(base, _)| base.id.get());
+    shot
 }
 
 /// `AbstractArrow`'s constructor asks the weapon for its piercing count
@@ -32,11 +67,11 @@ fn a_piercing_bow_shoots_arrows_that_pierce_their_level() {
     game.with_turn(|game, lp| {
         *game.held_mut(&mut lp.common) = Some(bow);
         let bow = game.held(&lp.common).unwrap().clone();
-        let before = lp.common.lv.entities.projectiles.len();
+        let before = projectile_keys(lp);
         game.release_bow(lp, &bow, 20);
-        let pierce: Vec<u8> = lp.common.lv.entities.projectiles[before..]
+        let pierce: Vec<u8> = shot_since(lp, &before)
             .iter()
-            .filter_map(|p| p.arrow.as_ref().map(|a| a.pierce))
+            .filter_map(|(_, p)| p.arrow.as_ref().map(|a| a.pierce))
             .collect();
         assert_eq!(pierce, vec![4]);
     });
@@ -66,16 +101,16 @@ fn a_multishot_bow_fires_three_arrows_ten_degrees_apart() {
         let bow = game.held(&lp.common).unwrap().clone();
         // Looking somewhere other than the axes: the fan is centred on the view.
         lp.common.pl.yaw = 37.0;
-        let before = lp.common.lv.entities.projectiles.len();
+        let before = projectile_keys(lp);
         game.release_bow(lp, &bow, 20);
-        let arrows = &lp.common.lv.entities.projectiles[before..];
-        let headings: Vec<f32> = arrows.iter().map(heading).collect();
+        let arrows = shot_since(lp, &before);
+        let headings: Vec<f32> = arrows.iter().map(|(base, _)| heading(base)).collect();
         assert_eq!(headings.len(), 3, "{headings:?}");
         // One of the four arrows is used, and only the first is the player's.
         assert_eq!(lp.common.pl.inventory[9].as_ref().map(|s| s.count), Some(3));
         let pickup: Vec<Pickup> = arrows
             .iter()
-            .map(|p| p.arrow.as_ref().expect("an arrow").pickup)
+            .map(|(_, p)| p.arrow.as_ref().expect("an arrow").pickup)
             .collect();
         assert_eq!(
             pickup,

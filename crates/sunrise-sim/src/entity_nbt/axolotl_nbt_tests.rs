@@ -1,7 +1,19 @@
 use super::*;
+
+fn entity(id: u32, uuid: [i32; 4], position: Vec3) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::PIG,
+        uuid,
+        position,
+        crate::store::base::DEFAULT_MAX_AIR,
+    )
+}
+
 #[test]
 fn axolotl_boolean_memory_preserves_values_and_saved_lifetimes() {
     let key = "minecraft:has_hunting_cooldown";
+    let base = entity(1, [0; 4], Vec3::ZERO);
     for (value, expected) in [
         (Some(Tag::Byte(0)), Some(false)),
         (Some(Tag::Byte(1)), Some(true)),
@@ -28,16 +40,9 @@ fn axolotl_boolean_memory_preserves_values_and_saved_lifetimes() {
             let ty = Arc::make_mut(&mut kind);
             ty.id = "minecraft:axolotl".into();
             ty.species = crate::mobs::Species::Axolotl;
-            let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
-            restore_axolotl_memories(&mut mob, &raw);
-            let saved = mob_to_nbt(
-                &mob,
-                [0; 4],
-                Some(&raw),
-                None,
-                |_| None,
-                &Default::default(),
-            );
+            let mut mob = Mob::new(kind, 0.0);
+            restore_axolotl_memories(&mut mob, &base, &raw);
+            let saved = mob_to_nbt(&mob, &base, Some(&raw), None, |_| None, &Default::default());
             let entry = saved
                 .get("Brain")
                 .and_then(|b| b.get("memories"))
@@ -84,10 +89,10 @@ fn aquatic_from_bucket_saves_defaults_and_tadpole_constant() {
             if let (Some(value), Tag::Compound(map)) = (value, &mut input) {
                 map.insert("FromBucket".into(), Tag::Byte(i8::from(value)));
             }
-            let m = mob_from_nbt(&input, &types, 1, None).unwrap();
+            let (base, m) = mob_from_nbt(&input, &types, 1, None).unwrap();
             let expected = kind == "tadpole" || value.unwrap_or(false);
             for raw in [None, Some(&input)] {
-                let saved = mob_to_nbt(&m, [1; 4], raw, None, |_| None, &Default::default());
+                let saved = mob_to_nbt(&m, &base, raw, None, |_| None, &Default::default());
                 assert_eq!(
                     saved.get("FromBucket"),
                     Some(&Tag::Byte(i8::from(expected))),
@@ -97,11 +102,18 @@ fn aquatic_from_bucket_saves_defaults_and_tadpole_constant() {
             }
         }
     }
-    let pig = Mob::new(1, types["minecraft:pig"].clone(), Vec3::ZERO, 0.0);
+    let pig = Mob::new(types["minecraft:pig"].clone(), 0.0);
     assert!(
-        mob_to_nbt(&pig, [1; 4], None, None, |_| None, &Default::default())
-            .get("FromBucket")
-            .is_none()
+        mob_to_nbt(
+            &pig,
+            &entity(1, [1; 4], Vec3::ZERO),
+            None,
+            None,
+            |_| None,
+            &Default::default()
+        )
+        .get("FromBucket")
+        .is_none()
     );
 }
 
@@ -125,18 +137,19 @@ fn a_happy_ghast_keeps_its_still_timeout() {
         .map(|(id, kind)| (id, Arc::new(kind)))
         .collect();
     let kind = types["minecraft:happy_ghast"].clone();
-    let mut m = Mob::new(1, kind, Vec3::new(0.5, 80.0, 0.5), 0.0);
+    let mut m = Mob::new(kind, 0.0);
     // Past `HappyGhast.tick`'s 60-tick gate, so the timer counts down from here.
     m.extra.age = 100;
+    let base = entity(1, [1; 4], Vec3::new(0.5, 80.0, 0.5));
     for timeout in [0, 7, 10] {
         m.extra.counter = timeout;
-        let saved = mob_to_nbt(&m, [1; 4], None, None, |_| None, &Default::default());
+        let saved = mob_to_nbt(&m, &base, None, None, |_| None, &Default::default());
         assert_eq!(
             number(saved.get("still_timeout")),
             Some(i64::from(timeout)),
             "{timeout}"
         );
-        let back = mob_from_nbt(&saved, &types, 2, None).unwrap();
+        let (_, back) = mob_from_nbt(&saved, &types, 2, None).unwrap();
         assert_eq!(back.extra.counter, timeout, "{timeout}");
         assert_eq!(
             crate::mobs::happy_ghast::on_still_timeout(&back),
@@ -156,8 +169,9 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
     }
     let data = crate::mobs::MobTypes::load(&root).unwrap();
     let kind = Arc::new(data.types.get("minecraft:axolotl").unwrap().clone());
-    let mut m = Mob::new(1, kind.clone(), Vec3::new(0.0, 4.0, 0.0), 0.0);
-    crate::mobs::animal_brain::set_hunting_cooldown(&mut m, 123);
+    let mut m = Mob::new(kind.clone(), 0.0);
+    let m_base = entity(1, [1, 2, 3, 4], Vec3::new(0.0, 4.0, 0.0));
+    crate::mobs::animal_brain::set_hunting_cooldown(&mut m, &m_base, 123);
     m.extra.variant = 4;
     m.extra.age = -24000;
     m.extra.age_locked = true;
@@ -182,14 +196,7 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
             Tag::compound([("test:unrelated", Tag::compound([("value", Tag::Int(9))]))]),
         )]),
     )]);
-    let tag = mob_to_nbt(
-        &m,
-        [1, 2, 3, 4],
-        Some(&raw),
-        None,
-        |_| None,
-        &Default::default(),
-    );
+    let tag = mob_to_nbt(&m, &m_base, Some(&raw), None, |_| None, &Default::default());
     let memories = tag.get("Brain").unwrap().get("memories").unwrap();
     assert!(memories.get("test:unrelated").is_some());
     assert_eq!(
@@ -218,8 +225,9 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
     );
     assert!(bucket_data(&m).get("Variant").is_none());
     let stack = item_from_nbt(&item_to_nbt(&stack, &Default::default())).unwrap();
-    let mut restored = Mob::new(2, kind, Vec3::new(0.0, 4.0, 0.0), 0.0);
-    apply_item_components(&mut restored, &stack);
+    let mut restored = Mob::new(kind, 0.0);
+    let restored_base = entity(2, [0; 4], Vec3::new(0.0, 4.0, 0.0));
+    apply_item_components(&mut restored, &restored_base, &stack);
     assert_eq!(
         crate::mobs::animal_brain::hunting_cooldown(&restored),
         Some(123)
@@ -258,10 +266,10 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
             .data_mut()
             .set_other("minecraft:bucket_entity_data", Some(data));
         restored.persistent = false;
-        apply_item_components(&mut restored, &bucket);
+        apply_item_components(&mut restored, &restored_base, &bucket);
         assert_eq!(restored.persistent, expected);
         restored.persistent = true;
-        apply_item_components(&mut restored, &bucket);
+        apply_item_components(&mut restored, &restored_base, &bucket);
         assert!(restored.persistent, "bucket data cannot clear persistence");
     }
     restored.ticks_frozen = 140;
@@ -278,7 +286,7 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
         vanilla
             .data_mut()
             .set_other("minecraft:axolotl/variant", Some(string(name)));
-        apply_item_components(&mut restored, &vanilla);
+        apply_item_components(&mut restored, &restored_base, &vanilla);
         assert_eq!(
             usize::from(restored.extra.variant),
             id,
@@ -290,27 +298,20 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
         "minecraft:bucket_entity_data",
         Some(Tag::compound([("Variant", Tag::Int(3))])),
     );
-    apply_item_components(&mut restored, &legacy);
+    apply_item_components(&mut restored, &restored_base, &legacy);
     assert_eq!(restored.extra.variant, 3);
     legacy
         .data_mut()
         .set_other("minecraft:axolotl/variant", Some(string("gold")));
-    apply_item_components(&mut restored, &legacy);
+    apply_item_components(&mut restored, &restored_base, &legacy);
     assert_eq!(
         restored.extra.variant, 2,
         "component wins over old Sunrise data"
     );
 
-    crate::mobs::animal_brain::set_hunting_cooldown(&mut m, 0);
+    crate::mobs::animal_brain::set_hunting_cooldown(&mut m, &m_base, 0);
     assert!(bucket_data(&m).get("HuntingCooldown").is_none());
-    let saved = mob_to_nbt(
-        &m,
-        [1, 2, 3, 4],
-        Some(&tag),
-        None,
-        |_| None,
-        &Default::default(),
-    );
+    let saved = mob_to_nbt(&m, &m_base, Some(&tag), None, |_| None, &Default::default());
     assert!(
         saved
             .get("Brain")
@@ -320,7 +321,7 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
             .get("minecraft:has_hunting_cooldown")
             .is_none()
     );
-    restore_axolotl_memories(&mut restored, &saved);
+    restore_axolotl_memories(&mut restored, &restored_base, &saved);
     let mm = &restored.extra.animal_brain.as_ref().unwrap().mem;
     assert_eq!(mm.play_dead_ticks.value(), Some(78));
     assert_eq!(mm.temptation_cooldown_ticks.value(), Some(42));

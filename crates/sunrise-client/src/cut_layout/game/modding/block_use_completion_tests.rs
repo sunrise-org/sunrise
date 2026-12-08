@@ -483,7 +483,7 @@ fn block_use_listener_replacements_keep_original_on_both_routes() {
                         "minecraft:glowstone"
                     };
                     let player = host.player(event.click.player).unwrap();
-                    let living = host.living(player.entity()).unwrap();
+                    let living = host.living(player.body(host).unwrap().entity()).unwrap();
                     living
                         .set_hand_item(
                             host,

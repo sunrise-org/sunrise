@@ -1,6 +1,6 @@
 use super::{
     ServerGame,
-    creatures_server::{BORROWED_MOB_REFRESHES, BORROWED_MOB_YIELDS, FORCE_LEGACY_MOB_REFRESH},
+    creatures_server::BORROWED_MOB_YIELDS,
     dispense_fixture,
     native_entity_refs::tests::{
         bind_local_player, prepare_entity_ticking_neighborhood, with_game_at,
@@ -12,16 +12,15 @@ use mod_api::{
 };
 use std::sync::{Arc, Mutex};
 use sunrise_core::{
-    geometry::Vec3,
+    geometry::{Aabb, Vec3},
     nbt::{Tag, parse_snbt},
     position::ChunkPos,
-    random::{LegacyRandom, LevelRandom, RandomSource},
+    random::{EntityRandom, LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::{
     Dim, SideGame as _,
     chat_common::ChatCommonGameExt1 as _,
     commands_common::{Target, target_id},
-    creatures::borrowed_tick::MobRefresh,
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
     test_fixtures::run_with_game_stack,
 };
@@ -33,7 +32,41 @@ use sunrise_sim::{
     lan::{BodyParts, PlayerBodies as _},
     mobs::{Mob, Seen},
     motion::PlayerMotion,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        column::SlotColumn,
+        entity_store::FamilyBody,
+        key::EntityKey,
+        occupant::ServerOccupant,
+    },
 };
+
+type Turn = crate::game::server_side::ServerTurn;
+
+fn ordered<T>(column: &SlotColumn<T>) -> Vec<(EntityKey, &T)> {
+    column.iter().collect()
+}
+
+fn base_of(lp: &Turn, key: EntityKey) -> &EntityBase {
+    lp.common.lv.store.base(key).expect("a live base")
+}
+
+fn row_id(lp: &Turn, key: EntityKey) -> u32 {
+    base_of(lp, key).id.get()
+}
+
+fn key_of(lp: &Turn, id: u32) -> EntityKey {
+    match lp
+        .common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id).expect("non-zero entity id"))
+    {
+        Some(ServerOccupant::Entity(key)) => key,
+        _ => panic!("no entity {id} in the level store"),
+    }
+}
 
 const ROW: &str = "schedule_fixture:row";
 const FALLING: &str = r#"{BlockState:{Name:"minecraft:sand"},Time:1}"#;
@@ -72,7 +105,6 @@ struct Schedule {
     samples: Vec<(u32, [u32; 4])>,
     cut_markers: Vec<(u32, &'static str)>,
     mob_edits: Vec<(u32, MobEdit)>,
-    refresh_samples: Option<Vec<(u32, [usize; 4])>>,
 }
 
 type Witness = Arc<Mutex<Schedule>>;
@@ -108,9 +140,6 @@ impl Hooks for Listen {
         };
         let mut witness = self.0.lock().unwrap();
         witness.events.push(Event::Pre(event.entity));
-        if let Some(samples) = &mut witness.refresh_samples {
-            samples.push((event.entity, BORROWED_MOB_REFRESHES.get()));
-        }
         if let Some((_, name)) = witness
             .cut_markers
             .iter()
@@ -220,7 +249,7 @@ fn with_parked_level(
 }
 
 fn with_level_membership(
-    enabled: bool,
+    _membership: bool,
     test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
 ) {
     let root = crate::prepared_test_root::prepared_root(&[
@@ -232,7 +261,6 @@ fn with_level_membership(
             game.options.dedicated = Some(Vec::new());
             game.native_level_opened(lp, Dim::Overworld);
             game.build_registries();
-            game.reset_entity_residency_with_membership(lp, enabled);
             prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
             game.set_difficulty_forced(lp, 2);
             for command in ["forceload add 0 0", "gamerule spawn_mobs false"] {
@@ -258,7 +286,19 @@ fn cast_bobber(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::Ser
     let rod = ItemStack::new("minecraft:fishing_rod", 1);
     lp.common.pl.offhand = Some(rod.clone());
     assert!(game.use_fishing_rod(lp, &rod));
-    assert_eq!(lp.common.pl.hook.as_ref().unwrap().tick_count, 0);
+    assert_eq!(bobber_ticks(lp), 0);
+}
+
+fn bobber_ticks(lp: &Turn) -> i32 {
+    let (_, hook) = lp
+        .common
+        .lv
+        .bodies
+        .hooks
+        .iter()
+        .next()
+        .expect("a cast bobber");
+    hook.tick_count
 }
 
 fn summon(
@@ -292,7 +332,7 @@ fn spawn_row(
             &EntitySpawn::new(SpawnBody::General),
         )
         .expect("spawn general row");
-    Target::General(row.id())
+    Target::General(row.id().get())
 }
 
 fn id(target: Target) -> u32 {
@@ -445,11 +485,12 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         ]
         .concat();
         assert_eq!(events(witness), expected);
-        assert_eq!(lp.common.lv.entities.armor_stands[0].tick_count, 1);
-        assert_eq!(lp.common.lv.entities.armor_stands[1].tick_count, 1);
-        assert_eq!(lp.common.lv.entities.rockets[0].life, 1);
-        assert_eq!(lp.common.pl.hook.as_ref().unwrap().tick_count, 1);
-        assert_eq!(lp.common.lv.entities.dropped[0].ticks, 1);
+        let stands = ordered(&lp.common.lv.bodies.armor_stands);
+        assert_eq!(base_of(lp, stands[0].0).tick_count, 1);
+        assert_eq!(base_of(lp, stands[1].0).tick_count, 1);
+        assert_eq!(ordered(&lp.common.lv.bodies.rockets)[0].1.life, 1);
+        assert_eq!(bobber_ticks(lp), 1);
+        assert_eq!(ordered(&lp.common.lv.bodies.items)[0].1.age, 1);
         assert!(BORROWED_MOB_YIELDS.get() - yields_before >= 5);
 
         let phase_order = [
@@ -534,23 +575,21 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         let joined_cow = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.core.id != shulker && m.core.id != cow)
-            .unwrap()
-            .core
-            .id;
+            .map(|(key, _)| row_id(lp, key))
+            .find(|&id| id != shulker && id != cow)
+            .unwrap();
         let joined_arrow = lp
             .common
             .lv
-            .entities
+            .bodies
             .projectiles
             .iter()
-            .find(|p| p.core.id != arrow)
-            .unwrap()
-            .core
-            .id;
+            .map(|(key, _)| row_id(lp, key))
+            .find(|&id| id != arrow)
+            .unwrap();
         game.tick_world(lp, true).unwrap();
         let resumed: Vec<_> = events(witness).into_iter().filter(|event| {
             matches!(event, Event::Pre(id) | Event::Post(id) if [joined_cow, joined_arrow, before_projectiles, before_general].contains(id))
@@ -612,13 +651,15 @@ fn general_roots_and_foreign_riders_keep_their_separate_walks_on_cancel() {
             ]
             .concat(),
         );
-        let rows = &lp.common.lv.entities.general.rows;
+        let rows = ordered(&lp.common.lv.bodies.general);
         assert_eq!(rows.len(), 7);
         assert_eq!(
-            rows.iter().map(|r| r.tick_count).collect::<Vec<_>>(),
+            rows.iter()
+                .map(|(key, _)| base_of(lp, *key).tick_count)
+                .collect::<Vec<_>>(),
             [1, 1, 1, 1, 1, 0, 0]
         );
-        let joined = rows.last().unwrap().core.id;
+        let joined = row_id(lp, rows.last().unwrap().0);
         witness.lock().unwrap().cancel = None;
 
         game.tick_world(lp, true).unwrap();
@@ -676,8 +717,8 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
             },
         ]);
         game.tick_world(lp, true).unwrap();
-        let painted = lp.common.lv.entities.paintings[2].id;
-        let afloat = lp.common.lv.entities.boats[1].core.id;
+        let painted = row_id(lp, ordered(&lp.common.lv.bodies.paintings)[2].0);
+        let afloat = row_id(lp, ordered(&lp.common.lv.bodies.boats)[1].0);
         assert_eq!(
             events(witness),
             [
@@ -692,10 +733,10 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .paintings
                 .iter()
-                .map(|p| p.ticks)
+                .map(|(_, p)| p.ticks)
                 .collect::<Vec<_>>(),
             [1, 1, 0]
         );
@@ -708,10 +749,10 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .paintings
                 .iter()
-                .map(|p| p.ticks)
+                .map(|(_, p)| p.ticks)
                 .collect::<Vec<_>>(),
             [2, 2, 1]
         );
@@ -722,7 +763,6 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
 #[ignore = "daily"]
 fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
     with_schedule(|game, lp, witness| {
-        game.server.ordered.late_from = sunrise_sim::join_seq::JoinSeq::MAX;
         let old_tnt = id(summon(game, lp, "minecraft:tnt", 2.5, 2.5, "{fuse:80s}"));
         let between_early = marker(game, lp);
         let old_fall = id(summon(
@@ -736,8 +776,8 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         let frozen = level_phases(game, lp, false);
         assert!(frozen.contains(&"tick_lan"));
         assert!(!frozen.contains(&"tick_end"));
-        assert_eq!(lp.common.lv.entities.tnts[0].fuse, 80);
-        assert_eq!(lp.common.lv.entities.falling[0].age, 1);
+        assert_eq!(ordered(&lp.common.lv.bodies.tnts)[0].1.fuse, 80);
+        assert_eq!(ordered(&lp.common.lv.bodies.falling)[0].1.age, 1);
         assert!(events(witness).is_empty());
 
         let late_tnt = id(summon(game, lp, "minecraft:tnt", 8.5, 2.5, "{fuse:80s}"));
@@ -749,7 +789,6 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             2.5,
             FALLING,
         ));
-        let last_late_join = lp.common.lv.entities.falling[1].core.join;
         let after_early = marker(game, lp);
         {
             let mut witness = witness.lock().unwrap();
@@ -792,26 +831,23 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .tnts
                 .iter()
-                .map(|t| t.fuse)
+                .map(|(_, t)| t.fuse)
                 .collect::<Vec<_>>(),
             [79, 79, 80]
         );
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .falling
                 .iter()
-                .map(|f| f.age)
+                .map(|(_, f)| f.age)
                 .collect::<Vec<_>>(),
             [2, 2, 1]
         );
-
-        // Airborne bodies do not interact here, so their clocks alone cannot reveal the final turn.
-        assert_eq!(game.server.ordered.done, Some(last_late_join));
 
         witness.lock().unwrap().samples.clear();
         game.tick_world(lp, true).unwrap();
@@ -819,27 +855,27 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .tnts
                 .iter()
-                .map(|t| t.fuse)
+                .map(|(_, t)| t.fuse)
                 .collect::<Vec<_>>(),
             [78, 78, 79]
         );
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .falling
                 .iter()
-                .map(|f| f.age)
+                .map(|(_, f)| f.age)
                 .collect::<Vec<_>>(),
             [3, 3, 2]
         );
         assert!(!mod_api::__private::mods().is_empty());
         prepare_landings(game, lp);
         game.tick_world(lp, true).unwrap();
-        assert_eq!(lp.common.lv.entities.falling.len(), 3);
+        assert_eq!(lp.common.lv.bodies.falling.len(), 3);
         assert_landings(game, lp);
     });
 }
@@ -915,36 +951,37 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .paintings
                         .iter()
-                        .map(|p| p.ticks)
+                        .map(|(_, p)| p.ticks)
                         .collect::<Vec<_>>(),
                     [1, 1]
                 );
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .item_frames
                         .iter()
-                        .map(|f| f.ticks)
+                        .map(|(_, f)| f.ticks)
                         .collect::<Vec<_>>(),
                     [1, 1]
                 );
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .tridents
                         .iter()
-                        .map(|t| t.age)
+                        .map(|(_, t)| t.age)
                         .collect::<Vec<_>>(),
                     [1, 1]
                 );
-                assert_eq!(lp.common.lv.entities.armor_stands[0].tick_count, 1);
+                let stand = ordered(&lp.common.lv.bodies.armor_stands)[0].0;
+                assert_eq!(base_of(lp, stand).tick_count, 1);
                 assert_eq!(BORROWED_MOB_YIELDS.get() - yields_before, 1);
-                assert!(lp.common.lv.entities.falling.is_empty());
+                assert!(lp.common.lv.bodies.falling.is_empty());
                 assert_landings(game, lp);
             });
         })
@@ -963,18 +1000,29 @@ fn projection_items(
     let items = game.common.res.shared_items();
     game.common.server_items = field_backed.then(|| Arc::clone(&items));
     assert!(std::ptr::eq(game.common.res.items(), items.as_ref()));
-    lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(173));
+    *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(173));
     assert!(game.as_console(lp, |g, lp| {
         g.run_command(lp, "gamerule random_tick_speed 0")
     }));
 }
 
 fn reseed_entities(_game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
-    for mob in &mut lp.common.lv.entities.mobs {
-        mob.random = LegacyRandom::new(i64::from(mob.core.id));
-    }
-    for stand in &mut lp.common.lv.entities.armor_stands {
-        stand.random = LegacyRandom::new(i64::from(stand.core.id));
+    let lv = &mut *lp.common.lv;
+    let keys: Vec<_> = lv
+        .bodies
+        .mobs
+        .iter()
+        .map(|(key, _)| key)
+        .chain(lv.bodies.armor_stands.iter().map(|(key, _)| key))
+        .collect();
+    for key in keys {
+        let seed = i64::from(lv.store.base(key).expect("a live base").id.get());
+        if let Some(mob) = lv.bodies.mobs.get_mut(key) {
+            mob.random = LegacyRandom::new(seed);
+        }
+        if let Some(own) = lv.store.random_mut(key) {
+            *own = EntityRandom::own(LegacyRandom::new(seed));
+        }
     }
 }
 
@@ -990,42 +1038,36 @@ impl ProjectionOutcome {
             mobs: lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .map(|mob| {
+                .map(|(key, mob)| {
+                    let base = base_of(lp, key);
                     let mut random = mob.random.clone();
-                    let mut seen = mob.seen(None, items);
+                    let mut seen = mob.seen(base, None, items);
                     // Absolute section serials are allocated process-wide.
                     seen.section.1 = 0;
                     (
-                        mob.core.id,
+                        base.id.get(),
                         mob.age,
-                        mob_to_nbt(
-                            mob,
-                            [0, 0, 0, mob.core.id as i32],
-                            None,
-                            None,
-                            |_| None,
-                            items,
-                        ),
+                        mob_to_nbt(mob, base, None, None, |_| None, items),
                         seen,
                         std::array::from_fn(|_| random.next_long()),
                     )
                 })
                 .collect(),
             level_random: {
-                let mut random = lp.common.lv.world.random.clone();
+                let mut random = lp.common.lv.world.random.get().clone();
                 std::array::from_fn(|_| random.next_long())
             },
         }
     }
 
-    fn assert_same(&self, legacy: &Self) {
-        assert_eq!(self.level_random, legacy.level_random);
-        assert_eq!(self.mobs.len(), legacy.mobs.len());
+    fn assert_same(&self, other: &Self) {
+        assert_eq!(self.level_random, other.level_random);
+        assert_eq!(self.mobs.len(), other.mobs.len());
         for ((id, age, saved, seen, rng), (old_id, old_age, old_saved, old_seen, old_rng)) in
-            self.mobs.iter().zip(&legacy.mobs)
+            self.mobs.iter().zip(&other.mobs)
         {
             assert_eq!((id, age, rng), (old_id, old_age, old_rng));
             assert_eq!(saved, old_saved, "mob {id}");
@@ -1042,8 +1084,7 @@ fn ordered_projection_outcome(
     lp: &mut crate::game::server_side::ServerTurn,
     witness: &Witness,
     field_backed: bool,
-    legacy: bool,
-) -> (ProjectionOutcome, u64) {
+) -> ProjectionOutcome {
     projection_items(game, lp, field_backed);
     assert!(game.as_console(lp, |g, lp| {
         g.run_command(lp, "setblock 2 99 2 minecraft:stone")
@@ -1065,42 +1106,27 @@ fn ordered_projection_outcome(
         mobs.push(pig);
     }
     reseed_entities(game, lp);
-    let before = lp.common.lv.entities.mobs.stamp();
-    let counts = refresh_counts(legacy, || game.tick_world(lp, true).unwrap());
-    let expected_counts = if field_backed && !legacy {
-        [1, 0, 2, 0]
-    } else {
-        [0, 3, 0, 0]
-    };
-    assert_eq!(counts, expected_counts, "clean-cut refresh classes");
-    let writes = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .stamp()
-        .writes_since(before)
-        .expect("same resident mob list");
+    game.tick_world(lp, true).unwrap();
     assert_eq!(events(witness), turns(&expected));
     assert_eq!(
         lp.common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .map(|mob| mob.core.id)
+            .map(|(key, _)| row_id(lp, key))
             .collect::<Vec<_>>(),
         mobs
     );
     assert!(
         lp.common
             .lv
-            .entities
+            .bodies
             .armor_stands
             .iter()
-            .all(|stand| stand.tick_count == 1)
+            .all(|(key, _)| base_of(lp, key).tick_count == 1)
     );
-    (ProjectionOutcome::read(game, lp), writes)
+    ProjectionOutcome::read(game, lp)
 }
 
 #[test]
@@ -1118,26 +1144,18 @@ fn check_clean_mob_cuts() {
     let _registration = mod_platform::__private::RegistrationGuard::open();
     let entry = mod_api::ModEntry::new("schedule_fixture", Box::new(Listen(witness.clone())));
     mod_platform::testing::with_mods(Arc::from([entry]), || {
-        let mut legacy = None;
+        let mut field_backed = None;
         with_level(|game, lp| {
-            legacy = Some(ordered_projection_outcome(game, lp, &witness, true, true))
+            field_backed = Some(ordered_projection_outcome(game, lp, &witness, true))
         });
-        let legacy = legacy.unwrap();
+        let field_backed = field_backed.unwrap();
         with_level(|game, lp| {
-            let (active, writes) = ordered_projection_outcome(game, lp, &witness, true, false);
-            active.assert_same(&legacy.0);
-            assert_eq!(writes, legacy.1, "mob list writes across clean stand cuts");
-        });
-        with_level(|game, lp| {
-            ordered_projection_outcome(game, lp, &witness, false, false)
-                .0
-                .assert_same(&legacy.0)
+            ordered_projection_outcome(game, lp, &witness, false).assert_same(&field_backed)
         });
     });
     mod_platform::testing::with_mods(Arc::from([]), || {
         with_parked_level(check_parked_guest_view);
         with_parked_level(check_parked_guest_read_order);
-        with_level(check_membership_guest_loan);
         check_parked_guest_regressions();
     });
     drop(_registration);
@@ -1174,7 +1192,10 @@ impl ItemPart for GuestArmourPart {
         _: &dyn mod_api::Host,
         event: &mut mod_api::MakesPiglinsNeutralEvent<'_>,
     ) {
-        ARMOUR_WEARER.store(event.wearer.id(), std::sync::atomic::Ordering::Relaxed);
+        ARMOUR_WEARER.store(
+            event.wearer.id().get(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         event.neutral = true;
     }
 }
@@ -1338,24 +1359,7 @@ fn check_parked_guest_view(
         assert_eq!(actual[0].1.gold_armor, gold);
         assert_eq!(actual[0].1.armor_cover, 0.25);
     }
-
-    use sunrise_sim::join_seq::residency::{Change, Event};
-    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-    let identity = guest.residency.identity().unwrap();
-    let mut table = game.common.resident_entities.table.borrow_mut();
-    table.producer().push(Event {
-        owner: before.0.owner,
-        change: Change::Remove(identity),
-    });
-    table.drain();
-    assert!(!table.is_settled_player(&guest.residency));
-    drop(table);
-    let n = GUEST_VIEW_LOANS.get();
-    assert_eq!(game.resume_guest_views(lp).len(), 1);
-    assert_eq!(GUEST_VIEW_LOANS.get(), n + 1);
-    let repaired = guest_table_state(game, lp);
-    assert_eq!((repaired.0, repaired.1), (before.0, before.1));
-    assert!(repaired.2 > before.2, "put-back re-admits a missing row");
+    assert_eq!(guest_table_state(game, lp), before);
 }
 
 fn check_parked_guest_read_order(
@@ -1369,7 +1373,6 @@ fn check_parked_guest_read_order(
     prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 4));
     let _receivers = install_bench_guests(game, lp, 2);
     let legacy = game.lan_guest_views(lp);
-    game.common.resident_entities.table.borrow_mut().drain();
     let at = BlockPos::new(2, 99, 70);
     let old = lp.common.lv.world.block(at.x, at.y, at.z);
     sunrise_sim::block_contact::landed(old, at, vec![LandingWrite::DestroyBlock { drop: false }]);
@@ -1405,17 +1408,9 @@ fn check_parked_guest_regressions() {
     use crate::game::server_side::lan_mobs::GUEST_VIEW_LOANS;
     use sunrise_gameplay_common::game::held_items::OFFHAND_SLOT;
     use sunrise_protocol::{buf::Reader, packets::play::Clientbound as Packet};
-    use sunrise_sim::{
-        join_seq::{
-            JoinSeq,
-            residency::{Change, Event},
-        },
-        lan::Out,
-    };
+    use sunrise_sim::lan::Out;
 
     for case in [
-        "remove",
-        "extract",
         "yaw",
         "pitch",
         "flying",
@@ -1445,8 +1440,7 @@ fn check_parked_guest_regressions() {
                         _ => {}
                     }
                 }
-                let host = game.server.lan.as_mut().unwrap();
-                let key = host.hub.guests[0].player;
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 let mut body = game.server.players.body_parts(key).unwrap();
                 match case {
                     "yaw" => {
@@ -1462,26 +1456,7 @@ fn check_parked_guest_regressions() {
                     "flying" => body.body.motion_mut().unwrap().flying_speed = f32::NAN,
                     _ => {}
                 }
-                let g = &host.hub.guests[0];
-                let identity = g.residency.identity().unwrap();
-                if let Some(change) = match case {
-                    "remove" => Some(Change::Remove(identity)),
-                    "extract" => Some(Change::Extract(identity)),
-                    _ => None,
-                } {
-                    game.common
-                        .resident_entities
-                        .table
-                        .borrow()
-                        .producer()
-                        .push(Event {
-                            owner: before.0.owner,
-                            change,
-                        });
-                }
-
                 let n = GUEST_VIEW_LOANS.get();
-                let join = JoinSeq::upcoming().get();
                 let views = if forced {
                     game.lan_guest_views(lp)
                 } else {
@@ -1492,23 +1467,12 @@ fn check_parked_guest_regressions() {
                     usize::from(forced || !matches!(case, "offhand" | "walking_finite")),
                     "{case}"
                 );
-                assert_eq!(
-                    JoinSeq::upcoming().get(),
-                    join,
-                    "{case} drained during sampling"
-                );
                 assert_eq!(views.len(), 1);
                 if case == "offhand" {
                     assert_eq!(views[0].1.main_hand.as_deref(), Some("minecraft:shield"));
                 }
 
-                let after = guest_table_state(game, lp);
-                assert_eq!((after.0, after.1), (before.0, before.1));
-                assert_eq!(after.2 != before.2, case == "remove");
-                assert_eq!(
-                    JoinSeq::upcoming().get() - join,
-                    u64::from(case == "remove")
-                );
+                assert_eq!(guest_table_state(game, lp), before, "{case}");
                 let g = &game.server.lan.as_ref().unwrap().hub.guests[0];
                 let parts = game.server.players.get(g.player).unwrap().body_view();
                 let mode = game.server.players.get(g.player).unwrap().mode_view();
@@ -1576,81 +1540,14 @@ fn check_parked_guest_regressions() {
     }
 }
 
-fn check_membership_guest_loan(
-    game: &mut ServerGame<'_>,
-    lp: &mut crate::game::server_side::ServerTurn,
-) {
-    use crate::game::server_side::lan_mobs::GUEST_VIEW_LOANS;
-    use sunrise_sim::join_seq::residency::{Change, Event, MembershipOp};
-
-    prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 4));
-    let _receivers = install_bench_guests(game, lp, 1);
-    let first = game.lan_guest_views(lp);
-    let before = guest_table_state(game, lp);
-    let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-    let identity = guest.residency.identity().unwrap();
-    let journal = game.common.resident_entities.table.borrow().producer();
-    assert!(journal.membership_enabled());
-    let n = GUEST_VIEW_LOANS.get();
-    let view = game.resume_guest_views(lp);
-    assert_eq!(GUEST_VIEW_LOANS.get(), n + 1);
-    assert_eq!(format!("{view:?}"), format!("{first:?}"));
-
-    let mut ops = Vec::new();
-    journal.copy_membership_ops_into(&mut ops);
-    let expected = [Change::Extract(identity), Change::PutBack(identity)];
-    assert_eq!(
-        ops,
-        expected
-            .repeat(2)
-            .into_iter()
-            .map(|change| {
-                MembershipOp::Legacy(Event {
-                    owner: before.0.owner,
-                    change,
-                })
-            })
-            .collect::<Vec<_>>(),
-    );
-    assert_eq!(guest_table_state(game, lp), before);
-}
-
-fn guest_table_state(
-    game: &ServerGame<'_>,
-    lp: &crate::game::server_side::ServerTurn,
-) -> (
-    sunrise_sim::join_seq::residency::table::Location,
-    Option<[i32; 4]>,
-    Option<sunrise_sim::join_seq::JoinSeq>,
-    Option<sunrise_sim::join_seq::JoinSeq>,
-) {
+fn guest_table_state(game: &ServerGame<'_>, lp: &Turn) -> Option<ServerOccupant> {
     guest_table_state_at(game, lp, 0)
 }
 
-fn guest_table_state_at(
-    game: &ServerGame<'_>,
-    lp: &crate::game::server_side::ServerTurn,
-    index: usize,
-) -> (
-    sunrise_sim::join_seq::residency::table::Location,
-    Option<[i32; 4]>,
-    Option<sunrise_sim::join_seq::JoinSeq>,
-    Option<sunrise_sim::join_seq::JoinSeq>,
-) {
+fn guest_table_state_at(game: &ServerGame<'_>, lp: &Turn, index: usize) -> Option<ServerOccupant> {
     let guest = &game.server.lan.as_ref().unwrap().hub.guests[index];
-    let id = guest.entity_id as u32;
-    let location = guest.residency.location().unwrap();
-    let mut table = game.common.resident_entities.table.borrow_mut();
-    let uuid = table.resident_uuid(id);
-    let admission = table.admission_order()(id);
-    let section = table.section_entry_order()(id);
-    assert!(table.is_settled_player(&guest.residency));
-    use sunrise_sim::join_seq::residency::table::EntityLookup;
-    assert!(matches!(
-        table.entity_lookup(&location.owner.dimension, id, |at| game.locate_server_resident_owner(lp, at)),
-        EntityLookup::Found { location: found, .. } if found == location
-    ));
-    (location, uuid, admission, section)
+    let id = mod_api::EntityId::new(guest.entity_id as u32).expect("a non-zero guest id");
+    lp.common.lv.store.by_id(id)
 }
 
 #[test]
@@ -1667,7 +1564,6 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         let removed = id(summon(game, lp, "minecraft:cow", 13.5, 2.5, QUIET_MOB));
         let mut expected = turns(&[shulker, pig, horse, removed]);
         let mut cuts = Vec::new();
-        let mut tails = Vec::new();
         for x in [1.5, 3.5, 5.5, 7.5, 9.5, 11.5, 13.5, 15.5] {
             let stand = id(summon(
                 game,
@@ -1686,14 +1582,19 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
             }
             expected.extend(turns(&[tail]));
             cuts.push(stand);
-            tails.push(tail);
         }
-        let wide = lp.common.lv.entities.mobs[2]
-            .seen(None, game.common.res.items())
+        let horse_key = key_of(lp, horse);
+        let wide = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(horse_key)
+            .unwrap()
+            .seen(base_of(lp, horse_key), None, game.common.res.items())
             .bounds;
         {
             let mut record = witness.lock().unwrap();
-            record.refresh_samples = Some(Vec::new());
             record.mob_edits.extend([
                 (cuts[1], MobEdit::Velocity(pig)),
                 (cuts[2], MobEdit::Invisible(pig)),
@@ -1711,97 +1612,44 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         }
         game.tick_world(lp, true).unwrap();
         assert_eq!(events(witness), expected);
-        let samples = witness.lock().unwrap().refresh_samples.take().unwrap();
-        let at = |id| samples.iter().find(|(target, _)| *target == id).unwrap().1;
-        let classes = [
-            Some(MobRefresh::Baseline),
-            Some(MobRefresh::Repaired),
-            Some(MobRefresh::Full),
-            Some(MobRefresh::Full),
-            None,
-            Some(MobRefresh::Full),
-            Some(MobRefresh::Full),
-            Some(MobRefresh::Reused),
-        ];
-        for ((stand, next), class) in cuts.into_iter().zip(tails).zip(classes) {
-            let before = at(stand);
-            let after = at(next);
-            let counts = std::array::from_fn(|i| after[i] - before[i]);
-            assert_eq!(counts.iter().sum::<usize>(), 1, "stand {stand}: {counts:?}");
-            if let Some(class) = class {
-                assert_eq!(refresh_count(counts, class), 1, "stand {stand}: {counts:?}");
-            } else {
-                assert_eq!(
-                    refresh_count(counts, MobRefresh::Reused),
-                    0,
-                    "discarded mob"
-                );
-            }
-        }
-        let pig = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|mob| mob.core.id == pig)
-            .unwrap();
-        assert_eq!(pig.core.velocity.x.to_bits(), 0.125_f64.to_bits());
-        assert!(pig.seen(None, game.common.res.items()).invisible);
-        let horse = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|mob| mob.core.id == horse)
-            .unwrap();
-        let horse = horse.seen(None, game.common.res.items());
+        let pig_key = key_of(lp, pig);
+        let pig_base = base_of(lp, pig_key);
+        assert_eq!(pig_base.velocity.x.to_bits(), 0.125_f64.to_bits());
+        let pig = lp.common.lv.bodies.mobs.get(pig_key).unwrap();
+        assert!(pig.seen(pig_base, None, game.common.res.items()).invisible);
+        let horse_base = base_of(lp, horse_key);
+        let horse = lp.common.lv.bodies.mobs.get(horse_key).unwrap();
+        let horse = horse.seen(horse_base, None, game.common.res.items());
         assert!(horse.baby);
         let narrow = horse.bounds;
         assert!(narrow.size().x < wide.size().x);
         assert!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .all(|mob| mob.core.id != removed || mob.removed)
+                .all(|(key, mob)| row_id(lp, key) != removed || mob.removed)
         );
         let child = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|mob| mob.core.position.z == 14.5)
-            .unwrap();
+            .find(|(key, _)| base_of(lp, *key).position().z == 14.5)
+            .unwrap()
+            .1;
         assert_eq!(child.age, 0);
     });
 }
 
-fn refresh_counts(legacy: bool, run: impl FnOnce()) -> [usize; 4] {
-    struct RestoreLegacyMode(bool);
-    impl Drop for RestoreLegacyMode {
-        fn drop(&mut self) {
-            FORCE_LEGACY_MOB_REFRESH.set(self.0);
-        }
-    }
-
-    let before = BORROWED_MOB_REFRESHES.get();
-    let _restore = RestoreLegacyMode(FORCE_LEGACY_MOB_REFRESH.replace(legacy));
-    run();
-    let after = BORROWED_MOB_REFRESHES.get();
-    std::array::from_fn(|i| after[i] - before[i])
-}
-
-fn refresh_count(counts: [usize; 4], refresh: MobRefresh) -> usize {
-    counts[match refresh {
-        MobRefresh::Baseline => 0,
-        MobRefresh::Full => 1,
-        MobRefresh::Reused => 2,
-        MobRefresh::Repaired => 3,
-    }]
+fn falling_stand(game: &mut ServerGame<'_>, lp: &mut Turn, stand: u32) {
+    let key = key_of(lp, stand);
+    let mut edit = game.edit_server(lp);
+    let (mut actor, _) = edit.turn_view(key).expect("a live stand");
+    actor.set_velocity(Vec3::new(0.0, -0.25, 0.0));
+    actor.set_fall_distance(1.0);
 }
 
 #[test]
@@ -1830,13 +1678,18 @@ fn built_in_stand_effects_between_mob_turns() {
                 summon(game, lp, "minecraft:warden", 5.5, 8.5, QUIET_MOB);
                 summon(game, lp, "minecraft:armor_stand", 3.5, 6.5, QUIET_STAND);
                 summon(game, lp, "minecraft:pig", 2.5, 11.5, QUIET_MOB);
-                summon(game, lp, "minecraft:armor_stand", 5.5, 5.5, "{}");
-                lp.common.lv.entities.armor_stands[1].core.velocity.y = -0.25;
-                lp.common.lv.entities.armor_stands[1].enchantment_fall_distance = 1.0;
+                let falling = id(summon(game, lp, "minecraft:armor_stand", 5.5, 5.5, "{}"));
+                falling_stand(game, lp, falling);
                 summon(game, lp, "minecraft:pig", 5.5, 11.5, QUIET_MOB);
-                summon(game, lp, "minecraft:armor_stand", 10.5, 10.5, FROST_BOOTS);
-                lp.common.lv.entities.armor_stands[2].core.velocity.y = -0.25;
-                lp.common.lv.entities.armor_stands[2].enchantment_fall_distance = 1.0;
+                let frosty = id(summon(
+                    game,
+                    lp,
+                    "minecraft:armor_stand",
+                    10.5,
+                    10.5,
+                    FROST_BOOTS,
+                ));
+                falling_stand(game, lp, frosty);
                 summon(game, lp, "minecraft:pig", 9.5, 14.5, QUIET_MOB);
                 game.summon_with_nbt(lp, "minecraft:armor_stand", [14.5, 100.5, 4.5], "{}")
                     .unwrap()
@@ -1846,7 +1699,7 @@ fn built_in_stand_effects_between_mob_turns() {
                 reseed_entities(game, lp);
                 let eggs = lp.common.lv.world.block(14, 100, 4);
                 dispense_fixture::start_recording();
-                let counts = refresh_counts(false, || game.tick_world(lp, true).unwrap());
+                game.tick_world(lp, true).unwrap();
                 let effects = dispense_fixture::stop_recording();
                 assert!(
                     effects
@@ -1854,12 +1707,12 @@ fn built_in_stand_effects_between_mob_turns() {
                         .any(|line| line == "G 5,100,5 minecraft:hit_ground"),
                     "{effects:?}"
                 );
-                assert_eq!(refresh_count(counts, MobRefresh::Baseline), 1);
                 assert!(
-                    refresh_count(counts, MobRefresh::Repaired) >= 1,
-                    "{counts:?}"
+                    ordered(&lp.common.lv.bodies.armor_stands)[1]
+                        .1
+                        .ground
+                        .on_ground
                 );
-                assert!(lp.common.lv.entities.armor_stands[1].ground.on_ground);
                 assert_eq!(
                     game.pack
                         .assets
@@ -1913,10 +1766,22 @@ fn direct_bench_bodies(
         |game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, stand_index| {
             game.server.next_entity += 1;
             let id = game.server.next_entity;
-            let mut stand = ArmorStand::new(id, position(stand_index + 2048), 0.0);
+            let at = position(stand_index + 2048);
+            let mut stand = ArmorStand::new(at, 0.0);
             stand.no_gravity = true;
-            stand.random = LegacyRandom::new(i64::from(id));
-            lp.common.lv.entities.armor_stands.push(stand);
+            let bounds = stand.bounds_at(at);
+            let kind = mod_api::__private::entity_types::ARMOR_STAND;
+            let cold = ColdBase::with_random(EntityRandom::own(LegacyRandom::new(i64::from(id))));
+            admit_body(
+                game,
+                lp,
+                (id, kind, at),
+                cold,
+                bounds,
+                move |bodies, key| {
+                    bodies.armor_stands.insert(key, stand);
+                },
+            );
         };
     let mut stand_index = 0;
     for i in 0..mobs {
@@ -1934,16 +1799,52 @@ fn direct_bench_bodies(
         } else {
             Arc::clone(&pig)
         };
-        let mut mob =
-            Mob::with_random(id, kind, position(i), 0.0, LegacyRandom::new(i64::from(id)));
+        let mut mob = Mob::with_random(kind, 0.0, LegacyRandom::new(i64::from(id)));
         mob.no_ai = true;
         mob.persistent = true;
         mob.no_gravity = true;
-        lp.common.lv.entities.mobs.push(mob);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).expect("a non-zero entity id"),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            position(i),
+            DEFAULT_MAX_AIR,
+        );
+        let cold = ColdBase::with_random(EntityRandom::own(mob.random.clone()));
+        game.admit_new_mob(lp, base, cold, mob);
     }
     for i in stand_index..stands {
         insert_stand(game, lp, i);
     }
+}
+
+fn admit_body(
+    game: &mut ServerGame<'_>,
+    lp: &mut Turn,
+    (id, kind, at): (u32, mod_api::EntityTypeKey, Vec3),
+    cold: ColdBase,
+    bounds: Aabb,
+    insert: impl FnOnce(&mut sunrise_gameplay_common::game::resident_state::LevelBodies, EntityKey),
+) -> EntityKey {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).expect("a non-zero entity id"),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    crate::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        cold,
+        bounds,
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        insert,
+    )
+    .expect("a fresh id and uuid")
 }
 
 fn install_bench_guests(
@@ -2007,9 +1908,17 @@ fn install_bench_guests(
 
 fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     use sunrise_gameplay_common::game::boats_common::Boat;
-    let mut boat = Boat::new(20_001, "oak".into(), Vec3::new(2.5, 100.0, 70.5), 0.0);
+    let at = Vec3::new(2.5, 100.0, 70.5);
+    let mut boat = Boat::new("oak".into(), at, 0.0);
     boat.no_gravity = true;
-    lp.common.lv.entities.boats.push(boat);
+    let base = EntityBase::new(
+        mod_api::EntityId::new(20_001).expect("a non-zero entity id"),
+        mod_api::__private::entity_types::OAK_BOAT,
+        [0, 0, 0, 20_001],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_boat(lp, base, ColdBase::new(), boat);
     let keys: Vec<_> = game
         .server
         .lan
@@ -2080,7 +1989,14 @@ fn mob_projection_repairs_a_move_across_grid_columns() {
     with_schedule(|game, lp, witness| {
         seed_shulker_cut(game, lp);
         let moved = id(summon(game, lp, "minecraft:pig", 3.5, 11.5, QUIET_MOB));
-        lp.common.lv.entities.mobs[1].no_physics = true;
+        let moved_key = key_of(lp, moved);
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get_mut(moved_key)
+            .unwrap()
+            .no_physics = true;
         let cut = id(summon(
             game,
             lp,
@@ -2095,21 +2011,16 @@ fn mob_projection_repairs_a_move_across_grid_columns() {
             .unwrap()
             .mob_edits
             .push((cut, MobEdit::Move(moved)));
-        let counts = refresh_counts(false, || game.tick_world(lp, true).unwrap());
+        game.tick_world(lp, true).unwrap();
         assert!(
             events(witness).contains(&Event::Edited(true)),
             "cross-column move"
         );
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|mob| mob.core.id == moved)
-            .unwrap();
-        assert_eq!(mob.core.position.x, 11.5, "cross-column destination");
-        assert_eq!(counts, [1, 0, 0, 1], "cross-column repair");
+        assert_eq!(
+            base_of(lp, moved_key).position().x,
+            11.5,
+            "cross-column destination"
+        );
     });
 }
 
@@ -2128,36 +2039,30 @@ fn mob_projection_reuse_shrinks_grid_reach_after_a_mob_turn() {
         ));
         summon(game, lp, "minecraft:armor_stand", 7.5, 7.5, QUIET_STAND);
         summon(game, lp, "minecraft:pig", 14.5, 2.5, QUIET_MOB);
-        for mob in &mut lp.common.lv.entities.mobs {
-            if mob.core.id == fish {
-                Arc::make_mut(&mut mob.kind).width = 2.0;
-                mob.extra.size = 2;
-                mob.extra.counter2 = 61;
-            }
+        let fish = key_of(lp, fish);
+        {
+            let mob = lp.common.lv.bodies.mobs.get_mut(fish).unwrap();
+            Arc::make_mut(&mut mob.kind).width = 2.0;
+            mob.extra.size = 2;
+            mob.extra.counter2 = 61;
         }
         let before = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
-            .iter()
-            .find(|mob| mob.core.id == fish)
+            .get(fish)
             .unwrap()
-            .bounds()
+            .bounds(base_of(lp, fish))
             .size()
             .x;
-        let counts = refresh_counts(false, || game.tick_world(lp, true).unwrap());
-        let fish = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|mob| mob.core.id == fish)
-            .unwrap();
-        assert_eq!(fish.extra.size, 1, "pufferfish deflated");
-        assert!(fish.bounds().size().x < before, "the widest mob shrank");
-        assert_eq!(counts, [1, 0, 1, 0], "shrink before reuse");
+        game.tick_world(lp, true).unwrap();
+        let fish_body = lp.common.lv.bodies.mobs.get(fish).unwrap();
+        assert_eq!(fish_body.extra.size, 1, "pufferfish deflated");
+        assert!(
+            fish_body.bounds(base_of(lp, fish)).size().x < before,
+            "the widest mob shrank"
+        );
     });
 }
 
@@ -2186,11 +2091,15 @@ fn mob_projection_keeps_the_riders_grant_to_the_next_owner() {
                     "{NoGravity:1b,PersistenceRequired:1b,IsChickenJockey:1b}",
                 ));
                 assert!(game.try_mount_mob(lp, rider, owner));
-                let counts = refresh_counts(false, || game.tick_world(lp, true).unwrap());
+                game.tick_world(lp, true).unwrap();
                 assert_eq!(
-                    counts,
-                    [1, 0, 0, 1],
-                    "repair the earlier rider grant to the next owner"
+                    lp.common
+                        .lv
+                        .store
+                        .riding()
+                        .vehicle_of(key_of(lp, rider).into()),
+                    Some(key_of(lp, owner).into()),
+                    "the rider keeps its seat on the next owner"
                 );
             });
         });
@@ -2220,7 +2129,7 @@ fn mob_projection_rebuilds_after_visiting_a_departed_row() {
             .mob_edits
             .push((transfer, MobEdit::Transfer(departing)));
 
-        let counts = refresh_counts(false, || game.tick_world(lp, true).unwrap());
+        game.tick_world(lp, true).unwrap();
         let tape = events(witness);
         assert!(tape.contains(&Event::Edited(true)), "cross-level departure");
         assert!(
@@ -2230,16 +2139,11 @@ fn mob_projection_rebuilds_after_visiting_a_departed_row() {
         assert!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .all(|mob| mob.core.id != departing),
+                .all(|(key, _)| row_id(lp, key) != departing),
             "departed from the source list"
-        );
-        assert_eq!(
-            counts,
-            [1, 2, 0, 0],
-            "visited tombstone must inhibit reuse on the next cut"
         );
     });
 }
@@ -2284,8 +2188,15 @@ fn mob_projection_keeps_a_split_parent_until_owning_removal() {
                     11.5,
                     "{Size:2,NoAI:1b,NoGravity:1b,PersistenceRequired:1b}",
                 ));
-                lp.common.lv.entities.mobs[1].health = 0.0;
-                lp.common.lv.entities.mobs[1].death_time = 19;
+                let parent_key = key_of(lp, parent);
+                lp.common.lv.bodies.mobs.get_mut(parent_key).unwrap().health = 0.0;
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(parent_key)
+                    .unwrap()
+                    .death_time = 19;
                 game.server.died.insert(parent);
                 summon(game, lp, "minecraft:armor_stand", 7.5, 7.5, QUIET_STAND);
                 let tail = id(summon(game, lp, "minecraft:pig", 14.5, 2.5, QUIET_MOB));
@@ -2297,17 +2208,20 @@ fn mob_projection_keeps_a_split_parent_until_owning_removal() {
                     "split dispatches once before the final removal"
                 );
                 assert_eq!(
-                    lp.common.lv.entities.mobs.len(),
+                    lp.common.lv.bodies.mobs.len(),
                     2,
                     "the parent leaves and no children join"
                 );
-                assert_eq!(lp.common.lv.entities.mobs[1].core.id, tail);
+                let tail_key = key_of(lp, tail);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[1].age, 1,
+                    lp.common.lv.bodies.mobs.get(tail_key).unwrap().age,
+                    1,
                     "the mob pass resumes after special removal"
                 );
+                let later_stand = ordered(&lp.common.lv.bodies.armor_stands)[1].0;
                 assert_eq!(
-                    lp.common.lv.entities.armor_stands[1].tick_count, 1,
+                    base_of(lp, later_stand).tick_count,
+                    1,
                     "the later stand still runs"
                 );
             });
@@ -2466,23 +2380,18 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                     direct_bench_bodies(game, lp, 4, 3, 3);
                     let receivers = install_bench_guests(game, lp, 3);
                     equip_parked_guests(game, lp);
-                    for id in lp
+                    let ids: Vec<u32> = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .map(|m| m.core.id)
-                        .chain(
-                            lp.common
-                                .lv
-                                .entities
-                                .armor_stands
-                                .iter()
-                                .map(|stand| stand.core.id),
-                        )
-                        .chain(lp.common.lv.entities.boats.iter().map(|boat| boat.core.id))
-                    {
+                        .map(|(key, _)| key)
+                        .chain(lp.common.lv.bodies.armor_stands.iter().map(|(key, _)| key))
+                        .chain(lp.common.lv.bodies.boats.iter().map(|(key, _)| key))
+                        .map(|key| row_id(lp, key))
+                        .collect();
+                    for id in ids {
                         lp.common.lv.persist.uuids.insert(id, [0, 0, 0, id as i32]);
                     }
                     let guest_keys: Vec<(u32, _)> = game
@@ -2515,10 +2424,7 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                         guest_packet_bodies(rx);
                     }
                     let before = GUEST_VIEW_LOANS.get();
-                    let counts = with_forced_guest_views(forced, || {
-                        refresh_counts(false, || game.tick_world(lp, true).unwrap())
-                    });
-                    assert_eq!(counts, [1, 0, 2, 0], "interior stand cuts");
+                    with_forced_guest_views(forced, || game.tick_world(lp, true).unwrap());
                     assert_eq!(
                         GUEST_VIEW_LOANS.get() - before,
                         if forced { 12 } else { 3 },
@@ -2531,14 +2437,6 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                             "guest {i} residency"
                         );
                     }
-                    let mut admission_order = [0, 1, 2];
-                    admission_order.sort_by_key(|&i| residency[i].2);
-                    let mut section_order = [0, 1, 2];
-                    section_order.sort_by_key(|&i| residency[i].3);
-                    let residents = residency
-                        .iter()
-                        .map(|(location, uuid, _, _)| (location.owner, location.source, *uuid))
-                        .collect::<Vec<_>>();
                     let packets = receivers
                         .iter()
                         .map(guest_packet_bodies)
@@ -2567,16 +2465,14 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                     );
                     assert!(views[1].1.creative && !views[1].1.spectator);
                     assert!(views[2].1.creative && views[2].1.spectator);
-                    let table = (residents, admission_order, section_order);
-                    let guests = (state, packets, format!("{views:?}"), table);
-                    if let Some((projection, (states, streams, views, legacy_table))) = &expected {
+                    let guests = (state, packets, format!("{views:?}"));
+                    if let Some((projection, (states, streams, views))) = &expected {
                         outcome.assert_same(projection);
                         assert_eq!(
                             &guests.0, states,
                             "guest and motion state after the level tick"
                         );
                         assert_eq!(&guests.2, views, "final guest views");
-                        assert_eq!(&guests.3, legacy_table, "guest residency and table order");
                         for (guest, (actual, legacy)) in guests
                             .1
                             .iter()
@@ -2617,14 +2513,6 @@ fn assert_guest_resume_pair(
             game.lan_guest_views(lp);
             let before_residency = guest_table_state(game, lp);
             edit(game, lp);
-            let edited_member = case.starts_with("member ").then(|| {
-                let guest = &game.server.lan.as_ref().unwrap().hub.guests[0];
-                let identity = guest.residency.identity().unwrap();
-                let location = guest.residency.location().unwrap();
-                let mut table = game.common.resident_entities.table.borrow_mut();
-                let admission = table.admission_order()(identity.id.get()).unwrap();
-                (identity, location, admission)
-            });
             guest_packet_bodies(&receivers[0]);
             let before = GUEST_VIEW_LOANS.get();
             let label = match (forced, case, expected_loans) {
@@ -2734,41 +2622,11 @@ fn assert_guest_resume_pair(
                     "the real turn consumes pending teleport axes"
                 );
             }
-            if matches!(
-                case,
-                "missing residency" | "released guest" | "respawning guest"
-            ) {
-                assert!(guest.residency.identity().is_none(), "{case} identity");
-                assert!(guest.residency.location().is_none(), "{case} location");
-                let mut table = game.common.resident_entities.table.borrow_mut();
-                assert!(
-                    table.admission_order()(guest.entity_id as u32).is_none(),
-                    "{case} resident admission"
-                );
-            } else if let Some((identity, location, admission)) = edited_member {
-                assert_eq!(
-                    guest.residency.identity(),
-                    Some(identity),
-                    "{case} identity"
-                );
-                assert_eq!(
-                    guest.residency.location(),
-                    Some(location),
-                    "{case} location"
-                );
-                let mut table = game.common.resident_entities.table.borrow_mut();
-                assert_eq!(
-                    table.admission_order()(identity.id.get()),
-                    Some(admission),
-                    "{case} resident admission"
-                );
-            } else {
-                assert_eq!(
-                    guest_table_state(game, lp),
-                    before_residency,
-                    "{case} residency"
-                );
-            }
+            assert_eq!(
+                guest_table_state(game, lp),
+                before_residency,
+                "{case} residency"
+            );
             if let "minecraft:entity_interaction_range" | "minecraft:block_interaction_range" = case
             {
                 let attrs = &game
@@ -2785,13 +2643,14 @@ fn assert_guest_resume_pair(
                 assert!(!attrs.instance(&handle).unwrap().is_dirty(), "{case} cache");
                 assert_eq!(attrs.cached_value_of(case).unwrap(), 8.0, "{case} reach");
             }
-            let hooks = (
-                lp.common.pl.hook.as_ref().map(|hook| hook.id),
-                game.server
-                    .players
-                    .by_conn(host, 1)
-                    .and_then(|p| p.common.hook.as_ref().map(|hook| hook.id)),
-            );
+            let hooks = lp
+                .common
+                .lv
+                .bodies
+                .hooks
+                .iter()
+                .map(|(key, _)| row_id(lp, key))
+                .collect::<Vec<_>>();
             let outcome = (
                 format!("{views:?}"),
                 parked_guest_state(guest, game.server.players.get(guest.player).unwrap()),
@@ -2892,7 +2751,6 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 |g, b, _| g.vehicle_good = Some(b.body.view().position()),
                 |_, _, m| *m.previous_mode = Some(sunrise_core::game_mode::GameMode::Adventure),
                 |_, _, m| m.set_mode(sunrise_core::game_mode::GameMode::Adventure),
-                |g, _, _| g.residency.retire(),
                 |g, _, _| g.released = true,
                 |g, _, _| g.respawning = true,
                 |g, _, _| {
@@ -2993,7 +2851,6 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 "vehicle good",
                 "previous mode",
                 "current mode",
-                "missing residency",
                 "released guest",
                 "respawning guest",
                 "handover",
@@ -3148,66 +3005,22 @@ fn parked_guest_fallback_edits_match_full_turns() {
             for (case, edit) in edits {
                 assert_guest_resume_pair(case, 1, edit);
             }
-            use sunrise_sim::join_seq::residency::{Kind, Owner, Source};
-            for (case, runtime_id, source, kind, dimension) in [
-                (
-                    "member id",
-                    10_002,
-                    Source::Guest(1),
-                    Kind::Player,
-                    Dim::Overworld,
-                ),
-                (
-                    "member source",
-                    10_001,
-                    Source::Guest(2),
-                    Kind::Player,
-                    Dim::Overworld,
-                ),
-                (
-                    "member kind",
-                    10_001,
-                    Source::Guest(1),
-                    Kind::Other,
-                    Dim::Overworld,
-                ),
-                (
-                    "member dimension",
-                    10_001,
-                    Source::Guest(1),
-                    Kind::Player,
-                    Dim::Nether,
-                ),
-            ] {
-                assert_guest_resume_pair(case, 1, |game, _| {
-                    let journal = game.common.resident_entities.table.borrow().producer();
-                    game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
-                        let owner = Owner {
-                            kind,
-                            dimension: dimension.key(),
-                        };
-                        let uuid = g.residency.identity().unwrap().details.known_uuid;
-                        assert!(g.residency.bind(&journal, owner, runtime_id, source, uuid));
-                    });
-                });
-            }
             for (case, outer) in [("guest fishing hook", false), ("outer fishing hook", true)] {
                 assert_guest_resume_pair(case, 1, |game, lp| {
-                    game.as_player(lp, 1, |game, lp| {
-                        assert!(
-                            game.use_fishing_rod(lp, &ItemStack::new("minecraft:fishing_rod", 1))
-                        );
-                    })
-                    .unwrap();
-                    let play = game
-                        .server
-                        .players
-                        .by_conn_mut(game.server.lan.as_ref().unwrap(), 1)
-                        .unwrap();
-                    assert!(play.common.hook.is_some());
                     if outer {
-                        std::mem::swap(&mut lp.common.pl.hook, &mut play.common.hook);
+                        cast_bobber(game, lp);
+                    } else {
+                        game.as_player(lp, 1, |game, lp| {
+                            assert!(
+                                game.use_fishing_rod(
+                                    lp,
+                                    &ItemStack::new("minecraft:fishing_rod", 1)
+                                )
+                            );
+                        })
+                        .unwrap();
                     }
+                    assert_eq!(lp.common.lv.bodies.hooks.iter().count(), 1);
                 });
             }
             for attribute in [
@@ -3381,7 +3194,6 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                             .collect::<Vec<_>>(),
                         [1, 2]
                     );
-                    game.common.resident_entities.table.borrow_mut().drain();
                     let before = GUEST_VIEW_LOANS.get();
                     assert_eq!(game.resume_guest_views(lp).len(), 2);
                     assert_eq!(
@@ -3453,7 +3265,7 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
     with_schedule(|game, lp, _| {
         let old_at = [2.5, 100.0, 2.5];
         game.add_primed_tnt(lp, BlockPos::new(2, 100, 2), 0.0, 80, None, None);
-        let old = lp.common.lv.entities.tnts[0].core.id;
+        let old = row_id(lp, ordered(&lp.common.lv.bodies.tnts)[0].0);
         let old_uuid = [31, 32, 33, 34];
         lp.common.lv.persist.uuids.insert(old, old_uuid);
         let sand = game
@@ -3475,8 +3287,8 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
             .unwrap();
 
         game.tick_world(lp, false).unwrap();
-        assert_eq!(lp.common.lv.entities.tnts[0].fuse, 80);
-        assert_eq!(lp.common.lv.entities.falling[0].age, 0);
+        assert_eq!(ordered(&lp.common.lv.bodies.tnts)[0].1.fuse, 80);
+        assert_eq!(ordered(&lp.common.lv.bodies.falling)[0].1.age, 0);
         assert!(lp.common.lv.persist.uuids.get(&falling).is_none());
 
         let rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);
@@ -3561,23 +3373,19 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
         assert_eq!(find(late).uuid, ints_uuid([51, 52, 53, 54]));
         assert_eq!(find(falling).data, sand.0 as i32);
         let old_moved = [2.5, 100.0 + (f64::from(0.2f32) - 0.04), 2.48];
-        assert_eq!(
-            lp.common.lv.entities.tnts[0].core.position.components(),
-            old_moved
-        );
+        let tnts = ordered(&lp.common.lv.bodies.tnts);
+        let falls = ordered(&lp.common.lv.bodies.falling);
+        assert_eq!(base_of(lp, tnts[0].0).position().components(), old_moved);
         assert_eq!(find(old).position, old_moved);
         assert_eq!(
-            lp.common.lv.entities.falling[0].core.position.components(),
+            base_of(lp, falls[0].0).position().components(),
             [5.5, 99.96, 2.5]
         );
         assert_eq!(find(falling).position, [5.5, 99.96, 2.5]);
         assert_eq!(find(late).position, late_at);
-        assert_ne!(
-            lp.common.lv.entities.tnts[1].core.position.components(),
-            late_at
-        );
-        assert_eq!(lp.common.lv.entities.tnts[0].fuse, 79);
-        assert_eq!(lp.common.lv.entities.tnts[1].fuse, 79);
-        assert_eq!(lp.common.lv.entities.falling[0].age, 1);
+        assert_ne!(base_of(lp, tnts[1].0).position().components(), late_at);
+        assert_eq!(tnts[0].1.fuse, 79);
+        assert_eq!(tnts[1].1.fuse, 79);
+        assert_eq!(falls[0].1.age, 1);
     });
 }

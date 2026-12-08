@@ -11,7 +11,8 @@ pub struct MobWorldSideParams<'s> {
     pub player: Option<PlayerView>,
     pub player_identity: Option<([i32; 4], u32)>,
     pub leash_boats: &'s [(u32, sunrise_sim::mobs::leash::HolderState)],
-    pub teams: std::sync::Arc<sunrise_sim::mobs::Teams<'s>>,
+    pub teams: sunrise_sim::mobs::teams::TeamsView<'s>,
+    pub armor_stands: Option<&'s dyn sunrise_sim::mobs::ArmorStandRows>,
     pub lid_openers: &'s std::collections::HashMap<(i32, i32, i32), i32>,
     pub mod_effects: Option<&'s dyn sunrise_sim::mobs::ModEffectTicks>,
     pub mob_hooks: Option<&'s dyn sunrise_sim::mobs::MobHooks>,
@@ -65,7 +66,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             others,
             live_mobs: None,
             dragon: self.dragon_target(lp),
-            armor_stands: &lp.common.lv.entities.armor_stands,
+            armor_stands: params.armor_stands,
             leash_boats: params.leash_boats,
             others_grid: None,
             others_index: None,
@@ -110,6 +111,9 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             sea_level: lp.common.lv.dim().sea_level(),
             teams: params.teams,
             items: Some(self.items()),
+            tags: self
+                .side_world_tables()
+                .map(|tables| &**tables.tag_generation()),
             lid_openers: params.lid_openers,
             mod_effects: params.mod_effects,
             mob_hooks: params.mob_hooks,
@@ -131,9 +135,11 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
         let d = lp
             .common
             .lv
-            .entities
-            .dragon
-            .as_ref()
+            .bodies
+            .dragons
+            .iter()
+            .next()
+            .map(|(_, d)| d)
             .filter(|d| d.alive())?;
         let p = d.position;
         let bounds = Aabb::new(
@@ -163,3 +169,5 @@ use crate::game::tables::GameItems as _;
 use crate::game::tables::WorldTablesExt as _;
 
 use crate::game::weather::WeatherGameExt as _;
+
+use crate::game::side_ops::tables::TablesSideGameExt as _;

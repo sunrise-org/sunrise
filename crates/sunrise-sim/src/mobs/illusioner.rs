@@ -9,6 +9,7 @@ use super::{
     illager::CastingSpell,
     undead::BowAttack,
 };
+use crate::store::base::EntityBase;
 use sunrise_core::random::RandomSource;
 
 const INVISIBILITY: &str = "minecraft:invisibility";
@@ -133,7 +134,9 @@ impl Goal for Spell {
         self.warmup = reduced(20);
         m.extra.counter = casting;
         self.next = i64::from(m.age) + interval;
-        cx.events.push(MobEvent::Sound(sound, m.center(), 1.0, 1.0));
+        let c = m.center(cx.base);
+        cx.events
+            .push(MobEvent::Sound(sound, [c.x, c.y, c.z], 1.0, 1.0));
         m.extra.variant2 = self.spell;
         if self.spell == BLINDNESS_SPELL {
             self.last_target = m.ai.target;
@@ -169,9 +172,10 @@ impl Goal for Spell {
                 None => {}
             }
         }
+        let c = m.center(cx.base);
         cx.events.push(MobEvent::Sound(
             "entity.illusioner.cast_spell",
-            m.center(),
+            [c.x, c.y, c.z],
             1.0,
             1.0,
         ));
@@ -189,23 +193,21 @@ pub fn set_invisible(m: &mut Mob, on: bool) {
 
 /// The client-side half of `Illusioner.aiStep`: new image offsets when
 /// hurt and once a minute, with a puff of cloud and a sound.
-pub fn tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if !m.has_effect(INVISIBILITY) {
         return;
     }
     if step(m) {
+        let p = base.position();
         events.push(MobEvent::Particles {
             kind: "minecraft:cloud",
-            at: [
-                m.core.position.x,
-                m.core.position.y + 0.9,
-                m.core.position.z,
-            ],
+            at: [p.x, p.y + 0.9, p.z],
             count: 16,
         });
+        let c = m.center(base);
         events.push(MobEvent::Sound(
             "entity.illusioner.mirror_move",
-            m.center(),
+            [c.x, c.y, c.z],
             1.0,
             1.0,
         ));
@@ -215,18 +217,19 @@ pub fn tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
 /// `Illusioner.aiStep` on a client of a server: invisible is the synched
 /// shared flag. The puff is drawn here exactly (sixteen `addParticle`s); the
 /// sound comes from the server.
-pub fn client_tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn client_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if !m.invisible || !step(m) {
         return;
     }
     let (w, h) = (f64::from(m.width()), f64::from(m.height()));
+    let p = base.position();
     for _ in 0..16 {
         // getRandomX(0.5), getRandomY() and getZ(0.5), which is not random.
-        let x = m.core.position.x + w * (2.0 * m.random.next_double() - 1.0) * 0.5;
-        let y = m.core.position.y + h * m.random.next_double();
+        let x = p.x + w * (2.0 * m.random.next_double() - 1.0) * 0.5;
+        let y = p.y + h * m.random.next_double();
         events.push(MobEvent::ParticleAt {
             kind: "cloud",
-            at: [x, y, m.core.position.z + w * 0.5],
+            at: [x, y, p.z + w * 0.5],
             velocity: [0.0; 3],
         });
     }
@@ -401,7 +404,8 @@ mod tests {
             tempt: Default::default(),
             passenger_attachments: Vec::new(),
         });
-        let mut mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        let mut mob =
+            crate::mobs::TestMob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
         mob.age = 13;
         mob.extra.illusions = Some(Illusions {
             ticks: 2,
@@ -432,7 +436,7 @@ mod tests {
         use std::sync::Arc;
         let mut left = None;
         let ran = with_test_world(&[], |w, types| {
-            let mut m = Mob::new(
+            let mut m = crate::mobs::TestMob::new(
                 1,
                 Arc::new(types.types["minecraft:illusioner"].clone()),
                 sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
@@ -444,7 +448,7 @@ mod tests {
             let mut level = fixture.level();
             let mut events = Vec::new();
             for _ in 0..5 {
-                crate::mobs::ai::tick(&mut m, w, &mut level, &mut events);
+                crate::mobs::ai::tick(&mut m.mob, &mut m.base, w, &mut level, &mut events);
             }
             left = Some(m.extra.counter);
         });
@@ -466,7 +470,7 @@ mod tests {
         let mut cast = Vec::new();
         let ran = with_test_world(&[], |w, types| {
             for target in [Who::Mob(2), Who::Player] {
-                let mut m = Mob::new(
+                let mut m = crate::mobs::TestMob::new(
                     1,
                     Arc::new(types.types["minecraft:illusioner"].clone()),
                     sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
@@ -480,8 +484,9 @@ mod tests {
                 let mut level = fixture.level();
                 let mut events = Vec::new();
                 spell.tick(
-                    &mut m,
+                    &mut m.mob,
                     &mut Cx {
+                        base: &mut m.base,
                         w,
                         level: &mut level,
                         events: &mut events,

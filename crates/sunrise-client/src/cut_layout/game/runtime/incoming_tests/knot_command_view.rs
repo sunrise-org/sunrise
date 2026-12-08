@@ -8,6 +8,8 @@ use std::sync::Arc;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::leash::{Holder, Pending, knot_state};
+use sunrise_sim::store::column::OccupantKey as _;
+use sunrise_sim::store::key::EntityKey;
 
 const PIG: &str = "0000609a-0000-0000-0000-000000000001";
 const EXPLICIT: &str = "0000609a-0000-0000-0000-000000000002";
@@ -74,19 +76,22 @@ fn game<'a>(
     game
 }
 
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 fn pig(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-) -> usize {
+) -> EntityKey {
     match game.target_with_uuid(lp, sunrise_sim::save::uuid_from_text(PIG).unwrap()) {
-        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-            .unwrap(),
+        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => {
+            entity_key(lp, id).unwrap()
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -101,11 +106,9 @@ fn commands_see_the_knot_a_restored_fence_leash_ties() {
         // Before restoration: only the pending tag, no knot at the fence; the
         // explicit knot is found.
         let i = pig(game, lp);
-        assert_eq!(
-            lp.common.lv.entities.mobs[i].extra.leash_pending,
-            Some(Pending::Knot([8, 201, 0]))
-        );
-        assert_eq!(lp.common.lv.entities.mobs[i].extra.leash, None);
+        let mob = lp.common.lv.bodies.mobs.get(i).unwrap();
+        assert_eq!(mob.extra.leash_pending, Some(Pending::Knot([8, 201, 0])));
+        assert_eq!(mob.extra.leash, None);
         assert!(
             !game.run_command(lp, &format!("execute if entity {NATURAL}")),
             "no knot yet"
@@ -118,10 +121,8 @@ fn commands_see_the_knot_a_restored_fence_leash_ties() {
         assert!(game.run_command(lp, "tick step 1"));
         game.tick_server(lp, false).unwrap();
         let i = pig(game, lp);
-        let (leash, pending) = (
-            lp.common.lv.entities.mobs[i].extra.leash,
-            lp.common.lv.entities.mobs[i].extra.leash_pending,
-        );
+        let mob = lp.common.lv.bodies.mobs.get(i).unwrap();
+        let (leash, pending) = (mob.extra.leash, mob.extra.leash_pending);
         let at = knot_state([8, 201, 0]).position;
         eprintln!("tick-1 binding: leash={leash:?} pending={pending:?} knot at {at:?}");
         assert_eq!(

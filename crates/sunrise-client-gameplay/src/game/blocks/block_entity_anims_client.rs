@@ -99,9 +99,17 @@ impl ClientGame<'_> {
         {
             out.push(PLAYER);
         }
-        for m in &lp.common.lv.entities.mobs {
-            if !m.removed && m.bounds().intersects(area) {
-                out.push(u64::from(m.core.id));
+        let store = self.client.replica_store.view();
+        for (key, _) in lp.common.lv.bodies.mobs.iter() {
+            let (Some(base), Some(bounds), Some(wire)) = (
+                store.base(key),
+                store.bounds(key),
+                self.client.replicas.wire_of_key(key),
+            ) else {
+                continue;
+            };
+            if !base.is_removed() && bounds.intersects(area) {
+                out.push(u64::from(wire.get()));
             }
         }
         out
@@ -118,15 +126,19 @@ impl ClientGame<'_> {
             alive: p.alive,
             raider: false,
         });
-        let mobs = &lp.common.lv.entities.mobs;
+        let mobs = &lp.common.lv.bodies.mobs;
+        let replicas = &self.client.replicas;
+        let store = self.client.replica_store.view();
         let entity = |h: u64| {
             if h == PLAYER {
                 return player;
             }
-            let m = mobs.iter().find(|m| u64::from(m.core.id) == h)?;
+            let key = replicas.key_by_wire_i32(h as u32 as i32)?;
+            let m = mobs.get(key)?;
+            let base = store.base(key)?;
             Some(BellEntity {
-                position: [m.core.position.x, m.core.position.y, m.core.position.z],
-                alive: m.alive() && !m.removed,
+                position: [base.position().x, base.position().y, base.position().z],
+                alive: m.alive() && !base.is_removed(),
                 raider: tags.has_bit(
                     m.kind.flags.entity_tag_slot,
                     sunrise_items::items::EntityTypeTags::RAIDERS,
@@ -184,16 +196,17 @@ impl ClientGame<'_> {
                     .find(|&(_, v)| v == uuid)
                     .map(|(&id, _)| id)
             })?;
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)?;
+        let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+        let m = lp.common.lv.bodies.mobs.get(key)?;
+        let base = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .filter(|b| !b.is_removed())?;
         Some(ConduitTarget {
-            position: [m.core.position.x, m.core.position.y, m.core.position.z],
-            eye_y: m.eye_y(),
+            position: [base.position().x, base.position().y, base.position().z],
+            eye_y: m.eye_y(base),
             width: m.width(),
             height: m.height(),
         })

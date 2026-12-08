@@ -113,12 +113,6 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_remove_local_player_body(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
         game.client_remove_local_player_body(lp)
     }
-    fn side_bind_local_player_residency(
-        lp: &mut crate::game::ClientTurn,
-        game: &mut Self::Game<'_>,
-    ) {
-        game.client_bind_local_player_residency(lp)
-    }
     fn side_aim(
         lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
@@ -134,7 +128,7 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_mob_hit(
         lp: &mut crate::game::ClientTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         game.client_mob_hit(lp)
     }
     fn side_block_distance(lp: &mut crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<f64> {
@@ -143,31 +137,31 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_frame_hit(
         lp: &mut crate::game::ClientTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.client_frame_hit(lp)
     }
     fn side_boat_hit(
         lp: &mut crate::game::ClientTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.client_boat_hit(lp)
     }
     fn side_cart_hit(
         lp: &mut crate::game::ClientTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.client_cart_hit(lp)
     }
     fn side_armor_stand_hit(
         lp: &mut crate::game::ClientTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         game.client_armor_stand_hit(lp)
     }
     fn side_painting_hit(
         lp: &mut crate::game::ClientTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.client_painting_hit(lp)
     }
     fn side_dragon_hit(
@@ -282,4 +276,5 @@ use sunrise_gameplay_common::game::side_ops::player::SideOps;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::guest::Guest;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::stepped_interpolation::PosRot;

@@ -2,6 +2,7 @@
 use super::commands::Target;
 use mod_api::{Identifier, LivingRef, ProjectileRef};
 use sunrise_core::geometry::Vec3;
+use sunrise_core::random::EntityRandom;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 
@@ -55,10 +56,22 @@ impl crate::game::ServerGame<'_> {
             y - f64::from(0.1_f32)
         };
         let mut shot = Projectile::new(kind, Vec3::new(x, start_y, z), who);
-        (shot.owner_uuid, shot.guest, shot.owner_vehicle) = (uuid, guest, vehicle);
-        shot.shoot_from_rotation(pitch, yaw, offset, power, inaccuracy, motion, on_ground);
+        (shot.owner_ref, shot.guest, shot.owner_vehicle) = (uuid, guest, vehicle);
+        let mut velocity = Vec3::ZERO;
+        let mut random = sunrise_level::random_source::fresh_entity_random();
+        shot.shoot_from_rotation(
+            &mut velocity,
+            &mut random,
+            pitch,
+            yaw,
+            offset,
+            power,
+            inaccuracy,
+            motion,
+            on_ground,
+        );
         shot.item = Some(carried);
-        let id = self.spawn_owned_projectile(lp, Some(target), shot, stack)?;
+        let id = self.spawn_owned_projectile(lp, Some(target), shot, velocity, random, stack)?;
         self.projectile(lp, self.entity(lp, id)?)
     }
 
@@ -70,13 +83,17 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         owner: Option<Target>,
         shot: Projectile,
+        velocity: Vec3,
+        random: EntityRandom,
         stack: &ItemStack,
     ) -> Option<u32> {
         match owner {
             Some(t @ (Target::Player | Target::Guest(_))) => {
-                self.for_player(lp, t, |game, lp| game.spawn_projectile(lp, shot, stack))?
+                self.for_player(lp, t, |game, lp| {
+                    game.spawn_projectile(lp, shot, velocity, random, stack)
+                })?
             }
-            _ => self.spawn_projectile(lp, shot, stack),
+            _ => self.spawn_projectile(lp, shot, velocity, random, stack),
         }
     }
 }

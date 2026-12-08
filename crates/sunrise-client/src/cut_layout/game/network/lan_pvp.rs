@@ -27,6 +27,7 @@ pub(crate) mod arrow_hit_sound_tests {
     use std::sync::{Arc, atomic::AtomicUsize, mpsc};
     use sunrise_command::args::GameMode;
     use sunrise_core::geometry::Vec3;
+    use sunrise_core::random::{EntityRandom, LegacyRandom};
     use sunrise_game_data::gamerules::Value;
     use sunrise_protocol::packets::play::Clientbound;
     use sunrise_sim::{
@@ -207,21 +208,29 @@ pub(crate) mod arrow_hit_sound_tests {
                     Some(Who::Player),
                 );
                 arrow.guest = Some(shooter);
-                arrow.core.velocity = Vec3::new(0.0, -1.0, 0.0);
+                let (key, arrow_id) = game
+                    .add_projectile(
+                        lp,
+                        arrow,
+                        Vec3::new(0.0, -1.0, 0.0),
+                        EntityRandom::own(LegacyRandom::new(0)),
+                    )
+                    .unwrap();
                 if case.silent {
                     lp.common.lv.persist.raw.insert(
-                        arrow.core.id,
+                        arrow_id,
                         sunrise_core::nbt::Tag::compound([(
                             "Silent",
                             sunrise_core::nbt::Tag::Byte(1),
                         )]),
                     );
                 }
+                let arrow = lp.common.lv.bodies.projectiles.get(key).unwrap().clone();
                 let hit = Hit::Entity {
                     who: Who::Player,
                     at: Vec3::new(2.7, 65.0, 5.0),
                 };
-                game.projectile_hits_player(lp, &arrow, hit, Victim::Guest(victim))
+                game.projectile_hits_player(lp, key, &arrow, hit, Victim::Guest(victim))
                     .unwrap();
                 let host = game.server.lan.as_ref().unwrap();
                 let health_after = game
@@ -275,8 +284,10 @@ pub(crate) mod arrow_hit_sound_tests {
 #[cfg(test)]
 mod tests {
     use super::put_body;
+    use mod_api::EntityId;
     use sunrise_command::args::GameMode;
     use sunrise_core::geometry::{Aabb, Vec3};
+    use sunrise_core::random::{EntityRandom, LegacyRandom};
     use sunrise_game_data::gamerules::Value;
     use sunrise_gameplay::game::native_entity_refs::tests::{
         bind_local_player, fixture_resident_column, run_fresh_cases, run_with_game_stack,
@@ -286,6 +297,10 @@ mod tests {
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
     use sunrise_items::items::ItemStack;
     use sunrise_sim::mobs::Who;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     use sunrise_sim::{
         mobs::Mob,
         motion::PlayerMotion,
@@ -383,18 +398,24 @@ mod tests {
                     strike.amount = 5.0;
                     strike.damage_type = "minecraft:mace_smash".into();
                     let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        41,
-                        cow,
+                    let mob = Mob::new(cow, 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(41).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, 41],
                         Vec3::new(3.0, 64.0, 5.0),
-                        0.0,
-                    ));
-                    let bystander_health = lp.common.lv.entities.mobs[0].health;
+                        DEFAULT_MAX_AIR,
+                    );
+                    let bystander = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    let bystander_health = lp.common.lv.bodies.mobs.get(bystander).unwrap().health;
                     assert!(game.pvp_land(lp, Victim::Guest(13), &strike).is_some());
                     // CombatRules.getDamageAfterAbsorb: full diamond blocks 0.75 of a 5-point
                     // hit; Breach IV subtracts 0.60 from that fraction, leaving 4.25 damage.
                     assert_eq!(guest_health(game, 13), 15.75);
-                    assert_eq!(lp.common.lv.entities.mobs[0].health, bystander_health);
+                    assert_eq!(
+                        lp.common.lv.bodies.mobs.get(bystander).unwrap().health,
+                        bystander_health
+                    );
                 });
             });
         });
@@ -433,11 +454,20 @@ mod tests {
                         at,
                         Some(Who::Player),
                     );
-                    arrow.core.id = 90;
+                    let (key, _) = game
+                        .add_projectile(
+                            lp,
+                            arrow,
+                            Vec3::new(2.0, 0.0, 0.0),
+                            EntityRandom::own(LegacyRandom::new(0)),
+                        )
+                        .unwrap();
+                    let arrow = lp.common.lv.bodies.projectiles.get_mut(key).unwrap();
                     arrow.previous = start;
-                    arrow.core.velocity = Vec3::new(2.0, 0.0, 0.0);
+                    let arrow = arrow.clone();
                     game.projectile_hits_player(
                         lp,
+                        key,
                         &arrow,
                         Hit::Entity {
                             who: Who::Mob(13),

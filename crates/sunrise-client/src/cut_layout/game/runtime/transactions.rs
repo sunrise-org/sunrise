@@ -27,6 +27,17 @@ pub(crate) mod tests {
         sunrise_gameplay_common::game::Progress,
     };
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn packet_refusal_rolls_back_the_child_and_reaches_the_transaction_caller() {
@@ -1145,7 +1156,7 @@ pub(crate) mod tests {
                 lp.common.pl.offhand.clone(),
                 lp.common.pl.carried.clone(),
             );
-            let dropped = lp.common.lv.entities.dropped.len();
+            let dropped = lp.common.lv.bodies.items.iter().len();
             let me = game.native_acting_id(lp);
             let hand = mod_api::ItemPlace::PlayerHand {
                 player: me,
@@ -1168,7 +1179,7 @@ pub(crate) mod tests {
                 before
             );
             assert_eq!(
-                lp.common.lv.entities.dropped.len(),
+                lp.common.lv.bodies.items.iter().len(),
                 dropped,
                 "a thrown bucket waits for the root commit"
             );
@@ -1181,9 +1192,8 @@ pub(crate) mod tests {
                 lp.common.pl.inventory[0],
                 Some(bucket("minecraft:bucket", 2))
             );
-            assert_eq!(lp.common.lv.entities.dropped.len(), dropped + 1);
-            let thrown =
-                &lp.common.lv.entities.dropped[lp.common.lv.entities.dropped.len() - 1].stack;
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped + 1);
+            let thrown = &lp.common.lv.bodies.items.iter().last().unwrap().1.stack;
             assert_eq!(&*thrown.item, "minecraft:water_bucket");
 
             // A chest minecart's, a chest boat's and a chested donkey's slots: an abort puts back
@@ -1212,31 +1222,25 @@ pub(crate) mod tests {
                 })
                 .unwrap()
                 .unwrap()
-                .id();
+                .id()
+                .get();
             let len = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                        lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap()
-                    .extra
-                    .items
-                    .len()
+                let key = entity_key(lp, id).unwrap();
+                lp.common.lv.bodies.mobs.get(key).unwrap().extra.items.len()
             };
             // Its list is short (none kept yet): reading it as slots grows it, and the abort puts
             // that back too.
-            let mob = lp
-                .common
+            let key = entity_key(lp, id).unwrap();
+            lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-                .unwrap();
-            mob.extra.items.clear();
+                .get_mut(key)
+                .unwrap()
+                .extra
+                .items
+                .clear();
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             let _ = host.transaction(|host, tx| {
@@ -1278,7 +1282,8 @@ pub(crate) mod tests {
                     .level_summon(lp, level, kind, [8.5, 70.0, 8.5], nbt)
                     .unwrap()
                     .unwrap_or_else(|| panic!("{kind} not summoned"))
-                    .id();
+                    .id()
+                    .get();
                 let place = |slot| mod_api::ItemPlace::EntitySlot { entity: id, slot };
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -1314,10 +1319,11 @@ pub(crate) mod tests {
             // exchanged in a committed one is dropped beside it at the commit; emptied in a
             // committed one, it's gone.
             game.spawn_item(lp, sticks(4), [0.5, 70.0, 6.5], [0.0; 3], 10);
-            let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+            let key = lp.common.lv.bodies.items.iter().last().unwrap().0;
+            let id = lp.common.lv.store.base(key).unwrap().id.get();
             let entity = mod_api::ItemPlace::ItemEntity { id };
             let count = |lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                lp.common.lv.entities.dropped.len()
+                lp.common.lv.bodies.items.iter().len()
             };
             let items = count(lp);
             let host: &mut dyn ServerHost =
@@ -1344,14 +1350,13 @@ pub(crate) mod tests {
             let host: &mut dyn ServerHost =
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
             let _ = host.transaction(|host, tx| entity.extract(host, tx, &stick, 3));
-            assert!(
+            assert!(lp.common.lv.bodies.items.iter().all(|(key, _)| {
                 lp.common
                     .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .all(|e| e.core.id != id)
-            );
+                    .store
+                    .base(key)
+                    .is_none_or(|base| base.id.get() != id)
+            }));
             assert_eq!(count(lp), items);
 
             // A hopper moving into a mod's part: a truthful part (a pipe into the chest east of
@@ -1431,6 +1436,7 @@ pub(crate) mod mod_capability_tests {
     use sunrise_core::nbt::{Compound, Tag};
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_gameplay::game::server_side::ServerAt;
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::transactions::TransactionsGameExt;
     use sunrise_level::chunk::Chunk;
@@ -1533,6 +1539,10 @@ pub(crate) mod mod_capability_tests {
         use std::sync::Mutex;
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::entities::ArmorStand;
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+        };
         struct EnergyMod(Arc<Mutex<Option<AttachmentKey<i32>>>>);
         #[mod_api::__subscriptions]
         impl Hooks for EnergyMod {
@@ -1563,16 +1573,21 @@ pub(crate) mod mod_capability_tests {
                         .world
                         .chunks
                         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    lp.common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
-                    lp.common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .push(ArmorStand::new(14, Vec3::ZERO, 0.0));
+                    for id in [13, 14] {
+                        let base = EntityBase::new(
+                            mod_api::EntityId::new(id).unwrap(),
+                            mod_api::__private::entity_types::ARMOR_STAND,
+                            [0, 0, 0, id as i32],
+                            Vec3::ZERO,
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_armor_stand(
+                            lp,
+                            base,
+                            ColdBase::new(),
+                            ArmorStand::new(Vec3::ZERO, 0.0),
+                        );
+                    }
                     let guest = 0x5eed_u128;
                     let config = sunrise_sim::lan::hub::HubConfig {
                         default_game_mode: 0,
@@ -1604,6 +1619,7 @@ pub(crate) mod mod_capability_tests {
                     .unwrap();
                     let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                     let player_ref = game.fake_player(lp, level, guest, "test").unwrap();
+                    let player_id = player_ref.body(&game.at_ref(lp)).unwrap().id().get();
                     let conn = game
                         .server
                         .lan
@@ -1612,7 +1628,7 @@ pub(crate) mod mod_capability_tests {
                         .hub
                         .guests
                         .iter()
-                        .find(|g| g.entity_id as u32 == player_ref.entity().id())
+                        .find(|g| g.entity_id as u32 == player_id)
                         .unwrap()
                         .conn;
                     let (stand, fresh, player) = (

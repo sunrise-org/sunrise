@@ -2,8 +2,10 @@
 //! the engine's own clip and `randomTeleport` paths, for players and mobs
 //! alike.
 use super::commands::Target;
+use super::native_mob_refs::mob_key;
 use mod_api::{EntityRef, LivingRef};
 use sunrise_core::geometry::Vec3;
+use sunrise_sim::mobs::MobRows;
 
 impl crate::game::ServerGame<'_> {
     /// `LivingEntity.hasLineOfSight(Entity)`: whether nothing that collides
@@ -73,46 +75,41 @@ impl crate::game::ServerGame<'_> {
                 })
             }
             Some(Target::Mob(id)) => {
-                if !lp
+                let Some(key) = mob_key(lp, id) else {
+                    return false;
+                };
+                if lp
                     .common
                     .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.core.id == id && !m.removed)
+                    .store
+                    .base(key)
+                    .is_none_or(|base| base.is_removed())
                 {
                     return false;
                 }
-                let (moved, events, teleported) = self.with_lifted_mobs(
-                    lp,
-                    sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-                    |game, lp, mobs| {
-                        #[cfg(any(test, feature = "test-support"))]
-                        crate::game::server_side::entity_server::taken_pass_tests::after_take(
-                            game, lp,
-                        );
+                let Some((moved, events, teleported)) =
+                    self.with_lent_mobs(lp, |game, lp, mobs| {
+                        let (mob, base) = mobs.row_mut(key)?;
                         let mob_at = crate::game::server_side::ServerAtRef {
                             g: &*game,
                             lp: &*lp,
                         };
                         let w = mob_at.mob_world_base(&[]);
                         let mut events = Vec::new();
-                        let mut teleported = None;
-                        let moved = mobs.iter_mut().find(|m| m.core.id == id).is_some_and(|m| {
-                            let from = m.core.position;
-                            let moved = sunrise_sim::mobs::living::random_teleport(
-                                m,
-                                &w,
-                                at,
-                                avoid,
-                                &mut events,
-                            );
-                            teleported = moved.then_some((from, m.core.position));
-                            moved
-                        });
-                        (moved, events, teleported)
-                    },
-                );
+                        let from = base.position();
+                        let moved = sunrise_sim::mobs::living::random_teleport(
+                            mob,
+                            base,
+                            &w,
+                            at,
+                            avoid,
+                            &mut events,
+                        );
+                        Some((moved, events, moved.then_some((from, base.position()))))
+                    })
+                else {
+                    return false;
+                };
                 let _ = self.handle_mob_events(lp, events);
                 // `teleportTo` is one position update, told at once.
                 if let Some((from, to)) = teleported {

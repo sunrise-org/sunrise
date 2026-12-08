@@ -75,10 +75,19 @@ impl crate::game::ServerGame<'_> {
             let entities: Vec<_> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .map(|mob| (mob.core.id, mob.kind.id.clone()))
+                .map(|(key, mob)| {
+                    let id = lp
+                        .common
+                        .lv
+                        .store
+                        .base(key)
+                        .expect("a mob body has a base")
+                        .id;
+                    (id.get(), mob.kind.id.clone())
+                })
                 .collect();
             measure(recorder, &entity_tick, || {
                 for call in 0..CALLS as usize {

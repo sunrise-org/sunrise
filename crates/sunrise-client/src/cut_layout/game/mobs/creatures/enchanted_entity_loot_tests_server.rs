@@ -4,6 +4,7 @@ use crate::game::creatures::enchanted_entity_loot_tests::Heard;
 use crate::game::creatures::enchanted_entity_loot_tests::dropped;
 use crate::game::creatures::enchanted_entity_loot_tests::heard;
 use crate::game::creatures::enchanted_entity_loot_tests::listening;
+use mod_api::EntityId;
 use mod_api::ServerHost;
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
@@ -11,6 +12,9 @@ use sunrise_core::random::{LegacyRandom, RandomSource};
 use sunrise_gameplay_common::game::combat_common::PlayerCredit;
 use sunrise_sim::mobs::{Damage, DamageKind, Mob, Who};
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan,
     sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
@@ -66,9 +70,9 @@ fn a_draw_made_during_loot_kill_stays_in_the_level_random() {
                 game.set_allow_commands(true);
                 game.ui.registries.permission = 4;
                 game.server.next_entity = 1000;
-                zombie(game, lp, Damage::mob(0, [0.0; 3]));
-                lp.common.lv.entities.mobs.last_mut().unwrap().health = 20.0;
-                lp.common.lv.world.random.set_seed(7);
+                let (key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
+                lp.common.lv.world.random.get_mut().set_seed(7);
                 let source = game.player_source(lp);
                 game.server.command_source = Some(
                     sunrise_gameplay::game::server_side::commands::execute::Source {
@@ -83,7 +87,10 @@ fn a_draw_made_during_loot_kill_stays_in_the_level_random() {
                 game.server.command_source = None;
                 let mut expected = LegacyRandom::new(7);
                 expected.next_int();
-                assert_eq!(lp.common.lv.world.random.next_long(), expected.next_long());
+                assert_eq!(
+                    lp.common.lv.world.random.get_mut().next_long(),
+                    expected.next_long()
+                );
             });
         });
     });
@@ -125,12 +132,13 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
                     direct_on_fire: false,
                     attacker_species: None,
                 };
-                let mut victim = zombie(game, lp, by_player);
+                let (key, mut victim) = zombie(game, lp, by_player);
                 victim.ai.last_hurt_by_player = 100;
+                let base = base_of(lp, key);
                 game.server
                     .last_hurt_by_player
-                    .insert(victim.core.id, PlayerCredit(127));
-                game.mob_die(lp, &victim);
+                    .insert(base.id.get(), PlayerCredit(127));
+                game.mob_die(lp, &victim, &base);
                 let looted = |level| {
                     heard(
                         "minecraft:zombie",
@@ -155,23 +163,32 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
                 // In the guest's own turn, their record is out of the hub
                 // and the handle still names them.
                 seen.lock().unwrap().clear();
-                let mut victim = zombie(game, lp, by_player);
+                let (key, mut victim) = zombie(game, lp, by_player);
                 victim.ai.last_hurt_by_player = 100;
+                let base = base_of(lp, key);
                 game.server
                     .last_hurt_by_player
-                    .insert(victim.core.id, PlayerCredit(127));
-                game.as_player(lp, 5, |g, lp| g.mob_die(lp, &victim))
+                    .insert(base.id.get(), PlayerCredit(127));
+                game.as_player(lp, 5, |g, lp| g.mob_die(lp, &victim, &base))
                     .unwrap();
                 assert_eq!(*seen.lock().unwrap(), [looted(2), looted(2)]);
 
                 // Another mob's blow: no player, so its rare drops read no
                 // kill, and the flesh is still asked, from a level of 0.
                 seen.lock().unwrap().clear();
-                let skeleton = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                let (skeleton_key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
                 // Keep the admitted row's residency and attachment lifetime.
-                lp.common.lv.entities.mobs.last_mut().unwrap().health = 20.0;
-                let victim = zombie(game, lp, Damage::mob(skeleton.core.id, [0.0; 3]));
-                game.mob_die(lp, &victim);
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(skeleton_key)
+                    .unwrap()
+                    .health = 20.0;
+                let skeleton_id = base_of(lp, skeleton_key).id.get();
+                let (key, victim) = zombie(game, lp, Damage::mob(skeleton_id, [0.0; 3]));
+                let base = base_of(lp, key);
+                game.mob_die(lp, &victim, &base);
                 assert_eq!(
                     *seen.lock().unwrap(),
                     [heard(
@@ -201,8 +218,8 @@ fn loot_kill_asks_with_a_non_living_source_and_with_none() {
                 game.set_allow_commands(true);
                 game.ui.registries.permission = 4;
                 game.server.next_entity = 1000;
-                zombie(game, lp, Damage::mob(0, [0.0; 3]));
-                lp.common.lv.entities.mobs.last_mut().unwrap().health = 20.0;
+                let (key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
                 let kill = "loot spawn 0 64 0 kill @e[type=minecraft:zombie,limit=1]";
 
                 let source = game.player_source(lp);
@@ -230,7 +247,8 @@ fn loot_kill_asks_with_a_non_living_source_and_with_none() {
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let stick = sunrise_items::items::ItemStack::new("minecraft:stick", 1);
                 game.spawn_item(lp, stick, [0.5, 64.0, 0.5], [0.0; 3], 0);
-                let item = lp.common.lv.entities.dropped.iter().last().unwrap().core.id;
+                let item_key = lp.common.lv.bodies.items.iter().last().unwrap().0;
+                let item = lp.common.lv.store.base(item_key).unwrap().id.get();
                 let item = sunrise_gameplay_common::game::commands_common::Target::Item(item);
                 game.server.command_source = Some(
                     sunrise_gameplay::game::server_side::commands::execute::Source {
@@ -270,8 +288,8 @@ fn loot_kill_asks_with_the_commands_source_as_the_attacker() {
                 open_to_lan(game, lp);
                 push_guest(game, guest(5));
                 game.server.next_entity = 1000;
-                let victim = zombie(game, lp, Damage::mob(0, [0.0; 3]));
-                lp.common.lv.entities.mobs.last_mut().unwrap().health = 20.0;
+                let (key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
                 let looted = |level| {
                     heard(
                         "minecraft:zombie",
@@ -296,10 +314,10 @@ fn loot_kill_asks_with_the_commands_source_as_the_attacker() {
                 assert!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .any(|m| m.core.id == victim.core.id && m.health > 0.0)
+                        .get(key)
+                        .is_some_and(|m| m.health > 0.0)
                 );
                 assert!(dropped(game, lp, "minecraft:rotten_flesh") > 2);
                 let rare = [
@@ -347,12 +365,13 @@ fn the_hosts_kill_hands_the_host_as_the_attacker() {
                     direct_on_fire: false,
                     attacker_species: None,
                 };
-                let mut victim = zombie(game, lp, by_player);
+                let (key, mut victim) = zombie(game, lp, by_player);
                 victim.ai.last_hurt_by_player = 100;
+                let base = base_of(lp, key);
                 game.server
                     .last_hurt_by_player
-                    .insert(victim.core.id, PlayerCredit(99));
-                game.mob_die(lp, &victim);
+                    .insert(base.id.get(), PlayerCredit(99));
+                game.mob_die(lp, &victim, &base);
                 let looted = || {
                     heard(
                         "minecraft:zombie",
@@ -367,26 +386,33 @@ fn the_hosts_kill_hands_the_host_as_the_attacker() {
     });
 }
 
+fn base_of(lp: &sunrise_gameplay::game::server_side::ServerTurn, key: EntityKey) -> EntityBase {
+    *lp.common.lv.store.base(key).unwrap()
+}
+
 pub(crate) fn zombie(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     damage: Damage,
-) -> Mob {
+) -> (EntityKey, Mob) {
     game.server.next_entity += 1;
+    let id = game.server.next_entity;
     let kind = game
         .res
         .mob_types()
         .get("minecraft:zombie")
         .unwrap()
         .clone();
-    let mut mob = Mob::new(
-        game.server.next_entity,
-        kind,
-        Vec3::new(0.5, 64.0, 0.5),
-        0.0,
-    );
+    let mut mob = Mob::new(kind, 0.0);
     mob.health = 0.0;
     mob.last_damage = Some((damage, 0));
-    lp.common.lv.entities.mobs.push(mob.clone());
-    mob
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(0.5, 64.0, 0.5),
+        DEFAULT_MAX_AIR,
+    );
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob.clone());
+    (key, mob)
 }

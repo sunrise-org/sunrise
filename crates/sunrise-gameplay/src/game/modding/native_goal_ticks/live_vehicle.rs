@@ -1,9 +1,41 @@
 //! Passenger reads over the mob tick's disjoint live entity loan.
 use super::GoalCx;
-use crate::game::{boarding::next_boarded_rider, native_entity_riding::visit_passenger_tree};
+use crate::game::native_entity_riding::visit_passenger_tree;
 use mod_api::{EntityReadError, EntityRef, LivingRef};
 use std::ops::ControlFlow;
 use sunrise_sim::mobs::{LiveMobs, Mob, part_goals::GoalHost};
+use sunrise_sim::store::base::EntityBase;
+
+/// The rider after `after` in seat order, or the first rider when `after` is None.
+fn next_boarded_rider(
+    after: Option<u32>,
+    mut seats: impl FnMut(&mut dyn FnMut(i64, u32) -> bool),
+) -> Option<u32> {
+    let mut after_key = None;
+    if let Some(after) = after {
+        let mut ordinal = 0usize;
+        seats(&mut |place, rider| {
+            if rider == after {
+                after_key = Some((place, ordinal));
+                return true;
+            }
+            ordinal += 1;
+            false
+        });
+        after_key?;
+    }
+    let mut ordinal = 0usize;
+    let mut next = None;
+    seats(&mut |place, rider| {
+        let key = (place, ordinal);
+        ordinal += 1;
+        if after_key.is_none_or(|after| key > after) && next.is_none_or(|(best, _)| key < best) {
+            next = Some((key, rider));
+        }
+        false
+    });
+    next.map(|(_, rider)| rider)
+}
 
 impl GoalCx<'_, '_> {
     pub(super) fn r_entity_dismount_location(
@@ -11,22 +43,22 @@ impl GoalCx<'_, '_> {
         vehicle: EntityRef,
         passenger: LivingRef,
     ) -> Option<[f64; 3]> {
-        if self.lookup_entity(vehicle.id())? != vehicle
+        if self.lookup_entity(vehicle.id().get())? != vehicle
             || self.lookup_living(passenger.entity()).is_none()
         {
             return None;
         }
         self.w.goal_host?.mob_dismount_location(
-            self.entity_mob(vehicle),
-            vehicle.id(),
-            self.entity_mob(passenger.entity()),
+            self.entity_row(vehicle),
+            vehicle.id().get(),
+            self.entity_row(passenger.entity()),
             passenger.entity(),
         )
     }
     /// Resolve vehicle links through the loan before asking the game for an
     /// entity that remains in place (such as a player or a boat).
     fn scoped_root_vehicle(&self, entity: EntityRef) -> Option<EntityRef> {
-        if self.lookup_entity(entity.id())? != entity {
+        if self.lookup_entity(entity.id().get())? != entity {
             return None;
         }
         let mut root = entity;
@@ -77,7 +109,7 @@ impl GoalCx<'_, '_> {
         vehicle: u32,
         after: Option<u32>,
     ) -> Option<u32> {
-        if vehicle != self.m.core.id && live.find(vehicle).is_none() {
+        if vehicle != self.base.id.get() && live.find(vehicle).is_none() {
             return host.next_passenger_seat(vehicle, after);
         }
         next_boarded_rider(after, |visit| {
@@ -85,12 +117,12 @@ impl GoalCx<'_, '_> {
                 return;
             }
             let mut found = false;
-            let mut seat = |mob: &Mob| {
+            let mut seat = |mob: &Mob, base: &EntityBase| {
                 if !found && mob.extra.mount == Some(vehicle) && !mob.removed && mob.alive() {
-                    found = visit(mob.extra.vehicle_order, mob.core.id);
+                    found = visit(mob.extra.vehicle_order, base.id.get());
                 }
             };
-            seat(self.m);
+            seat(&*self.m, &*self.base);
             live.for_each(&mut seat);
         })
     }
@@ -115,9 +147,9 @@ impl GoalCx<'_, '_> {
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let (vehicle, host, live) = self.passenger_loan(entity)?;
+        let (_, host, live) = self.passenger_loan(entity)?;
         Ok(self
-            .scoped_passengers(vehicle.core.id, host, live)
+            .scoped_passengers(entity.id().get(), host, live)
             .try_for_each(visit))
     }
 
@@ -132,14 +164,14 @@ impl GoalCx<'_, '_> {
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let (vehicle, host, live) = self.passenger_loan(entity)?;
+        let (_, host, live) = self.passenger_loan(entity)?;
         Ok(visit_passenger_tree(
-            vehicle.core.id,
+            entity.id().get(),
             |vehicle, after| self.next_scoped_rider(host, live, vehicle, after),
             |rider| {
-                if rider == self.m.core.id {
+                if rider == self.base.id.get() {
                     self.m.extra.mount
-                } else if let Some(mob) = live.find(rider) {
+                } else if let Some((mob, _)) = live.find(rider) {
                     mob.extra.mount
                 } else {
                     host.passenger_vehicle(rider)
@@ -154,7 +186,9 @@ impl GoalCx<'_, '_> {
 
     pub(super) fn r_entity_controlling_passenger(&self, entity: EntityRef) -> Option<LivingRef> {
         let (vehicle, host, live) = self.passenger_loan(entity).ok()?;
-        let first = self.scoped_passengers(vehicle.core.id, host, live).next()?;
+        let first = self
+            .scoped_passengers(entity.id().get(), host, live)
+            .next()?;
         if let Some(rider) = self.entity_mob(first) {
             let tagged = self.w.entity_tag_bit(
                 &rider.kind,
@@ -167,7 +201,7 @@ impl GoalCx<'_, '_> {
         if self.host.mob(first).is_some() || self.host.living(first).is_none() {
             return None;
         }
-        host.mob_player_controls(vehicle, first.id())
+        host.mob_player_controls(vehicle, first.id().get())
             .then(|| LivingRef::new(first))
     }
 }

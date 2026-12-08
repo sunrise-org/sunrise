@@ -17,13 +17,25 @@ pub(crate) mod tests {
 
     use super::*;
 
-    use mod_api::WorldEpoch;
+    use mod_api::{EntityId, Incarnation, WorldEpoch};
+    use sunrise_gameplay::game::server_side::ServerTurn;
 
     use sunrise_core::geometry::Vec3;
 
     use sunrise_items::items::ItemStack;
 
     use sunrise_sim::{merchant::ItemCost, mobs::Mob};
+
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    /// The live entity `id` names in this level.
+    fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -32,9 +44,23 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 let villager = spawn(game, lp, 40, "minecraft:villager");
-                lp.common.lv.entities.mobs[0].extra.profession =
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(entity_key(lp, 40).unwrap())
+                    .unwrap()
+                    .extra
+                    .profession =
                     sunrise_sim::mobs::villager::ProfessionState::from_id("example:engineer");
-                lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(entity_key(lp, 40).unwrap())
+                    .unwrap()
+                    .extra
+                    .trade = Some(Box::new(Trader {
                     offers: vec![offer("minecraft:wheat", "minecraft:emerald")],
                     ..Trader::default()
                 }));
@@ -49,10 +75,16 @@ pub(crate) mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     "minecraft:farmer"
                 ));
-                assert!(game.interact_trader(lp, 0, "minecraft:air").unwrap());
+                let trader = entity_key(lp, 40).unwrap();
+                assert!(game.interact_trader(lp, trader, "minecraft:air").unwrap());
                 assert!(lp.common.pl.station.is_none());
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
                         .extra
                         .trade
                         .as_ref()
@@ -87,11 +119,15 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(42, zombie, Vec3::ZERO, 0.0));
+                let zombie = Mob::new(zombie, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(42).unwrap(),
+                    zombie.kind.type_key,
+                    [0, 0, 0, 42],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), zombie);
                 assert!(game.merchant(lp, game.entity(lp, 42).unwrap()).is_none());
 
                 // Nothing is rolled yet; reading and a refused write draw nothing.
@@ -117,7 +153,12 @@ pub(crate) mod tests {
                     Ok(false)
                 );
                 assert!(
-                    lp.common.lv.entities.mobs[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
                         .extra
                         .trade
                         .as_ref()
@@ -168,7 +209,14 @@ pub(crate) mod tests {
                 );
 
                 // Put in known offers, as a rolled villager has them.
-                lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(entity_key(lp, 40).unwrap())
+                    .unwrap()
+                    .extra
+                    .trade = Some(Box::new(Trader {
                     offers: vec![
                         offer("minecraft:wheat", "minecraft:emerald"),
                         offer("minecraft:coal", "minecraft:emerald"),
@@ -303,13 +351,23 @@ pub(crate) mod tests {
                     }),
                     Some(Vec::new())
                 );
-                lp.common.lv.entities.mobs[0]
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(entity_key(lp, 40).unwrap())
+                    .unwrap()
                     .extra
                     .trade
                     .as_mut()
                     .unwrap()
                     .unset = false;
-                lp.common.lv.entities.mobs[0]
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(entity_key(lp, 40).unwrap())
+                    .unwrap()
                     .extra
                     .trade
                     .as_mut()
@@ -348,7 +406,17 @@ pub(crate) mod tests {
                     }),
                     Some(4)
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.villager_level, 4);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .extra
+                        .villager_level,
+                    4
+                );
                 assert!(villager.set_level(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     123456
@@ -360,7 +428,17 @@ pub(crate) mod tests {
                     }),
                     Some(123456)
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.villager_level, 123456);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .extra
+                        .villager_level,
+                    123456
+                );
                 // Vanilla: `Math.max(1, level)`, no upper limit.
                 assert!(villager.set_level(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -477,6 +555,7 @@ pub(crate) mod tests {
                 let stale = MerchantRef::new(EntityRef::new(
                     WorldEpoch::new(villager.entity().epoch().get() + 1),
                     villager.entity().id(),
+                    Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     stale.offers(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -498,7 +577,7 @@ pub(crate) mod tests {
                     ),
                     Ok(false)
                 );
-                let taken = lp.common.lv.entities.mobs.lift();
+                let taken = std::mem::take(&mut lp.common.lv.bodies.mobs);
                 assert_eq!(
                     villager.level(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -506,7 +585,7 @@ pub(crate) mod tests {
                     }),
                     None
                 );
-                lp.common.lv.entities.mobs = taken;
+                lp.common.lv.bodies.mobs = taken;
             });
         });
     }

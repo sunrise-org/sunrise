@@ -572,7 +572,8 @@ pub(crate) mod tests {
                     Some(MenuSlotBacking::Entity {
                         entity: EntityRef::new(
                             game.level(lp, "minecraft:overworld").unwrap().epoch(),
-                            42
+                            mod_api::EntityId::new(42).unwrap(),
+                            mod_api::Incarnation::ENTITY,
                         ),
                         slot: 0
                     })

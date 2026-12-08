@@ -1,6 +1,8 @@
 use super::lan::LanHost;
 use crate::game::server_side::lan_actions_server::turns::InstalledActor;
+use crate::game::server_side::transfer::PlayerRecordHome;
 use crate::game::server_side::{ServerPlayer, ServerTurn};
+use mod_api::EntityId;
 use std::{
     marker::PhantomData,
     num::{NonZeroU32, NonZeroU64},
@@ -13,13 +15,18 @@ use sunrise_gameplay_common::game::{CommonPlayer, Dim};
 use sunrise_items::{equipment::Equipment, items::ItemStack};
 use sunrise_mod_runtime::attachments::ResidentAttachments;
 pub use sunrise_sim::lan::PlayerKey;
-use sunrise_sim::lan::player_record::PlayerRecordMint;
-use sunrise_sim::lan::playerdata::ints_uuid;
+use sunrise_sim::lan::player_record::{PlayerBody, PlayerRecordMint};
+use sunrise_sim::lan::track::ConnIncarnation;
 use sunrise_sim::lan::{
     ActorIdentity, BodyCell, BodyParts, BodyPartsRef, BodyRef, ENDER_SLOTS, GuestLink,
     INVENTORY_SLOTS, ItemsMut, ItemsRef, ModeParts, ModePartsRef, PlayerBodies, PlayerParts,
     PlayerPartsRef, PlayerProgress, PlayerRecords, PlayerSlab, ProgressParts, ProgressPartsRef,
     SlabFull,
+};
+use sunrise_sim::store::{
+    level_lifetime::LevelInstance,
+    occupant::ServerOccupant,
+    owner::{DirectoryRow, ServerClash},
 };
 
 /// A player's two boxes: in its slot between actions, in the turn while it acts.
@@ -756,16 +763,55 @@ impl Players {
     }
 
     /// The mod-facing record token of a live key.
-    #[allow(dead_code)]
     pub(in crate::game) fn record_token(&self, key: PlayerKey) -> Option<mod_api::PlayerRecord> {
         self.header(key).map(|_| PlayerRecordMint::mint(key))
     }
 
     /// The live key a token names; a retired record's token finds nothing.
-    #[allow(dead_code)]
     pub(in crate::game) fn key_of_token(&self, record: mod_api::PlayerRecord) -> Option<PlayerKey> {
         let key = PlayerRecordMint::key_of(record)?;
         self.header(key).map(|_| key)
+    }
+
+    /// The exact body of a record at rest or suspended; the acting body is read from the turn.
+    pub(in crate::game) fn player_body_of(&self, key: PlayerKey) -> Option<PlayerBody> {
+        self.current_player_body(key)
+    }
+
+    /// The one UUID selection (TRIAD `resolve_uuid` order): the installed actor, placed rows in the installed level, other placed rows, unplaced rows, then the console.
+    pub(in crate::game) fn select_player_by_uuid(
+        &self,
+        uuid: u128,
+        in_installed_level: impl Fn(PlayerKey) -> bool,
+    ) -> Option<PlayerKey> {
+        if let Some(actor) = self.actor
+            && self.identity(actor).is_some_and(|id| id.uuid == uuid)
+        {
+            return Some(actor);
+        }
+        let rows = || {
+            self.slots
+                .iter()
+                .enumerate()
+                .filter_map(|(index, slot)| match slot {
+                    Slot::Live { generation, slot } if slot.header.identity.uuid == uuid => {
+                        let key = PlayerKey::from_parts(index as u32, *generation);
+                        Some((key, slot.link))
+                    }
+                    _ => None,
+                })
+        };
+        let placed = |(_, link): &(PlayerKey, GuestLink)| matches!(link, GuestLink::Listed);
+        rows()
+            .filter(placed)
+            .find(|(key, _)| in_installed_level(*key))
+            .or_else(|| rows().find(placed))
+            .or_else(|| rows().find(|row| !placed(row)))
+            .map(|(key, _)| key)
+            .or_else(|| {
+                let identity = &self.console_header.identity;
+                (identity.entity_id != 0 && identity.uuid == uuid).then_some(PlayerKey::CONSOLE)
+            })
     }
 
     /// Gives `key`'s header a fresh claim for `body`; the caller retains the claim it replaces first.
@@ -1062,7 +1108,7 @@ impl Players {
         self.actor.is_some() || self.depth > 0
     }
 
-    pub fn depth(&self) -> u32 {
+    pub(in crate::game) fn depth(&self) -> u32 {
         self.depth
     }
 
@@ -1173,7 +1219,7 @@ impl Players {
     }
 
     /// A row's key, or the key of a departing player whose row has already left the list.
-    fn locate(&self, host: &LanHost, conn: u32) -> Option<PlayerKey> {
+    pub(in crate::game) fn locate(&self, host: &LanHost, conn: u32) -> Option<PlayerKey> {
         Self::key_of(host, conn)
             .filter(|key| self.live(*key).is_some())
             .or_else(|| {
@@ -1615,8 +1661,13 @@ impl Players {
         );
         assert_eq!(self.depth, 0, "a world closed inside a player action");
         self.departing.clear();
-        let keys: Vec<PlayerKey> = self
-            .slots
+        for key in self.live_keys() {
+            drop(self.free_slot(key));
+        }
+    }
+
+    fn live_keys(&self) -> Vec<PlayerKey> {
+        self.slots
             .iter()
             .enumerate()
             .filter_map(|(index, slot)| match slot {
@@ -1625,10 +1676,7 @@ impl Players {
                 }
                 _ => None,
             })
-            .collect();
-        for key in keys {
-            drop(self.free_slot(key));
-        }
+            .collect()
     }
 
     /// Whether `key` is leaving: its record stays reachable by connection until it retires.
@@ -1651,7 +1699,124 @@ enum Throw {
     Rest(Option<[i32; 4]>),
 }
 
+/// Why a player body could not be homed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum HomeRefusal {
+    NoBody,
+    NoWireId,
+    Clash(ServerClash),
+}
+
+/// A record's home level and directory row, read before the record leaves.
+type HomeRow = (LevelInstance, DirectoryRow);
+
 impl crate::game::ServerGame<'_> {
+    /// Homes `key`'s settled body in `level`: its wire id and UUID in the server directory, then its record home.
+    pub(in crate::game) fn register_player_home(
+        &mut self,
+        key: PlayerKey,
+        level: LevelInstance,
+        conn: ConnIncarnation,
+    ) -> Result<(), HomeRefusal> {
+        let body = self
+            .server
+            .players
+            .player_body_of(key)
+            .ok_or(HomeRefusal::NoBody)?;
+        let identity = self
+            .server
+            .players
+            .identity(key)
+            .ok_or(HomeRefusal::NoBody)?;
+        let uuid = identity.uuid;
+        let id = EntityId::from_wire(identity.entity_id).ok_or(HomeRefusal::NoWireId)?;
+        let levels = &mut self.server.levels.0;
+        let row = DirectoryRow {
+            id,
+            uuid,
+            at: ServerOccupant::Player(body),
+        };
+        levels
+            .directory_mut()
+            .insert(level, row)
+            .map_err(HomeRefusal::Clash)?;
+        levels.player_homes_mut().register(PlayerRecordHome {
+            level,
+            body,
+            uuid,
+            conn,
+        });
+        Ok(())
+    }
+
+    fn player_home_row(&self, key: PlayerKey) -> Option<HomeRow> {
+        let home = self.server.levels.0.player_homes().home(key)?;
+        let id = EntityId::from_wire(self.server.players.identity(key)?.entity_id)?;
+        let row = DirectoryRow {
+            id,
+            uuid: home.uuid,
+            at: ServerOccupant::Player(home.body),
+        };
+        Some((home.level, row))
+    }
+
+    fn forget_player_home(&mut self, key: PlayerKey, row: Option<HomeRow>) {
+        let levels = &mut self.server.levels.0;
+        levels.player_homes_mut().remove(key);
+        if let Some((level, row)) = row {
+            levels.directory_mut().remove_exact(level, row);
+        }
+    }
+
+    /// `Players::retire`, and the record's home and directory row go with it.
+    pub(in crate::game) fn retire_player(&mut self, key: PlayerKey) -> Result<(), Retire> {
+        let row = self.player_home_row(key);
+        self.server.players.retire(key)?;
+        self.forget_player_home(key, row);
+        Ok(())
+    }
+
+    /// `Players::retire_departing`, and a record it freed loses its home and directory row.
+    pub(in crate::game) fn retire_departing_player(&mut self, key: PlayerKey) {
+        let row = self.player_home_row(key);
+        self.server.players.retire_departing(key);
+        if self.server.players.live(key).is_none() {
+            self.forget_player_home(key, row);
+        }
+    }
+
+    /// `Players::retire_departed`, and each record it freed loses its home and directory row.
+    pub(in crate::game) fn retire_departed_players(&mut self) {
+        let pending: Vec<_> = self
+            .server
+            .players
+            .departing
+            .iter()
+            .map(|key| (*key, self.player_home_row(*key)))
+            .collect();
+        self.server.players.retire_departed();
+        for (key, row) in pending {
+            if self.server.players.live(key).is_none() {
+                self.forget_player_home(key, row);
+            }
+        }
+    }
+
+    /// `Players::close_session`, and every record's home and directory row go with it.
+    pub(in crate::game) fn close_player_session(&mut self) {
+        let rows: Vec<_> = self
+            .server
+            .players
+            .live_keys()
+            .into_iter()
+            .map(|key| (key, self.player_home_row(key)))
+            .collect();
+        self.server.players.close_session();
+        for (key, row) in rows {
+            self.forget_player_home(key, row);
+        }
+    }
+
     /// Runs a committed player effect for `key` in its home.
     pub(in crate::game) fn run_as_record(
         &mut self,
@@ -1802,16 +1967,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The handle of the player whose boxes are in the turn.
     fn acting_player_ref(&self, lp: &ServerTurn) -> Option<mod_api::PlayerRef> {
-        let body = lp.common.pl.player.as_ref()?;
-        let players = &self.server.players;
-        let uuid = players
-            .actor_uuid()
-            .or_else(|| self.common.level.player_uuid.map(ints_uuid))?;
-        let entity = players.actor_entity().unwrap_or(body.entity_id as u32);
-        Some(mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(self.common.native_lifecycle.epoch()?, entity),
-            uuid,
-        ))
+        self.native_acting_player(lp)
     }
 
     /// A drop or `/give` remainder: thrown by the player where it can be, else lying at `eye`.

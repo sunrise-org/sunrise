@@ -1,6 +1,6 @@
 use super::setup_live_damage_world;
 use mod_api::{
-    ActiveEffect, ApplyEffectTickEvent, BlockState, BlockUpdateFlags, Flow, Hooks, Host,
+    ActiveEffect, ApplyEffectTickEvent, BlockState, BlockUpdateFlags, EntityId, Flow, Hooks, Host,
     HostBlockStates, MobEffectExpiredEvent, MobEffectPart, Registrar, RegistrationContext,
     ServerHost, ShouldApplyEffectTickThisTickEvent, VanillaGameEventEvent,
 };
@@ -10,8 +10,10 @@ use sunrise_core::{
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::GameGameExt1;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::{brewing, containers::BlockEntity};
 use sunrise_sim::mobs::{Who, creaking};
+use sunrise_sim::store::base::EntityBase;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -22,6 +24,11 @@ use {
 const HOME: [i32; 3] = [8, 64, 8];
 const FISH_AFTER_HURT: [f64; 3] = [12.5, 64.0, 4.5];
 const FINAL_HURT: &str = "watch:final_hurt";
+
+fn base_of(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<&EntityBase> {
+    let key = lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()?;
+    lp.common.lv.store.base(key)
+}
 
 #[derive(Clone, Copy)]
 struct Reaction {
@@ -79,7 +86,7 @@ impl Hooks for Watch {
 
     fn mob_effect_expired(&self, host: &dyn Host, event: &mut MobEffectExpiredEvent) -> Flow {
         let mut heard = self.heard.lock().unwrap();
-        if event.entity.entity().id() == heard.mob
+        if event.entity.entity().id().get() == heard.mob
             && host.effect_key(FINAL_HURT) == Some(event.effect)
         {
             assert_eq!(heard.reactions.len(), 1, "expiry follows the accepted hurt");
@@ -229,13 +236,8 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             setup_live_damage_world(game, lp);
             if case == "sting" {
                 assert!(game.run_command(lp, "summon pufferfish 4.5 64 4.5 {UUID:[I;86,0,0,2],PuffState:2,NoAI:1b,NoGravity:1b}"));
-                let fish = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.kind.id == "minecraft:pufferfish")
-                    .unwrap();
-                heard.lock().unwrap().sting_fish = Some(fish.core.id);
+                let fish = game.mob_by_uuid(lp, [86, 0, 0, 2]).unwrap();
+                heard.lock().unwrap().sting_fish = Some(fish);
             }
             for command in [
                 "forceload add 0 0",
@@ -250,15 +252,9 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             lp.common.load_ticking_neighbourhood(0, 0);
             game.update_chunk_tickets(lp);
             assert!(game.entity_ticking_area(lp)(4, 4));
-            let creaking = lp.common.lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| creaking::is_creaking(m))
-                .unwrap();
-            let mob = creaking.core.id;
-            creaking::set_transient(creaking, HOME);
-            creaking.ai.last_hurt_by_player = 1;
+            let mob = game.mob_by_uuid(lp, [86, 0, 0, 1]).unwrap();
+            creaking::set_transient(game.mob_object_mut(lp, mob).unwrap(), HOME);
+            game.mob_object_mut(lp, mob).unwrap().ai.last_hurt_by_player = 1;
             heard.lock().unwrap().mob = mob;
             game.remember_mob_player_credit(lp, mob);
             assert!(game.server.last_hurt_by_player.contains_key(&mob));
@@ -279,7 +275,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 // Vanilla keeps the reference when the clock goes 1 -> 0. The
                 // following tick's in-wall check is still before reference expiry.
                 game.tick_creature_entities(lp).unwrap();
-                assert_eq!(game.mob_object(&lp.common, mob).unwrap().ai.last_hurt_by_player, 0);
+                assert_eq!(game.mob_object(lp,mob).unwrap().ai.last_hurt_by_player, 0);
                 assert!(game.server.last_hurt_by_player.contains_key(&mob));
             }
             let peer = if case == "cramming" {
@@ -292,12 +288,15 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 let pig = game.mob_object_mut(lp, peer).unwrap();
                 pig.no_ai = true;
                 pig.no_gravity = true;
-                let pig_bounds = pig.bounds();
+                let pig_bounds = game
+                    .mob_object(lp, peer)
+                    .unwrap()
+                    .bounds(base_of(lp, peer).unwrap());
                 assert!(
                     !game
-                        .mob_object(&lp.common, mob)
+                        .mob_object(lp,mob)
                         .unwrap()
-                        .bounds()
+                        .bounds(base_of(lp, mob).unwrap())
                         .intersects(pig_bounds)
                 );
                 heard.lock().unwrap().peer = Some(peer);
@@ -315,7 +314,13 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 // the ambient and cramming rolls are the only mob RNG work.
                 creaking.no_ai = false;
                 creaking.ai.ai_paused = true;
-                creaking.core.velocity = Vec3::new(0.8, 0.0, 0.0);
+                game.entity(lp, mob)
+                    .unwrap()
+                    .set_delta_movement(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [0.8, 0.0, 0.0],
+                    )
+                    .unwrap();
                 Some(peer)
             } else if let Some(edit) = effect_edit {
                 let creaking = game.mob_object_mut(lp, mob).unwrap();
@@ -339,7 +344,11 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 }
                 None
             } else {
-                let y = game.mob_object(&lp.common, mob).unwrap().eye_y().floor() as i32;
+                let eye = game
+                    .mob_object(lp, mob)
+                    .unwrap()
+                    .eye_y(base_of(lp, mob).unwrap());
+                let y = eye.floor() as i32;
                 assert!(game.run_command(lp, &format!("setblock 4 {y} 4 minecraft:stone")));
                 None
             };
@@ -380,7 +389,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                         })
                         .collect::<Vec<_>>()
                 });
-                let creaking = game.mob_object(&lp.common, mob).unwrap();
+                let creaking = game.mob_object(lp,mob).unwrap();
                 let Some(BlockEntity::CreakingHeart(heart)) =
                     lp.common.lv.world.block_entities.get(&(8, 64, 8))
                 else {
@@ -406,16 +415,16 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             let reacted = usize::from(!matches!(case.as_str(), "offline" | "mismatched_protector"));
             let swayed = if case == "protector" { 0 } else { reacted };
             let reaction = live_reaction(game, lp);
-            let creaking = game.mob_object(&lp.common, mob).unwrap_or_else(|| {
-                let residents: Vec<_> = lp.common.lv.entities.mobs.iter().map(|m| (m.core.id, &m.kind.id, m.core.position)).collect();
+            let creaking = game.mob_object(lp,mob).unwrap_or_else(|| {
+                let residents: Vec<_> = lp.common.lv.bodies.mobs.iter().map(|(key, m)| { let base = lp.common.lv.store.base(key).unwrap(); (base.id.get(), &m.kind.id, base.position()) }).collect();
                 panic!("{case}: Creaking {mob} left the level, reaction {reaction:?}, resident mobs {residents:?}");
             });
             assert_eq!(
                 reaction,
                 (reacted, swayed),
                 "{case}: at {:?}, velocity {:?}",
-                creaking.core.position,
-                creaking.core.velocity
+                base_of(lp, mob).unwrap().position(),
+                base_of(lp, mob).unwrap().velocity
             );
             assert_eq!(creaking.alive(), case != "mismatched_protector");
             if let Some(edit) = effect_edit {
@@ -466,7 +475,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                     "the first accepted hit keeps its own puff state"
                 );
                 let pig = |uuid| {
-                    game.mob_object(&lp.common, game.mob_by_uuid(lp, [86, 0, 0, uuid]).unwrap())
+                    game.mob_object(lp,game.mob_by_uuid(lp, [86, 0, 0, uuid]).unwrap())
                         .unwrap()
                 };
                 assert_eq!(pig(3).health, 10.0, "the newly allied pig is not stung");
@@ -502,7 +511,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                     "pushes happen after the hurt"
                 );
                 assert!(
-                    game.mob_object(&lp.common, peer).unwrap().core.velocity.x < 0.0,
+                    base_of(lp, peer).unwrap().velocity.x < 0.0,
                     "resume pushes the selected peer using its new position"
                 );
             }

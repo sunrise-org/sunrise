@@ -242,7 +242,7 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
                             .collect::<Vec<_>>()
                     };
                 let before = blocks(game, lp);
-                let rng = lp.common.lv.world.random.state();
+                let rng = lp.common.lv.world.random.get().state();
                 let ticks = lp.common.lv.block_ticks.blocks.count();
                 for (block, key, expected) in [
                     ("minecraft:oak_stairs", "facing", "east"),
@@ -274,7 +274,7 @@ fn vanilla_candidates_use_the_resolved_context_without_placing() {
                     Ok(Some(_))
                 ));
                 assert_eq!(blocks(game, lp), before);
-                assert_eq!(lp.common.lv.world.random.state(), rng);
+                assert_eq!(lp.common.lv.world.random.get().state(), rng);
                 assert_eq!(lp.common.lv.block_ticks.blocks.count(), ticks);
             });
         },
@@ -304,7 +304,7 @@ fn placement_read_leaves_queued_spill_untouched() {
                     motion,
                     delay,
                 });
-            let dropped = lp.common.lv.entities.dropped.len();
+            let dropped = lp.common.lv.bodies.items.iter().len();
             assert!(matches!(
                 level.state_for_placement(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -313,7 +313,7 @@ fn placement_read_leaves_queued_spill_untouched() {
                 ),
                 Ok(Some(_))
             ));
-            assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
             let [queued] = game.server.spill.0.spawns.as_slice() else {
                 panic!("the spill must still contain the original item");
             };
@@ -491,7 +491,7 @@ fn can_survive_reads_unplaced_states_and_dispatches_parts_without_writing() {
                         (
                             lp.common.lv.world.block(POS.x, POS.y, POS.z),
                             lp.common.lv.world.block(support.x, support.y, support.z),
-                            lp.common.lv.world.random.state(),
+                            lp.common.lv.world.random.get().state(),
                             lp.common.lv.block_ticks.blocks.count(),
                         )
                     };
@@ -795,7 +795,7 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                     let (writes, tick_count, random) = (
                         game.transactions.writes(),
                         lp.common.lv.block_ticks.blocks.count(),
-                        lp.common.lv.world.random.state(),
+                        lp.common.lv.world.random.get().state(),
                     );
                     let candidate_before = lp.common.lv.world.block(POS.x, POS.y, POS.z);
                     assert_eq!(
@@ -809,7 +809,7 @@ fn can_survive_refuses_invalid_reads_and_preserves_transaction_writes() {
                     );
                     assert_eq!(game.transactions.writes(), writes);
                     assert_eq!(lp.common.lv.block_ticks.blocks.count(), tick_count);
-                    assert_eq!(lp.common.lv.world.random.state(), random);
+                    assert_eq!(lp.common.lv.world.random.get().state(), random);
                     assert_eq!(
                         lp.common.lv.world.block(POS.x, POS.y, POS.z),
                         candidate_before

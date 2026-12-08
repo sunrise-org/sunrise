@@ -1,4 +1,507 @@
 use super::*;
+#[cfg(feature = "client")]
+use crate::game::client_side::replicas::{
+    ClientEffectBodies, ClientEffects, ReplicaReceiveTarget, ReplicaRegistry, run_on_assign,
+};
+#[cfg(feature = "client")]
+use mod_api::__private::entity_types as vt;
+#[cfg(feature = "client")]
+use sunrise_items::equipment::{BODY, MAINHAND, OFFHAND, SADDLE};
+#[cfg(feature = "client")]
+use sunrise_sim::store::{
+    classes_generated::{
+        AvatarC, ClassId, CreeperC, EntityC, ExperienceOrbC, LivingEntityC, MobC, PlayerC,
+        SlotSpec, StriderC,
+    },
+    key::EntityKey,
+    occupant::ClientOccupant,
+    synced::receive::{ReceiveCallbacks, ReceiveError, WireSyncedEntry, apply_entity_data},
+};
+
+/// The mob body of the replica holding `wire`.
+#[cfg(feature = "client")]
+fn mob_in<'a>(
+    replicas: &ReplicaRegistry,
+    lp: &'a crate::game::ClientTurn,
+    wire: i32,
+) -> Option<&'a Mob> {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(replicas.key_by_wire_i32(wire)?)
+}
+
+/// The mob body of the replica holding `wire`, for writing.
+#[cfg(feature = "client")]
+fn mob_in_mut<'a>(
+    replicas: &ReplicaRegistry,
+    lp: &'a mut crate::game::ClientTurn,
+    wire: i32,
+) -> Option<&'a mut Mob> {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get_mut(replicas.key_by_wire_i32(wire)?)
+}
+
+/// Records the slot each assigned entry landed in; the effects run once the store borrow is back.
+#[cfg(feature = "client")]
+#[derive(Default)]
+struct AssignedSlots(Vec<Option<&'static SlotSpec>>);
+
+#[cfg(feature = "client")]
+impl ReceiveCallbacks<ReplicaReceiveTarget<'_>> for AssignedSlots {
+    fn on_assign(&mut self, target: &mut ReplicaReceiveTarget<'_>, index: u8) {
+        self.0.push(target.slot(index));
+    }
+
+    fn on_batch_end(&mut self, _target: &mut ReplicaReceiveTarget<'_>) {}
+}
+
+/// The client bodies of `onSyncedDataUpdated` for the entry just assigned to one replica.
+#[cfg(feature = "client")]
+struct ClientEntityEffects<'g, 'a> {
+    game: &'g mut crate::game::ClientGame<'a>,
+    lp: &'g mut crate::game::ClientTurn,
+    wire: i32,
+    key: EntityKey,
+    entry: &'g (u8, i32, Value),
+    size_before: Option<(mod_api::Pose, [f32; 3])>,
+    forwarded: bool,
+}
+
+#[cfg(feature = "client")]
+macro_rules! forwarded_effects {
+    ($($name:ident),* $(,)?) => {
+        $(fn $name(&mut self, _at: ClientOccupant) {
+            self.forward();
+        })*
+    };
+}
+
+#[cfg(feature = "client")]
+impl ClientEntityEffects<'_, '_> {
+    fn is_local(&self) -> bool {
+        self.game.client.replicas.local().map(|(key, _)| key) == Some(self.key)
+    }
+
+    /// `remote_player`, a player the level holds that is not this one, or a mannequin.
+    fn is_other_player_or_mannequin(&self) -> bool {
+        let mannequin = self
+            .game
+            .client
+            .replica_store
+            .view()
+            .base(self.key)
+            .is_some_and(|base| base.kind == vt::MANNEQUIN);
+        mannequin
+            || (!self.is_local()
+                && self
+                    .game
+                    .client
+                    .remote
+                    .as_ref()
+                    .is_some_and(|r| r.level_players.contains_key(&self.wire)))
+    }
+
+    /// The legacy family handlers read the entry once, at the first effect that needs them or after the last.
+    fn forward(&mut self) {
+        if std::mem::replace(&mut self.forwarded, true) {
+            return;
+        }
+        let single = std::slice::from_ref(self.entry);
+        self.game.remote_mob_data(self.lp, self.wire, single);
+        self.game.remote_object_data(self.lp, self.wire, single);
+        self.game.remote_projectile_data(self.lp, self.wire, single);
+        self.game.remote_dragon_data(self.lp, self.wire, single);
+    }
+
+    fn local_pose_flags(&mut self, flags: i8) {
+        if let Some(pl) = self.lp.common.pl.player.as_mut() {
+            pl.sprinting = flags & 0x08 != 0;
+            pl.fall_flying = flags & -128 != 0;
+        }
+        let on_fire = flags & 0x01 != 0;
+        if let Some(r) = self.game.client.remote.as_mut() {
+            r.own_invisible = flags & 0x20 != 0;
+            let was_on_fire = std::mem::replace(&mut r.own_on_fire, on_fire);
+            if was_on_fire
+                && !on_fire
+                && let Some(pl) = self.lp.common.pl.player.as_mut()
+            {
+                pl.fire_ticks = pl.fire_ticks.min(0);
+            }
+        }
+    }
+
+    fn set_other_player_to_bed(&mut self, bed: Option<[i32; 3]>) {
+        let code = bed.map_or(0, |b| self.game.common.bed_facing(&self.lp.common, b));
+        let at = bed.and_then(|head| self.game.sleeping_position(self.lp, head));
+        if let Some(m) = mob_in_mut(&self.game.client.replicas, self.lp, self.wire) {
+            m.extra.ints[1] = code;
+            if bed.is_some() {
+                if let Some(at) = at {
+                    if let Some(key) = self.game.client.replicas.key_by_wire_i32(self.wire) {
+                        let mut edit = self.game.client.replica_store.edit();
+                        edit.set_position(ClientOccupant(key), at);
+                        edit.commit();
+                    }
+                    m.previous = at;
+                }
+                m.head_pitch = 0.0;
+                m.previous_head_pitch = 0.0;
+            }
+        }
+    }
+
+    fn set_local_player_to_bed(&mut self, bed: Option<[i32; 3]>) {
+        if bed.is_some() && self.lp.common.pl.sleeping.is_none() {
+            self.lp.common.pl.sleep_timer = 0;
+        }
+        self.lp.common.pl.sleeping = bed;
+        let Some(head) = bed else {
+            return;
+        };
+        let at = self.game.sleeping_position(self.lp, head);
+        if let Some(pl) = self.lp.common.pl.player.as_mut() {
+            if let Some(at) = at {
+                pl.position = at;
+            }
+            pl.velocity = Vec3::ZERO;
+            pl.pitch = 0.0;
+        }
+        if let Some(at) = at {
+            self.game.common.previous_position = at;
+        }
+        self.lp.common.pl.pitch = 0.0;
+        self.game.snap_player_model_pitch(self.lp);
+    }
+
+    /// Slots no `onSyncedDataUpdated` reads: the legacy mirrors their readers still hold until they read the store.
+    fn mirror_entry(&mut self, slot: Option<&'static SlotSpec>) {
+        let (index, _, value) = self.entry;
+        let (index, id) = (*index, self.wire);
+        if let Some(r) = self.game.client.remote.as_mut() {
+            if let Some(t) = r.entities.get_mut(&id) {
+                match value {
+                    Value::Byte(flags) if index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
+                        t.on_fire = flags & 1 != 0;
+                    }
+                    Value::Int(air) if index == EntityC::DATA_AIR_SUPPLY_ID.index() => {
+                        t.air_supply = Some(*air);
+                    }
+                    Value::OptText(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
+                        t.custom_name = name.clone();
+                    }
+                    Value::Text(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
+                        t.custom_name = Some(name.clone());
+                    }
+                    Value::Bool(visible) if index == EntityC::DATA_CUSTOM_NAME_VISIBLE.index() => {
+                        t.custom_name_visible = *visible;
+                    }
+                    Value::Bool(silent) if index == EntityC::DATA_SILENT.index() => {
+                        t.silent = *silent;
+                    }
+                    Value::Bool(no_gravity) if index == EntityC::DATA_NO_GRAVITY.index() => {
+                        t.no_gravity = *no_gravity;
+                    }
+                    Value::Int(ticks) if index == EntityC::DATA_TICKS_FROZEN.index() => {
+                        t.ticks_frozen = *ticks;
+                    }
+                    _ => {}
+                }
+            }
+            match value {
+                Value::Byte(flags) if index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
+                    if flags & 0x40 != 0 {
+                        r.glowing.insert(id);
+                    } else {
+                        r.glowing.remove(&id);
+                    }
+                }
+                Value::Bool(silent)
+                    if index == EntityC::DATA_SILENT.index() && id == r.entity_id =>
+                {
+                    r.local_entity_silent = *silent;
+                }
+                _ => {}
+            }
+            if let Some(row) = r.general.rows.get_mut(&id) {
+                match value {
+                    Value::OptText(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
+                        row.custom_name = name.as_ref().map(sunrise_client::entity_nbt::name_text);
+                    }
+                    Value::Text(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
+                        row.custom_name = Some(sunrise_client::entity_nbt::name_text(name));
+                    }
+                    Value::Bool(visible) if index == EntityC::DATA_CUSTOM_NAME_VISIBLE.index() => {
+                        row.custom_name_visible = *visible;
+                    }
+                    Value::Bool(no_gravity) if index == EntityC::DATA_NO_GRAVITY.index() => {
+                        row.no_gravity = *no_gravity;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Value::Bool(no_gravity) = value
+            && index == EntityC::DATA_NO_GRAVITY.index()
+            && let Some(item) = self.lp.common.lv.bodies.items.get_mut(self.key)
+        {
+            item.no_gravity = *no_gravity;
+        }
+        if let Some(orb) = self.lp.common.lv.bodies.orbs.get_mut(self.key) {
+            match value {
+                Value::Int(air) if index == EntityC::DATA_AIR_SUPPLY_ID.index() => orb.air = *air,
+                Value::Bool(no_gravity) if index == EntityC::DATA_NO_GRAVITY.index() => {
+                    orb.no_gravity = *no_gravity;
+                }
+                Value::Int(amount) if index == ExperienceOrbC::DATA_VALUE.index() => {
+                    orb.value = *amount;
+                }
+                _ => {}
+            }
+        }
+        self.mirror_mob_entry(index, value);
+        self.mirror_facts(slot);
+        if self.is_local() {
+            self.mirror_local_entry(index, value);
+        }
+    }
+
+    fn mirror_mob_entry(&mut self, index: u8, value: &Value) {
+        let other = self.is_other_player_or_mannequin();
+        let player_or_mannequin = other
+            || self
+                .game
+                .client
+                .remote
+                .as_ref()
+                .is_some_and(|r| r.level_players.contains_key(&self.wire));
+        let Some(m) = mob_in_mut(&self.game.client.replicas, self.lp, self.wire) else {
+            return;
+        };
+        let species = m.species();
+        match value {
+            Value::Int(dir)
+                if species == sunrise_sim::mobs::Species::Creeper
+                    && index == CreeperC::DATA_SWELL_DIR.index() =>
+            {
+                m.extra.counter = *dir;
+            }
+            Value::Bool(powered)
+                if species == sunrise_sim::mobs::Species::Creeper
+                    && index == CreeperC::DATA_IS_POWERED.index() =>
+            {
+                m.extra.charged = *powered;
+            }
+            Value::Bool(ignited)
+                if species == sunrise_sim::mobs::Species::Creeper
+                    && index == CreeperC::DATA_IS_IGNITED.index() =>
+            {
+                m.extra.flag = *ignited;
+            }
+            Value::Bool(cold)
+                if species == sunrise_sim::mobs::Species::Strider
+                    && index == StriderC::DATA_SUFFOCATING.index() =>
+            {
+                m.extra.flag = *cold;
+            }
+            Value::Id(arm) if other && index == AvatarC::DATA_PLAYER_MAIN_HAND.index() => {
+                m.extra.main_hand_left = *arm == 0;
+            }
+            Value::Byte(bits)
+                if other && index == AvatarC::DATA_PLAYER_MODE_CUSTOMISATION.index() =>
+            {
+                m.extra.hidden_model_parts = !(*bits as u8) & 0x7F;
+            }
+            Value::Byte(flags)
+                if player_or_mannequin && index == EntityC::DATA_SHARED_FLAGS_ID.index() =>
+            {
+                m.extra.crouching = flags & 2 != 0;
+                m.extra.sprinting = flags & 8 != 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn mirror_facts(&mut self, slot: Option<&'static SlotSpec>) {
+        let Some(declaring) = slot.map(|slot| slot.declaring) else {
+            return;
+        };
+        let (index, _, value) = self.entry;
+        let Some(fact) = self.game.client.endpoint_facts.get_mut(self.key) else {
+            return;
+        };
+        match value {
+            Value::Float(health)
+                if declaring == ClassId::LivingEntity
+                    && *index == LivingEntityC::DATA_HEALTH_ID.index() =>
+            {
+                fact.dead_or_dying = *health <= 0.0;
+            }
+            Value::Byte(flags)
+                if declaring == ClassId::Mob && *index == MobC::DATA_MOB_FLAGS_ID.index() =>
+            {
+                fact.no_ai = flags & 1 != 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn mirror_local_entry(&mut self, index: u8, value: &Value) {
+        match value {
+            Value::Int(score) if index == PlayerC::DATA_SCORE_ID.index() => {
+                self.lp.common.pl.player_score = *score;
+            }
+            Value::Int(air) if index == EntityC::DATA_AIR_SUPPLY_ID.index() => {
+                if let Some(pl) = self.lp.common.pl.player.as_mut() {
+                    pl.air = *air;
+                }
+            }
+            Value::Int(ticks) if index == EntityC::DATA_TICKS_FROZEN.index() => {
+                if let Some(pl) = self.lp.common.pl.player.as_mut() {
+                    pl.ticks_frozen = *ticks;
+                }
+            }
+            Value::Int(count) if index == LivingEntityC::DATA_ARROW_COUNT_ID.index() => {
+                if let Some(r) = self.game.client.remote.as_mut() {
+                    r.own_arrows = *count;
+                }
+            }
+            Value::Int(count) if index == LivingEntityC::DATA_STINGER_COUNT_ID.index() => {
+                if let Some(r) = self.game.client.remote.as_mut() {
+                    r.own_stingers = *count;
+                }
+            }
+            Value::Id(v)
+                if index == PlayerC::DATA_SHOULDER_PARROT_LEFT.index()
+                    || index == PlayerC::DATA_SHOULDER_PARROT_RIGHT.index() =>
+            {
+                if let Some(r) = self.game.client.remote.as_mut() {
+                    let right = index == PlayerC::DATA_SHOULDER_PARROT_RIGHT.index();
+                    r.own_shoulders[usize::from(right)] = (*v > 0).then(|| (*v - 1).clamp(0, 4));
+                }
+            }
+            Value::Float(amount) if index == PlayerC::DATA_PLAYER_ABSORPTION_ID.index() => {
+                if let Some(pl) = self.lp.common.pl.player.as_mut() {
+                    pl.internal_set_absorption(*amount);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
+    fn refresh_dimensions(&mut self, _at: ClientOccupant) {
+        let (index, _, value) = self.entry;
+        self.game
+            .native_synched_size(self.lp, self.wire as u32, self.size_before, *index, value);
+    }
+
+    fn living_set_pos_to_bed(&mut self, _at: ClientOccupant) {
+        if let Value::OptPos(bed) = self.entry.2 {
+            if self.is_local() {
+                self.set_local_player_to_bed(bed);
+            } else if self.is_other_player_or_mannequin() {
+                self.set_other_player_to_bed(bed);
+            }
+        }
+        self.forward();
+    }
+
+    fn living_sync_use_item(&mut self, _at: ClientOccupant) {
+        self.forward();
+    }
+
+    fn local_player_sync_use_item(&mut self, _at: ClientOccupant) {
+        let Value::Byte(flags) = self.entry.2 else {
+            return;
+        };
+        let selected = self.lp.common.pl.selected;
+        let using = self.lp.common.pl.using;
+        let (game, lp) = (&mut *self.game, &mut *self.lp);
+        lp.common.pl.using = synced_local_use(using, flags, selected, |slot| {
+            game.common.stack_in(&lp.common, slot).is_some()
+        });
+        if using.is_none()
+            && let Some((slot, _)) = lp.common.pl.using
+            && let Some(stack) = game.common.stack_in(&lp.common, slot).cloned()
+        {
+            lp.common.pl.use_duration = game.use_duration(lp, &stack);
+            lp.common.pl.use_start =
+                sunrise_gameplay_common::game::item_use_common::UseStart::of(stack);
+            game.side_reset_client_item_use(lp);
+        }
+    }
+
+    fn local_player_elytra_sound(&mut self, _at: ClientOccupant) {
+        if let Value::Byte(flags) = self.entry.2 {
+            self.local_pose_flags(flags);
+        }
+    }
+
+    fn display_latch_start_tick(&mut self, _at: ClientOccupant) {
+        self.game
+            .client
+            .replicas
+            .ensure_presentation_mut(self.key)
+            .latches
+            .update_start_tick = true;
+    }
+
+    fn display_latch_interpolation_duration(&mut self, _at: ClientOccupant) {
+        self.game
+            .client
+            .replicas
+            .ensure_presentation_mut(self.key)
+            .latches
+            .update_interpolation_duration = true;
+    }
+
+    fn display_latch_render_state(&mut self, _at: ClientOccupant) {
+        self.game
+            .client
+            .replicas
+            .ensure_presentation_mut(self.key)
+            .latches
+            .update_render_state = true;
+    }
+
+    forwarded_effects!(
+        mannequin_update_skin,
+        display_update_culling,
+        display_set_pos_rot_interp_length,
+        armadillo_reset_state_ticks,
+        camel_sync_dash_cooldown,
+        nautilus_sync_dash_cooldown,
+        frog_pose_animations,
+        steering_on_synced,
+        sniffer_sync_state_and_dimensions,
+        ender_dragon_sync_phase,
+        armor_stand_sync_client_flags,
+        hanging_set_direction,
+        item_frame_on_item_changed,
+        hanging_recalculate_bounding_box,
+        enderman_play_stare_sound,
+        guardian_reset_attack_target,
+        phantom_update_size_info,
+        shulker_rebuild_bounding_box,
+        breeze_pose_animations,
+        cube_mob_sync_size,
+        sulfur_cube_sync_fuse,
+        warden_pose_animations,
+        fishing_hook_sync_hooked_entity,
+        fishing_hook_sync_biting,
+        arrow_sync_in_ground_shake,
+        command_cart_sync_last_output,
+        command_cart_sync_command,
+    );
+}
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -8,19 +511,10 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         p: play::DamageEvent,
     ) {
-        // ClientPacketListener.handleDamageEvent: LivingEntity.handleDamageEvent
-        // jolts the walk animation and restarts the hurt flash, and the
-        // hurt player's own client plays its hurt sound (`Player.getHurtSound`:
-        // the damage type's effects) at `getSoundVolume` and
-        // `Player.getVoicePitch`, which is 1.0 for every player. The
-        // server's sound packet reaches every other player around, never
-        // this one (#4149), and that copy is played at 1.0.
-        // This player's own hurt tilt and flash come from the server too
-        // (sent to the player itself): its own moves never hurt it.
+        // ClientPacketListener.handleDamageEvent: the walk jolt and the hurt flash; the hurt player hears its own sound at 1.0 (#4149).
         let me = self.client.remote.as_ref().map(|r| r.entity_id);
         let own = me == Some(p.id);
         if own {
-            // For `events`: this client has no combat tracker of its own here.
             let cause = self.client.remote.as_ref().and_then(|r| {
                 r.registries
                     .name("minecraft:damage_type", p.source_type)
@@ -28,13 +522,8 @@ impl crate::game::ClientGame<'_> {
             });
             let by = p
                 .cause
-                .and_then(|id| u32::try_from(id).ok())
-                .and_then(|id| {
-                    self.common
-                        .mob_index
-                        .get(&lp.common.lv.entities.mobs, id)
-                        .map(|m| m.kind.id.to_string())
-                });
+                .and_then(|id| mob_in(&self.client.replicas, lp, id))
+                .map(|m| m.kind.id.to_string());
             self.common
                 .events
                 .note_hit(cause.unwrap_or_else(|| "unknown".into()), by);
@@ -44,14 +533,9 @@ impl crate::game::ClientGame<'_> {
                 let pitch = player_voice_pitch();
                 self.play_client_player_sound(lp, sound, 1.0, pitch);
             }
-        } else if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
-        {
+        } else if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
             m.limb_speed = 1.5;
             m.hurt_time = 10;
-            // LivingEntity.handleDamageEvent.
             m.invulnerable = 20;
         } else {
             self.remote_dragon_hurt(lp, p.id);
@@ -68,13 +552,10 @@ impl crate::game::ClientGame<'_> {
         }
         self.remote_fangs_event(lp, p.id as u32, p.event);
         self.remote_boat_event(lp, p.id, p.event);
-        // MinecartTNT.handleEntityEvent 70: prime the fuse the window draws.
         self.remote_tnt_cart_event(lp, p.id, p.event);
-        // Arrow.handleEntityEvent 0: a tipped arrow's burst of particles.
         if p.event == 0 {
             self.remote_arrow_puff(lp, p.id as u32);
         }
-        // LivingEntity.handleEntityEvent 2: a spear's hit felt.
         if p.event == 2 {
             self.remote_kinetic_hit(lp, p.id);
         }
@@ -96,103 +577,76 @@ impl crate::game::ClientGame<'_> {
             r.reduced_debug_info = p.event == 22;
             self.client.debug_entries.0.invalidate();
         }
-        // Ravager.handleEntityEvent 69: the roar's puff and push.
         if p.event == 69 {
             self.remote_ravager_roar(lp, p.id);
         }
-        // ClientPacketListener.handleEntityEvent 63: a sniffer's digging sound.
         if p.event == 63 {
             self.start_sniffer_digging_sound(lp, p.id as u32);
         }
-        // ClientPacketListener.handleEntityEvent 21: a guardian's hum.
         if p.event == 21 {
             self.start_guardian_sound(lp, p.id as u32);
         }
-        // ZombieVillager.handleEntityEvent 16: the cure starts.
         if p.event == 16 {
             self.zombie_villager_cure_sound(lp, p.id as u32);
         }
-        // Witch.handleEntityEvent 15: the magic puffs over its hat.
         if p.event == 15 {
             self.witch_magic_particles(lp, p.id as u32);
         }
-        // MinecartTNT.handleEntityEvent 70: primeFuse on the client.
         if p.event == 70 {
             self.remote_cart_primed(lp, p.id as u32);
         }
-        // Fox.handleEntityEvent 45: the crumbs of the food in its mouth.
         if p.event == 45 {
             self.fox_eat_particles(lp, p.id as u32);
         }
-        // Rabbit.handleEntityEvent(1): the hop clocks, and
-        // Entity.spawnSprintParticle (one block-dust crumb).
+        // Rabbit.handleEntityEvent(1): the hop clocks and one block-dust crumb.
         if p.event == 1 {
-            let hop = {
-                let m = self
-                    .common
-                    .mob_index
-                    .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32);
-                if let Some(m) = m
-                    && m.species() == sunrise_sim::mobs::Species::Rabbit
-                {
-                    let sample = (
-                        m.core.position,
-                        m.core.velocity,
-                        f64::from(m.width()),
-                        m.ground.supporting_block.map(|p| [p.x, p.y, p.z]),
-                    );
+            let key = self.client.replicas.key_by_wire_i32(p.id);
+            let hop = match mob_in_mut(&self.client.replicas, lp, p.id) {
+                Some(m) if m.species() == sunrise_sim::mobs::Species::Rabbit => {
+                    let sample = key
+                        .and_then(|key| self.client.replica_store.view().base(key).copied())
+                        .map(|base| {
+                            (
+                                base.position(),
+                                base.velocity,
+                                f64::from(m.width()),
+                                m.ground.supporting_block.map(|p| [p.x, p.y, p.z]),
+                            )
+                        });
                     sunrise_sim::mobs::rabbit::hop_event(m);
-                    Some(sample)
-                } else {
-                    None
+                    sample
                 }
+                _ => None,
             };
             if let Some((position, movement, width, support)) = hop {
-                let id = p.id as u32;
+                let id = p.id;
                 self.sprint_particle(lp, position, movement, support, width, |game, lp| {
-                    // this.random: the rabbit's own, x then z.
-                    game.common
-                        .mob_index
-                        .get_mut(&mut lp.common.lv.entities.mobs, id)
+                    mob_in_mut(&game.client.replicas, lp, id)
                         .map(|m| (m.random.next_double(), m.random.next_double()))
                 });
             }
         }
         if p.event == 19
-            && let Some(m) = self
-                .common
-                .mob_index
-                .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
+            && let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id)
         {
             sunrise_sim::mobs::aquatic::squid_cycle_event(m);
         }
-        // LivingEntity.handleEntityEvent 55: another player swapped
-        // its main and off hand (`swapHandItems`).
+        // LivingEntity.handleEntityEvent 55: another player swapped its hands.
         if p.event == 55
-            && let Some(m) = self
-                .common
-                .mob_index
-                .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
+            && let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id)
         {
             m.extra.swap_hands();
         }
-        // LivingEntity.handleEntityEvent 47 to 52, 65 and 68: an
-        // equipped item broke (onEquippedItemBroken).
         if let Some(slot) = sunrise_sim::mobs::item_break::equipment_break_slot(p.event) {
             self.remote_equipment_break(lp, p.id, slot);
         }
         // EntityEvent.DEATH: start the death animation.
         if p.event == 3
-            && let Some(m) = self
-                .common
-                .mob_index
-                .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
+            && let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id)
         {
             m.health = 0.0;
         }
-        // LivingEntity.handleEntityEvent 3 on this player: its death
-        // sound, which Player.playSound plays for this client alone
-        // (the server's goes to everyone else).
+        // LivingEntity.handleEntityEvent 3 on this player: its death sound, for this client alone.
         if p.event == 3
             && self
                 .client
@@ -205,70 +659,52 @@ impl crate::game::ClientGame<'_> {
             let pitch = player_voice_pitch();
             self.play_client_player_sound(lp, sound, 1.0, pitch);
         }
-        // The events that start a mob's animation (the warden's).
-        if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
-        {
+        if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
             sunrise_sim::mobs::sync::entity_event(m, p.event as u8);
         }
-        // LivingEntity.handleEntityEvent 46: portal particles from the
-        // old position to the new one (chorus fruit, an enderman).
         if p.event == 46 {
             self.entity_teleport_particles(lp, p.id);
         }
         // LivingEntity.handleEntityEvent 60: the poof as the dead body goes.
         if p.event == 60
-            && let Some(m) = self
-                .common
-                .mob_index
-                .get(&lp.common.lv.entities.mobs, p.id as u32)
+            && let Some(m) = mob_in(&self.client.replicas, lp, p.id)
+            && let Some(base) = self
+                .client
+                .replicas
+                .key_by_wire_i32(p.id)
+                .and_then(|key| self.client.replica_store.view().base(key).copied())
         {
-            let (at, w, h) = (m.core.position, f64::from(m.width()), f64::from(m.height()));
+            let (at, w, h) = (base.position(), f64::from(m.width()), f64::from(m.height()));
             self.death_poof([at.x, at.y, at.z], w, h);
         }
         if p.event == sunrise_gameplay_common::game::totem_common::TOTEM_EVENT {
             self.remote_totem(lp, p.id);
         }
         // Mob.handleEntityEvent 20: the spawn poof.
-        if p.event == 20
-            && lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == p.id as u32)
-        {
+        if p.event == 20 && mob_in(&self.client.replicas, lp, p.id).is_some() {
             self.poof_particles(lp, p.id as u32);
         }
-        // The particle bursts of Villager 12 to 14 and 42, TamableAnimal
-        // and AbstractHorse 6 and 7, Animal and Allay 18, Ocelot 40 and
-        // 41, Dolphin 38: the table in `entity_event_burst` is the one
-        // list of them; any other event draws nothing here.
+        // The one table of particle bursts is `entity_event_burst`; any other event draws nothing.
         self.entity_event_particles(lp, p.id as u32, p.event);
-        // Snowball and ThrownEgg.handleEntityEvent 3: the crumbs where
-        // the projectile is (the server removes it right after).
+        // Snowball and ThrownEgg.handleEntityEvent 3: the crumbs where the projectile is.
         if p.event == 3 {
-            let crumbs = lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|pr| pr.core.id == p.id as u32)
-                .and_then(|pr| {
+            let crumbs = self
+                .client
+                .replicas
+                .key_by_wire_i32(p.id)
+                .and_then(|key| {
+                    let pr = lp.common.lv.bodies.projectiles.get(key)?;
+                    let at = self.client.replica_store.view().base(key)?.position();
+                    Some((pr, at))
+                })
+                .and_then(|(pr, at)| {
                     let item = match pr.kind {
                         sunrise_sim::projectiles::ProjectileKind::Snowball => "minecraft:snowball",
                         sunrise_sim::projectiles::ProjectileKind::Egg => "minecraft:egg",
                         sunrise_sim::projectiles::ProjectileKind::Thrown(t) => t.item,
                         _ => return None,
                     };
-                    Some((
-                        [pr.core.position.x, pr.core.position.y, pr.core.position.z],
-                        item,
-                    ))
+                    Some(([at.x, at.y, at.z], item))
                 });
             if let Some((at, item)) = crumbs {
                 self.item_burst(lp, at, item);
@@ -277,9 +713,7 @@ impl crate::game::ClientGame<'_> {
         if p.event == sunrise_gameplay_common::game::combat_common::DROWN_EVENT {
             self.remote_drown(lp, p.id);
         }
-        // Entity events 53 and 54: honey crumbs while sliding, and the
-        // ten from a landing (`HoneyBlock.showSlideParticles` /
-        // `showJumpParticles`).
+        // Entity events 53 and 54: honey crumbs while sliding and from a landing.
         if sunrise_sim::landing::honey_particle_count(p.event).is_some() {
             let at = if self
                 .client
@@ -293,13 +727,13 @@ impl crate::game::ClientGame<'_> {
                     .as_ref()
                     .map(|q| [q.position.x, q.position.y, q.position.z])
             } else {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == p.id as u32)
-                    .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z])
+                mob_in(&self.client.replicas, lp, p.id)
+                    .and_then(|_| self.client.replicas.key_by_wire_i32(p.id))
+                    .and_then(|key| self.client.replica_store.view().base(key).copied())
+                    .map(|base| {
+                        let at = base.position();
+                        [at.x, at.y, at.z]
+                    })
             };
             if let Some(at) = at {
                 self.honey_entity_particles(lp, at, p.event);
@@ -316,8 +750,7 @@ impl crate::game::ClientGame<'_> {
         }
         Ok(())
     }
-    /// `C::RemoveMobEffect` (`LivingEntity.removeEffectNoUpdate`): from the player itself or
-    /// from another living entity whose effects this client keeps.
+    /// `C::RemoveMobEffect` (`LivingEntity.removeEffectNoUpdate`): this player or another living entity.
     pub(in crate::game) fn apply_remove_mob_effect_packet(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -333,355 +766,64 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|r| r.entity_id == p.id)
         {
             lp.common.pl.potion_effects.list.retain(|e| e.id != id);
-        } else if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
-        {
+        } else if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
             m.extra.client_effects.list.retain(|e| e.id != id);
-        } else if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter_mut()
-            .find(|a| a.core.id == p.id as u32)
+        } else if let Some(a) = self
+            .client
+            .replicas
+            .key_by_wire_i32(p.id)
+            .and_then(|key| lp.common.lv.bodies.armor_stands.get_mut(key))
         {
             a.client_effects.list.retain(|e| e.id != id);
         }
     }
-    /// Apply one validated `SynchedEntityData` entry (`assignValue` + `onSyncedDataUpdated`).
-    pub(in crate::game::client_side) fn apply_set_entity_data_entry(
+    /// Assigns one wire entry (`SynchedEntityData.assignValues`) then runs its `onSyncedDataUpdated` effects.
+    fn assign_entity_data_entry(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        id: i32,
+        (wire, key, kind): (i32, EntityKey, mod_api::EntityTypeKey),
         entry: &(u8, i32, Value),
-    ) {
-        let (index, _, value) = entry;
-        let single = std::slice::from_ref(entry);
-        let size_key = self.synched_size_key(lp, id as u32);
-        if let Some(r) = self.client.remote.as_mut() {
-            if let Some(t) = r.entities.get_mut(&id) {
-                match (index, value) {
-                    (0, Value::Byte(flags)) => t.on_fire = flags & 1 != 0,
-                    (1, Value::Int(air)) => t.air_supply = Some(*air),
-                    (2, Value::OptText(name)) => t.custom_name = name.clone(),
-                    (2, Value::Text(name)) => t.custom_name = Some(name.clone()),
-                    (3, Value::Bool(visible)) => t.custom_name_visible = *visible,
-                    (4, Value::Bool(silent)) => t.silent = *silent,
-                    (5, Value::Bool(no_gravity)) => t.no_gravity = *no_gravity,
-                    (7, Value::Int(ticks)) => t.ticks_frozen = *ticks,
-                    _ => {}
+    ) -> Result<()> {
+        let (index, serializer, value) = entry;
+        let size_before = self.synched_size_key(lp, wire as u32);
+        let mut assigned = AssignedSlots::default();
+        let wire_entry = WireSyncedEntry {
+            index: *index,
+            serializer: *serializer,
+            value: value.clone(),
+        };
+        let mut target = ReplicaReceiveTarget::new(&mut self.client.replica_store, key, kind);
+        apply_entity_data(&mut target, [wire_entry], &mut assigned).map_err(|error| {
+            raw_ingress::PacketError(match error {
+                ReceiveError::UnknownSlot(_) => "Entity data accessor index out of range.",
+                ReceiveError::SerializerMismatch { .. } | ReceiveError::ValueMismatch(_) => {
+                    "Invalid entity data item type for field."
                 }
-            }
-            match (index, value) {
-                (0, Value::Byte(flags)) if flags & 0x40 != 0 => {
-                    r.glowing.insert(id);
-                }
-                (0, Value::Byte(_)) => {
-                    r.glowing.remove(&id);
-                }
-                (4, Value::Bool(silent)) if id == r.entity_id => r.local_entity_silent = *silent,
-                _ => {}
-            }
-            // Entity.DATA_CUSTOM_NAME and DATA_CUSTOM_NAME_VISIBLE of a general row.
-            if let Some(row) = r.general.rows.get_mut(&id) {
-                match (index, value) {
-                    (2, Value::OptText(name)) => {
-                        row.custom_name = name.as_ref().map(sunrise_client::entity_nbt::name_text);
-                    }
-                    (2, Value::Text(name)) => {
-                        row.custom_name = Some(sunrise_client::entity_nbt::name_text(name));
-                    }
-                    (3, Value::Bool(visible)) => row.custom_name_visible = *visible,
-                    (5, Value::Bool(no_gravity)) => row.no_gravity = *no_gravity,
-                    _ => {}
-                }
-            }
+            })
+        })?;
+        let mut host = ClientEntityEffects {
+            game: self,
+            lp,
+            wire,
+            key,
+            entry,
+            size_before,
+            forwarded: false,
+        };
+        for slot in assigned.0.iter().flatten() {
+            run_on_assign(&mut ClientEffects(&mut host), ClientOccupant(key), slot);
         }
-        // An item body may not exist until DATA_ITEM arrives; the tracker already has the flag.
-        if let (5, Value::Bool(no_gravity)) = (index, value)
-            && let Some(item) = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter_mut()
-                .find(|d| d.core.id == id as u32)
-        {
-            item.no_gravity = *no_gravity;
-        }
-        self.remote_mob_data(lp, id, single);
-        if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
-            && m.species() == sunrise_sim::mobs::Species::Creeper
-        {
-            match (index, value) {
-                // Creeper.DATA_SWELL_DIR, DATA_IS_POWERED, DATA_IS_IGNITED.
-                (16, Value::Int(dir)) => m.extra.counter = *dir,
-                (17, Value::Bool(powered)) => m.extra.charged = *powered,
-                (18, Value::Bool(ignited)) => m.extra.flag = *ignited,
-                _ => {}
-            }
-        }
-        if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
-        {
-            match (index, value) {
-                // Strider.DATA_SUFFOCATING (after AgeableMob's two
-                // and DATA_BOOST_TIME): a cold strider shakes.
-                (19, Value::Bool(cold)) if m.species() == sunrise_sim::mobs::Species::Strider => {
-                    m.extra.flag = *cold;
-                }
-                _ => {}
-            }
-        }
-        // LivingEntity.DATA_LIVING_ENTITY_FLAGS: for another player
-        // too, remote_mob_data's apply reads index 8 above.
-        let mannequin = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .any(|m| m.core.id == id as u32 && &*m.kind.id == "minecraft:mannequin");
-        let other = mannequin
-            || self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.level_players.contains_key(&id) && r.entity_id != id);
-        // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): another
-        // player lies down in their bed (drawn lying in it), or gets up.
-        if other {
-            if let (14, Value::OptPos(bed)) = (index, value) {
-                let code = bed.map_or(0, |b| self.common.bed_facing(&lp.common, b));
-                let at = bed.and_then(|head| self.sleeping_position(lp, head));
-                if let Some(m) = self
-                    .common
-                    .mob_index
-                    .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
-                {
-                    m.extra.ints[1] = code;
-                    if bed.is_some() {
-                        // setPosToBed leaves the server's position alone
-                        // when the client's bed has no sleep shape.
-                        if let Some(at) = at {
-                            m.core.position = at;
-                            m.previous = at;
-                        }
-                        m.head_pitch = 0.0;
-                        m.previous_head_pitch = 0.0;
-                    }
-                }
-            }
-            // Avatar.DATA_PLAYER_MAIN_HAND (HumanoidArm: 0 left, 1
-            // right): the arm a swing of the main hand moves.
-            if let (15, Value::Id(arm)) = (index, value)
-                && let Some(m) = self
-                    .common
-                    .mob_index
-                    .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
-            {
-                m.extra.main_hand_left = *arm == 0;
-            }
-            // Avatar.DATA_PLAYER_MODE_CUSTOMISATION: the skin layers
-            // the player shows (PlayerModelPart bits).
-            if let (16, Value::Byte(bits)) = (index, value)
-                && let Some(m) = self
-                    .common
-                    .mob_index
-                    .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
-            {
-                m.extra.hidden_model_parts = !(*bits as u8) & 0x7F;
-            }
-        }
-        // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): this
-        // player lies down in the bed, or gets up.
-        if self
-            .client
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.entity_id == id)
-        {
-            match (index, value) {
-                // Player.DATA_SCORE_ID: DeathScreen reads this, not the XP packet.
-                (18, Value::Int(score)) => lp.common.pl.player_score = *score,
-                (14, Value::OptPos(bed)) => {
-                    if bed.is_some() && lp.common.pl.sleeping.is_none() {
-                        lp.common.pl.sleep_timer = 0;
-                    }
-                    lp.common.pl.sleeping = *bed;
-                    if let Some(head) = *bed {
-                        // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): setPosToBed.
-                        let at = self.sleeping_position(lp, head);
-                        if let Some(pl) = lp.common.pl.player.as_mut() {
-                            if let Some(at) = at {
-                                pl.position = at;
-                            }
-                            pl.velocity = Vec3::ZERO;
-                            pl.pitch = 0.0;
-                        }
-                        if let Some(at) = at {
-                            self.common.previous_position = at;
-                        }
-                        lp.common.pl.pitch = 0.0;
-                        self.snap_player_model_pitch(lp);
-                    }
-                }
-                // Entity.DATA_SHARED_FLAGS_ID's sprinting bit: the
-                // server stops the sprint after a hit's extra
-                // knockback (the flag only, as assignValues sets
-                // it: the speed modifier and wasSprinting stay).
-                // Its invisible bit (Entity.isInvisible): the
-                // Invisibility effect's, or a plugin's that hides
-                // the real body under a pose (#3788).
-                (0, Value::Byte(flags)) => {
-                    if let Some(pl) = lp.common.pl.player.as_mut() {
-                        pl.sprinting = flags & 0x08 != 0;
-                        // Entity.DATA_SHARED_FLAGS_ID's fall-flying
-                        // bit (0x80, `Entity.setSharedFlag(7, ...)`):
-                        // `LivingEntity.updateFallFlying` clears the
-                        // glide on the server only and `LocalPlayer`
-                        // never ends one itself, so this packet is
-                        // the glide's own end. Applied when it is
-                        // handled — the frame's poll, before its
-                        // ticks — as ClientPacketListener does, so a
-                        // clear that arrives mid-tick lets that tick
-                        // keep its glide travel (#7616).
-                        pl.fall_flying = flags & -128 != 0;
-                    }
-                    let on_fire = flags & 0x01 != 0;
-                    if let Some(r) = self.client.remote.as_mut() {
-                        r.own_invisible = flags & 0x20 != 0;
-                        let was_on_fire = std::mem::replace(&mut r.own_on_fire, on_fire);
-                        // The server put the fire out: the
-                        // window's countdown ends with it.
-                        if was_on_fire
-                            && !on_fire
-                            && let Some(pl) = lp.common.pl.player.as_mut()
-                        {
-                            pl.fire_ticks = pl.fire_ticks.min(0);
-                        }
-                    }
-                }
-                // Entity.DATA_AIR_SUPPLY_ID and
-                // Player.DATA_PLAYER_ABSORPTION_ID: the bubbles
-                // and golden hearts the server's player has.
-                (1, Value::Int(air)) => {
-                    if let Some(pl) = lp.common.pl.player.as_mut() {
-                        pl.air = *air;
-                    }
-                }
-                // Entity.DATA_TICKS_FROZEN: the server's count of the
-                // powder snow freeze, which the client's own copy reads
-                // for the frost overlay, the frozen hearts and the
-                // shiver of its third-person model (#11217).
-                (7, Value::Int(ticks)) => {
-                    if let Some(pl) = lp.common.pl.player.as_mut() {
-                        pl.ticks_frozen = *ticks;
-                    }
-                }
-                // LivingEntity.DATA_ARROW_COUNT_ID and DATA_STINGER_COUNT_ID.
-                (12, Value::Int(count)) => {
-                    if let Some(r) = self.client.remote.as_mut() {
-                        r.own_arrows = *count;
-                    }
-                }
-                (13, Value::Int(count)) => {
-                    if let Some(r) = self.client.remote.as_mut() {
-                        r.own_stingers = *count;
-                    }
-                }
-                (19 | 20, Value::Id(v)) => {
-                    if let Some(r) = self.client.remote.as_mut() {
-                        r.own_shoulders[usize::from(*index == 20)] =
-                            (*v > 0).then(|| (*v - 1).clamp(0, 4));
-                    }
-                }
-                (17, Value::Float(amount)) => {
-                    if let Some(pl) = lp.common.pl.player.as_mut() {
-                        pl.internal_set_absorption(*amount);
-                    }
-                }
-                // LivingEntity.DATA_LIVING_ENTITY_FLAGS: the server
-                // starts or stops this player's use, as an axe that
-                // disables the raised shield does (Player.disableShield's
-                // stopUsingItem). LocalPlayer.onSyncedDataUpdated.
-                (8, Value::Byte(flags)) => {
-                    let selected = lp.common.pl.selected;
-                    let using = lp.common.pl.using;
-                    lp.common.pl.using = synced_local_use(using, *flags, selected, |slot| {
-                        self.common.stack_in(&lp.common, slot).is_some()
-                    });
-                    // onSyncedDataUpdated's useItemRemaining: getUseDuration,
-                    // without startUsingItem's event.
-                    if using.is_none()
-                        && let Some((slot, _)) = lp.common.pl.using
-                        && let Some(stack) = self.common.stack_in(&lp.common, slot).cloned()
-                    {
-                        lp.common.pl.use_duration = self.use_duration(lp, &stack);
-                        lp.common.pl.use_start =
-                            sunrise_gameplay_common::game::item_use_common::UseStart::of(stack);
-                        self.side_reset_client_item_use(lp);
-                    }
-                }
-                _ => {}
-            }
-        }
-        // Entity.DATA_SHARED_FLAGS_ID's crouching and sprinting bits:
-        // another player's or a mannequin's crouch (their model and
-        // Entity.isDiscrete's name tag), and the dust a runner raises.
-        if (mannequin
-            || self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.level_players.contains_key(&id)))
-            && let Some(m) = self
-                .common
-                .mob_index
-                .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
-            && let (0, Value::Byte(flags)) = (index, value)
-        {
-            m.extra.crouching = flags & 2 != 0;
-            m.extra.sprinting = flags & 8 != 0;
-        }
-        if *index == ITEM_ENTITY_ITEM
+        host.forward();
+        host.mirror_entry(assigned.0.first().copied().flatten());
+        if let Some(slot) = assigned.0.first().copied().flatten()
+            && slot.declaring == ClassId::ItemEntity
             && let Value::Item(stack) = value
         {
-            self.remote_item_data(lp, id, stack);
+            self.remote_item_data(lp, wire, stack);
         }
-        if matches!(*index, 1 | 5 | 8)
-            && let Some(orb) = lp
-                .common
-                .lv
-                .entities
-                .orbs
-                .iter_mut()
-                .find(|orb| orb.core.id == id as u32)
-        {
-            match (index, value) {
-                (1, Value::Int(air)) => orb.air = *air,
-                (5, Value::Bool(no_gravity)) => orb.no_gravity = *no_gravity,
-                // ExperienceOrb.DATA_VALUE (the icon's size).
-                (8, Value::Int(value)) => orb.value = *value,
-                _ => {}
-            }
-        }
-        self.remote_object_data(lp, id, single);
-        self.remote_projectile_data(lp, id, single);
-        self.remote_dragon_data(lp, id, single);
-        // `onSyncedDataUpdated` → `refreshDimensions`: `EntityEvent.Size` when
-        // this value changed the copy's pose or the size it follows.
-        self.native_synched_size(lp, id as u32, size_key, *index, value);
+        Ok(())
     }
-    /// `ClientPacketListener.handleSetEntityData`: require an active level, ignore absent entities,
-    /// and validate/assign each entry in wire order (`SynchedEntityData.assignValues`).
+    /// `ClientPacketListener.handleSetEntityData`: ignore absent entities, assign each entry in wire order.
     pub fn apply_set_entity_data_packet(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -698,33 +840,20 @@ impl crate::game::ClientGame<'_> {
             )
             .into());
         }
-        let Some(kind) = self.remote_entity_kind(lp, p.id) else {
+        let Some(key) = self.client.replicas.key_by_wire_i32(p.id) else {
             return Ok(());
         };
-        let schema = entity_data_schema::serializers(&kind);
+        let Some(kind) = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(|base| base.kind)
+        else {
+            return Ok(());
+        };
         for entry in &p.values {
-            let (index, serializer_id, _) = entry;
-            if let Some(schema) = schema {
-                let Some(&expected) = schema.get(usize::from(*index)) else {
-                    return Err(raw_ingress::PacketError(
-                        "Entity data accessor index out of range.",
-                    )
-                    .into());
-                };
-                if expected != *serializer_id {
-                    return Err(raw_ingress::PacketError(
-                        "Invalid entity data item type for field.",
-                    )
-                    .into());
-                }
-            } else if let Some(&expected) = entity_data_schema::ENTITY_BASE.get(usize::from(*index))
-                && expected != *serializer_id
-            {
-                return Err(
-                    raw_ingress::PacketError("Invalid entity data item type for field.").into(),
-                );
-            }
-            self.apply_set_entity_data_entry(lp, p.id, entry);
+            self.assign_entity_data_entry(lp, (p.id, key, kind), entry)?;
         }
         Ok(())
     }
@@ -734,8 +863,7 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         p: play::SetEquipment,
     ) {
-        // ClientPacketListener.handleSetEquipment: what a mob or another
-        // player holds and wears (EquipmentSlot ordinals).
+        // ClientPacketListener.handleSetEquipment: what a mob or another player holds and wears.
         self.remote_object_equipment(lp, p.id, &p.slots);
         let items: Vec<(u8, Option<Arc<str>>, Option<ItemStack>)> = p
             .slots
@@ -748,8 +876,7 @@ impl crate::game::ClientGame<'_> {
                 )
             })
             .collect();
-        // CrossbowItem.isCharged: the main hand's `charged_projectiles`
-        // (AvatarRenderer.getArmPose holds a loaded crossbow up).
+        // CrossbowItem.isCharged: the main hand's `charged_projectiles` (AvatarRenderer.getArmPose).
         let charged = p.slots.iter().find(|(slot, _)| *slot == 0).map(|(_, s)| {
             s.as_ref().is_some_and(|s| {
                 matches!(
@@ -759,13 +886,9 @@ impl crate::game::ClientGame<'_> {
                 )
             })
         });
-        if let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, p.id as u32)
-        {
+        let worn = if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
             if let Some(charged) = charged
-                && &*m.kind.id == "minecraft:player"
+                && m.kind.id == "minecraft:player"
             {
                 m.extra.charged = charged;
             }
@@ -773,6 +896,32 @@ impl crate::game::ClientGame<'_> {
                 let stack = stack.or_else(|| item.map(|item| ItemStack::new(&item, 1)));
                 m.set_equipment_stack(slot as usize, stack);
             }
+            let gear = m.equipment_stacks();
+            let holds = |name: &str| {
+                [MAINHAND, OFFHAND]
+                    .iter()
+                    .any(|&slot| gear.get(slot).is_some_and(|stack| &*stack.item == name))
+            };
+            Some((
+                holds("minecraft:carrot_on_a_stick"),
+                holds("minecraft:warped_fungus_on_a_stick"),
+                gear.get(BODY).is_some(),
+                gear.get(SADDLE).is_some(),
+            ))
+        } else {
+            None
+        };
+        if let Some((carrot, fungus, body_armor, saddled)) = worn
+            && let Some(fact) = self
+                .client
+                .replicas
+                .key_by_wire_i32(p.id)
+                .and_then(|key| self.client.endpoint_facts.get_mut(key))
+        {
+            fact.holding_carrot_on_a_stick = carrot;
+            fact.holding_warped_fungus_on_a_stick = fungus;
+            fact.wearing_body_armor = body_armor;
+            fact.saddled = saddled;
         }
     }
     /// `C::UpdateAttributes`: its arms of `apply_packet`, guard and order kept.
@@ -781,9 +930,7 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         p: play::UpdateAttributes,
     ) -> Result<()> {
-        // The player's own instances: its maximum health (the hearts the
-        // HUD draws and the health it may hold), reach, speed and so on.
-        // Then the received health again, which the old maximum clamped.
+        // The player's own instances: maximum health, reach, speed; then the received health again, which the old maximum clamped.
         if self
             .client
             .remote
@@ -805,30 +952,6 @@ impl crate::game::ClientGame<'_> {
         }
         self.remote_mob_attributes(lp, p.id, &p.values);
         Ok(())
-    }
-    /// The entity type of a resident remote entity (`ClientLevel.getEntity`), if present.
-    pub(in crate::game::client_side) fn remote_entity_kind(
-        &self,
-        lp: &crate::game::ClientTurn,
-        id: i32,
-    ) -> Option<String> {
-        let r = self.client.remote.as_ref()?;
-        if id == r.entity_id {
-            return Some("minecraft:player".to_owned());
-        }
-        if let Some(t) = r.entities.get(&id) {
-            return Some(t.kind.clone());
-        }
-        if let Some(row) = r.general.rows.get(&id) {
-            return Some(row.kind().to_owned());
-        }
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id as u32)
-            .map(|m| m.kind.id.to_string())
     }
 }
 
@@ -862,11 +985,18 @@ mod inherited_data_tests {
 
     #[test]
     fn stand_metadata_saves_inherited_values_but_not_render_flags() {
-        let mut stand = ArmorStand::new(15, Vec3::ZERO, 0.0);
+        let mut stand = ArmorStand::new(Vec3::ZERO, 0.0);
         for (index, _, value) in inherited_values(150) {
             apply_stand_data(&mut stand, index, &value);
         }
-        let saved = entity_nbt::armor_stand_to_nbt(&stand, [0; 4], None, &Default::default());
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(15).unwrap(),
+            vt::ARMOR_STAND,
+            [0; 4],
+            Vec3::ZERO,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        let saved = entity_nbt::armor_stand_to_nbt(&stand, &base, None, &Default::default());
         assert_eq!(saved.get("NoGravity"), Some(&Tag::Byte(1)));
         assert_eq!(saved.get("Air"), Some(&Tag::Short(150)));
         assert_eq!(
@@ -877,8 +1007,8 @@ mod inherited_data_tests {
         assert_eq!(saved.get("Invisible"), Some(&Tag::Byte(1)));
         assert_eq!(saved.get("Fire"), Some(&Tag::Short(0)));
         assert!(saved.get("Glowing").is_none());
-        assert!(stand.is_on_fire_with_synced(true));
-        assert!(!stand.is_on_fire_with_synced(false));
+        assert!(stand.is_on_fire_with_synced(0, true));
+        assert!(!stand.is_on_fire_with_synced(0, false));
     }
 
     #[test]
@@ -889,8 +1019,9 @@ mod inherited_data_tests {
             (4, s::BOOLEAN, Value::Bool(true)),
             (7, s::INT, Value::Int(25)),
         ]);
-        remote_mob_data::apply(&mut mob, &values, &Builtin::default(), 99);
-        let saved = entity_nbt::mob_to_nbt(&mob, [0; 4], None, None, |_| None, &Default::default());
+        let base = remote_mob_data::tests::fixture_base(&mob);
+        remote_mob_data::apply(&mut mob, &base, &values, &Builtin::default(), 99);
+        let saved = entity_nbt::mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default());
         assert_eq!(saved.get("Air"), Some(&Tag::Short(120)));
         assert_eq!(
             entity_nbt::name_text(saved.get("CustomName").unwrap()).plain(),

@@ -1,16 +1,16 @@
 use super::{
     Base, Tag, Vec3, ground_from_nbt, loaded_motion, position, put, rotation, string, text,
 };
-use crate::entities::Cushion;
+use crate::{entities::Cushion, store::base::EntityBase};
 
 /// `Cushion.addAdditionalSaveData`: the block it sits on and its colour.
-pub fn cushion_to_nbt(c: &Cushion, uuid: [i32; 4], raw: Option<&Tag>) -> Tag {
+pub fn cushion_to_nbt(c: &Cushion, base: &EntityBase, raw: Option<&Tag>) -> Tag {
     // A block-attached cushion never moves or turns: Motion and pitch stay as loaded.
     let (on_ground, fall_distance) = raw.map_or((false, 0.0), ground_from_nbt);
     let base = Base {
         id: "minecraft:cushion",
-        uuid,
-        position: c.position,
+        uuid: base.uuid,
+        position: base.position(),
         motion: raw.map_or(Vec3::ZERO, loaded_motion),
         rotation: [c.yaw, raw.map_or(0.0, |raw| rotation(raw)[1])],
         on_ground,
@@ -24,8 +24,8 @@ pub fn cushion_to_nbt(c: &Cushion, uuid: [i32; 4], raw: Option<&Tag>) -> Tag {
     }
     tag
 }
-/// The position, block position, yaw and colour of a saved cushion.
-pub fn cushion_from_nbt(tag: &Tag, id: u32) -> Option<Cushion> {
+/// The block position, yaw and colour of a saved cushion; the caller's base takes the position.
+pub fn cushion_from_nbt(tag: &Tag) -> Option<Cushion> {
     let position = position(tag)?;
     let pos = match tag.get("block_pos") {
         Some(Tag::IntArray(v)) if v.len() == 3 => [v[0], v[1], v[2]],
@@ -46,9 +46,6 @@ pub fn cushion_from_nbt(tag: &Tag, id: u32) -> Option<Cushion> {
         crate::entities::dye_index(&text(tag.get("color")).unwrap_or_else(|| "white".into()));
     Some(Cushion {
         attachment_lifetime: Default::default(),
-        join: Default::default(),
-        id,
-        position,
         pos,
         yaw,
         color,

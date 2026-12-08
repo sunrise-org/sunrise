@@ -9,6 +9,7 @@
 //! handle, on a client, and for a kind Sunrise keeps no such state for (each
 //! doc says which).
 use super::commands::Target;
+use super::native_mob_refs::mob_body_mut;
 use mod_api::{Identifier, LivingRef};
 use sunrise_sim::lan::waypoints::Icon;
 use sunrise_sim::mobs::stuck::Stuck;
@@ -58,14 +59,7 @@ impl crate::game::ServerGame<'_> {
                     .start()
                     .stuck,
             ),
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-                .map(|m| &mut m.extra.stuck),
+            Target::Mob(id) => mob_body_mut(lp, id).map(|m| &mut m.extra.stuck),
             _ => None,
         }
     }
@@ -85,13 +79,7 @@ impl crate::game::ServerGame<'_> {
         send_to_self: bool,
     ) -> bool {
         match self.native_living_target(lp, living) {
-            Some(Target::Mob(id)) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
+            Some(Target::Mob(id)) => mob_body_mut(lp, id)
                 .is_some_and(|m| m.swing_hand_modified(hand == Hand::Off, SwingAnimation::DEFAULT)),
             Some(Target::Player | Target::Guest(_)) => {
                 let Some(uuid) = self.native_living_player(lp, living) else {
@@ -400,6 +388,7 @@ mod use_fixture_tests;
 pub(in crate::game) mod tests {
     use super::Stuck;
     use super::observer_tests::tests::Uses;
+    use mod_api::EntityId;
     use mod_api::Hand;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::{
@@ -409,6 +398,14 @@ pub(in crate::game) mod tests {
     };
     use sunrise_items::items::ItemStack;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
+
+    fn mob_at(lp: &mut crate::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+        super::mob_body_mut(lp, id).expect("admitted mob")
+    }
 
     #[allow(unused_imports)]
     pub(in crate::game) use super::use_fixture_tests::tests::with_uses;
@@ -441,10 +438,10 @@ pub(in crate::game) mod tests {
                             });
                         lp.common.pl.inventory[5] = Some(ItemStack::new("minecraft:arrow", 8));
                         assert!(game.living_start_using_item(lp, player, Hand::Main));
-                        let projectiles = lp.common.lv.entities.projectiles.len();
+                        let projectiles = lp.common.lv.bodies.projectiles.iter().len();
                         game.tick_using_server(lp);
                         assert_eq!(lp.common.pl.using, None, "{item} {cancel} {duration:?}");
-                        assert_eq!(lp.common.lv.entities.projectiles.len(), projectiles);
+                        assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), projectiles);
                         let expected_count = if item == "minecraft:bow" { 2 } else { 1 };
                         assert_eq!(
                             lp.common.pl.inventory[lp.common.pl.selected]
@@ -716,13 +713,13 @@ pub(in crate::game) mod tests {
                     assert_eq!(game.living_used_item_hand(lp, player), Some(hand));
                     assert_eq!(game.living_item_use_remaining(lp, player), Some(71_975));
 
-                    let arrows = lp.common.lv.entities.projectiles.len();
+                    let arrows = lp.common.lv.bodies.projectiles.iter().len();
                     assert!(game.living_release_using_item(lp, player));
-                    assert_eq!(lp.common.lv.entities.projectiles.len(), arrows + 1);
+                    assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), arrows + 1);
                     assert_eq!(game.living_used_item_hand(lp, player), None);
                     assert_eq!(game.living_item_use_remaining(lp, player), Some(0));
                     assert!(!game.living_release_using_item(lp, player));
-                    assert_eq!(lp.common.lv.entities.projectiles.len(), arrows + 1);
+                    assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), arrows + 1);
                     let uses = uses.lock().unwrap();
                     assert_eq!(uses.stops.len(), round + 1);
                     assert_eq!(uses.stops[round], (Some(20), hand, 71_975));
@@ -813,11 +810,15 @@ pub(in crate::game) mod tests {
                 ];
                 for (id, kind) in kinds {
                     let kind = game.res.mob_types().get(kind).unwrap().clone();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                    let mob = Mob::new(kind, 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(id).expect("non-zero entity id"),
+                        mob.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 }
                 let zombie = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
                 let piglin = game.living(lp, game.entity(lp, 13).unwrap()).unwrap();
@@ -827,28 +828,23 @@ pub(in crate::game) mod tests {
                 {
                     assert!(!game.living_start_using_item(lp, zombie, hand));
                     let bow = ItemStack::new("minecraft:bow", 1);
-                    lp.common.lv.entities.mobs[0]
-                        .extra
-                        .set_slot_stack(slot, Some(bow));
+                    mob_at(lp, 12).extra.set_slot_stack(slot, Some(bow));
                     assert_eq!(game.living_used_item_hand(lp, zombie), None);
                     assert!(game.living_start_using_item(lp, zombie, hand));
                     assert!(!game.living_start_using_item(lp, zombie, hand));
                     assert_eq!(game.living_used_item_hand(lp, zombie), Some(hand));
                     // Its clients are told through the counter and the hand.
-                    assert_eq!(lp.common.lv.entities.mobs[0].extra.using_item, 1);
-                    assert_eq!(
-                        lp.common.lv.entities.mobs[0].extra.using_off_hand,
-                        hand == Hand::Off
-                    );
+                    assert_eq!(mob_at(lp, 12).extra.using_item, 1);
+                    assert_eq!(mob_at(lp, 12).extra.using_off_hand, hand == Hand::Off);
                     // A bow is used for 72000 ticks, and a write moves the counter
                     // to where 100 are left of them.
                     assert_eq!(game.living_item_use_remaining(lp, zombie), Some(72_000));
                     assert!(game.living_set_item_use_remaining(lp, zombie, 100));
-                    assert_eq!(lp.common.lv.entities.mobs[0].extra.using_item, 71_901);
+                    assert_eq!(mob_at(lp, 12).extra.using_item, 71_901);
                     assert_eq!(game.living_item_use_remaining(lp, zombie), Some(100));
 
-                    lp.common.lv.entities.mobs[0].extra.using_item = 6;
-                    let arrows = lp.common.lv.entities.projectiles.len();
+                    mob_at(lp, 12).extra.using_item = 6;
+                    let arrows = lp.common.lv.bodies.projectiles.iter().len();
                     assert!(game.living_release_using_item(lp, zombie));
                     assert_eq!(game.living_used_item_hand(lp, zombie), None);
                     assert!(!game.living_release_using_item(lp, zombie));
@@ -856,43 +852,37 @@ pub(in crate::game) mod tests {
                     assert_eq!(game.living_item_use_remaining(lp, zombie), Some(0));
                     assert!(!game.living_set_item_use_remaining(lp, zombie, 5));
                     // `BowItem.releaseUsing` shoots for a player only.
-                    assert_eq!(lp.common.lv.entities.projectiles.len(), arrows);
+                    assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), arrows);
                     let uses = uses.lock().unwrap();
                     assert_eq!(uses.stops.len(), round + 1);
                     assert_eq!(uses.stops[round], (Some(12), hand, 71_995));
                     assert_eq!(uses.releases[round], (Some(12), 71_995));
                     drop(uses);
-                    lp.common.lv.entities.mobs[0]
-                        .extra
-                        .set_slot_stack(slot, None);
+                    mob_at(lp, 12).extra.set_slot_stack(slot, None);
                 }
 
                 // A piglin's off hand makes the counter its admiring timer.
                 let gold = ItemStack::new("minecraft:gold_ingot", 1);
-                lp.common.lv.entities.mobs[1]
+                mob_at(lp, 13)
                     .extra
                     .set_slot_stack(OFFHAND, Some(gold.clone()));
-                lp.common.lv.entities.mobs[1]
-                    .extra
-                    .set_slot_stack(MAINHAND, Some(gold));
+                mob_at(lp, 13).extra.set_slot_stack(MAINHAND, Some(gold));
                 assert!(!game.living_start_using_item(lp, piglin, Hand::Main));
-                assert_eq!(lp.common.lv.entities.mobs[1].extra.using_item, 0);
+                assert_eq!(mob_at(lp, 13).extra.using_item, 0);
                 assert_eq!(game.living_item_use_remaining(lp, piglin), Some(0));
 
                 // A witch's drink is its own timer: no use to read, end or replace.
                 let witch = game.living(lp, game.entity(lp, 14).unwrap()).unwrap();
                 let potion = ItemStack::new("minecraft:potion", 1);
-                lp.common.lv.entities.mobs[2]
-                    .extra
-                    .set_slot_stack(MAINHAND, Some(potion));
-                lp.common.lv.entities.mobs[2].extra.using_item = 10;
-                lp.common.lv.entities.mobs[2].extra.flag = true;
+                mob_at(lp, 14).extra.set_slot_stack(MAINHAND, Some(potion));
+                mob_at(lp, 14).extra.using_item = 10;
+                mob_at(lp, 14).extra.flag = true;
                 assert_eq!(game.living_used_item_hand(lp, witch), None);
                 assert!(!game.living_start_using_item(lp, witch, Hand::Main));
                 assert!(!game.living_release_using_item(lp, witch));
                 assert_eq!(game.living_item_use_remaining(lp, witch), Some(0));
                 assert!(!game.living_set_item_use_remaining(lp, witch, 5));
-                assert_eq!(lp.common.lv.entities.mobs[2].extra.using_item, 10);
+                assert_eq!(mob_at(lp, 14).extra.using_item, 10);
             })
         });
     }

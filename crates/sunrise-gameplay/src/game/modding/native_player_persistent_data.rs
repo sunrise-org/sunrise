@@ -3,7 +3,7 @@
 use crate::game::server_side::player_resolve::PlayerHome;
 use mod_api::{Compound, JavaString, PlayerPersistentDataError, PlayerRef, Tag};
 use sunrise_core::nbt::{Limits, clone_tag};
-use sunrise_sim::lan::{PlayerKey, PlayerProgress as _};
+use sunrise_sim::lan::PlayerProgress as _;
 
 /// Whether the record's saved data is in the turn's boxes: the actor's, or a leased console's.
 fn in_turn(home: PlayerHome) -> bool {
@@ -178,16 +178,10 @@ impl crate::game::ServerGame<'_> {
                 return Ok(());
             }
         }
-        let row = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| {
-                host.hub
-                    .guests
-                    .identity_index(player.uuid(), player.entity().id())
-            })
-            .filter(|_| record != PlayerKey::CONSOLE);
+        let row = self.server.lan.as_ref().and_then(|host| {
+            let guest = self.player_key_row(record)?;
+            host.hub.guests.connection_index(guest.conn)
+        });
         match row {
             Some(index) => self.journal_parked_player_extra(index),
             None => self.journal_player_extra(lp, player.uuid()),

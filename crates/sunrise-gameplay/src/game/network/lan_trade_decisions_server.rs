@@ -7,6 +7,7 @@ use super::{
 use crate::game::lan_trade_decisions::TakePlan;
 use crate::game::lan_trade_decisions::TakeReads;
 use crate::game::server_side::players::ServerPlayers;
+use crate::game::server_side::trading::{mob_key, mob_ref};
 use std::cell::RefCell;
 use sunrise_gameplay_common::game::lan_menu_data::{
     Effect, Journal, KeptMerchantGuest, KeptMerchantMob, KeptMerchantWindow,
@@ -29,7 +30,7 @@ impl crate::game::ServerGame<'_> {
         mut plan: TakePlan,
     ) {
         let conn = reads.conn;
-        let mob = reads.identity.target.id();
+        let mob = reads.identity.target.id().get();
         self.journal_guest_merchant(lp, conn);
         // The crafted stats run in fire for a take and are already consumed in that case.
         let crafted = std::mem::take(&mut plan.menu.crafted_counts);
@@ -129,24 +130,20 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return self.lan_merchant_click_plain(lp, conn, p);
         };
-        if lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == mob)
-            .is_some_and(|m| {
-                opaque_villager(
-                    &self.stations().professions,
-                    m.species(),
-                    &m.extra.profession,
-                )
-            })
-        {
+        if mob_ref(lp, mob).is_some_and(|(m, _)| {
+            opaque_villager(
+                &self.stations().professions,
+                m.species(),
+                &m.extra.profession,
+            )
+        }) {
             return self.lan_merchant_click_plain(lp, conn, p);
         }
-        let Some(actor) = self.guest_actor(conn) else {
+        let Some(actor) = self.guest_actor(lp, conn) else {
+            self.resend_merchant_take(lp, conn, p.container);
+            return true;
+        };
+        let Some(target) = self.server_mint_entity(lp, mob) else {
             self.resend_merchant_take(lp, conn, p.container);
             return true;
         };
@@ -154,7 +151,7 @@ impl crate::game::ServerGame<'_> {
             side: Side::Server,
             world: actor.epoch(),
             actor,
-            target: mod_api::EntityRef::new(actor.epoch(), mob),
+            target,
         };
         let route = self
             .guest_menus_mut(lp, conn)
@@ -207,7 +204,7 @@ impl crate::game::ServerGame<'_> {
         identity: Identity,
         route: sunrise_gameplay_common::game::transactions::decision::MenuId,
     ) -> bool {
-        let mob = identity.target.id();
+        let mob = identity.target.id().get();
         let button = i32::from(p.button);
         let mut stacked = None::<StackedOutcome>;
         if input == Input::Pickup && sunrise_gameplay_common::game::stacked_listened() {
@@ -241,7 +238,7 @@ impl crate::game::ServerGame<'_> {
                         let guest = host.hub.guest(conn)?;
                         let menus = game.guest_menus(lp, conn)?;
                         let gm = menus.merchant.as_ref()?;
-                        (game.guest_actor(conn) == Some(identity.actor)
+                        (game.guest_actor(lp, conn) == Some(identity.actor)
                             && menus.merchant.stamp() == stamp
                             && gm.window == p.container
                             && gm.merchant.mob == Some(mob)
@@ -379,14 +376,8 @@ impl crate::game::ServerGame<'_> {
                             }
                         });
                     }
-                    let kind = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == mob)
-                        .map(sunrise_gameplay_common::game::native_hooks::mob_kind);
+                    let kind = mob_ref(lp, mob)
+                        .map(|(m, _)| sunrise_gameplay_common::game::native_hooks::mob_kind(m));
                     let Some(kind) = kind else {
                         return Reply::Failed;
                     };
@@ -517,14 +508,7 @@ pub(in crate::game) fn rollback_trade_journal(
             variant,
             villager,
         } = *kept;
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        {
+        if let Some(m) = mob_key(lp, id).and_then(|key| lp.common.lv.bodies.mobs.get_mut(key)) {
             m.random = random;
             m.ambient_timer = timer;
             m.extra.trade = trade;
@@ -552,8 +536,8 @@ impl TakeReads {
         let Some(guest) = host.hub.guest(self.conn) else {
             return false;
         };
-        let mob = self.identity.target.id();
-        game.guest_actor(self.conn) == Some(self.identity.actor)
+        let mob = self.identity.target.id().get();
+        game.guest_actor(lp, self.conn) == Some(self.identity.actor)
             && game.guest_menus(lp, self.conn).is_some_and(|menus| {
                 menus.merchant.stamp() == self.stamp
                     && menus
@@ -561,13 +545,7 @@ impl TakeReads {
                         .as_ref()
                         .is_some_and(|gm| gm.window == self.window && gm.merchant.mob == Some(mob))
             })
-            && lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == mob && m.alive() && !m.removed)
+            && mob_ref(lp, mob).is_some_and(|(m, _)| m.alive() && !m.removed)
             && guest.menu_generation == self.hub_generation
             && mode_record_view(&game.server.players, lp, guest.player).creative() == self.creative
             && self.map_id.is_none_or(|id| game.peek_map_id() == id)

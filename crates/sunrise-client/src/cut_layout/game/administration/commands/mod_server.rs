@@ -13,6 +13,17 @@ pub(crate) mod peaceful_tests {
     use sunrise_gameplay_common::game::execution_role::ExecutionRole;
     use sunrise_gameplay_common::game::server_side::commands::peaceful_tests::TRADER;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn a_persisted_mod_type_despawns_when_difficulty_switches_to_peaceful() {
@@ -37,10 +48,9 @@ pub(crate) mod peaceful_tests {
                 let trader = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == id)
+                    .get(entity_key(lp, id).unwrap())
                     .unwrap();
                 assert!(trader.persistent && trader.no_ai);
                 lp.lv
@@ -54,22 +64,12 @@ pub(crate) mod peaceful_tests {
                 game.set_difficulty_forced(lp, 2);
                 game.tick_creature_entities(lp).unwrap();
                 assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|mob| mob.core.id == id)
+                    entity_key(lp, id).is_some_and(|key| lp.common.lv.bodies.mobs.contains(key))
                 );
                 game.set_difficulty_forced(lp, 0);
                 game.tick_creature_entities(lp).unwrap();
                 assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|mob| mob.core.id == id)
+                    !entity_key(lp, id).is_some_and(|key| lp.common.lv.bodies.mobs.contains(key))
                 );
             });
         });

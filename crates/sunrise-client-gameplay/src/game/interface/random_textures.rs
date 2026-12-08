@@ -21,26 +21,33 @@ impl ClientGame<'_> {
         if textures.is_empty() {
             return;
         }
-        for i in 0..lp.common.lv.entities.mobs.len() {
-            let m = &mut lp.common.lv.entities.mobs[i];
-            let id = m.core.id;
+        for key in self.client.replica_store.iter_live_keys() {
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                continue;
+            };
+            let Some(id) = self.client.replicas.wire_of_key(key).map(|wire| wire.get()) else {
+                continue;
+            };
             if !m.random_textures.due_generation(textures.generation(), id) {
                 continue;
             }
-            let m = &lp.common.lv.entities.mobs[i];
-            let seed = seed(m, lp.common.lv.persist.uuids.get(&id).copied());
-            let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(lp, m.core.position));
+            let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                continue;
+            };
+            let Some(base) = self.client.replica_store.base(key) else {
+                continue;
+            };
+            let at = base.position();
+            let seed = seed(base, lp.common.lv.persist.uuids.get(&id).copied());
+            let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(lp, at));
             let names = sunrise_client::mobs::render::drawn_textures(
                 m,
                 &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
             );
-            choose(
-                &mut lp.common.lv.entities.mobs[i],
-                &textures,
-                names,
-                seen,
-                seed,
-            );
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                continue;
+            };
+            choose(m, &textures, names, seen, seed);
         }
     }
 

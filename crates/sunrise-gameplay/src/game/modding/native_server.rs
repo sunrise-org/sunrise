@@ -121,6 +121,27 @@ pub mod fake_action_tests {
             .view();
         record.items.inventory[record.selected].clone()
     }
+    /// A mob of `species` at `at`, entity id `id`, and its handle.
+    fn spawn_mob(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        species: &str,
+        id: u32,
+        at: [f64; 3],
+    ) -> mod_api::EntityRef {
+        let kind = game.res.mob_types().get(species).unwrap().clone();
+        let [x, y, z] = at;
+        let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            sunrise_core::geometry::Vec3::new(x, y, z),
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        let key = game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
+        game.server_entity_ref(lp, key).unwrap()
+    }
     /// A wandering trader at `at`, entity id `id`, and its handle.
     pub fn trader(
         game: &mut crate::game::ServerGame<'_>,
@@ -128,20 +149,7 @@ pub mod fake_action_tests {
         id: u32,
         at: [f64; 3],
     ) -> mod_api::EntityRef {
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:wandering_trader")
-            .unwrap()
-            .clone();
-        let [x, y, z] = at;
-        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-            id,
-            kind,
-            sunrise_core::geometry::Vec3::new(x, y, z),
-            0.0,
-        ));
-        mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), id)
+        spawn_mob(game, lp, "minecraft:wandering_trader", id, at)
     }
     #[cfg(test)]
     #[test]
@@ -209,20 +217,7 @@ pub mod fake_action_tests {
         id: u32,
         at: [f64; 3],
     ) -> mod_api::EntityRef {
-        let kind = game
-            .res
-            .mob_types()
-            .get("minecraft:zombie")
-            .unwrap()
-            .clone();
-        let [x, y, z] = at;
-        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-            id,
-            kind,
-            sunrise_core::geometry::Vec3::new(x, y, z),
-            0.0,
-        ));
-        mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), id)
+        spawn_mob(game, lp, "minecraft:zombie", id, at)
     }
     #[cfg(test)]
     pub(in crate::game) fn health(
@@ -230,12 +225,7 @@ pub mod fake_action_tests {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> f32 {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
+        crate::game::native_mob_refs::mob_body(lp, id)
             .unwrap()
             .health
     }
@@ -284,12 +274,16 @@ pub mod fake_action_tests {
                         lp,
                         player,
                         PlayerAction::Attack {
-                            target: player.entity()
+                            target: game.server_player_body(lp, player).unwrap().entity()
                         }
                     ),
                     Err(ActionRefused::InvalidTarget)
                 );
-                let nobody = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 6000);
+                let nobody = mod_api::EntityRef::new(
+                    game.native_lifecycle.epoch().unwrap(),
+                    mod_api::EntityId::new(6000).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert_eq!(
                     game.player_perform_action(lp, player, PlayerAction::Attack { target: nobody }),
                     Err(ActionRefused::InvalidTarget)

@@ -1,13 +1,22 @@
 //! `/data` (DataCommands), `/tag` (TagCommand) and `/summon` with NBT: entity,
 //! block entity and storage data accessors over the game state.
 use super::{Arg, Context, R, Target, err};
+use mod_api::EntityId;
 use sunrise_core::nbt::{Compound, JavaString, Tag, parse_snbt};
 use sunrise_game_data::{nbt_path::NbtPath, snbt, text::Text};
+use sunrise_gameplay_common::game::commands_common::target_id;
 use sunrise_sim::{
     data_cmd::{self, Op, path_error},
     entity_nbt,
     save::{self},
     scoreboard_cmd::{Holder, Tracker, format_list},
+    store::{
+        codec::{BaseCodec as _, EntityBaseCodec},
+        cold::ColdBase,
+        key::EntityKey,
+        occupant::ServerOccupant,
+        tags::{LiveTagsMut, TagSet},
+    },
 };
 
 /// A `DataAccessor`.
@@ -65,6 +74,14 @@ pub(in crate::game) fn place_summoned(tag: &mut Tag, pos: [f64; 3]) {
             }
         }
     }
+}
+
+/// The store key of the live entity wire id `id`, None when no entity of the level holds it.
+pub(in crate::game) fn entity_key(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 /// `Level.isInSpawnableBounds(BlockPos.containing(pos))`.
@@ -126,15 +143,11 @@ impl crate::game::ServerGame<'_> {
         self.entity_tag_in_level(lp, t, true)
     }
 
-    /// `Entity.load` with `AbstractArrow.readAdditionalSaveData` on the resident arrow or
-    /// spectral arrow at `index` of the projectile list: the loader's decoding
-    /// (`arrow_from_nbt`), over the entity it already is. Its type, id, join,
-    /// random, UUID and tick count stay; so does what no save holds (its pierced
-    /// entities, `inGroundTime`, fluid state). None when the data has no position.
+    /// `Entity.load` with `AbstractArrow.readAdditionalSaveData` on the resident arrow at `key`: `arrow_from_nbt`'s decoding over the entity it already is; None when the data has no position.
     pub(in crate::game::server_side) fn load_resident_arrow(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         spectral: bool,
         tag: &Tag,
     ) -> Option<()> {
@@ -155,24 +168,26 @@ impl crate::game::ServerGame<'_> {
         self.claim_owner(lp, &mut new);
         let last_state = in_block.and_then(|t| self.state_from_nbt(&t));
         let read = new.arrow.take()?;
-        lp.common.lv.entities.projectiles.update(index, |p| {
-            p.kind = new.kind;
-            p.core.position = new.core.position;
-            // Entity.load: setOldPosAndRot.
-            p.previous = new.core.position;
-            p.core.velocity = new.core.velocity;
-            (p.yaw, p.pitch) = (new.yaw, new.pitch);
-            (p.previous_yaw, p.previous_pitch) = (new.yaw, new.pitch);
-            p.left_owner = new.left_owner;
-            (p.owner, p.guest, p.owner_vehicle) = (new.owner, new.guest, new.owner_vehicle);
-            p.owner_uuid = new.owner_uuid;
-            p.no_gravity = new.no_gravity;
-            p.ground.on_ground = new.ground.on_ground;
-            p.air_supply = new.air_supply;
-            p.stuck = new.stuck;
-            let Some(a) = p.arrow.as_mut() else {
-                return;
-            };
+        let Tag::Compound(fields) = &tag else {
+            return None;
+        };
+        let mut loaded = (*lp.common.lv.store.base(key)?, ColdBase::new());
+        EntityBaseCodec.read_base(fields, &mut loaded).ok()?;
+        self.commit_base(lp, key, &loaded.0);
+        let p = lp.common.lv.bodies.projectiles.get_mut(key)?;
+        p.kind = new.kind;
+        // Entity.load: setOldPosAndRot.
+        p.previous = loaded.0.position();
+        (p.yaw, p.pitch) = (new.yaw, new.pitch);
+        (p.previous_yaw, p.previous_pitch) = (new.yaw, new.pitch);
+        p.left_owner = new.left_owner;
+        (p.owner, p.guest, p.owner_vehicle) = (new.owner, new.guest, new.owner_vehicle);
+        p.owner_ref = new.owner_ref;
+        p.no_gravity = new.no_gravity;
+        p.ground.on_ground = new.ground.on_ground;
+        p.air_supply = new.air_supply;
+        p.stuck = new.stuck;
+        if let Some(a) = p.arrow.as_mut() {
             a.life = read.life;
             a.last_state = last_state;
             a.shake = read.shake;
@@ -187,7 +202,7 @@ impl crate::game::ServerGame<'_> {
             a.crossbow_hit_sound = read.crossbow_hit_sound;
             a.fire_ticks = read.fire_ticks;
             a.fall_distance = read.fall_distance;
-        });
+        }
         Some(())
     }
     pub(in crate::game) fn raw_mut<'a>(
@@ -236,88 +251,87 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         }
     }
-    /// Writes `t`'s `Tags`; false when its kind keeps no saved compound to
-    /// write them to.
+    /// The exact occupant `t` names: a player's body, or the store entity holding its wire id.
+    fn target_occupant(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<ServerOccupant> {
+        match t {
+            Target::Player => self.server_acting_body(lp).map(ServerOccupant::Player),
+            Target::Guest(conn) => {
+                if self.server.players.actor_conn() == Some(conn) {
+                    return self.server_acting_body(lp).map(ServerOccupant::Player);
+                }
+                let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
+                self.server
+                    .players
+                    .player_body_of(key)
+                    .map(ServerOccupant::Player)
+            }
+            _ => lp.common.lv.store.by_id(EntityId::new(target_id(t)?)?),
+        }
+    }
+
+    /// Runs `f` on `t`'s live tag set through a direct server edit; None when no live body holds one.
+    pub(in crate::game) fn with_live_tags<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+        f: impl FnOnce(&mut LiveTagsMut<'_>) -> R,
+    ) -> Option<R> {
+        let occupant = self.target_occupant(lp, t)?;
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .ok()?;
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server_direct(self.server.levels.0.directory_mut(), pin);
+        let mut tags = edit.tags(occupant)?;
+        Some(f(&mut tags))
+    }
+
+    /// `t`'s live tag set, None when no live body holds one.
+    pub(in crate::game) fn live_tag_set<'a>(
+        &self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<&'a TagSet> {
+        let store = &lp.common.lv.store;
+        let cold = match self.target_occupant(lp, t)? {
+            ServerOccupant::Entity(key) => store.cold(key)?,
+            ServerOccupant::Player(body) => store.player_body(body)?.cold(),
+        };
+        Some(cold.tags())
+    }
+
+    /// `t`'s live tags in set traversal order, as `/tag list` and the selector read them.
+    pub(in crate::game) fn live_tags_of(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Vec<String> {
+        self.live_tag_set(lp, t).map_or_else(Vec::new, |set| {
+            set.iter().map(JavaString::to_string_lossy).collect()
+        })
+    }
+
+    /// Reloads `t`'s live `Tags` in place (`Entity.load`); false when no live body holds them.
     pub fn set_entity_tags(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         tags: &[String],
     ) -> bool {
-        if let Target::Falling(id) = t {
-            let uuid = self.uuid_for(lp, id);
-            let Some(i) = lp
-                .common
-                .lv
-                .entities
-                .falling
-                .iter()
-                .position(|f| f.core.id == id)
-            else {
-                return false;
-            };
-            lp.common.lv.entities.falling.update(i, |f| {
-                let raw = &mut f.saved.get_or_insert_with(|| Box::new((uuid, empty()))).1;
-                set_key(
-                    raw,
-                    "Tags",
-                    Tag::List(
-                        tags.iter()
-                            .map(|s| Tag::String(s.as_str().into()))
-                            .collect(),
-                    ),
-                );
-            });
-            return true;
-        }
-        if let Target::Spawner(id) = t {
-            let Some(i) = lp
-                .common
-                .lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .position(|s| s.id == id)
-            else {
-                return false;
-            };
-            lp.common.lv.entities.ominous_spawners.update(i, |spawner| {
-                let raw = &mut **spawner.raw.get_or_insert_with(|| Box::new(empty()));
-                if tags.is_empty() {
-                    if let Tag::Compound(map) = raw {
-                        map.remove(&"Tags".into());
-                    }
-                } else {
-                    set_key(
-                        raw,
-                        "Tags",
-                        Tag::List(
-                            tags.iter()
-                                .map(|s| Tag::String(s.as_str().into()))
-                                .collect(),
-                        ),
-                    );
-                }
-            });
-            return true;
-        }
-        let Some(raw) = self.raw_mut(lp, t) else {
-            return false;
-        };
-        // `Entity.saveWithoutId` writes `Tags` only for a nonempty live set:
-        // removing the last tag leaves no key.
-        if tags.is_empty() {
-            if let Tag::Compound(map) = raw {
-                map.remove(&"Tags".into());
-            }
-            return true;
-        }
-        let list = tags
-            .iter()
-            .map(|s| Tag::String(s.as_str().into()))
-            .collect();
-        set_key(raw, "Tags", Tag::List(list));
-        true
+        self.with_live_tags(lp, t, |live| {
+            live.reload_in_place(tags.iter().map(|s| JavaString::from(s.as_str())));
+        })
+        .is_some()
     }
 
     /// `ComparatorBlockEntity.loadAdditional` (`getIntOr("OutputSignal", 0)`)
@@ -927,27 +941,22 @@ impl crate::game::ServerGame<'_> {
         };
         let mut all: Vec<String> = Vec::new();
         for &t in &targets {
-            let mut tags = self.tags_of(lp, t);
             let h = holder(self, lp, t);
             match id {
                 "tag.add" => {
-                    let added = tags.len() < 1024 && !tags.contains(&name);
-                    if added {
-                        tags.push(name.clone());
-                        self.set_entity_tags(lp, t, &tags);
-                    }
+                    let added = self
+                        .with_live_tags(lp, t, |tags| tags.add(JavaString::from(name.as_str())))
+                        .unwrap_or(false);
                     tracker.track(&h, i32::from(added));
                 }
                 "tag.remove" => {
-                    let before = tags.len();
-                    tags.retain(|x| x != &name);
-                    let removed = tags.len() != before;
-                    if removed {
-                        self.set_entity_tags(lp, t, &tags);
-                    }
+                    let removed = self
+                        .with_live_tags(lp, t, |tags| tags.remove(&JavaString::from(name.as_str())))
+                        .unwrap_or(false);
                     tracker.track(&h, i32::from(removed));
                 }
                 _ => {
+                    let tags = self.live_tags_of(lp, t);
                     tracker.track(&h, tags.len() as i32);
                     for tag in tags {
                         if !all.contains(&tag) {
@@ -1120,17 +1129,17 @@ impl crate::game::ServerGame<'_> {
             return Ok(None);
         };
         // Check UUIDs only for the feature-eligible tree that will be published.
-        if self
-            .summon_tree_uuids(tree.tag())
-            .into_iter()
-            .any(|u| self.is_loaded_uuid_in_level(lp, u))
-        {
+        if self.summon_tree_uuids(tree.tag()).into_iter().any(|u| {
+            lp.common
+                .lv
+                .store
+                .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(u))
+                .is_some()
+        }) {
             return Err(err("commands.summon.failed.uuid", &[]));
         }
-        let from = lp.common.lv.entities.mobs.len();
         let canceled = lp.common.lv.persist.joins_canceled;
         let target = self.spawn_staged_entity_from_nbt(lp, tree);
-        self.admit_new_mobs(lp, from);
         // A mod kept the entity out: tryAddFreshEntityWithPassengers is false.
         if lp.common.lv.persist.joins_canceled != canceled
             && target.is_none_or(|t| self.target_position(lp, t).is_none())

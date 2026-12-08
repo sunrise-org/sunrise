@@ -10,11 +10,13 @@ use sunrise_gameplay_common::game::Dim;
 fn items_with_uuid(lp: &sunrise_gameplay::game::server_side::ServerTurn, last: i32) -> Vec<u32> {
     lp.common
         .lv
-        .entities
-        .dropped
+        .bodies
+        .items
         .iter()
-        .filter(|e| lp.common.lv.persist.uuids.get(&e.core.id) == Some(&[7, 0, 0, last]))
-        .map(|e| e.core.id)
+        .filter_map(|(key, _)| {
+            let id = lp.common.lv.store.base(key)?.id.get();
+            (lp.common.lv.persist.uuids.get(&id) == Some(&[7, 0, 0, last])).then_some(id)
+        })
         .collect()
 }
 
@@ -95,19 +97,22 @@ fn a_hook_lists_a_parked_levels_entities_and_moves_them_into_the_level_in_place(
             let [moved] = items_with_uuid(lp, 1)[..] else {
                 panic!("the Overworld holds the moved item once");
             };
-            let item = lp
+            let (key, item) = lp
                 .common
                 .lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
-                .find(|e| e.core.id == moved)
+                .find(|(key, _)| lp.common.lv.store.base(*key).unwrap().id.get() == moved)
                 .unwrap();
             assert_eq!(
                 (&*item.stack.item, item.stack.count),
                 ("minecraft:diamond", 7)
             );
-            assert_eq!(item.core.position, Vec3::new(2.5, 80.0, 2.5));
+            assert_eq!(
+                lp.common.lv.store.base(key).unwrap().position(),
+                Vec3::new(2.5, 80.0, 2.5)
+            );
             assert!(!first.teleport_to_level(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 "minecraft:overworld",

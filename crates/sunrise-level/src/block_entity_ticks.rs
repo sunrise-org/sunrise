@@ -1,6 +1,8 @@
 //! Portable server-side block-entity tick state (bells, conduits, end gateways, shulker boxes).
+use crate::block_entity_tickers::BlockEntityTickers;
 use crate::fast_hash::FxHashMap;
 use crate::shulker_box::{Shulker, direction_index, from_3d_data_value};
+use sunrise_core::position::BlockPos;
 use sunrise_core::random::RandomSource;
 
 /// What the bell's tick asks about an entity it gathered when rung.
@@ -345,28 +347,95 @@ pub fn classify_tickers(registry: &sunrise_world::registry::BlockRegistry) -> Ve
         .collect()
 }
 
-/// Per-level server-ticked block-entity state, by position.
+/// The server-ticked animated block-entity kind registered in [`BlockEntityLevelTicks::tickers`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AnimTickerKind {
+    Shulker,
+    Bell,
+    EndGateway,
+    Conduit,
+}
+
+fn block_pos(pos: [i32; 3]) -> BlockPos {
+    BlockPos::new(pos[0], pos[1], pos[2])
+}
+
+/// Per-level server-ticked block-entity state: insertion-ordered tickers over by-position state.
 #[derive(Clone, Debug, Default)]
 pub struct BlockEntityLevelTicks {
+    // ORDER: Level.blockEntityTickers
+    pub tickers: BlockEntityTickers<AnimTickerKind>,
+    // LOOKUP
     pub shulkers: FxHashMap<[i32; 3], Shulker>,
+    // LOOKUP
     pub bells: FxHashMap<[i32; 3], Bell>,
+    // LOOKUP
     pub gateway_servers: FxHashMap<[i32; 3], EndGateway>,
+    // LOOKUP
     pub conduit_servers: FxHashMap<[i32; 3], ConduitServer>,
 }
 
 impl BlockEntityLevelTicks {
+    /// The shulker state at `pos`, registering its ticker on first use.
+    pub fn ensure_shulker(&mut self, pos: [i32; 3]) -> &mut Shulker {
+        self.tickers.add(block_pos(pos), AnimTickerKind::Shulker);
+        self.shulkers.entry(pos).or_default()
+    }
+    /// The bell state at `pos`, registering its ticker on first use.
+    pub fn ensure_bell(&mut self, pos: [i32; 3]) -> &mut Bell {
+        self.tickers.add(block_pos(pos), AnimTickerKind::Bell);
+        self.bells.entry(pos).or_default()
+    }
+    /// The end gateway state at `pos` (`initial` when new), registering its ticker on first use.
+    pub fn ensure_gateway(&mut self, pos: [i32; 3], initial: EndGateway) -> &mut EndGateway {
+        self.tickers.add(block_pos(pos), AnimTickerKind::EndGateway);
+        self.gateway_servers.entry(pos).or_insert(initial)
+    }
+    /// The conduit state at `pos`, registering its ticker on first use.
+    pub fn ensure_conduit(&mut self, pos: [i32; 3]) -> &mut ConduitServer {
+        self.tickers.add(block_pos(pos), AnimTickerKind::Conduit);
+        self.conduit_servers.entry(pos).or_default()
+    }
+    pub fn remove_shulker(&mut self, pos: [i32; 3]) {
+        self.shulkers.remove(&pos);
+        self.unregister(pos, AnimTickerKind::Shulker);
+    }
+    pub fn remove_bell(&mut self, pos: [i32; 3]) {
+        self.bells.remove(&pos);
+        self.unregister(pos, AnimTickerKind::Bell);
+    }
+    pub fn remove_gateway(&mut self, pos: [i32; 3]) {
+        self.gateway_servers.remove(&pos);
+        self.unregister(pos, AnimTickerKind::EndGateway);
+    }
+    pub fn remove_conduit(&mut self, pos: [i32; 3]) {
+        self.conduit_servers.remove(&pos);
+        self.unregister(pos, AnimTickerKind::Conduit);
+    }
     /// Drops the state of positions whose block entity is gone.
     pub fn remove_position(&mut self, pos: [i32; 3]) {
         self.shulkers.remove(&pos);
         self.bells.remove(&pos);
         self.gateway_servers.remove(&pos);
         self.conduit_servers.remove(&pos);
+        self.tickers.remove(block_pos(pos));
     }
     pub fn retain(&mut self, keep: impl Fn([i32; 3]) -> bool) {
         self.shulkers.retain(|p, _| keep(*p));
         self.bells.retain(|p, _| keep(*p));
         self.gateway_servers.retain(|p, _| keep(*p));
         self.conduit_servers.retain(|p, _| keep(*p));
+        self.tickers.retain(|p, _| keep([p.x, p.y, p.z]));
+    }
+    /// Drops the state and tickers of every position in chunk `(chunk_x, chunk_z)`.
+    pub fn remove_chunk(&mut self, chunk_x: i32, chunk_z: i32) {
+        self.retain(|p| (p[0] >> 4) != chunk_x || (p[2] >> 4) != chunk_z);
+    }
+    fn unregister(&mut self, pos: [i32; 3], kind: AnimTickerKind) {
+        let pos = block_pos(pos);
+        if self.tickers.get(pos) == Some(&kind) {
+            self.tickers.remove(pos);
+        }
     }
 }
 
@@ -384,5 +453,48 @@ impl BlockEntityTicks {
     /// The ticker of a block state.
     pub fn ticker(&self, state: u32) -> Option<Ticker> {
         self.kinds.get(state as usize).copied().flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn order(ticks: &mut BlockEntityLevelTicks) -> Vec<([i32; 3], AnimTickerKind)> {
+        let mut seen = Vec::new();
+        ticks
+            .tickers
+            .tick_each(|e| seen.push(([e.pos.x, e.pos.y, e.pos.z], e.kind)));
+        seen
+    }
+
+    #[test]
+    fn tickers_keep_insertion_order_and_stay_in_sync_with_state() {
+        let mut ticks = BlockEntityLevelTicks::default();
+        ticks.ensure_bell([40, 64, 0]);
+        ticks.ensure_shulker([8, 64, 0]);
+        ticks.ensure_conduit([24, 64, 0]);
+        ticks.ensure_gateway([-8, 64, 0], EndGateway::default());
+        ticks.ensure_shulker([8, 64, 0]);
+        assert_eq!(
+            order(&mut ticks),
+            vec![
+                ([40, 64, 0], AnimTickerKind::Bell),
+                ([8, 64, 0], AnimTickerKind::Shulker),
+                ([24, 64, 0], AnimTickerKind::Conduit),
+                ([-8, 64, 0], AnimTickerKind::EndGateway),
+            ]
+        );
+
+        ticks.remove_bell([40, 64, 0]);
+        ticks.remove_position([24, 64, 0]);
+        assert!(ticks.bells.is_empty() && ticks.conduit_servers.is_empty());
+        ticks.remove_chunk(-1, 0);
+        assert!(ticks.gateway_servers.is_empty());
+        assert_eq!(
+            order(&mut ticks),
+            vec![([8, 64, 0], AnimTickerKind::Shulker)]
+        );
+        assert_eq!(ticks.tickers.len(), ticks.shulkers.len());
     }
 }

@@ -173,17 +173,25 @@ pub(in crate::mobs) mod tests {
         fn no_collision(&self, _: sunrise_core::geometry::Aabb) -> bool {
             true
         }
-        fn free_chicken(&self, _: sunrise_core::geometry::Aabb) -> Option<u32> {
+        fn free_chicken(&self, _: sunrise_core::geometry::Aabb) -> Option<mod_api::EntityId> {
             None
         }
-        fn ride_chicken(&mut self, _: u32, _: u32) {}
+        fn ride_chicken(&mut self, _: mod_api::EntityId, _: mod_api::EntityId) {}
         fn game_time(&self) -> i64 {
             0
         }
         fn halloween(&self) -> bool {
             false
         }
-        fn create(&mut self, _: &str, _: crate::mobs::spawn_rules::Reason) -> Option<Mob> {
+        fn create(
+            &mut self,
+            _: &str,
+            _: crate::mobs::spawn_rules::Reason,
+        ) -> Option<(
+            crate::store::base::EntityBase,
+            crate::store::cold::ColdBase,
+            Mob,
+        )> {
             None
         }
         fn spawn_data(&self) -> crate::mobs::finalize::SpawnData<'_> {
@@ -195,7 +203,11 @@ pub(in crate::mobs) mod tests {
             }
         }
     }
-    pub(in crate::mobs) fn run_finalize(m: &mut Mob, difficulty: LocalDifficulty) {
+    pub(in crate::mobs) fn run_finalize(
+        m: &mut Mob,
+        base: &mut crate::store::base::EntityBase,
+        difficulty: LocalDifficulty,
+    ) {
         static LEVEL: std::sync::OnceLock<std::sync::Mutex<Level>> = std::sync::OnceLock::new();
         let mut level = LEVEL
             .get_or_init(|| {
@@ -224,10 +236,10 @@ pub(in crate::mobs) mod tests {
             created: Vec::new(),
             jockey_rider: None,
         };
-        cx.finalize(m, crate::mobs::spawn_rules::Reason::Natural, None);
+        cx.finalize(m, base, crate::mobs::spawn_rules::Reason::Natural, None);
     }
 
-    fn spawn(types: &crate::mobs::MobTypes, kind: &str, id: u32) -> Mob {
+    fn spawn(types: &crate::mobs::MobTypes, kind: &str, id: u32) -> crate::mobs::TestMob {
         spawn_with(types, kind, id, &LocalDifficulty::new(3, 0, 0, 1.0))
     }
     fn spawn_with(
@@ -235,15 +247,15 @@ pub(in crate::mobs) mod tests {
         kind: &str,
         id: u32,
         difficulty: &LocalDifficulty,
-    ) -> Mob {
+    ) -> crate::mobs::TestMob {
         let kind = std::sync::Arc::new(types.types.get(kind).unwrap().clone());
-        let mut m = Mob::new(
+        let mut m = crate::mobs::TestMob::new(
             id,
             kind,
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
             0.0,
         );
-        run_finalize(&mut m, *difficulty);
+        run_finalize(&mut m.mob, &mut m.base, *difficulty);
         m
     }
     /// The four effects `Spider.SpiderEffectsGroupData.setRandomEffect` picks.
@@ -359,7 +371,7 @@ pub(in crate::mobs) mod tests {
     fn unfinalized_spawns_skip_finalize_rolls() {
         let Some(types) = types() else { return };
         let kind = std::sync::Arc::new(types.types.get("minecraft:zombie").unwrap().clone());
-        let m = Mob::new(
+        let m = crate::mobs::TestMob::new(
             1,
             kind,
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),

@@ -6,6 +6,8 @@
 //! there, nothing or `??`.
 use std::collections::HashSet;
 
+use sunrise_sim::store::{column::OccupantKey, entity_store::StoreView};
+
 /// `DebugEntryLookingAt.RANGE`.
 pub const LOOKING_AT_RANGE: f64 = 20.0;
 
@@ -28,47 +30,19 @@ pub struct ServerDebug {
     pub chunks: Option<(usize, usize, usize)>,
 }
 
-impl crate::game::CommonGame<'_> {
-    /// `Level.getEntityCount` over the entities Sunrise keeps.
-    pub fn debug_entity_count(&self, lp: &crate::game::CommonTurn) -> usize {
-        lp.lv.entities.mobs.iter().filter(|m| !m.removed).count()
-            + lp.lv.entities.dropped.len()
-            + lp.lv.entities.orbs.len()
-            + lp.lv.entities.paintings.len()
-            + lp.lv.entities.item_frames.len()
-            + lp.lv.entities.armor_stands.len()
-            + lp.lv.entities.boats.len()
-            + lp.lv.entities.carts.len()
-            + lp.lv.entities.crystals.len()
-            + lp.lv.entities.projectiles.len()
-    }
+/// `Level.getEntityCount`: the live entities in `view`.
+pub fn debug_entity_count<O: OccupantKey>(view: StoreView<'_, O>) -> usize {
+    view.live_count()
+}
 
-    /// The sections holding a mob, an item or an orb
-    /// (`EntitySectionStorage.count`).
-    pub fn debug_entity_sections(&self, lp: &crate::game::CommonTurn) -> usize {
-        let sections: HashSet<[i32; 3]> = lp
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| !m.removed)
-            .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z])
-            .chain(
-                lp.lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z]),
-            )
-            .chain(
-                lp.lv
-                    .entities
-                    .orbs
-                    .iter()
-                    .map(|o| [o.core.position.x, o.core.position.y, o.core.position.z]),
-            )
-            .map(|p| p.map(|v| (v.floor() as i32) >> 4))
-            .collect();
-        sections.len()
-    }
+/// The sections holding a live entity (`EntitySectionStorage.count`).
+pub fn debug_entity_sections<O: OccupantKey>(view: StoreView<'_, O>) -> usize {
+    let sections: HashSet<[i32; 3]> = view
+        .iter_live_bases()
+        .map(|(_, base)| {
+            let p = base.position();
+            [p.x, p.y, p.z].map(|v| (v.floor() as i32) >> 4)
+        })
+        .collect();
+    sections.len()
 }

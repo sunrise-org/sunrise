@@ -17,7 +17,7 @@ pub trait NativePlayerReachGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         entity: EntityRef,
         reach: EntityReach,
     ) -> Option<bool> {
-        let me = player.entity();
+        let me = self.player_body(lp, player)?.entity();
         if self.entity_level(lp, me)? != self.entity_level(lp, entity)? {
             return None;
         }

@@ -1671,9 +1671,9 @@ impl crate::game::ClientGame<'_> {
         // `Entity.isVehicle`: the server's passenger list, else the passengers here.
         let ridden = self
             .client
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.has_passengers(id));
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .is_some_and(|key| self.client.riding.has_passengers(key));
         // `Entity.isInWaterOrRain`: `isInWater`, else `isInRain`.
         let wet = lp.common.pl.player.as_ref().is_some_and(|p| {
             let bp = sunrise_core::position::BlockPos::new(
@@ -3271,6 +3271,7 @@ pub(in crate::game) mod native_pack_tests {
 #[test]
 #[ignore = "daily"]
 fn projectile_body_uses_its_own_shader_entity_id() {
+    use mod_api::__private::entity_types as vt;
     use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 
     super::native_entity_refs::tests::with_client_game(|game| {
@@ -3281,23 +3282,37 @@ fn projectile_body_uses_its_own_shader_entity_id() {
                 ("minecraft:arrow", 43),
                 ("minecraft:spectral_arrow", 44),
             ]));
-            for kind in [
-                ProjectileKind::Snowball,
-                ProjectileKind::Arrow {
-                    base_damage: 2.0,
-                    critical: false,
-                    effect: None,
-                },
-                ProjectileKind::SpectralArrow {
-                    base_damage: 2.0,
-                    critical: false,
-                },
+            let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
+            let bounds = sunrise_core::geometry::Aabb::of_size(
+                at,
+                sunrise_core::geometry::Vec3::new(0.5, 0.5, 0.5),
+            );
+            for (wire, entity_kind, kind) in [
+                (1, vt::SNOWBALL, ProjectileKind::Snowball),
+                (
+                    2,
+                    vt::ARROW,
+                    ProjectileKind::Arrow {
+                        base_damage: 2.0,
+                        critical: false,
+                        effect: None,
+                    },
+                ),
+                (
+                    3,
+                    vt::SPECTRAL_ARROW,
+                    ProjectileKind::SpectralArrow {
+                        base_damage: 2.0,
+                        critical: false,
+                    },
+                ),
             ] {
-                lp.common.lv.entities.projectiles.push(Projectile::new(
-                    kind,
-                    sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-                    None,
-                ));
+                let key = game.admit_object_replica(lp, wire, entity_kind, at, [0.0, 0.0], bounds);
+                lp.common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .insert(key, Projectile::new(kind, at, None));
             }
             game.entity_geometry(
                 lp,

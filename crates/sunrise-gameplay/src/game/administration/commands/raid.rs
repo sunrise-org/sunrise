@@ -74,13 +74,9 @@ impl crate::game::ServerGame<'_> {
                     ),
                 ) {
                     Some(id) => {
-                        if let Some(m) = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == id)
+                        if let Some(m) = self
+                            .mob_key_by_id(lp, id)
+                            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
                         {
                             raider::set_patrol_leader(m, true);
                             raider::finalize(m, raider::Reason::Other);
@@ -134,7 +130,7 @@ impl crate::game::ServerGame<'_> {
                     _ => "",
                 };
                 if matches!(kind, "local" | "\"local\"" | "'local'") {
-                    let seed = lp.common.lv.world.random.next_long();
+                    let seed = lp.common.lv.world.random.get_mut().next_long();
                     let at = [player.x + 5.0, player.y, player.z];
                     self.server_play_sound_seeded("minecraft:event.raid.horn", at, 2.0, 1.0, seed);
                 }

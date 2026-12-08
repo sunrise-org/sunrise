@@ -46,27 +46,26 @@ fn a_merged_age_reaches_the_same_live_orb() {
             .unwrap()
             .0;
             game.load_orb(lp, saved, Some([9, 0, 0, 1]));
-            assert_eq!(lp.common.lv.entities.orbs.len(), 1);
-            // The live state a reload would lose: its id, join and tick count.
-            lp.common.lv.entities.orbs[0].ticks = 17;
-            let (id, join) = (
-                lp.common.lv.entities.orbs[0].core.id,
-                lp.common.lv.entities.orbs[0].core.join,
-            );
+            assert_eq!(lp.common.lv.bodies.orbs.iter().len(), 1);
+            // The live state a reload would lose: its id, key and tick count.
+            let id = game.server.next_entity;
+            let key = entity_key(lp, id).unwrap();
+            set_ticks(game, lp, id, 17);
             let modified = Some("Modified entity data of Experience Orb".to_owned());
             assert_eq!(
                 run(game, lp, &format!("data merge entity {ORB} {{Age:42s}}")),
                 (true, modified.clone())
             );
             assert_eq!(
-                lp.common.lv.entities.orbs.len(),
+                lp.common.lv.bodies.orbs.iter().len(),
                 1,
                 "the same orb, no second one"
             );
-            let o = &lp.common.lv.entities.orbs[0];
+            let o = orb(lp, id);
+            let b = base(lp, id);
             assert_eq!(
-                (o.core.id, o.core.join, o.ticks),
-                (id, join, 17),
+                (b.id.get(), b.key(), b.tick_count),
+                (id, key, 17),
                 "the same live orb"
             );
             assert_eq!((o.age, o.value, o.count, o.health), (42, 3, 1, 5));
@@ -107,7 +106,7 @@ fn a_merged_age_reaches_the_same_live_orb() {
                 )
                 .unwrap();
             assert_eq!(tag.get("UUID"), Some(&Tag::IntArray(vec![9, 0, 0, 1])));
-            assert_eq!(lp.common.lv.entities.orbs[0].core.id, id);
+            assert_eq!(entity_key(lp, id), Some(key));
         });
     });
 }
@@ -120,7 +119,38 @@ fn load(
     n: i32,
 ) -> u32 {
     game.load_orb(lp, parse_snbt(snbt).unwrap().0, Some([9, 0, 0, n]));
-    lp.common.lv.entities.orbs.last().unwrap().core.id
+    game.server.next_entity
+}
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+fn base(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> &sunrise_sim::store::base::EntityBase {
+    lp.common
+        .lv
+        .store
+        .base(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+fn set_ticks(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    ticks: u32,
+) {
+    let key = entity_key(lp, id).unwrap();
+    let mut b = *lp.common.lv.store.base(key).unwrap();
+    b.tick_count = ticks;
+    game.commit_base(lp, key, &b);
 }
 fn orb(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -128,10 +158,9 @@ fn orb(
 ) -> &sunrise_sim::entities::ExperienceOrb {
     lp.common
         .lv
-        .entities
+        .bodies
         .orbs
-        .iter()
-        .find(|o| o.core.id == id)
+        .get(entity_key(lp, id).unwrap())
         .unwrap()
 }
 
@@ -157,26 +186,19 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
                 !lp.common.lv.persist.raw.contains_key(&id),
                 "no raw compound yet"
             );
-            lp.common
-                .lv
-                .entities
-                .orbs
-                .iter_mut()
-                .find(|o| o.core.id == id)
-                .unwrap()
-                .ticks = 17;
-            let join = orb(lp, id).core.join;
+            set_ticks(game, lp, id, 17);
+            let key = entity_key(lp, id).unwrap();
             assert!(run(game, lp, &format!("data merge entity {ORB} {{Age:42s}}")).0);
-            let o = orb(lp, id);
+            let (o, b) = (orb(lp, id), base(lp, id));
             assert_eq!(
-                (o.core.id, o.core.join, o.ticks, o.count, o.age),
-                (id, join, 17, 2, 42)
+                (b.id.get(), b.key(), b.tick_count, o.count, o.age),
+                (id, key, 17, 2, 42)
             );
             assert_eq!(
-                (o.core.velocity.x, o.rotation, o.no_gravity),
+                (b.velocity.x, [b.yaw, b.pitch], o.no_gravity),
                 (0.1, [30.0, 10.0], false)
             );
-            assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+            assert_eq!(lp.common.lv.bodies.orbs.iter().len(), 1);
             // A merge that moves it changes the same orb.
             assert!(
                 run(
@@ -186,15 +208,9 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
                 )
                 .0
             );
-            let o = orb(lp, id);
+            let (o, b) = (orb(lp, id), base(lp, id));
             assert_eq!(
-                (
-                    o.core.id,
-                    o.core.velocity.y,
-                    o.core.velocity.x,
-                    o.no_gravity,
-                    o.age
-                ),
+                (b.id.get(), b.velocity.y, b.velocity.x, o.no_gravity, o.age),
                 (id, 0.2, 0.0, true, 42)
             );
             // A stale raw compound gives way to the edited one.
@@ -273,7 +289,7 @@ fn the_merge_keeps_the_live_orb_and_its_portal_process() {
             );
             let state = lp.lv.portal_states.entities.get(&other).unwrap();
             assert_eq!((state.cooldown, state.process.is_none()), (120, true));
-            assert_eq!(lp.common.lv.entities.orbs.len(), 2);
+            assert_eq!(lp.common.lv.bodies.orbs.iter().len(), 2);
         });
     });
 }

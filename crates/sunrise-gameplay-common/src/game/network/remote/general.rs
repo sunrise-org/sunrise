@@ -6,7 +6,12 @@ pub trait GeneralGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         id: u32,
     ) -> Option<&'static str> {
-        let slot = match lp.common.lv.entities.general.row(id) {
+        let lv = &lp.common.lv;
+        let row = mod_api::EntityId::new(id)
+            .and_then(|id| lv.store.by_id(id))
+            .and_then(sunrise_sim::store::occupant::ServerOccupant::entity_key)
+            .and_then(|key| lv.bodies.general.get(key));
+        let slot = match row {
             Some(row) => row.type_slot,
             None => self.side_remote_general_type_slot(id)?,
         };

@@ -3,12 +3,69 @@ use sunrise_core::geometry::Vec3;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::villager_brain;
 use sunrise_sim::mobs::{Damage, Who};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest,
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
 };
+
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn standalone_base(id: u32, uuid: [i32; 4], at: Vec3, mob: &Mob) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        uuid,
+        at,
+        DEFAULT_MAX_AIR,
+    )
+}
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    uuid: [i32; 4],
+    at: Vec3,
+    mob: Mob,
+) -> sunrise_sim::store::key::EntityKey {
+    let base = standalone_base(id, uuid, at, &mob);
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+
+fn clear_entities(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let dragons: Vec<_> = lp
+        .common
+        .lv
+        .bodies
+        .dragons
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in dragons {
+        game.discard_resident_dragon(lp, key);
+    }
+    sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(
+        game, lp,
+    );
+}
 
 #[test]
 #[ignore = "daily"]
@@ -19,7 +76,7 @@ fn murder_uses_only_the_victims_sensor_memory() {
 pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
     crate::game::server_side::kill_die_vibration_tests::game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.lv.entities.mobs.clear();
+            clear_entities(game, lp);
             let player = [0, 0, 0, 101];
             game.level.player_uuid = Some(player);
             let kind = game
@@ -28,13 +85,18 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
                 .get("minecraft:villager")
                 .unwrap()
                 .clone();
-            let mut victim = Mob::new(91, kind.clone(), Vec3::new(1.0, 100.0, 1.0), 0.0);
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(92, kind, Vec3::new(2.0, 100.0, 1.0), 0.0));
-            game.villager_murdered(lp, &victim, true, None);
+            let mut victim = Mob::new(kind.clone(), 0.0);
+            let mut victim_base =
+                standalone_base(91, [0, 0, 0, 91], Vec3::new(1.0, 100.0, 1.0), &victim);
+            admit_mob(
+                game,
+                lp,
+                92,
+                [0, 0, 0, 92],
+                Vec3::new(2.0, 100.0, 1.0),
+                Mob::new(kind, 0.0),
+            );
+            game.villager_murdered(lp, &victim, &victim_base, true, None);
             assert_eq!(
                 game.villager_reputation_of(lp, 92, player),
                 0,
@@ -43,10 +105,10 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
             let snapshot: Vec<_> = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .map(|m| m.seen(None, game.items()))
+                .map(|(key, m)| m.seen(lp.common.lv.store.base(key).unwrap(), None, game.items()))
                 .collect();
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
@@ -56,13 +118,19 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
             let mut level = sunrise_sim::health::TestLevel::new(0);
             let mut events = Vec::new();
             for _ in 0..20 {
-                villager_brain::tick(&mut victim, &world, &mut level.level(), &mut events);
+                villager_brain::tick(
+                    &mut victim,
+                    &mut victim_base,
+                    &world,
+                    &mut level.level(),
+                    &mut events,
+                );
             }
             assert_eq!(
-                villager_brain::murder_witnesses(&mut victim, &world),
+                villager_brain::murder_witnesses(&mut victim, &victim_base, &world),
                 vec![92]
             );
-            game.villager_murdered(lp, &victim, true, None);
+            game.villager_murdered(lp, &victim, &victim_base, true, None);
             assert_eq!(game.villager_reputation_of(lp, 92, player), -125);
         });
     });
@@ -86,7 +154,7 @@ pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
     }
     with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.lv.entities.mobs.clear();
+            clear_entities(game, lp);
             let kind = game
                 .res
                 .mob_types()
@@ -94,7 +162,6 @@ pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
                 .unwrap()
                 .clone();
             let at = Vec3::new(1.0, 100.0, 1.0);
-            game.discard_resident_dragon(lp);
             game.server.next_entity = 100;
             let dragon = game
                 .spawn_mob_spawned(
@@ -109,15 +176,10 @@ pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
             let mob_uuid = game
                 .known_attacker_uuid(lp, dragon)
                 .expect("the dragon has its UUID before tracking or saving");
-            for id in [91, 92] {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, kind.clone(), at, 0.0));
+            for (id, uuid) in [(91, [0, 0, 0, 91]), (92, [0, 0, 0, 4])] {
+                admit_mob(game, lp, id, uuid, at, Mob::new(kind.clone(), 0.0));
             }
             lp.common.lv.persist.uuids.insert(92, [0, 0, 0, 4]);
-            game.admit_new_mobs(lp, 0);
             lp.common
                 .pl
                 .player
@@ -135,9 +197,11 @@ pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
             assert!(game.mob_hits_mob(lp, 91, 5.0, mob));
             assert!(!game.mob_hits_mob(lp, 91, 2.0, Damage::mob(92, [at.x, at.y, at.z])));
             assert!(game.mob_hits_mob(lp, 91, 7.0, mob));
-            game.discard_resident_dragon(lp);
+            let dragon_key = entity_key(lp, dragon).unwrap();
+            game.discard_resident_dragon(lp, dragon_key);
             assert!(player_hit(game, lp, 5, 1000.0));
-            assert!(!lp.common.lv.entities.mobs[0].alive());
+            let victim = entity_key(lp, 91).unwrap();
+            assert!(!lp.common.lv.bodies.mobs.get(victim).unwrap().alive());
             let got = [
                 mob_uuid,
                 [0, 0, 0, 2],
@@ -187,7 +251,7 @@ pub(crate) fn run_two_hits_of_a_mob_without_uuid_share_one() {
                 &mut lp.common.lv.world,
                 sunrise_level::chunk::Chunk::empty(0, 0),
             );
-            lp.common.lv.entities.mobs.clear();
+            clear_entities(game, lp);
             let fish = game
                 .res
                 .mob_types()
@@ -200,21 +264,27 @@ pub(crate) fn run_two_hits_of_a_mob_without_uuid_share_one() {
                 .get("minecraft:villager")
                 .unwrap()
                 .clone();
-            let mut fish = Mob::new(90, fish, Vec3::new(1.5, 80.0, 1.5), 0.0);
+            let mut fish = Mob::new(fish, 0.0);
             fish.extra.size = 2;
             fish.no_ai = true;
             fish.no_gravity = true;
-            lp.common.lv.entities.mobs.push(fish);
+            let fish_key = admit_mob(game, lp, 90, [0, 0, 0, 90], Vec3::new(1.5, 80.0, 1.5), fish);
             for (id, x) in [(91, 1.25), (92, 1.75)] {
-                let mut target = Mob::new(id, villager.clone(), Vec3::new(x, 80.0, 1.5), 0.0);
+                let mut target = Mob::new(villager.clone(), 0.0);
                 target.no_ai = true;
                 target.no_gravity = true;
-                lp.common.lv.entities.mobs.push(target);
+                admit_mob(
+                    game,
+                    lp,
+                    id,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(x, 80.0, 1.5),
+                    target,
+                );
             }
-            game.admit_new_mobs(lp, 0);
-            let uuid = lp.common.lv.persist.uuids[&90];
+            let uuid = lp.common.lv.store.base(fish_key).unwrap().uuid;
             game.tick_creature_entities(lp).unwrap();
-            assert_eq!(lp.common.lv.persist.uuids[&90], uuid);
+            assert_eq!(lp.common.lv.store.base(fish_key).unwrap().uuid, uuid);
             assert_eq!(game.villager_reputation_of(lp, 91, uuid), -25);
             assert_eq!(game.villager_reputation_of(lp, 92, uuid), -25);
         });
@@ -238,7 +308,7 @@ pub(crate) fn run_hurt_gossip_belongs_to_the_hits_own_player() {
     }
     with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.lv.entities.mobs.clear();
+            clear_entities(game, lp);
             let kind = game
                 .res
                 .mob_types()
@@ -246,8 +316,7 @@ pub(crate) fn run_hurt_gossip_belongs_to_the_hits_own_player() {
                 .unwrap()
                 .clone();
             let at = Vec3::new(1.0, 100.0, 1.0);
-            lp.common.lv.entities.mobs.push(Mob::new(91, kind, at, 0.0));
-            game.admit_new_mobs(lp, 0);
+            admit_mob(game, lp, 91, [0, 0, 0, 91], at, Mob::new(kind, 0.0));
             lp.common
                 .pl
                 .player

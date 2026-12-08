@@ -5,6 +5,7 @@ use sunrise_sim::mobs::{
     BreedExperience,
     goals::{Breed, Cx, Goal},
 };
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 /// Isolate the goal's stream from earlier tick work, but leave the actual
 /// Breed, subsequent aiStep and queued Game event handling in the route.
@@ -177,9 +178,16 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
                 .get("minecraft:chicken")
                 .unwrap()
                 .clone();
-            let mut mate = Mob::new(2, kind.clone(), Vec3::new(0.5, 64.0, 0.0), 0.0);
+            let mut mate = Mob::new(kind.clone(), 0.0);
+            let mate_base = EntityBase::new(
+                mod_api::EntityId::new(2).unwrap(),
+                kind.type_key,
+                [0, 0, 0, 2],
+                Vec3::new(0.5, 64.0, 0.0),
+                DEFAULT_MAX_AIR,
+            );
             mate.extra.in_love = 600;
-            let others = [mate.seen(None, game.items())];
+            let others = [mate.seen(&mate_base, None, game.items())];
             let run = || {
                 let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
@@ -190,7 +198,7 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
                     ..at.mob_world_base(&[])
                 };
                 assert!(!world.asks_baby_spawn);
-                let mut parent = Mob::new(1, kind.clone(), Vec3::new(0.0, 64.0, 0.0), 0.0);
+                let mut parent = Mob::new(kind.clone(), 0.0);
                 parent.random = LegacyRandom::new(123);
                 parent.persistent = true;
                 parent.extra.in_love = 600;
@@ -203,8 +211,14 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
                 let level = &mut test_level.level();
                 for _ in 0..200 {
                     // The fixture has no floor; keep the pair within breeding range.
-                    parent.core.position = Vec3::new(0.0, 64.0, 0.0);
-                    parent.tick(&world, level, &mut events);
+                    let mut parent_base = EntityBase::new(
+                        mod_api::EntityId::new(1).unwrap(),
+                        kind.type_key,
+                        [0, 0, 0, 1],
+                        Vec3::new(0.0, 64.0, 0.0),
+                        DEFAULT_MAX_AIR,
+                    );
+                    parent.tick(&mut parent_base, &world, level, &mut events);
                     if let Some(xp) = events.iter().find_map(|event| match event {
                         MobEvent::Breed {
                             experience: BreedExperience::Drawn(Some(xp)),

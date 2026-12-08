@@ -14,7 +14,12 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<[i32; 4]> {
-        self.known_resident_entity_uuid_at(lp, lp.common.lv.dim().key(), id)
+        let store = &lp.common.lv.store;
+        mod_api::EntityId::new(id)
+            .and_then(|eid| store.by_id(eid))
+            .and_then(|at| at.entity_key())
+            .and_then(|key| store.base(key))
+            .map(|base| base.uuid)
             .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
     }
     /// The credited entity and its main hand: in the level in place, or a mob
@@ -60,14 +65,22 @@ impl crate::game::ServerGame<'_> {
         attack: &Attack,
     ) -> CreditPlan {
         let observed = mod_api::__private::listened(mod_api::HookId::LivingKnockback);
+        let mob_id = |key| {
+            lp.common
+                .lv
+                .store
+                .base(key)
+                .map(|base| base.id.get() as i32)
+        };
         let mob = observed
             .then(|| {
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .find(|mob| mob.core.id as i32 == victim)
+                    .find(|(key, _)| mob_id(*key) == Some(victim))
+                    .map(|(_, mob)| mob)
             })
             .flatten();
         let existing_player = self
@@ -85,11 +98,15 @@ impl crate::game::ServerGame<'_> {
             Some(Who::Mob(id)) => lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|mob| mob.core.id == id && mob.species() == Species::Wolf && mob.extra.tame)
-                .map(|wolf| {
+                .find(|(key, mob)| {
+                    mob_id(*key) == Some(id as i32)
+                        && mob.species() == Species::Wolf
+                        && mob.extra.tame
+                })
+                .map(|(_, wolf)| {
                     wolf.extra
                         .owner
                         .map(|uuid| PlayerCredit(sunrise_sim::lan::playerdata::ints_uuid(uuid)))
@@ -120,16 +137,18 @@ impl crate::game::ServerGame<'_> {
                 Who::Player => None,
             })
             .map(|id| {
-                let credited = self.credited_entity(lp, id).map_or(0, |e| e.id() as i32);
+                let credited = self
+                    .credited_entity(lp, id)
+                    .map_or(0, |e| e.id().get() as i32);
                 (id, entity(credited))
             });
         let hurt_by = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .any(|m| m.core.id as i32 == victim && m.species() == Species::Villager)
+            .any(|(key, m)| mob_id(key) == Some(victim) && m.species() == Species::Villager)
             .then(|| HurtBy {
                 // The hit's own player (a guest's cloud's owner), not whoever acts now.
                 player: attack.player_uuid,
@@ -146,7 +165,7 @@ impl crate::game::ServerGame<'_> {
             self.entity(lp, victim as u32)
                 .and_then(|entity| self.living(lp, entity))
                 .and_then(|living| self.living_kill_credit(lp, living))
-                .map(|credit| entity(credit.id() as i32))
+                .map(|credit| entity(credit.id().get() as i32))
                 .unwrap_or_default()
         } else {
             CreditEntity::default()

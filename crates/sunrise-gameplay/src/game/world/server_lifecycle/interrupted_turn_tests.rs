@@ -135,9 +135,18 @@ fn scenario(interruption: Interruption) {
             }
             let (before_12, before_13) = (read(12), read(13));
             // Guest 12 rides a boat alone; a save would move it into the player file.
-            lp.common.lv.entities.boats.push(
+            let boat_base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(boat).unwrap(),
+                mod_api::__private::resolved_entity_type_key("minecraft:oak_boat").unwrap(),
+                [0, 0, 0, boat as i32],
+                sunrise_core::geometry::Vec3::ZERO,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            game.admit_new_boat(
+                lp,
+                boat_base,
+                sunrise_sim::store::cold::ColdBase::new(),
                 sunrise_gameplay_common::game::boats_common::Boat::new(
-                    boat,
                     "oak".into(),
                     sunrise_core::geometry::Vec3::ZERO,
                     0.0,
@@ -189,12 +198,12 @@ fn scenario(interruption: Interruption) {
                 "the interrupted player keeps the last saved files"
             );
             assert!(
-                lp.common
+                lp.common.lv.bodies.boats.iter().any(|(key, _)| lp
+                    .common
                     .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .any(|b| b.core.id == boat),
+                    .store
+                    .base(key)
+                    .is_some_and(|b| b.id.get() == boat)),
                 "the interrupted player's boat stays in the world, not in a file nobody writes"
             );
             if matches!(
@@ -980,8 +989,6 @@ mod exit_contract {
                 let [a, b] = ready(game);
                 game.with_turn(|game, lp| {
                     checkpoint(game, lp, root.path());
-                    let addresses =
-                        [A, B].map(|conn| guest(game, conn).residency.membership_address());
                     for index in [1, usize::MAX] {
                         assert_eq!(
                             game.as_player_at(lp, index, A, |_, _| panic!("refused turn ran")),
@@ -990,10 +997,6 @@ mod exit_contract {
                         assert_local(game, lp);
                         assert_eq!(record(game, A).common.inventory[0], diamond(2));
                         assert_eq!(record(game, B).common.inventory[0], diamond(3));
-                        assert_eq!(
-                            [A, B].map(|conn| guest(game, conn).residency.membership_address()),
-                            addresses
-                        );
                         assert!(super::interrupted(game).is_empty());
                     }
                     assert!(packets(&a).is_empty() && packets(&b).is_empty());
@@ -1036,13 +1039,6 @@ mod exit_contract {
                     } else {
                         probes.arm(cut, move |_, _| std::panic::panic_any(cut.partial_fault()));
                     }
-                    let journal = game
-                        .common
-                        .resident_entities
-                        .table
-                        .borrow()
-                        .producer()
-                        .observe_structural_events();
                     let ran = Cell::new(false);
                     let error = catch_unwind(AssertUnwindSafe(|| {
                         game.as_player(lp, A, |game, lp| {
@@ -1089,15 +1085,6 @@ mod exit_contract {
                         assert_eq!(b.len(), 1);
                         assert_sound(&b[0], "sunrise:fixture_12");
                     }
-                    let events = player_journal(&journal);
-                    let expected = match cut {
-                        Cut::Entry | Cut::BeforeBodyReturn => &[(A, false), (A, true)][..],
-                        Cut::IndexedReturn | Cut::BeforePop | Cut::AfterPop => {
-                            &[(A, false), (A, true), (A, false), (A, true)][..]
-                        }
-                        _ => unreachable!(),
-                    };
-                    assert_eq!(events, expected);
                     assert_shutdown(game, lp, root, before, &[A]);
                 });
             })
@@ -1600,26 +1587,9 @@ mod exit_contract {
         });
     }
 
-    fn player_journal(journal: &sunrise_sim::join_seq::residency::Journal) -> Vec<(u32, bool)> {
-        use sunrise_sim::join_seq::residency::Change;
-        let mut events = Vec::new();
-        journal.drain_into(&mut events);
-        events
-            .into_iter()
-            .filter_map(|event| {
-                let (id, returning) = match event.change {
-                    Change::Extract(identity) => (identity.id.get(), false),
-                    Change::PutBack(identity) => (identity.id.get(), true),
-                    _ => return None,
-                };
-                matches!(id, A | B).then_some((id, returning))
-            })
-            .collect()
-    }
-
     #[test]
     #[ignore = "daily"]
-    fn guest_turn_exit_nested_residency_journal_and_attachment_registrations() {
+    fn guest_turn_exit_nested_attachment_registrations() {
         use std::sync::{Arc, Mutex};
         use sunrise_mod_runtime::attachments::index::AttachmentIndex;
 
@@ -1641,13 +1611,6 @@ mod exit_contract {
                     };
                     let local = bind(game, PlayerKey::CONSOLE, 99);
                     let attached = [bind(game, keys[0], A), bind(game, keys[1], B)];
-                    let journal = game
-                        .common
-                        .resident_entities
-                        .table
-                        .borrow()
-                        .producer()
-                        .observe_structural_events();
                     // The headers never move: the installed actor's is its own, every other keeps its claim, at every depth.
                     let check = |game: &ServerGame<'_>, installed: Option<usize>| {
                         let registration = |key| {
@@ -1681,23 +1644,6 @@ mod exit_contract {
                     })
                     .unwrap();
                     check(game, None);
-
-                    let changes = player_journal(&journal);
-                    assert_eq!(
-                        changes,
-                        [
-                            (A, false),
-                            (A, true),
-                            (B, false),
-                            (A, false),
-                            (B, true),
-                            (B, false),
-                            (B, true),
-                            (A, true),
-                            (A, false),
-                            (A, true),
-                        ]
-                    );
                 });
             })
         });

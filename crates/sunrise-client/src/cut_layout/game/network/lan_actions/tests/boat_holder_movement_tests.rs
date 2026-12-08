@@ -2,6 +2,7 @@
 use {
     sunrise_gameplay_common::game::lan_actions::{S, play},
     sunrise_items::items::ItemStack,
+    sunrise_sim::store::key::EntityKey,
 };
 
 #[allow(unused_imports)]
@@ -36,6 +37,16 @@ pub(in crate::game) fn snapshot(g: &sunrise_gameplay::game::ServerGame<'_>) -> S
         pitch: p.body.pitch,
         hand: g.server.players.get(p.row.player).unwrap().common.inventory[0].clone(),
     }
+}
+fn boat_key(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> EntityKey {
+    lp.common
+        .lv
+        .bodies
+        .boats
+        .iter()
+        .map(|(k, _)| k)
+        .next()
+        .unwrap()
 }
 pub(in crate::game) fn group(
     g: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -88,9 +99,10 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
     let g = fixture.game_mut();
     g.with_turn(|g, lp| {
         for _ in 0..2 {
-            g.tick_boats(lp);
+            g.tick_entities_walk(lp, true).unwrap();
         }
-        let id = lp.common.lv.entities.boats[0].core.id;
+        let boat = boat_key(lp);
+        let id = lp.common.lv.store.base(boat).unwrap().id.get();
         group(
             g,
             lp,
@@ -102,12 +114,12 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
             })],
             1,
         );
-        assert!(lp.common.lv.entities.boats[0].leash.is_some());
+        assert!(lp.common.lv.bodies.boats.get(boat).unwrap().leash.is_some());
         assert_eq!(
-            lp.common.lv.entities.boats[0].leash_player,
+            lp.common.lv.bodies.boats.get(boat).unwrap().leash_player,
             Some([0, 0, 0, 1])
         );
-        g.tick_boats(lp);
+        g.tick_entities_walk(lp, true).unwrap();
         let mut x = 0.5;
         for tick in 1..=30 {
             x += 0.4;
@@ -126,7 +138,7 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
                 tick + 1,
             );
             assert_eq!(guest_read(g).body.body.position(), [x, 100.0, 0.5]);
-            g.tick_boats(lp);
+            g.tick_entities_walk(lp, true).unwrap();
         }
         for tick in 1..=10 {
             group(
@@ -136,9 +148,9 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
                 31 + tick,
             );
             assert_eq!(guest_read(g).body.known_movement.components(), [0.; 3]);
-            g.tick_boats(lp);
+            g.tick_entities_walk(lp, true).unwrap();
         }
-        assert!(lp.common.lv.entities.boats[0].leash.is_some());
+        assert!(lp.common.lv.bodies.boats.get(boat).unwrap().leash.is_some());
         assert!(
             g.server
                 .players
@@ -149,7 +161,7 @@ pub(in crate::game) fn walk_stop(assert_trajectory: bool) {
                 .is_none()
         );
         if assert_trajectory {
-            let p = lp.common.lv.entities.boats[0].core.position;
+            let p = lp.common.lv.store.base(boat).unwrap().position();
             let rounded = [p.x, p.y, p.z].map(|v| format!("{v:.4}").parse::<f64>().unwrap());
             assert_eq!(
                 rounded,
@@ -176,7 +188,8 @@ fn walking_then_still_tick_end_preserves_the_accepted_displacement() {
     let (mut fixture, _rx) = scene(&mut resources);
     let g = fixture.game_mut();
     g.with_turn(|g, lp| {
-        let id = lp.common.lv.entities.boats[0].core.id;
+        let boat = boat_key(lp);
+        let id = lp.common.lv.store.base(boat).unwrap().id.get();
         group(
             g,
             lp,

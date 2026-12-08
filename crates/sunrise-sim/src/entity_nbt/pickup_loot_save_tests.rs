@@ -22,7 +22,7 @@ fn pickup_save_uses_live_state_instead_of_raw_and_preserves_overrides() {
             if let Some(on) = supplied {
                 put(&mut raw, "CanPickUpLoot", Tag::Byte(i8::from(on)));
             }
-            let mut mob = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let (base, mut mob) = mob_from_nbt(&raw, &types, 1, None).unwrap();
             for live in [false, true] {
                 mob.extra.pick_up_loot = live;
                 mob.extra
@@ -34,14 +34,7 @@ fn pickup_save_uses_live_state_instead_of_raw_and_preserves_overrides() {
                     live
                 };
                 for input in [None, Some(&raw)] {
-                    let saved = mob_to_nbt(
-                        &mob,
-                        [46, 0, 0, 1],
-                        input,
-                        None,
-                        |_| None,
-                        &Default::default(),
-                    );
+                    let saved = mob_to_nbt(&mob, &base, input, None, |_| None, &Default::default());
                     assert_eq!(
                         saved.get("CanPickUpLoot"),
                         Some(&Tag::Byte(i8::from(expected))),

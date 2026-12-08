@@ -4,12 +4,30 @@ use crate::settings::Settings;
 use std::sync::Arc;
 use sunrise_core::{geometry::Vec3, position::ChunkPos};
 use sunrise_game_data::who::EventSource;
+use sunrise_gameplay::game::{ServerGame, server_side::ServerTurn};
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::entity_common::EntityCommonGameExt1 as _;
 use sunrise_gameplay_common::game::execution_role;
 use sunrise_gameplay_common::game::{Options, Progress};
 use sunrise_level::{chunk::Chunk, containers::BlockEntity};
 use sunrise_sim::mobs::{Mob, Who, warden};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 
+fn tick_painting_keys(game: &mut ServerGame<'_>, lp: &mut ServerTurn) {
+    let keys: Vec<EntityKey> = lp
+        .common
+        .lv
+        .bodies
+        .paintings
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in keys {
+        game.tick_painting_body(lp, key).unwrap();
+    }
+}
 fn deaths() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS.with(|events| {
         events
@@ -24,6 +42,20 @@ fn deaths() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
 fn capture() {
     sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
         .with(|events| *events.borrow_mut() = Some(Vec::new()));
+}
+
+fn key_of(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    target: Target,
+) -> EntityKey {
+    let id = game.network_entity_id(lp, target).unwrap() as u32;
+    let occupant = lp
+        .common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id).unwrap());
+    occupant.unwrap().entity_key().unwrap()
 }
 
 fn with_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
@@ -91,11 +123,12 @@ fn receiver_kill_stages_orb_removal_until_commit_and_kills_a_resident_knot_once(
         game.with_turn(|game, lp| {
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             let at = [4.25, 70.0, 4.75];
-            game.summon_with_nbt(lp, "minecraft:experience_orb", at, "{Value:1s}")
+            let orb_target = game
+                .summon_with_nbt(lp, "minecraft:experience_orb", at, "{Value:1s}")
+                .unwrap()
                 .unwrap();
-            let orb = game
-                .entity(lp, lp.common.lv.entities.orbs[0].core.id)
-                .unwrap();
+            let orb_id = game.network_entity_id(lp, orb_target).unwrap() as u32;
+            let orb = game.entity(lp, orb_id).unwrap();
 
             for commit in [false, true] {
                 capture();
@@ -107,7 +140,7 @@ fn receiver_kill_stages_orb_removal_until_commit_and_kills_a_resident_knot_once(
                         }),
                         Ok(true)
                     );
-                    assert!(game.entity(lp, orb.id()).is_none());
+                    assert!(game.entity(lp, orb.id().get()).is_none());
                     assert!(
                         orb.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -126,7 +159,7 @@ fn receiver_kill_stages_orb_removal_until_commit_and_kills_a_resident_knot_once(
                     capture();
                     ((), commit)
                 });
-                assert_eq!(game.entity(lp, orb.id()), (!commit).then_some(orb));
+                assert_eq!(game.entity(lp, orb.id().get()), (!commit).then_some(orb));
                 let expected = if commit { vec![at] } else { vec![] };
                 assert_eq!(
                     deaths()
@@ -138,8 +171,8 @@ fn receiver_kill_stages_orb_removal_until_commit_and_kills_a_resident_knot_once(
             }
 
             let fence = [8, 70, 8];
-            game.tie_knot(lp, fence);
-            let knot = game.entity(lp, lp.lv.knot_state.knot_ids[&fence]).unwrap();
+            let knot_id = game.tie_knot(lp, fence);
+            let knot = game.entity(lp, knot_id).unwrap();
             let at = knot
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                 .unwrap();
@@ -152,7 +185,7 @@ fn receiver_kill_stages_orb_removal_until_commit_and_kills_a_resident_knot_once(
                 knot.kill(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
                 Err(mod_api::LevelWriteError::Stale)
             );
-            assert_eq!(game.natural_knot(lp, knot.id()), None);
+            assert_eq!(game.natural_knot(lp, knot.id().get()), None);
             assert_eq!(
                 deaths()
                     .into_iter()
@@ -176,11 +209,15 @@ fn entity_die_commands() {
                 .get("minecraft:warden")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(700, kind, Vec3::new(7.5, 200.0, 4.5), 0.0));
+            let warden_mob = Mob::new(kind, 0.0);
+            let warden_base = EntityBase::new(
+                mod_api::EntityId::new(700).unwrap(),
+                warden_mob.kind.type_key,
+                [0, 0, 0, 700],
+                Vec3::new(7.5, 200.0, 4.5),
+                DEFAULT_MAX_AIR,
+            );
+            let warden_key = game.admit_new_mob(lp, warden_base, ColdBase::new(), warden_mob);
             for (kind, nbt, heard) in [
                 ("item", "{Item:{id:\"minecraft:stone\",count:1}}", true),
                 (
@@ -203,7 +240,7 @@ fn entity_die_commands() {
                 game.run_command(lp, "setblock 1 200 4 sculk_sensor strict");
                 game.sculk_prepare(lp);
                 game.sculk_sync_index(lp);
-                warden::register(&mut lp.common.lv.entities.mobs[0]);
+                warden::register(lp.common.lv.bodies.mobs.get_mut(warden_key).unwrap());
                 // The killed entity is the event's source, except an end crystal, whose kill posts
                 // without one.
                 let source = (kind != "end_crystal")
@@ -229,7 +266,13 @@ fn entity_die_commands() {
                     assert_eq!(info.pos, at);
                     assert_eq!(info.source, source, "{kind} source");
                 }
-                let vibration = &lp.common.lv.entities.mobs[0]
+                let vibration = &lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(warden_key)
+                    .unwrap()
                     .extra
                     .warden
                     .as_ref()
@@ -241,7 +284,7 @@ fn entity_die_commands() {
                     "warden accepts {kind} source"
                 );
                 assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
+                    lp.common.lv.bodies.items.iter().len() == 0,
                     "/kill must not drop the cushion or crystal"
                 );
             }
@@ -251,7 +294,7 @@ fn entity_die_commands() {
                 lp,
                 "damage @e[type=end_crystal,limit=1] 1 minecraft:explosion",
             );
-            assert!(lp.common.lv.entities.crystals.is_empty());
+            assert!(lp.common.lv.bodies.crystals.iter().len() == 0);
             assert!(
                 deaths().is_empty(),
                 "EndCrystal.hurtServer removes without Entity.kill"
@@ -274,17 +317,21 @@ fn entity_die_explosions() {
                 .get("minecraft:creeper")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(700, kind, Vec3::new(10.0, 200.0, 10.0), 0.0));
+            let creeper_mob = Mob::new(kind, 0.0);
+            let creeper_base = EntityBase::new(
+                mod_api::EntityId::new(700).unwrap(),
+                creeper_mob.kind.type_key,
+                [0, 0, 0, 700],
+                Vec3::new(10.0, 200.0, 10.0),
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, creeper_base, ColdBase::new(), creeper_mob);
             for source in [None, Some(700)] {
                 let expected_source = source.map(Who::Mob);
                 // The loaded entity exists even on main, where it has no command target.
                 game.summon_with_nbt(lp, "minecraft:cushion", at, "{}")
                     .unwrap();
-                assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+                assert_eq!(lp.common.lv.bodies.cushions.iter().len(), 1);
                 let stand_at = [5.25, 200.0, 4.75];
                 let stand = game
                     .summon_with_nbt(lp, "minecraft:armor_stand", stand_at, "{}")
@@ -329,19 +376,19 @@ fn entity_die_explosions() {
                 for target in [stand, painting, frame, boat] {
                     assert_eq!(game.target_position(lp, target), None, "{target:?} removed");
                 }
-                assert!(lp.common.lv.entities.cushions.is_empty());
+                assert!(lp.common.lv.bodies.cushions.iter().len() == 0);
                 assert!(
-                    lp.common.lv.entities.dropped.is_empty()
-                        && lp.common.lv.entities.orbs.is_empty(),
+                    lp.common.lv.bodies.items.iter().len() == 0
+                        && lp.common.lv.bodies.orbs.iter().len() == 0,
                     "blast discards items and orbs: items={:?} orbs={}",
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .map(|i| (&i.stack.item, i.health))
+                        .map(|(_, i)| (&i.stack.item, i.health))
                         .collect::<Vec<_>>(),
-                    lp.common.lv.entities.orbs.len()
+                    lp.common.lv.bodies.orbs.iter().len()
                 );
                 let events = deaths();
                 assert_eq!(events.len(), 5);
@@ -389,33 +436,33 @@ fn painting_falling_off_the_wall_posts_no_entity_die() {
                 )
                 .unwrap()
                 .expect("the painting joins");
-            assert_eq!(lp.common.lv.entities.paintings.len(), 1);
+            assert_eq!(lp.common.lv.bodies.paintings.iter().len(), 1);
             game.sculk_prepare(lp);
             game.sculk_sync_index(lp);
             capture();
             // BlockAttachedEntity.tick: `ticksSinceLastCheck++ >= 100`, the 101st.
             for _ in 0..101 {
-                game.tick_paintings(lp);
+                tick_painting_keys(game, lp);
             }
             assert_eq!(
-                lp.common.lv.entities.paintings.len(),
+                lp.common.lv.bodies.paintings.iter().len(),
                 1,
                 "the wall still holds it"
             );
             game.run_command(lp, "setblock 4 200 3 air strict");
             for _ in 0..101 {
-                game.tick_paintings(lp);
+                tick_painting_keys(game, lp);
             }
             assert_eq!(game.target_position(lp, painting), None, "discarded");
-            assert!(lp.common.lv.entities.paintings.is_empty());
+            assert!(lp.common.lv.bodies.paintings.iter().len() == 0);
             // BlockAttachedEntity.tick: discard(), then dropItem().
             assert_eq!(
                 lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .map(|i| &*i.stack.item)
+                    .map(|(_, i)| &*i.stack.item)
                     .collect::<Vec<_>>(),
                 ["minecraft:painting"],
             );
@@ -440,7 +487,7 @@ fn painting_falling_off_the_wall_posts_no_entity_die() {
                 .expect("the second painting joins");
             capture();
             game.run_command(lp, "kill @e[type=minecraft:painting]");
-            assert!(lp.common.lv.entities.paintings.is_empty());
+            assert!(lp.common.lv.bodies.paintings.iter().len() == 0);
             assert_eq!(deaths(), vec![("minecraft:entity_die", killed_at, None)]);
             let Some(BlockEntity::Sculk(sensor)) =
                 lp.common.lv.world.block_entities.get(&(1, 200, 4))
@@ -464,32 +511,38 @@ fn unknown_painting_variant_keeps_the_default_one() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             // Painting.defineSynchedData: VariantUtils.getAny, the registry's first.
-            game.summon_with_nbt(lp, "minecraft:painting", [4.5, 200.5, 4.5], "{facing:0b}")
+            let default_target = game
+                .summon_with_nbt(lp, "minecraft:painting", [4.5, 200.5, 4.5], "{facing:0b}")
                 .unwrap()
                 .expect("a painting with no saved variant joins");
             // Painting.readAdditionalSaveData: a variant that does not resolve
             // leaves that default in place.
-            game.summon_with_nbt(
-                lp,
-                "minecraft:painting",
-                [6.5, 200.5, 4.5],
-                "{variant:\"minecraft:nosuch\",facing:0b}",
-            )
-            .unwrap()
-            .expect("a painting with an unknown variant still joins");
+            let unknown_target = game
+                .summon_with_nbt(
+                    lp,
+                    "minecraft:painting",
+                    [6.5, 200.5, 4.5],
+                    "{variant:\"minecraft:nosuch\",facing:0b}",
+                )
+                .unwrap()
+                .expect("a painting with an unknown variant still joins");
             // Identifier.CODEC: a bare id is read in the `minecraft` namespace.
-            game.summon_with_nbt(
-                lp,
-                "minecraft:painting",
-                [8.5, 200.5, 4.5],
-                "{variant:\"kebab\",facing:0b}",
-            )
-            .unwrap()
-            .expect("a painting with a bare variant id still joins");
-            assert_eq!(lp.common.lv.entities.paintings.len(), 3);
+            let kebab_target = game
+                .summon_with_nbt(
+                    lp,
+                    "minecraft:painting",
+                    [8.5, 200.5, 4.5],
+                    "{variant:\"kebab\",facing:0b}",
+                )
+                .unwrap()
+                .expect("a painting with a bare variant id still joins");
+            assert_eq!(lp.common.lv.bodies.paintings.iter().len(), 3);
+            let default_key = key_of(game, lp, default_target);
+            let unknown_key = key_of(game, lp, unknown_target);
+            let kebab_key = key_of(game, lp, kebab_target);
             let (default, unknown) = (
-                &lp.common.lv.entities.paintings[0],
-                &lp.common.lv.entities.paintings[1],
+                lp.common.lv.bodies.paintings.get(default_key).unwrap(),
+                lp.common.lv.bodies.paintings.get(unknown_key).unwrap(),
             );
             // RegistryDataLoader registers the registry's entries sorted by id, so
             // VariantUtils.getAny is `minecraft:alban`.
@@ -500,7 +553,14 @@ fn unknown_painting_variant_keeps_the_default_one() {
                 (default.width, default.height)
             );
             assert_eq!(
-                lp.common.lv.entities.paintings[2].variant.as_deref(),
+                lp.common
+                    .lv
+                    .bodies
+                    .paintings
+                    .get(kebab_key)
+                    .unwrap()
+                    .variant
+                    .as_deref(),
                 Some("minecraft:kebab")
             );
             let variant = sunrise_gameplay_common::world_paintings!(game)
@@ -562,18 +622,10 @@ fn a_data_packs_placeable_painting_variant_is_placed() {
             let painting = sunrise_items::items::ItemStack::new("minecraft:painting", 1);
             assert!(game.painting_fits(lp, &hit, &painting));
             assert!(game.place_painting(lp, &hit, &painting));
-            assert_eq!(lp.common.lv.entities.paintings.len(), 1);
-            assert_eq!(
-                lp.common.lv.entities.paintings[0].variant.as_deref(),
-                Some("test:big_square")
-            );
-            assert_eq!(
-                (
-                    lp.common.lv.entities.paintings[0].width,
-                    lp.common.lv.entities.paintings[0].height
-                ),
-                (2, 2)
-            );
+            assert_eq!(lp.common.lv.bodies.paintings.iter().len(), 1);
+            let placed = lp.common.lv.bodies.paintings.iter().next().unwrap().1;
+            assert_eq!(placed.variant.as_deref(), Some("test:big_square"));
+            assert_eq!((placed.width, placed.height), (2, 2));
             let _ = std::fs::remove_dir_all(&dir);
         });
     });

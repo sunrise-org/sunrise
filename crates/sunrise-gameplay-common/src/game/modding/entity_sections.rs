@@ -400,7 +400,14 @@ pub fn tell_live(
         return;
     }
     for crossing in std::iter::from_fn(|| sections.borrow_mut().queue.pop_front()) {
-        let entity = EntityRef::new(writer.entity.epoch(), crossing.id);
+        let Some(id) = mod_api::EntityId::new(crossing.id) else {
+            continue;
+        };
+        let entity = if id == writer.entity.id() {
+            writer.entity
+        } else {
+            EntityRef::new(writer.entity.epoch(), id, mod_api::Incarnation::ENTITY)
+        };
         // The crossing's own placement is what a read of that entity answers.
         let at = SectionWriter {
             entity,
@@ -458,47 +465,26 @@ impl sunrise_sim::mobs::living::section_writes::WriteObserver for LiveSectionObs
         from: sunrise_core::geometry::Vec3,
         to: sunrise_core::geometry::Vec3,
     ) {
+        let Some(entity_id) = mod_api::EntityId::new(id) else {
+            return;
+        };
         let residency = self
             .current
             .filter(|(current_id, _)| *current_id == id)
-            .map_or_else(
-                || {
-                    if id == 0 {
-                        EntityResidency::Gone
-                    } else {
-                        EntityResidency::Busy
-                    }
-                },
-                |(_, residency)| residency,
-            );
+            .map_or(EntityResidency::Busy, |(_, residency)| residency);
         self.sections
             .borrow_mut()
             .moved(self.scope, id, Some(from.components()), to.components());
         tell_live(
             &self.sections,
             SectionWriter {
-                entity: EntityRef::new(self.scope.epoch, id),
+                entity: EntityRef::new(self.scope.epoch, entity_id, mod_api::Incarnation::ENTITY),
                 residency,
                 position: to.components(),
                 player: None,
             },
             true,
         );
-    }
-}
-
-impl crate::game::CommonGame<'_> {
-    /// `Callback.onMove` for the residency table: a server entity's write from `from` to `to`
-    /// that leaves its section puts it at the end of the section it enters, whether or not a
-    /// hook listens. Cost: the integer compare of [`crossed`]; the table is touched only on a
-    /// crossing.
-    pub fn entity_section_entered(&mut self, id: u32, from: [f64; 3], to: [f64; 3]) {
-        if crossed(from, to) && self.is_logical_server() {
-            self.resident_entities
-                .table
-                .get_mut()
-                .entered_section(id, to);
-        }
     }
 }
 
@@ -523,9 +509,6 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         to: [f64; 3],
     ) {
         self.side_pick_section_move(id, to);
-        if let Some(from) = from {
-            self.entity_section_entered(id, from, to);
-        }
         if let Some(scope) = self.entity_section_scope(lp) {
             self.native_lifecycle
                 .entity_sections
@@ -540,7 +523,9 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(scope) = self.entity_section_scope(lp) else {
             return;
         };
-        if let Some(at) = self.entity_position(lp, EntityRef::new(scope.epoch, id)) {
+        if let Some(entity) = self.side_mint_entity(lp, id)
+            && let Some(at) = self.entity_position(lp, entity)
+        {
             self.native_lifecycle
                 .entity_sections
                 .moved(scope, id, None, at);
@@ -558,18 +543,11 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .remove(&id);
     }
 
-    /// Tell the writes from one lifted mob while its owning list is resident.
-    ///
-    /// A mob tick cannot borrow `Game` while its world view is live, so the
-    /// caller restores the pass before entering here. The resident row is
-    /// temporarily moved to each recorded write while its crossing is told;
-    /// this gives listeners the same position they would see at the write and
-    /// preserves a listener's own position change.
+    /// Tell the committed writes of one lifted mob; true when a listener moved or removed it.
     fn entity_sections_ticked_live(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         moves: &mut Vec<PositionWrite>,
-        mut hint: Option<usize>,
     ) -> bool {
         let Some(scope) = self.entity_section_scope(lp) else {
             moves.clear();
@@ -580,25 +558,17 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             if write.delivered {
                 continue;
             }
-            let Some(index) = hint
-                .filter(|&index| {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .get(index)
-                        .is_some_and(|mob| mob.core.join == write.join)
-                })
-                .or_else(|| lp.common.lv.entities.mobs.locate(write.join))
-            else {
-                self.entity_section_forget(lp, write.id);
-                continue;
-            };
-            if lp.common.lv.entities.mobs[index].removed {
+            if lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(write.key)
+                .is_none_or(|mob| mob.removed)
+            {
                 self.entity_section_forget(lp, write.id);
                 continue;
             }
-            hint = Some(index);
             let sections = &mut self.native_lifecycle.entity_sections;
             let crossed = sections.moved(
                 scope,
@@ -609,44 +579,20 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             if !crossed || sections.busy {
                 continue;
             }
-            let final_position = lp.common.lv.entities.mobs[index].core.position;
-            let staged = final_position != write.to;
-            if staged {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .update(index, |mob| mob.core.position = write.to);
-            }
-            let staged_stamp = lp.common.lv.entities.mobs.stamp();
+            let before = lp
+                .common
+                .lv
+                .store
+                .base(write.key)
+                .map(|base| base.position());
             self.tell_entity_sections(lp);
-            written |= lp.common.lv.entities.mobs.stamp() != staged_stamp;
-            if staged {
-                let restore = if lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .get(index)
-                    .is_some_and(|mob| mob.core.join == write.join)
-                {
-                    Some(index)
-                } else {
-                    lp.common.lv.entities.mobs.locate(write.join)
-                };
-                if let Some(index) = restore {
-                    hint = Some(index);
-                    if !lp.common.lv.entities.mobs[index].removed
-                        && lp.common.lv.entities.mobs[index].core.position == write.to
-                    {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .update(index, |mob| mob.core.position = final_position);
-                    }
-                }
-            }
+            written |= lp
+                .common
+                .lv
+                .store
+                .base(write.key)
+                .map(|base| base.position())
+                != before;
         }
         written
     }
@@ -663,7 +609,6 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if crossed(from, to) {
             self.side_pick_section_move(id, to);
         }
-        self.entity_section_entered(id, from, to);
         if id != 0
             && let Some(scope) = self.entity_section_scope(lp)
         {
@@ -711,7 +656,9 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(scope) = self.entity_section_scope(lp) else {
             return;
         };
-        let now = self.entity_position(lp, EntityRef::new(scope.epoch, id));
+        let now = self
+            .side_mint_entity(lp, id)
+            .and_then(|entity| self.entity_position(lp, entity));
         self.native_lifecycle
             .entity_sections
             .placed(scope, id, now.unwrap_or(at));
@@ -724,7 +671,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return;
         }
         while let Some(c) = self.native_lifecycle.entity_sections.queue.pop_front() {
-            if let Some(epoch) = self.native_lifecycle.epoch() {
+            if let Some(entity) = self.side_mint_entity(lp, c.id) {
                 let chunk_changed = c.old[0] != c.new[0] || c.old[2] != c.new[2];
                 // Reads of the crossing entity answer where this move put it, not where a
                 // later queued move has since put it.
@@ -733,13 +680,7 @@ pub trait EntitySectionsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .entity_sections
                     .write_position
                     .replace((c.id, c.at));
-                self.native_entity_entering_section(
-                    lp,
-                    EntityRef::new(epoch, c.id),
-                    c.old,
-                    c.new,
-                    chunk_changed,
-                );
+                self.native_entity_entering_section(lp, entity, c.old, c.new, chunk_changed);
                 self.native_lifecycle.entity_sections.write_position = lent;
             }
         }

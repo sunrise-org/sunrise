@@ -2,6 +2,7 @@
 //! equipment, and the notice `living_death_post` hears once it has all run.
 use super::*;
 use sunrise_gameplay_common::game::native_namespaced_id::namespaced;
+use sunrise_sim::store::base::EntityBase;
 
 impl crate::game::ServerGame<'_> {
     /// `LivingEntity.die` after `dropAllDeathLoot`: the wither rose, the
@@ -13,14 +14,15 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
+        base: &EntityBase,
         dying: &mut Mob,
         source: Option<(&'static str, u32)>,
         credited_player: Option<u128>,
     ) {
-        self.create_wither_rose(lp, m);
+        self.create_wither_rose(lp, m, base.position().components());
         if m.species() == Species::CopperGolem {
             // CopperGolem.dropEquipment: the preserved equipment too.
-            self.golem_drop_equipment(lp, dying);
+            self.golem_drop_equipment(lp, dying, base.position());
         }
         if !mod_api::__private::listened(mod_api::HookId::LivingDeathPost) {
             return;
@@ -30,7 +32,7 @@ impl crate::game::ServerGame<'_> {
         self.native_living_death_post(
             lp,
             mod_api::__private::LivingDeathPostCall {
-                entity: m.core.id,
+                entity: base.id.get(),
                 kind: &kind,
                 damage_type,
                 attacker,

@@ -1,9 +1,20 @@
 use crate::game::ServerGame;
+use crate::game::loot_facts::{LootOperands, level_id_for_loan, loot_operands};
+use crate::game::server_side::level_loan::LevelLoanScope;
+use sunrise_core::geometry::Vec3;
+use sunrise_core::nbt::Tag;
+use sunrise_gameplay_common::game::container_loot_level::{
+    FillRoll, OwnedEntityFacts, place_fill, roll_fill,
+};
 use sunrise_gameplay_common::game::decorated_pot::WOBBLE_NEGATIVE;
 use sunrise_gameplay_common::game::decorated_pot::WOBBLE_POSITIVE;
-use sunrise_gameplay_common::game::decorated_pot::unpack_loot;
 use sunrise_gameplay_common::game::spill_common as spill;
-use {sunrise_core::nbt::Tag, sunrise_world::loot::ContainerLootContext};
+use sunrise_items::loot_caps::ItemCaps;
+use sunrise_level::loot_caps::LevelLootEffects;
+use sunrise_level::world::loan::RandomLoan;
+use sunrise_sim::save::PendingContainerLoot;
+use sunrise_world::loot::LootToolAccess;
+use sunrise_world::loot::access::{LevelFacts, LootFacts, LootOps, LootParam, ParamSet};
 use {
     sunrise_items::items::ItemStack, sunrise_level::particle_options::ParticleType,
     sunrise_sim::mobs::Who, sunrise_sim::save,
@@ -53,17 +64,144 @@ impl ServerGame<'_> {
                 ("z", Tag::Int(pos[2])),
             ])
         });
-        let loot = self.server.server_loot.0.get();
-        unpack_loot(
+        self.unpack_single_item_loot(
+            lp,
             &mut tag,
-            loot.as_deref(),
-            &mut lp.common.lv.world.random,
-            &mut self.server.rand_sequences,
-            self.common.level.seed,
-            self.common.res.items(),
-            ContainerLootContext::default(),
+            pos.map(|v| f64::from(v) + 0.5),
+            None,
+            None,
+            0.0,
         );
         Some(tag)
+    }
+    /// `RandomizableContainer.unpackLootTable` of a one-slot container's saved tag: the table is removed and its roll fills `item`.
+    pub(in crate::game) fn unpack_single_item_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        tag: &mut Tag,
+        origin: [f64; 3],
+        this: Option<OwnedEntityFacts>,
+        tool: Option<ItemStack>,
+        luck: f32,
+    ) {
+        let Some(pending) = PendingContainerLoot::from_tag(tag) else {
+            return;
+        };
+        if let Tag::Compound(map) = tag {
+            map.remove(&"LootTable".into());
+            map.remove(&"LootTableSeed".into());
+            map.remove(&"item".into());
+        }
+        let table = pending.table_id();
+        let Some(level) = level_id_for_loan(self, lp) else {
+            log::error!("pot loot {table}: the level is not loaded");
+            return;
+        };
+        let mut scope = match LevelLoanScope::<RandomLoan>::open(&mut *self, lp, level) {
+            Ok(scope) => scope,
+            Err(error) => {
+                log::error!("pot loot {table}: the level random cannot be lent: {error:?}");
+                return;
+            }
+        };
+        let mut slots: [Option<ItemStack>; 1] = [None];
+        let rolled = scope.run(|game, lp, loan| -> Result<(), String> {
+            let roll = {
+                let mut operands = loot_operands(game, &*lp)
+                    .ok_or_else(|| "the world's loot tables are not loaded".to_owned())?;
+                let LootOperands {
+                    clocks,
+                    level_id,
+                    game_time,
+                    day_time,
+                    weather,
+                    sources,
+                    effects,
+                    sequences,
+                    seed,
+                    registries,
+                    items,
+                    generation,
+                    ..
+                } = &mut operands;
+                let level = LevelFacts {
+                    id: &*level_id,
+                    game_time: *game_time,
+                    day_time: *day_time,
+                };
+                let reads = sources.reads(level, &*clocks, *weather);
+                let mut effects = LevelLootEffects {
+                    structures: &mut effects.structures,
+                    maps: &mut effects.maps,
+                };
+                let caps = ItemCaps::new(*items, &*registries);
+                let set = [
+                    (true, LootParam::Origin),
+                    (this.is_some(), LootParam::ThisEntity),
+                    (tool.is_some(), LootParam::Tool),
+                ]
+                .into_iter()
+                .filter(|(present, _)| *present)
+                .fold(ParamSet::default(), |set, (_, param)| set.with(param));
+                let facts = LootFacts {
+                    set,
+                    origin: Some(Vec3::new(origin[0], origin[1], origin[2])),
+                    this: this.as_ref().map(OwnedEntityFacts::as_facts),
+                    interacting: None,
+                    attacker: None,
+                    direct_attacker: None,
+                    last_damage_player: None,
+                    damage: None,
+                    tool: tool.as_ref().map(|tool| tool as &dyn LootToolAccess),
+                    explosion_radius: None,
+                    block: None,
+                    enchantment_level: None,
+                    luck,
+                };
+                roll_fill(
+                    &**generation,
+                    &pending,
+                    LootOps {
+                        facts: &facts,
+                        reads: &reads,
+                        items: &caps,
+                        dynamic: None,
+                        effects: &mut effects,
+                    },
+                    &mut loan.random,
+                    &mut **sequences,
+                    *seed,
+                )
+                .map_err(|error| error.to_string())?
+            };
+            let Some(FillRoll { stacks, random }) = roll else {
+                return Ok(());
+            };
+            let seed = game.common.level.seed;
+            random
+                .with_stream(
+                    &mut loan.random,
+                    &mut game.server.rand_sequences,
+                    seed,
+                    |stream| place_fill(stacks, &mut slots, stream),
+                )
+                .map_err(|error| error.to_string())
+        });
+        match rolled {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => log::error!("pot loot {table}: {error}"),
+            Err(fault) => log::error!("pot loot {table}: the level random is not lent: {fault:?}"),
+        }
+        if let Err(fault) = scope.finish() {
+            log::error!("pot loot {table}: the level random was not restored: {fault:?}");
+        }
+        let [stack] = slots;
+        if let (Some(stack), Tag::Compound(map)) = (stack, tag) {
+            map.insert(
+                "item".into(),
+                save::item_to_nbt(&stack, self.common.res.items()),
+            );
+        }
     }
     /// The pot's item or empty-hand method, on the captured block state.
     pub(in crate::game::server_side) fn use_decorated_pot(

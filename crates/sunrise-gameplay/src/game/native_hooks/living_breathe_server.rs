@@ -42,12 +42,13 @@ impl crate::game::ServerGame<'_> {
             .entity(lp, pause.mob)
             .and_then(|entity| self.living(lp, entity))?;
         self.ask_breath(lp, living, pause.step.vanilla, |_, lp| {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| pause.still_valid(m))
+            lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
+                lp.common
+                    .lv
+                    .store
+                    .base(key)
+                    .is_some_and(|base| pause.still_valid(m, base))
+            })
         })
     }
     /// The acting (guest) player's breathing, the answer to apply to the air
@@ -80,12 +81,16 @@ impl crate::game::ServerGame<'_> {
             .entity(lp, id)
             .and_then(|entity| self.living(lp, entity))?;
         self.ask_breath(lp, living, step.vanilla, move |_, lp| {
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .any(|a| a.core.id == id && a.health > 0.0 && a.air == step.air)
+            lp.common.lv.bodies.armor_stands.iter().any(|(key, a)| {
+                a.health > 0.0
+                    && a.air == step.air
+                    && lp
+                        .common
+                        .lv
+                        .store
+                        .base(key)
+                        .is_some_and(|base| base.id.get() == id)
+            })
         })
     }
 }

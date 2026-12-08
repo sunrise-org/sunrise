@@ -1,12 +1,10 @@
 use super::{
-    entity::Entity,
-    pick_entity::pick_sections::PickMember,
+    pick_entity::pick_sections::{PickMember, SectionSearch},
     pick_entity_common::{PickKind, aabb_extents},
 };
 use core::ops::ControlFlow;
-use mod_api::{EntityRef, LevelReadError, LevelRef};
+use mod_api::{EntityId, EntityRef, LevelReadError, LevelRef};
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_sim::join_seq::residency::table::SectionSearch;
 
 #[path = "native_entity_nbt_client.rs"]
 mod nbt;
@@ -110,7 +108,9 @@ impl crate::game::ClientGame<'_> {
         );
         let search = SectionSearch::new(bounds);
         for member in self.client_section_candidates(lp, search) {
-            let entity = EntityRef::new(level.epoch(), member.id);
+            let Some(entity) = self.client_entity_ref_by_wire(member.id) else {
+                continue;
+            };
             if self
                 .client_query_body(lp, entity, member)
                 .is_some_and(|body| bounds.intersects(body))
@@ -119,19 +119,24 @@ impl crate::game::ClientGame<'_> {
                 return Ok(ControlFlow::Break(()));
             }
         }
-        if let Some(dragon) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id != 0) {
-            let mut cursor = None;
-            while let Some(id) = lp.common.lv.entities.dragon.next_part(&mut cursor) {
-                if let Some(part) =
-                    sunrise_gameplay_common::game::dragon_common::dragon_part_index(dragon.id, id)
-                    && bounds.intersects(dragon.part_geometry(part).1)
+        if let Some((dragon_key, dragon)) = lp.common.lv.bodies.dragons.iter().next()
+            && let Some(dragon_id) = self.client.replicas.wire_of_key(dragon_key)
+        {
+            for part in 0..dragon.parts.len() {
+                if !bounds.intersects(dragon.part_geometry(part).1) {
+                    continue;
+                }
+                let id = sunrise_gameplay_common::game::dragon_common::dragon_part_id(
+                    dragon_id.get(),
+                    part,
+                );
+                let Some(entity) = self.client_entity_ref_by_wire(id) else {
+                    continue;
+                };
+                if self.native_client_entity_target(lp, entity).is_some()
+                    && visit(entity).is_break()
                 {
-                    let entity = EntityRef::new(level.epoch(), id);
-                    if self.native_client_entity_target(lp, entity).is_some()
-                        && visit(entity).is_break()
-                    {
-                        return Ok(ControlFlow::Break(()));
-                    }
+                    return Ok(ControlFlow::Break(()));
                 }
             }
         }
@@ -165,42 +170,20 @@ impl crate::game::ClientGame<'_> {
             _ => {
                 let remote = self.client.remote.as_ref()?;
                 remote.tracked(member.id as i32)?;
-                let id = member.id;
-                if let Some(dragon) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id == id) {
+                let key = self
+                    .client
+                    .replicas
+                    .key_by_wire(EntityId::new(member.id)?)?;
+                if let Some(dragon) = lp.common.lv.bodies.dragons.get(key) {
                     return Some(dragon.body_bounds());
                 }
-                if let Some(frame) = lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .find(|f| f.id == id)
-                {
+                if let Some(frame) = lp.common.lv.bodies.item_frames.get(key) {
                     return Some(aabb_extents(frame.bounds()));
                 }
-                if let Some(painting) = lp.common.lv.entities.paintings.iter().find(|p| p.id == id)
-                {
+                if let Some(painting) = lp.common.lv.bodies.paintings.get(key) {
                     return Some(aabb_extents(painting.bounds()));
                 }
-                fn list_bounds<T: Entity>(items: &[T], id: u32) -> Option<Aabb> {
-                    items
-                        .iter()
-                        .find(|e| e.id() == id && !e.is_removed())
-                        .map(Entity::bounds)
-                }
-                list_bounds(&lp.common.lv.entities.mobs, id)
-                    .or_else(|| list_bounds(&lp.common.lv.entities.dropped, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.orbs, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.boats, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.carts, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.armor_stands, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.tnts, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.falling, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.projectiles, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.rockets, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.tridents, id))
-                    .or_else(|| list_bounds(&lp.common.lv.entities.general.rows, id))
+                self.client.replica_store.bounds(key)
             }
         }
     }

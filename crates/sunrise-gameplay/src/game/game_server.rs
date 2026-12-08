@@ -42,6 +42,26 @@ impl crate::game::ServerGame<'_> {
             None => self.common.level.ensure_player_uuid(),
         }
     }
+    /// The box and block-effect flag of the hook `owner` cast, for `GameLevel::trigger_projectiles`.
+    pub(in crate::game) fn hook_trigger(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        owner: u128,
+    ) -> Option<(Aabb, bool)> {
+        let (key, hook) = self.common.own_hook(&lp.common, owner)?;
+        let at = lp.common.lv.store.base(key)?.position();
+        Some((
+            sunrise_gameplay_common::game::fishing_common::bounds(at),
+            hook.applies_block_effects(),
+        ))
+    }
+    /// The same for the hook the acting player cast.
+    pub(in crate::game) fn acting_hook_trigger(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<(Aabb, bool)> {
+        self.hook_trigger(lp, self.server_own_profile_uuid(lp)?)
+    }
     /// `ItemCooldowns.addCooldown` (a guest also gets the packet).
     pub fn add_cooldown(
         &mut self,
@@ -407,7 +427,6 @@ impl crate::game::ServerGame<'_> {
     pub fn clear_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.common.clear_shared_entities(&mut lp.common);
         self.clear_pending_mob_actions();
-        lp.lv.others.0.clear();
         self.clear_entities_server_missing_professions();
         self.server.levels.0.clear();
     }
@@ -755,10 +774,14 @@ impl crate::game::ServerGame<'_> {
         if !sunrise_sim::block_contact::fall_listens(state) {
             return;
         }
-        let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
-        // A native fall_on Part can unwind. Keep the persistent level carrier
-        // outside the callback's temporary views, and return its progressed state
-        // before propagating the original panic. This does not restore the item batch.
+        let mut lent = match sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world) {
+            Ok(lent) => lent,
+            Err(refusal) => {
+                log::warn!("Sunrise: item {id} fall_on skipped, level random is lent: {refusal:?}");
+                return;
+            }
+        };
+        // A fall_on Part can unwind: settle the level random before resuming the panic.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut level = sunrise_sim::health::DamageLevel::lent(
                 &lp.common.lv.world,
@@ -778,7 +801,11 @@ impl crate::game::ServerGame<'_> {
             };
             let _ = sunrise_sim::block_contact::fall(&mut level, contact, distance, 0.0);
         }));
-        lent.give_back(&mut lp.common.lv.world);
+        if let Err(refusal) = lent.give_back(&mut lp.common.lv.world) {
+            log::error!(
+                "Sunrise: item {id} fall_on could not settle the level random: {refusal:?}"
+            );
+        }
         if let Err(payload) = result {
             std::panic::resume_unwind(payload);
         }
@@ -1107,17 +1134,18 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let id = self.take_entity_id();
-        let slot = entity::EntityHandle::Falling(lp.common.lv.entities.falling.len());
-        lp.common.lv.entities.falling.push(FallingBlock {
+        let mut base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id)?,
+            mod_api::__private::entity_types::FALLING_BLOCK,
+            sunrise_sim::save::random_uuid(),
+            position,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        base.velocity = velocity;
+        let body = FallingBlock {
             size_answer: None,
             attachment_lifetime: Default::default(),
             rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::FALLING_BLOCK,
-                id,
-                position,
-                velocity,
-            ),
             state,
             blocks_building: true,
             start_pos: BlockPos::containing(position),
@@ -1133,8 +1161,9 @@ impl crate::game::ServerGame<'_> {
             damage,
             saved: None,
             portal: Default::default(),
-        });
-        self.announce_fresh_join(lp, slot, id).then_some(id)
+        };
+        let key = self.admit_new_falling(lp, base, sunrise_sim::store::cold::ColdBase::new(), body);
+        self.announce_fresh_join(lp, key, id).then_some(id)
     }
 
     pub fn server_process_level_events(
@@ -1314,10 +1343,17 @@ impl crate::game::ServerGame<'_> {
                         f64::from(pos.z) + 0.5,
                     ];
                     self.server_play_sound("minecraft:block.frogspawn.hatch", at, 1.0, 1.0);
-                    let count = 2 + lp.common.lv.world.random.next_int_bound(4).unwrap_or(0);
+                    let count = 2 + lp
+                        .common
+                        .lv
+                        .world
+                        .random
+                        .get_mut()
+                        .next_int_bound(4)
+                        .unwrap_or(0);
                     for _ in 0..count {
                         // getRandomTadpolePositionOffset: 0.2..0.8 inside the block.
-                        let r = &mut lp.common.lv.world.random;
+                        let r = lp.common.lv.world.random.get_mut();
                         let off = |r: &mut sunrise_core::random::LegacyRandom| {
                             f64::from(r.next_float()) * 0.6 + 0.2
                         };
@@ -1995,16 +2031,18 @@ impl crate::game::ServerGame<'_> {
         // Creative players skip the monster check (`!this.isCreative()`).
         if problem.is_none()
             && !lp.common.pl.creative
-            && lp.common.lv.entities.mobs.iter().any(|m| {
-                // `Monster.class` entities that `isPreventingPlayerRest`: a
-                // zombified piglin only while it is angry.
+            && lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
+                // `Monster.class` entities that `isPreventingPlayerRest`: a zombified piglin only while angry.
+                let Some(at) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+                    return false;
+                };
                 sunrise_sim::mobs::ai::is_monster(m.species())
                     && (m.species() != sunrise_sim::mobs::Species::ZombifiedPiglin
                         || (m.extra.anger > 0 && m.ai.target.is_some()))
                     && m.alive()
-                    && (m.core.position.x - position.x).abs() < 8.0
-                    && (m.core.position.y - position.y).abs() < 5.0
-                    && (m.core.position.z - position.z).abs() < 8.0
+                    && (at.x - position.x).abs() < 8.0
+                    && (at.y - position.y).abs() < 5.0
+                    && (at.z - position.z).abs() < 8.0
             })
         {
             problem = Some("not_safe");
@@ -2092,7 +2130,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<bool> {
         let pos = hit.pos;
         let face = hit.face;
-        let mut random = lp.common.lv.world.random.clone();
+        let mut random = lp.common.lv.world.random.get().clone();
         let candidate = self.block_transform_with_random(
             lp,
             stack,
@@ -2100,7 +2138,7 @@ impl crate::game::ServerGame<'_> {
             self.server_acting_sneak(lp),
             &mut random,
         );
-        lp.common.lv.world.random = random;
+        *lp.common.lv.world.random.get_mut() = random;
         let Some((new, sound, loot, damage, particle, kind)) = candidate else {
             return Ok(false);
         };
@@ -2117,8 +2155,8 @@ impl crate::game::ServerGame<'_> {
         self.trigger_block(lp, "minecraft:item_used_on_block", pos, stack);
         if let Some(table) = loot {
             let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-            let actor = self.interacting_loot_entity(lp);
-            for drop in self.interact_loot_at(lp, &table, pos, state, Some(actor), Some(stack)) {
+            let actor = self.acting_loot_facts(lp);
+            for drop in self.interact_loot_at(lp, &table, pos, state, actor, Some(stack)) {
                 if kind.drop_strategy == "clicked_face" {
                     self.pop_resource_from_face(lp, pos, face, drop);
                 } else {
@@ -2378,7 +2416,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 let pitch = sunrise_items::items::fire_starter_pitch(
                     item == "fire_charge",
-                    &mut lp.common.lv.world.random,
+                    lp.common.lv.world.random.get_mut(),
                 );
                 self.play_block_use_sound(lp, sound, at(hit.pos), pitch);
                 // FlintAndSteelItem / FireChargeItem.useOn: BLOCK_CHANGE at the lit block,
@@ -2413,7 +2451,7 @@ impl crate::game::ServerGame<'_> {
                 let sound = sunrise_items::items::fire_starter_sound(item == "fire_charge");
                 let pitch = sunrise_items::items::fire_starter_pitch(
                     item == "fire_charge",
-                    &mut lp.common.lv.world.random,
+                    lp.common.lv.world.random.get_mut(),
                 );
                 self.play_block_use_sound(lp, sound, at(target), pitch);
                 // BLOCK_PLACE: flint and steel names the clicked block, a fire charge the
@@ -2674,31 +2712,29 @@ impl crate::game::ServerGame<'_> {
                                 leather_boots: worn_boots::leather_boots(&lp.common.pl.armor),
                             }
                         });
-                scratch
-                    .cart_boxes
-                    .extend(lp.common.lv.entities.carts.iter().map(|c| {
-                        let p = c.core.position;
-                        (
-                            [p.x - 0.49, p.y, p.z - 0.49],
-                            [p.x + 0.49, p.y + 0.7, p.z + 0.49],
-                        )
-                    }));
+                let lv = &lp.common.lv;
+                let at_of = |key| lv.store.base(key).map(|base| base.position());
+                scratch.cart_boxes.extend(
+                    lv.bodies
+                        .carts
+                        .iter()
+                        .map(|(key, _)| key)
+                        .filter_map(at_of)
+                        .map(|p| {
+                            (
+                                [p.x - 0.49, p.y, p.z - 0.49],
+                                [p.x + 0.49, p.y + 0.7, p.z + 0.49],
+                            )
+                        }),
+                );
                 scratch.arrow_boxes.extend(
-                    lp.common
-                        .lv
-                        .entities
+                    lv.bodies
                         .projectiles
                         .iter()
-                        .filter(|p| p.arrow.is_some())
-                        .map(|p| p.core.position)
-                        .chain(
-                            lp.common
-                                .lv
-                                .entities
-                                .tridents
-                                .iter()
-                                .map(|t| t.core.position),
-                        )
+                        .filter(|(_, p)| p.arrow.is_some())
+                        .map(|(key, _)| key)
+                        .chain(lv.bodies.tridents.iter().map(|(key, _)| key))
+                        .filter_map(at_of)
                         .map(|at| {
                             let b = sunrise_sim::entities::arrows::arrow_bounds(at);
                             (b.min_position().components(), b.max_position().components())
@@ -2736,21 +2772,19 @@ impl crate::game::ServerGame<'_> {
                                 .map(|g| g.position())
                         })),
                 );
-                scratch.trigger_hooks.extend(
-                    lp.common
-                        .pl
-                        .hook
-                        .iter()
-                        .map(|h| (h.bounds(), h.applies_block_effects())),
-                );
+                scratch.trigger_hooks.extend(self.acting_hook_trigger(lp));
                 self.lan_hook_triggers(lp, &mut scratch.trigger_hooks);
                 // EntityType.LIGHTNING_BOLT: 0 x 0.
-                scratch
-                    .trigger_extras
-                    .extend(lp.common.lv.entities.bolts.iter().map(|b| {
-                        let at = Vec3::new(b.at[0], b.at[1], b.at[2]);
-                        Aabb::new(at, at)
-                    }));
+                scratch.trigger_extras.extend(
+                    lp.common
+                        .lv
+                        .bodies
+                        .bolts
+                        .iter()
+                        .map(|(key, _)| key)
+                        .filter_map(|key| lp.common.lv.store.base(key))
+                        .map(|base| Aabb::new(base.position(), base.position())),
+                );
                 // ContainerOpenersCounter: local and guest open menus plus double-chest halves.
                 for key in lp
                     .common
@@ -2813,8 +2847,6 @@ impl crate::game::ServerGame<'_> {
                 lp.common.lv.dim().id(),
                 &self.dimension_type(lp).id,
             );
-            let other_entities = entity::entity_lists_of!(lp.common, without_carts);
-            let loot_clocks = self.common.loot_clock_ticks(&lp.common);
             let tags_ready =
                 sunrise_gameplay_common::game::tables::WorldTablesExt::native_tag_items(self)
                     .is_some();
@@ -2842,11 +2874,9 @@ impl crate::game::ServerGame<'_> {
                 border: lp.common.lv.border.geometry(),
                 redstone_experiments: self.common.level.enabled_features.redstone_experiments(),
                 cart_boxes: &scratch.cart_boxes,
-                item_frames: &lp.common.lv.entities.item_frames,
-                carts: &mut lp.common.lv.entities.carts,
                 arrow_boxes: &scratch.arrow_boxes,
-                other_entities,
-                crystals: &lp.common.lv.entities.crystals,
+                store: &lp.common.lv.store,
+                bodies: &mut lp.common.lv.bodies,
                 trigger_hooks: &scratch.trigger_hooks,
                 trigger_extras: &scratch.trigger_extras,
                 world: &mut lp.common.lv.world,
@@ -2894,7 +2924,13 @@ impl crate::game::ServerGame<'_> {
                 recipes: server_world_recipes!(self),
                 loot: self.server.server_loot.0.get(),
                 loot_storage: self.common.score.storage.snapshot(),
-                loot_clocks,
+                clocks: &self.common.ui.clocks,
+                tag_generation: self
+                    .server
+                    .world_tables
+                    .0
+                    .as_ref()
+                    .map(|t| &**t.tag_generation()),
                 registry: self.common.pack.assets.registry,
                 block_registries: &self.common.pack.block_registries,
                 rules,
@@ -3104,36 +3140,29 @@ mod tests {
                     .and_then(Option::as_ref)
                     .is_none()
             });
-        let cart_boxes = lp
-            .common
-            .lv
-            .entities
+        let lv = &lp.common.lv;
+        let at_of = |key| lv.store.base(key).map(|base| base.position());
+        let cart_boxes = lv
+            .bodies
             .carts
             .iter()
-            .map(|c| {
-                let p = c.core.position;
+            .map(|(key, _)| key)
+            .filter_map(at_of)
+            .map(|p| {
                 bits_box((
                     [p.x - 0.49, p.y, p.z - 0.49],
                     [p.x + 0.49, p.y + 0.7, p.z + 0.49],
                 ))
             })
             .collect();
-        let arrow_boxes = lp
-            .common
-            .lv
-            .entities
+        let arrow_boxes = lv
+            .bodies
             .projectiles
             .iter()
-            .filter(|p| p.arrow.is_some())
-            .map(|p| p.core.position)
-            .chain(
-                lp.common
-                    .lv
-                    .entities
-                    .tridents
-                    .iter()
-                    .map(|t| t.core.position),
-            )
+            .filter(|(_, p)| p.arrow.is_some())
+            .map(|(key, _)| key)
+            .chain(lv.bodies.tridents.iter().map(|(key, _)| key))
+            .filter_map(at_of)
             .map(|at| bits_aabb(sunrise_sim::entities::arrows::arrow_bounds(at)))
             .collect();
         let records = crate::game::server_side::players::ServerPlayersRef::new(
@@ -3150,12 +3179,10 @@ mod tests {
             .filter(|_| !spectator)
             .map(|p| bits3([p.position.x, p.position.y, p.position.z]))
             .collect();
-        let mut trigger_hooks: Vec<(BitsBox, bool)> = lp
-            .common
-            .pl
-            .hook
-            .iter()
-            .map(|h| (bits_aabb(h.bounds()), h.applies_block_effects()))
+        let mut trigger_hooks: Vec<(BitsBox, bool)> = game
+            .acting_hook_trigger(lp)
+            .map(|(bounds, effects)| (bits_aabb(bounds), effects))
+            .into_iter()
             .collect();
         let mut open_containers = Vec::new();
         if let Some(key) = lp.common.pl.container.filter(|_| !spectator) {
@@ -3185,14 +3212,10 @@ mod tests {
                     }
                     if gr.loaded && !gr.body.death.dead && !gr.spectator() {
                         guest_boxes.push(bits_aabb(gr.bounds()));
-                        if let Some(hook) = game
-                            .server
-                            .players
-                            .get(g.player)
-                            .and_then(|r| r.common.hook.as_ref())
+                        if game.server_own_profile_uuid(lp) != Some(g.uuid)
+                            && let Some((bounds, effects)) = game.hook_trigger(lp, g.uuid)
                         {
-                            trigger_hooks
-                                .push((bits_aabb(hook.bounds()), hook.applies_block_effects()));
+                            trigger_hooks.push((bits_aabb(bounds), effects));
                         }
                     }
                 }
@@ -3206,13 +3229,11 @@ mod tests {
         let trigger_extras = lp
             .common
             .lv
-            .entities
+            .bodies
             .bolts
             .iter()
-            .map(|b| {
-                let at = Vec3::new(b.at[0], b.at[1], b.at[2]);
-                bits_aabb(Aabb::new(at, at))
-            })
+            .filter_map(|(key, _)| lp.common.lv.store.base(key))
+            .map(|base| bits_aabb(Aabb::new(base.position(), base.position())))
             .collect();
         let mut golem_chests = Vec::new();
         for &key in lp.common.lv.world.chest_openers.keys() {
@@ -3233,6 +3254,38 @@ mod tests {
             golem_chests,
             redstone_experiments,
         }
+    }
+
+    fn admit_at(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        (id, kind, at): (u32, &str, Vec3),
+        bounds: Aabb,
+        insert: impl FnOnce(
+            &mut sunrise_gameplay_common::game::resident_state::LevelBodies,
+            sunrise_sim::store::key::EntityKey,
+        ),
+    ) {
+        let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        crate::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            sunrise_sim::store::cold::ColdBase::new(),
+            bounds,
+            sunrise_sim::store::entity_store::FamilyBody::for_kind(kind),
+            &[],
+            true,
+            insert,
+        )
+        .unwrap();
     }
 
     #[test]
@@ -3261,30 +3314,63 @@ mod tests {
                     .world
                     .chest_openers
                     .insert((6, 64, 6), (1, 0.0));
-                lp.common.lv.entities.carts.push(Minecart::new(
-                    1,
-                    CartKind::Rideable,
-                    Vec3::new(3.5, 64.0, -0.0),
-                ));
+                let cart_at = Vec3::new(3.5, 64.0, -0.0);
+                let cart = Minecart::new(CartKind::Rideable, cart_at);
+                let bounds = cart.bounds_at(cart_at);
+                admit_at(
+                    game,
+                    lp,
+                    (1, "minecraft:minecart", cart_at),
+                    bounds,
+                    |b, key| {
+                        b.carts.insert(key, cart);
+                    },
+                );
+                let arrow_at = Vec3::new(2.0, 65.0, 3.0);
                 let arrow = Projectile::new(
                     ProjectileKind::Arrow {
                         base_damage: 2.0,
                         critical: false,
                         effect: None,
                     },
-                    Vec3::new(2.0, 65.0, 3.0),
+                    arrow_at,
                     None,
                 );
                 assert!(arrow.arrow.is_some());
-                lp.common.lv.entities.projectiles.push(arrow);
-                lp.common.lv.entities.tridents.push(ThrownTrident::remote(
-                    2,
-                    Vec3::new(4.0, 65.0, 5.0),
-                    0.0,
-                    0.0,
-                ));
-                let (bolt, _) = Bolt::new(3, [5.0, 64.0, 6.0], false);
-                lp.common.lv.entities.bolts.push(bolt);
+                let bounds = arrow.bounds_at(arrow_at);
+                admit_at(
+                    game,
+                    lp,
+                    (4, "minecraft:arrow", arrow_at),
+                    bounds,
+                    |b, key| {
+                        b.projectiles.insert(key, arrow);
+                    },
+                );
+                let trident_at = Vec3::new(4.0, 65.0, 5.0);
+                let trident = ThrownTrident::remote(trident_at, 0.0, 0.0);
+                let bounds = trident.bounds_at(trident_at);
+                admit_at(
+                    game,
+                    lp,
+                    (2, "minecraft:trident", trident_at),
+                    bounds,
+                    |b, key| {
+                        b.tridents.insert(key, trident);
+                    },
+                );
+                let bolt_at = Vec3::new(5.0, 64.0, 6.0);
+                let (bolt, _, _) = Bolt::new(false);
+                let bounds = Aabb::new(bolt_at, bolt_at);
+                admit_at(
+                    game,
+                    lp,
+                    (3, "minecraft:lightning_bolt", bolt_at),
+                    bounds,
+                    |b, key| {
+                        b.bolts.insert(key, bolt);
+                    },
+                );
                 // Mark guest 12 loaded so both loaded and unloaded guest paths are exercised.
                 game.server
                     .lan
@@ -3410,7 +3496,7 @@ mod tests {
 
                 assert!(lp.common.lv.world_flat);
                 assert!(game.server.lan.is_none());
-                assert!(lp.common.lv.entities.mobs.is_empty());
+                assert!(lp.common.lv.bodies.mobs.iter().next().is_none());
                 assert!(lp.common.lv.world.block_entities.is_empty());
 
                 // Warm lazy tables and reusable buffers before measuring one steady-state world tick.
@@ -3619,7 +3705,6 @@ mod player_fire_tests {
             game.server.players.get_mut(key).unwrap().server.permission = 2;
             let body = PlayerMotion::new(game.motion, at);
             give_guest_body(game, 2, body, false);
-            game.reset_entity_residency(lp);
 
             test(game, lp, &rx);
         });
@@ -3705,14 +3790,13 @@ mod player_fire_tests {
                 panic!("expected a resident cow");
             };
             for (ticks, expected) in FIRE_CASES.into_iter().chain([(40_000, -25_536)]) {
-                lp.common
+                let cow = lp
+                    .common
                     .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == id)
-                    .unwrap()
-                    .fire_ticks = ticks;
+                    .store
+                    .by_id(mod_api::EntityId::new(id).unwrap())
+                    .unwrap();
+                assert!(game.edit_server(lp).set_fire_ticks(cow, ticks));
                 let inspected = game.data_of(lp, &DataRef::Entity(Target::Mob(id))).unwrap();
                 assert_eq!(
                     inspected.get("Fire"),

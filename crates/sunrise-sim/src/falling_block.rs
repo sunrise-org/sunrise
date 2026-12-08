@@ -5,6 +5,7 @@ use crate::motion::BubbleColumn;
 use crate::{
     mobs::{Damage as MobDamage, DamageKind, Mob},
     save::{float, number, put},
+    store::base::EntityBase,
 };
 use sunrise_core::{
     geometry::{Aabb, Axis, Direction, Vec3, sweep_intersected_blocks},
@@ -294,7 +295,7 @@ fn inside_blocks(
 }
 pub fn hurt_mobs<'a>(
     level: &mut DamageLevel<'_>,
-    mobs: impl IntoIterator<Item = &'a mut Mob>,
+    mobs: impl IntoIterator<Item = (&'a mut Mob, &'a mut EntityBase)>,
     position: Vec3,
     amount: f32,
 ) {
@@ -303,7 +304,7 @@ pub fn hurt_mobs<'a>(
 
 pub fn hurt_mobs_with_kind<'a>(
     level: &mut DamageLevel<'_>,
-    mobs: impl IntoIterator<Item = &'a mut Mob>,
+    mobs: impl IntoIterator<Item = (&'a mut Mob, &'a mut EntityBase)>,
     position: Vec3,
     amount: f32,
     kind: DamageKind,
@@ -320,11 +321,11 @@ pub fn hurt_mobs_with_kind<'a>(
         direct_on_fire: false,
         attacker_species: None,
     };
-    for mob in mobs
+    for (mob, base) in mobs
         .into_iter()
-        .filter(|m| m.alive() && bounds.intersects(m.bounds()))
+        .filter(|(m, base)| m.alive() && bounds.intersects(m.bounds(base)))
     {
-        mob.damage(level, amount, source);
+        mob.damage(base, level, amount, source);
     }
 }
 
@@ -526,16 +527,16 @@ mod tests {
     fn impact_hurts_only_living_intersecting_noninvulnerable_mobs() {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        use crate::mobs::{Mob, MobTypes};
+        use crate::mobs::{MobTypes, TestMob};
         use std::{path::Path, sync::Arc};
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES").expect("SUNRISE_TEST_RESOURCES");
         let types = MobTypes::load(Path::new(&root)).unwrap();
         let cow = Arc::new(types.types["minecraft:cow"].clone());
         let mut mobs = vec![
-            Mob::new(1, cow.clone(), Vec3::ZERO, 0.0),
-            Mob::new(2, cow.clone(), Vec3::new(3.0, 0.0, 0.0), 0.0),
-            Mob::new(3, cow.clone(), Vec3::ZERO, 0.0),
-            Mob::new(4, cow, Vec3::ZERO, 0.0),
+            TestMob::new(1, cow.clone(), Vec3::ZERO, 0.0),
+            TestMob::new(2, cow.clone(), Vec3::new(3.0, 0.0, 0.0), 0.0),
+            TestMob::new(3, cow.clone(), Vec3::ZERO, 0.0),
+            TestMob::new(4, cow, Vec3::ZERO, 0.0),
         ];
         mobs[2].invulnerable_flag = true;
         mobs[3].extra.set_slot_id(
@@ -545,7 +546,7 @@ mod tests {
         let initial = mobs.iter().map(|m| m.health).collect::<Vec<_>>();
         hurt_mobs(
             level,
-            &mut mobs,
+            mobs.iter_mut().map(|t| (&mut t.mob, &mut t.base)),
             Vec3::ZERO,
             Damage::anvil().impact(5.0).unwrap().amount,
         );

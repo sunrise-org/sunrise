@@ -153,14 +153,32 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         };
-        let loot = match sunrise_world::loot::LootData::load_with_damage(
+        let tag_generation = match bind_tag_generation(
+            self.items(),
+            &self.common.health_resources.damage,
+            &self.common.res.behaviours().table,
+        ) {
+            Ok(generation) => generation,
+            Err(error) => {
+                log::warn!("Sunrise: server loot tables unavailable: {error}");
+                self.server.server_loot.0.set(None);
+                return;
+            }
+        };
+        let loot = match sunrise_world::loot::LootData::load_candidate_with_damage(
             &self.common.options.resources,
             &overlay,
             self.common.res.item_defaults(),
             &self.common.health_resources.damage,
             &self.items().ordered_tags(),
-            native.as_ref(),
-        ) {
+        )
+        .and_then(|candidate| {
+            candidate.prepare(
+                native.as_ref(),
+                |_| {},
+                &crate::game::loot_facts::generation_sources(&tag_generation),
+            )
+        }) {
             Ok(loot) => Some(Arc::new(loot)),
             Err(error) => {
                 log::warn!("Sunrise: server loot tables unavailable: {error}");
@@ -169,7 +187,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(loot) = &loot {
             let mut items = self.items().clone();
-            items.set_loot_data(loot);
+            items.set_loot_generation(loot.generation_arc());
             self.common.server_items = Some(Arc::new(items));
             self.copy_loot_enchantment_answers(loot);
         }
@@ -357,6 +375,19 @@ impl crate::game::ServerGame<'_> {
             .map(|host| host.hub.lan.shared.sync())
             .or_else(lan::sync::cached_reload_sync);
         let wire = if let Some(kept) = kept {
+            let (loot_generation, tags) = match tables.as_ref() {
+                Some(staged) => (
+                    staged.items.loot_generation_arc(),
+                    Arc::clone(staged.tag_generation()),
+                ),
+                None => match self.server.world_tables.0.as_ref() {
+                    Some(installed) => (
+                        installed.items.loot_generation_arc(),
+                        Arc::clone(installed.tag_generation()),
+                    ),
+                    None => return Err("world tables not loaded".to_owned().into()),
+                },
+            };
             let sources = match tables
                 .as_ref()
                 .and_then(|tables| tables.reload_sources.clone())
@@ -380,6 +411,8 @@ impl crate::game::ServerGame<'_> {
                     &overlay,
                     &kept,
                     &sources,
+                    &loot_generation,
+                    &crate::game::loot_facts::generation_sources(&tags),
                     &advancements,
                     &wire_tags,
                 )
@@ -809,14 +842,6 @@ impl crate::game::ServerGame<'_> {
             &health.damage,
             &items.ordered_tags(),
         );
-        let advancements = Arc::new(match &loot {
-            Ok(loot) => sunrise_sim::advancements::Tree::load_with_predicates(
-                &root.join("data"),
-                &overlay,
-                loot.predicates(),
-            ),
-            Err(_) => sunrise_sim::advancements::Tree::load_with(&root.join("data"), &overlay),
-        });
         let install_items_result = packed_registry_definitions.install_items(
             &mut items,
             root,
@@ -850,13 +875,9 @@ impl crate::game::ServerGame<'_> {
                 &overlay,
             )
         };
-        // Loot preparation resolves references after the native edits. Include
-        // failures here even when a condition rejected the referenced entry.
-        let loot = loot.and_then(|loot| {
+        let loot = loot.and_then(|candidate| {
             let context = lan::sync::server_data_load(root, &self.common.res.core.item_data)?;
-            let data =
-                loot.prepare((!mod_api::__private::mods().is_empty()).then_some(&context))?;
-            Ok((data, context))
+            Ok((candidate, context))
         });
         // A rejected early registry must not hide independent late load errors.
         // No table is installed, even if another owning loader succeeded.
@@ -866,7 +887,6 @@ impl crate::game::ServerGame<'_> {
             install_items_result.err().map(|error| error.to_string()),
             transformers.as_ref().err().cloned(),
             conditions.check_errors().err(),
-            (!advancements.refused.is_empty()).then(|| advancements.refused.join("\n")),
             loot.as_ref().err().map(ToString::to_string),
             datapack_candidate.as_ref().err().cloned(),
             sources.as_ref().err().map(ToString::to_string),
@@ -892,7 +912,28 @@ impl crate::game::ServerGame<'_> {
         }
         let transformers = transformers?;
         let sources = sources?;
-        let (mut loot, context) = loot?;
+        let (candidate, context) = loot?;
+        let tag_generation = Arc::new(bind_tag_generation(
+            &items,
+            &health.damage,
+            &self.common.res.behaviours().table,
+        )?);
+        let predicates = Arc::clone(candidate.predicates());
+        let mut loot = candidate.prepare(
+            (!mod_api::__private::mods().is_empty()).then_some(&context),
+            |named| providers.insert_into(named),
+            &crate::game::loot_facts::generation_sources(&tag_generation),
+        )?;
+        let advancements = Arc::new(sunrise_sim::advancements::Tree::load_with_predicates(
+            &root.join("data"),
+            &overlay,
+            &predicates,
+            loot.generation_arc(),
+            &crate::game::loot_facts::generation_sources(&tag_generation),
+        ));
+        if !advancements.refused.is_empty() {
+            return Err(advancements.refused.join("\n").into());
+        }
         let recipes = Recipes::from_resolved(root, &items, &overlay, &sources)?;
         let mut stations = sunrise_sim::stations::StationData::from_sources(
             root,
@@ -1045,8 +1086,6 @@ impl crate::game::ServerGame<'_> {
         // Check again after `StationData::from_sources` (`Trades::load`) and other late
         // condition readers, before live state (`resolve_enchantment_registry`) changes.
         conditions.check_errors()?;
-        // Bound and checked like vanilla's `DamageSources` before any live state changes.
-        let tag_generation = Arc::new(bind_tag_generation(&items, &health.damage, table)?);
         // The API's key order is live state as well: do not change it for a
         // candidate refused by the condition readers.
         api_values::resolve_enchantment_registry(&items)?;
@@ -1060,9 +1099,10 @@ impl crate::game::ServerGame<'_> {
             &conditions,
             &context,
             &loot,
+            &crate::game::loot_facts::generation_sources(&tag_generation),
         )?;
         loot.set_global_modifiers(modifiers);
-        items.set_loot_data(&loot);
+        items.set_loot_generation(loot.generation_arc());
         let loot = Arc::new(loot);
         let (test_environments, test_instances) = if let Some(tables) = frozen_tests {
             tables
@@ -1160,7 +1200,7 @@ use sunrise_gameplay_common::game::native_data_bound::NativeDataBoundGameExt1 as
 use sunrise_gameplay_common::game::primary_items::PrimaryItemsGameExt1 as _;
 
 /// This load's tag generation, rows in each registry's synced order, refused when a built-in damage type has no row.
-fn bind_tag_generation(
+pub(in crate::game) fn bind_tag_generation(
     items: &Items,
     damage: &sunrise_world::damage_source::Catalog,
     blocks: &sunrise_world::level::StateTable,

@@ -22,6 +22,8 @@ pub(crate) mod tests {
     #[cfg(feature = "client")]
     use sunrise_sim::mobs::{Mob, MobEvent, equine};
     #[cfg(feature = "client")]
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+    #[cfg(feature = "client")]
     use sunrise_world::level::LevelAccess;
 
     // The executable installs its client callback table once per process, so the fixture runs
@@ -143,9 +145,17 @@ pub(crate) mod tests {
                     .get("minecraft:creeper")
                     .unwrap()
                     .clone();
-                let creeper_mob = Mob::new(8, kind, Vec3::ZERO, 0.0);
+                let creeper_base = EntityBase::new(
+                    mod_api::EntityId::new(8).unwrap(),
+                    kind.type_key,
+                    [0, 0, 0, 8],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let creeper_mob = Mob::new(kind, 0.0);
                 let step = sunrise_sim::mobs::entity_sounds::step(
                     &creeper_mob,
+                    &creeper_base,
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]),
                     [5, 64, 5],
                     glass,
@@ -189,10 +199,18 @@ pub(crate) mod tests {
                 lp2.common.lv.world.set(5, 64, 5, stone).unwrap();
                 lp2.common.lv.world.set(5, 65, 5, snow).unwrap();
                 let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-                let mut horse = Mob::new(12, kind, Vec3::ZERO, 0.0);
+                let horse_base = EntityBase::new(
+                    mod_api::EntityId::new(12).unwrap(),
+                    kind.type_key,
+                    [0, 0, 0, 12],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let mut horse = Mob::new(kind, 0.0);
                 let mut events = Vec::new();
                 equine::play_step(
                     &mut horse,
+                    &horse_base,
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]),
                     [5, 64, 5],
                     stone,
@@ -221,7 +239,7 @@ pub(crate) mod tests {
                     game.res.facts(),
                     BlockPos::new(5, 64, 5),
                     planks,
-                    Some((horse.core.id, "minecraft:horse")),
+                    Some((horse_base.id.get(), "minecraft:horse")),
                     Step,
                 );
                 assert_eq!(answered.place.as_str(), "mymod:unused_place");
@@ -235,6 +253,7 @@ pub(crate) mod tests {
                     events.clear();
                     equine::play_step(
                         &mut horse,
+                        &horse_base,
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]),
                         [5, 64, 5],
                         state,

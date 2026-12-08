@@ -291,11 +291,8 @@ impl ClientGame<'_> {
             .remote
             .as_ref()
             .filter(|remote| remote.logged_in)?;
-        let epoch = self.common.native_lifecycle.epoch()?;
-        (menu.fields().player.fields().entity.epoch() == epoch
-            && menu.fields().player.fields().entity.id()
-                == u32::try_from(remote.entity_id).ok()?
-            && menu.fields().player.fields().uuid == remote.profile
+        let player = self.client_local_player()?;
+        (menu.fields().player == player
             && menu.fields().generation == remote.menu.generation
             && menu.fields().window == remote.menu.as_ref().map_or(0, |entry| entry.0))
         .then_some(())?;

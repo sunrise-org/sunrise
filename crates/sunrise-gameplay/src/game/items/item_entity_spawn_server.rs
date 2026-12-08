@@ -1,9 +1,13 @@
 use crate::game::ServerGame;
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use sunrise_core::geometry::Vec3;
+use sunrise_core::random::{EntityRandom, LegacyRandom};
 use sunrise_gameplay_common::game::spill_common as spill;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemEntity;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::entity_store::FamilyBody;
 
 impl ServerGame<'_> {
     /// `new ItemEntity(..)`: the item at the end of `dropped`, not yet joined
@@ -25,26 +29,35 @@ impl ServerGame<'_> {
             .persist
             .uuids
             .insert(self.server.next_entity, random.uuid);
-        let (bob, yaw) = (random.bob, random.yaw);
         let velocity = velocity.unwrap_or(random.velocity);
-        lp.common
-            .lv
-            .entities
-            .dropped
-            .push(random.state.apply(ItemEntity {
-                attachment_lifetime: Default::default(),
-                fall_distance: 0.0,
-                rotation: [yaw, 0.0],
-                pickup_delay,
-                random: random.own.into(),
-                ..ItemEntity::new(
-                    self.server.next_entity,
-                    stack,
-                    p,
-                    Vec3::new(velocity[0], velocity[1], velocity[2]),
-                    bob,
-                )
-            }));
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(self.server.next_entity)
+                .expect("the id counter mints non-zero ids"),
+            mod_api::__private::entity_types::ITEM,
+            random.uuid,
+            p,
+            DEFAULT_MAX_AIR,
+        );
+        base.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
+        base.yaw = random.yaw;
+        let mut item = ItemEntity::new(stack, p, random.bob);
+        item.pickup_delay = pickup_delay;
+        let item = random.state.apply(item);
+        let bounds = item.bounds_at(p);
+        crate::game::server_side::entity_io::admit_loaded_body(
+            self,
+            lp,
+            base,
+            ColdBase::with_random(EntityRandom::own(LegacyRandom::from(random.own))),
+            bounds,
+            FamilyBody::for_kind(mod_api::__private::entity_types::ITEM),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.items.insert(key, item);
+            },
+        )
+        .expect("a new item's id and UUID are free in its pinned level");
         self.wake_hoppers_near_dropped_item(lp, self.server.next_entity);
         velocity
     }

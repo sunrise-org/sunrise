@@ -560,12 +560,17 @@ impl VanillaTerrain {
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_generated(
         &self,
-        mob: crate::mobs::Mob,
-        uuid: [i32; 4],
+        bodies: (
+            crate::store::base::EntityBase,
+            crate::store::cold::ColdBase,
+            crate::mobs::Mob,
+        ),
         biome: &str,
         random: &mut dyn PieceRandom,
         group: &mut Option<crate::mobs::finalize::Group>,
         prepare: impl FnOnce(
+            &mut crate::store::base::EntityBase,
+            &mut crate::store::cold::ColdBase,
             &mut crate::mobs::Mob,
             crate::mobs::spawning::LocalDifficulty,
             &mut Option<crate::mobs::finalize::Group>,
@@ -575,7 +580,7 @@ impl VanillaTerrain {
         ),
     ) -> Option<Vec<GeneratedMob>> {
         self.structure_mobs
-            .spawn_generated(mob, uuid, biome, random, group, prepare)
+            .spawn_generated(bodies, biome, random, group, prepare)
     }
     /// Only the generated range of a proto chunk (the Nether is 0..256)
     /// is copied into a column.

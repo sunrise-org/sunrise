@@ -412,7 +412,7 @@ impl crate::game::ServerGame<'_> {
             if lo >= hi {
                 lo
             } else {
-                lp.common.lv.world.random.next_double() * (hi - lo) + lo
+                lp.common.lv.world.random.get_mut().next_double() * (hi - lo) + lo
             }
         };
         let mut points: Vec<[f64; 2]> = Vec::with_capacity(count);
@@ -610,14 +610,8 @@ impl crate::game::ServerGame<'_> {
             match t {
                 Target::Player => self.swing_arm(lp),
                 Target::Mob(id) => {
-                    if let Some(m) = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == id)
-                    {
+                    let lv = &mut lp.common.lv;
+                    if let Some(m) = super::body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
                         m.ai.swinging = true;
                         m.ai.swing_time = -1;
                     }
@@ -653,7 +647,7 @@ impl crate::game::ServerGame<'_> {
         amount: f32,
         damage: Damage,
     ) -> bool {
-        let Some(index) = self.common.mob_index.find(&lp.common.lv.entities.mobs, id) else {
+        let Some(key) = super::entity_key_of(&lp.common.lv.store, id) else {
             return false;
         };
         let plan =
@@ -661,9 +655,15 @@ impl crate::game::ServerGame<'_> {
         let attack = lp.pl.combat.0.attack();
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
         let hit_dim = lp.common.lv.dim();
-        let mob = &mut lp.common.lv.entities.mobs[index];
+        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
+            return false;
+        };
+        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return false;
+        };
         let (queued, old_health) = (mob.outbox.len(), mob.health);
         let hurt = mob.damage(
+            &mut base,
             crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                 self,
                 attack,
@@ -673,14 +673,22 @@ impl crate::game::ServerGame<'_> {
             amount,
             damage,
         );
-        let Some((index, hurt)) = self.complete_mob_hurt(lp, index, hurt) else {
+        drop(credit);
+        self.commit_base(lp, key, &base);
+        let Some((key, hurt)) = self.complete_mob_hurt(lp, key, hurt) else {
             return false;
         };
-        let health_changed = hurt && lp.common.lv.entities.mobs[index].health != old_health;
-        let reinforcements = if hurt {
-            take_new_reinforcements(&mut lp.common.lv.entities.mobs[index].outbox, queued)
-        } else {
-            Vec::new()
+        let health_changed = hurt
+            && lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(key)
+                .is_some_and(|m| m.health != old_health);
+        let reinforcements = match lp.common.lv.bodies.mobs.get_mut(key) {
+            Some(mob) if hurt => take_new_reinforcements(&mut mob.outbox, queued),
+            _ => Vec::new(),
         };
         if hurt {
             self.flush_mob_death_protection(lp, id);
@@ -701,7 +709,7 @@ impl crate::game::ServerGame<'_> {
                 self.mob_damage_event(lp, id);
             }
         }
-        self.finish_mob_damage_at(lp, index);
+        self.finish_mob_damage_at(lp, key);
         for (mob, target) in reinforcements {
             self.call_reinforcements(lp, mob, target);
         }
@@ -737,22 +745,14 @@ impl crate::game::ServerGame<'_> {
         let ignites = registry.in_tag(kind, "minecraft:is_fire")
             || registry.in_tag(kind, "minecraft:is_explosion");
         let entity_kind = match target {
-            Target::Boat(_) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-                .map(|b| b.entity_type()),
-            Target::Cart(_) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)
-                .map(|c| c.kind.id().to_owned()),
+            Target::Boat(_) => {
+                super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.boats, id)
+                    .map(|b| b.entity_type())
+            }
+            Target::Cart(_) => {
+                super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
+                    .map(|c| c.kind.id().to_owned())
+            }
             _ => None,
         };
         let Some(entity_kind) = entity_kind else {
@@ -785,25 +785,15 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         match target {
-            Target::Boat(_) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .position(|b| b.core.id == id)
-                .is_some_and(|i| self.hurt_boat_result(lp, i, amount, creative).is_some()),
-            Target::Cart(_) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .position(|c| c.core.id == id)
-                .is_some_and(|i| {
+            Target::Boat(_) => super::entity_key_of(&lp.common.lv.store, id)
+                .filter(|&key| lp.common.lv.bodies.boats.contains(key))
+                .is_some_and(|key| self.hurt_boat_result(lp, key, amount, creative).is_some()),
+            Target::Cart(_) => super::entity_key_of(&lp.common.lv.store, id)
+                .filter(|&key| lp.common.lv.bodies.carts.contains(key))
+                .is_some_and(|key| {
                     self.hurt_cart_result(
                         lp,
-                        i,
+                        key,
                         amount,
                         creative,
                         ignites,
@@ -820,13 +810,8 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<&'a mut sunrise_world::attributes::entity::EntityAttributes> {
         if let Target::Mob(id) = t {
-            let mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)?;
+            let lv = &mut lp.common.lv;
+            let mob = super::body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id)?;
             return sunrise_sim::mobs::finalize::attribute_map(
                 mob,
                 self.common.motion.attributes(),
@@ -899,14 +884,10 @@ impl crate::game::ServerGame<'_> {
                     _ => None,
                 });
                 let attacker_species = match attacker {
-                    Some(Who::Mob(i)) => lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == i)
-                        .map(|m| sunrise_sim::mobs::species::vanilla_id(m.species())),
+                    Some(Who::Mob(i)) => {
+                        super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, i)
+                            .map(|m| sunrise_sim::mobs::species::vanilla_id(m.species()))
+                    }
                     _ => None,
                 };
                 let damage = Damage {
@@ -993,47 +974,25 @@ impl crate::game::ServerGame<'_> {
         let id = match t {
             Target::Player => lp.common.pl.riding?,
             Target::Guest(conn) => self.command_guest_read(lp, conn)?.body.vehicle?,
-            Target::Mob(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
-                    .extra
-                    .mount?
-            }
-            Target::Bolt(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .bolts
-                    .iter()
-                    .find(|b| b.id == id)?
-                    .mount?
+            Target::Mob(id) | Target::Bolt(id) => {
+                let store = &lp.common.lv.store;
+                let rider = super::entity_key_of(store, id)?;
+                let vehicle = store
+                    .riding()
+                    .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(rider))?;
+                super::entity_id_of(store, vehicle.entity_key()?)?
             }
             _ => return None,
         };
-        Some(
-            if lp.common.lv.entities.boats.iter().any(|b| b.core.id == id) {
-                Target::Boat(id)
-            } else if lp.common.lv.entities.carts.iter().any(|c| c.core.id == id) {
-                Target::Cart(id)
-            } else if lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .any(|a| a.core.id == id)
-            {
-                Target::Stand(id)
-            } else if lp.lv.others.0.iter().any(|o| o.id == id) {
-                Target::Other(id)
-            } else {
-                Target::Mob(id)
-            },
-        )
+        let bodies = &lp.common.lv.bodies;
+        let key = super::entity_key_of(&lp.common.lv.store, id);
+        Some(match key {
+            Some(key) if bodies.boats.contains(key) => Target::Boat(id),
+            Some(key) if bodies.carts.contains(key) => Target::Cart(id),
+            Some(key) if bodies.armor_stands.contains(key) => Target::Stand(id),
+            Some(key) if bodies.others.contains(key) => Target::Other(id),
+            _ => Target::Mob(id),
+        })
     }
     pub(in crate::game::server_side) fn send_player_sound(
         &mut self,
@@ -1118,6 +1077,10 @@ pub mod attribute_missing_tests;
 pub mod datapack_damage_tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     pub fn pig(
         game: &mut crate::game::ServerGame<'_>,
@@ -1127,9 +1090,16 @@ pub mod datapack_damage_tests {
     ) {
         game.server.next_entity = game.server.next_entity.max(id);
         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        let mut pig = Mob::new(id, kind, at, 0.0);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        let mut pig = Mob::new(kind, 0.0);
         pig.no_ai = true;
-        lp.common.lv.entities.mobs.push(pig);
+        game.admit_new_mob(lp, base, ColdBase::new(), pig);
     }
 }
 

@@ -3,9 +3,8 @@
 //! T of four iron blocks (arms along X or Z, nothing beside the legs) an iron
 //! golem. Players placing the pumpkin and dispensers share it.
 use crate::game::ServerGame;
-use crate::game::server_side::lan_entities::advance_entity_id_counter;
+use crate::game::server_side::lan_entities::commit_next_entity_id;
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_sim::block_pattern::{
     IRON_GOLEM_BASE, IRON_GOLEM_FULL, SNOW_GOLEM_BASE, SNOW_GOLEM_FULL,
 };
@@ -122,14 +121,8 @@ impl ServerGame<'_> {
         let id = self.create_triggered(lp, kind, at, 0.0);
         // CarvedPumpkinBlock.trySpawnGolem: setPlayerCreated(true) on the iron golem.
         if kind == "minecraft:iron_golem"
-            && let Some(m) = id.and_then(|id| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-            })
+            && let Some(id) = id
+            && let Some(m) = self.mob_object_mut(lp, id)
         {
             m.extra.player_created = true;
         }
@@ -199,17 +192,21 @@ impl ServerGame<'_> {
                     .insert((below[0], below[1], below[2]), entity);
             }
         }
-        if let Some(m) = id.and_then(|id| {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-        }) {
+        if let Some(id) = id
+            && let Some(m) = self.mob_object_mut(lp, id)
+        {
             m.extra.variant = weather;
-            let p = [m.core.position.x, m.core.position.y, m.core.position.z];
-            self.server_play_sound("minecraft:entity.copper_golem.spawn", p, 1.0, 1.0);
+            let at = self
+                .mob_and_base(lp, id)
+                .map(|(_, _, base)| base.position());
+            if let Some(p) = at {
+                self.server_play_sound(
+                    "minecraft:entity.copper_golem.spawn",
+                    [p.x, p.y, p.z],
+                    1.0,
+                    1.0,
+                );
+            }
         }
         self.server_process_level_events(lp)
     }
@@ -223,9 +220,9 @@ impl ServerGame<'_> {
         id: Option<u32>,
         reach: f64,
     ) {
-        let Some(built) = id
-            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
-            .cloned()
+        let Some((built, base)) = id
+            .and_then(|id| self.mob_and_base(lp, id))
+            .map(|(_, m, base)| (m.clone(), *base))
         else {
             return;
         };
@@ -233,7 +230,7 @@ impl ServerGame<'_> {
         let half = f64::from(built.width()) / 2.0;
         let height = f64::from(built.height());
         let [x, y, z] = me.position;
-        let p = built.core.position;
+        let p = base.position();
         // The player's box is 0.6 wide and 1.8 tall.
         let near = x + 0.3 >= p.x - half - reach
             && x - 0.3 <= p.x + half + reach
@@ -242,7 +239,7 @@ impl ServerGame<'_> {
             && z + 0.3 >= p.z - half - reach
             && z - 0.3 <= p.z + half + reach;
         if near {
-            let view = self.mob_entity(lp, &built);
+            let view = self.mob_entity(lp, &built, &base);
             self.trigger_entity(lp, "minecraft:summoned_entity", "entity", &view);
         }
     }
@@ -285,21 +282,23 @@ impl ServerGame<'_> {
         yaw: f32,
     ) -> Option<u32> {
         let t = self.common.res.mob_types().get(kind).cloned()?;
-        advance_entity_id_counter(&mut self.server.next_entity);
-        let mut mob = sunrise_sim::mobs::Mob::new(
-            self.server.next_entity,
-            t,
-            sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
-            yaw,
-        );
+        let id = commit_next_entity_id(&mut self.server.next_entity);
+        // `LivingEntity.<init>`: the mob's own random draws its UUID first.
+        let (own, uuid) = sunrise_sim::mobs::living_random();
+        let mut mob = sunrise_sim::mobs::Mob::with_random(t, yaw, own);
         mob.head_yaw = yaw;
         mob.body_yaw = yaw;
         mob.previous_yaw = yaw;
         mob.previous_body_yaw = yaw;
         mob.previous_head_yaw = yaw;
-        let id = mob.core.id;
-        lp.common.lv.entities.mobs.push(mob);
-        self.admit_new_mobs(lp, lp.common.lv.entities.mobs.len() - 1);
+        let new_mob = Self::unadmitted_mob(
+            id,
+            uuid,
+            sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
+            mob,
+        )?;
+        lp.common.lv.persist.uuids.insert(id, uuid);
+        self.admit_new_mob(lp, new_mob.base, new_mob.cold, new_mob.mob);
         Some(id)
     }
     /// `CarvedPumpkinBlock.clearPatternBlocks`: every cell of the match
@@ -312,7 +311,7 @@ impl ServerGame<'_> {
         let air = lp.common.lv.world.air;
         let capture = self
             .captures_placement(LevelKey::of(&lp.common.lv))
-            .then(|| self.level(lp, lp.common.lv.dim().id()).unwrap());
+            .then(|| self.level_ref(self.lend_epoch(), lp.common.lv.dim().key()));
         for &p in cells {
             let state = lp.common.lv.world.block(p[0], p[1], p[2]);
             let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
@@ -556,12 +555,10 @@ mod golem_heads_tests {
     }
 
     fn built(lp: &crate::game::server_side::ServerTurn, kind: &str) -> bool {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .any(|m| m.kind.id == kind && !m.removed)
+        let lv = &lp.common.lv;
+        lv.bodies.mobs.iter().any(|(key, m)| {
+            m.kind.id == kind && !m.removed && lv.store.base(key).is_some_and(|b| !b.is_removed())
+        })
     }
 
     fn head_stands(
@@ -621,7 +618,11 @@ mod golem_heads_tests {
             put(game, lp, [2, 65, 2], "minecraft:snow_block");
             put(game, lp, [2, 66, 2], HEAD);
             assert!(built(lp, "minecraft:snow_golem"));
-            lp.common.lv.entities.mobs.clear();
+            let keys: Vec<_> = lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).collect();
+            for key in keys {
+                game.edit_server(lp)
+                    .remove(key, sunrise_sim::store::base::RemovalReason::Discarded);
+            }
 
             set_tag(game, lp, &[]);
             put(game, lp, [2, 64, 2], "minecraft:snow_block");

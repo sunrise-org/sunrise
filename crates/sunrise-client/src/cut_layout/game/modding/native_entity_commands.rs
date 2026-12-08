@@ -155,10 +155,17 @@ mod tests {
                                 )
                                 .unwrap(),
                         ));
+                        let entity = player
+                            .body(&sunrise_gameplay::game::server_side::ServerAtRef {
+                                g: game,
+                                lp: &*lp,
+                            })
+                            .unwrap()
+                            .entity();
                         let before = lp.pl.out.packets.len();
                         // A surrounding command's output must stay separate from this run.
                         game.server.chat_capture = Some(vec![Text::literal("outer command")]);
-                        let result = player.entity().run_command_with_output(
+                        let result = entity.run_command_with_output(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             "/gamemode creative",
                             level,
@@ -232,7 +239,10 @@ mod tests {
 
                 game.build_registries();
                 let player = game.player(lp, 12).unwrap();
-                let entity = player.entity();
+                let entity = player
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .entity();
                 let (tx, rx) = mpsc::channel();
                 let key = game
                     .server

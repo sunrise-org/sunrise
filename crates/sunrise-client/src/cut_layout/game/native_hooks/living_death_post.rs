@@ -115,18 +115,19 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                         direct_on_fire: false,
                         attacker_species: None,
                     };
-                    let mut mob = sheep(game, lp, player_blow);
+                    let key = sheep(game, lp, player_blow);
                     // The last hurt by a player, so the death rolls experience.
-                    mob.ai.last_hurt_by_player = 100;
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .last_mut()
+                        .get_mut(key)
                         .unwrap()
                         .ai
                         .last_hurt_by_player = 100;
-                    game.mob_die(lp, &mob);
+                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+                    let base = *lp.common.lv.store.base(key).unwrap();
+                    game.mob_die(lp, &mob, &base);
                     assert_eq!(
                         *heard.lock().unwrap(),
                         ["death", "xp", "loot", "post"],
@@ -134,7 +135,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     );
                     {
                         let post = post.lock().unwrap();
-                        assert_eq!(post.entity, Some(mob.core.id));
+                        assert_eq!(post.entity, Some(base.id.get()));
                         assert_eq!(post.damage_type.as_deref(), Some("minecraft:player_attack"));
                         assert_eq!(post.attacker, Some(0), "no player entity is credited");
                         assert_eq!(post.kind.as_deref(), Some("minecraft:sheep"));
@@ -144,11 +145,11 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                         assert!(post.experience_before, "the experience rolled before it");
                     }
                     assert_eq!(
-                        lp.common.lv.entities.dropped.len(),
+                        lp.common.lv.bodies.items.iter().len(),
                         drops.load(Ordering::SeqCst),
                         "every item drop it heard of is in the world"
                     );
-                    assert!(!lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().next().is_some());
 
                     heard.lock().unwrap().clear();
                     *post.lock().unwrap() = Post::default();
@@ -160,8 +161,10 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                         direct_on_fire: false,
                         attacker_species: None,
                     };
-                    let mob = sheep(game, lp, fall);
-                    game.mob_die(lp, &mob);
+                    let key = sheep(game, lp, fall);
+                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+                    let base = *lp.common.lv.store.base(key).unwrap();
+                    game.mob_die(lp, &mob, &base);
                     assert_eq!(*heard.lock().unwrap(), ["death", "loot", "post"]);
                     assert_eq!(
                         post.lock().unwrap().damage_type.as_deref(),
@@ -170,7 +173,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
 
                     heard.lock().unwrap().clear();
                     *post.lock().unwrap() = Post::default();
-                    let mut mob = sheep(
+                    let key = sheep(
                         game,
                         lp,
                         Damage {
@@ -182,12 +185,12 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                             attacker_species: None,
                         },
                     );
-                    mob.health = 20.0;
-                    lp.common.lv.entities.mobs.last_mut().unwrap().health = 20.0;
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
+                    let id = lp.common.lv.store.base(key).unwrap().id.get();
                     // `/kill` replaces the earlier damage source with generic_kill.
                     game.kill_target(
                         lp,
-                        sunrise_gameplay_common::game::commands_common::Target::Mob(mob.core.id),
+                        sunrise_gameplay_common::game::commands_common::Target::Mob(id),
                     );
                     assert_eq!(*heard.lock().unwrap(), ["death", "loot", "post"]);
                     assert_eq!(
@@ -198,7 +201,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     // A death `living_death` kept: no drop, no notice.
                     heard.lock().unwrap().clear();
                     cancel.store(true, Ordering::SeqCst);
-                    let mob = sheep(
+                    let key = sheep(
                         game,
                         lp,
                         Damage {
@@ -210,10 +213,12 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                             attacker_species: None,
                         },
                     );
-                    game.mob_die(lp, &mob);
+                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+                    let base = *lp.common.lv.store.base(key).unwrap();
+                    game.mob_die(lp, &mob, &base);
                     assert_eq!(*heard.lock().unwrap(), ["death"]);
                     assert_eq!(
-                        lp.common.lv.entities.mobs.last().unwrap().health,
+                        lp.common.lv.bodies.mobs.get(key).unwrap().health,
                         0.0,
                         "cancellation alone does not heal the body"
                     );
@@ -279,10 +284,10 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     assert!(
                         lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .any(|d| &*d.stack.item == "minecraft:stone"),
+                            .any(|(_, d)| &*d.stack.item == "minecraft:stone"),
                         "the inventory was dropped before it"
                     );
                 });

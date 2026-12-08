@@ -1,9 +1,19 @@
 use sunrise_core::nbt::Tag;
+use sunrise_gameplay::game::server_side::ServerTurn;
+use sunrise_sim::store::key::EntityKey;
 use {
     crate::game::load_resources, crate::settings::Settings, sunrise_gameplay_common::game::Options,
     sunrise_gameplay_common::game::Progress,
     sunrise_gameplay_common::game::commands_common::Target,
 };
+
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 #[test]
 #[ignore = "daily"]
@@ -72,18 +82,12 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
             ]);
             let old_id = game.load_mob(lp, raw, None).unwrap();
             assert_eq!(game.tags_of(lp, Target::Mob(old_id)), ["subject", from]);
-            let source = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == old_id)
-                .unwrap()
-                .clone();
+            let source_key = entity_key(lp, old_id).unwrap();
+            let source = lp.common.lv.bodies.mobs.get(source_key).unwrap().clone();
             let new_id = game
                 .convert_to(
                     lp,
+                    source_key,
                     &source,
                     &format!("minecraft:{to}"),
                     sunrise_sim::mobs::conversion::Params::KEEP_ALL,
@@ -97,15 +101,8 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
                 ["subject", from],
                 "converted ID must keep tags"
             );
-            let index = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == new_id)
-                .unwrap();
-            let saved = game.mob_tree_nbt(lp, index);
+            let new_key = entity_key(lp, new_id).unwrap();
+            let saved = game.mob_tree_nbt(lp, new_key);
             assert_eq!(saved.get("Tags"), Some(&tags));
             assert_eq!(
                 sunrise_sim::entity_nbt::kind(&saved).as_deref(),
@@ -113,7 +110,7 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
             );
             assert_ne!(sunrise_sim::entity_nbt::uuid(&saved), Some(uuid));
             assert!(saved.get("sunrise:old_entity_only").is_none());
-            lp.common.lv.entities.mobs.remove(index);
+            game.remove_mob_now(lp, new_id, false);
             let reloaded = game.load_mob(lp, saved, None).unwrap();
             assert_eq!(game.tags_of(lp, Target::Mob(reloaded)), ["subject", from]);
         }

@@ -1,14 +1,21 @@
 //! `LivingEntity.tick` stabs in `updatingUsingItem`, before `aiStep` moves the attacker: the
 //! game settles a mob's stab at its `Pause::Stab`, so the push's slowdown
 //! (`LivingEntity.causeExtraKnockback`) is in the move of the same tick.
+use mod_api::EntityId;
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::ServerGame;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::{Dim, in_own_process};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::{Mob, spear_use};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 
 /// A server game with one empty, entity-ticking chunk at the origin.
 fn with_stab_world(test: impl FnOnce(&mut ServerGame<'_>)) {
@@ -34,19 +41,41 @@ fn with_stab_world(test: impl FnOnce(&mut ServerGame<'_>)) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A persistent mob of `kind` floating without gravity at `at`.
-fn floating(game: &ServerGame<'_>, id: u32, kind: &str, at: Vec3) -> Mob {
+/// The live entity `id` names in this level.
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+/// The live mob `id` names, with its base.
+fn live_mob(lp: &ServerTurn, id: u32) -> (&Mob, &EntityBase) {
+    let key = entity_key(lp, id).unwrap();
+    (
+        lp.common.lv.bodies.mobs.get(key).unwrap(),
+        lp.common.lv.store.base(key).unwrap(),
+    )
+}
+
+/// A persistent mob of `kind` floating without gravity at `at`, with the base that admits it.
+fn floating(game: &ServerGame<'_>, id: u32, kind: &str, at: Vec3) -> (EntityBase, Mob) {
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let mut m = Mob::new(id, kind, at, 0.0);
+    let mut m = Mob::new(kind, 0.0);
     m.no_gravity = true;
     m.persistent = true;
-    m
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        m.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    (base, m)
 }
 
 /// Zombie 71 at (0.5, 80, 0.5), past its iron spear's delay and drifting `speed` a tick along +z
 /// in the air, without goals or targets: nothing adds to its motion but the drift.
-fn charging_zombie(game: &ServerGame<'_>, speed: f64) -> Mob {
-    let mut attacker = floating(game, 71, "minecraft:zombie", Vec3::new(0.5, 80.0, 0.5));
+fn charging_zombie(game: &ServerGame<'_>, speed: f64) -> (EntityBase, Mob) {
+    let (mut base, mut attacker) =
+        floating(game, 71, "minecraft:zombie", Vec3::new(0.5, 80.0, 0.5));
     attacker
         .extra
         .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_spear", 1)));
@@ -56,10 +85,10 @@ fn charging_zombie(game: &ServerGame<'_>, speed: f64) -> Mob {
         .delay_ticks
         + 1;
     attacker.previous = Vec3::new(0.5, 80.0, 0.5 - speed);
-    attacker.core.velocity = Vec3::new(0.0, 0.0, speed);
+    base.velocity = Vec3::new(0.0, 0.0, speed);
     attacker.ai.goals = Default::default();
     attacker.ai.targets = Default::default();
-    attacker
+    (base, attacker)
 }
 
 /// A zombie mid-charge drifts 0.1 a tick in the air toward a NoAI villager 1.6 blocks ahead. The
@@ -74,31 +103,20 @@ fn a_mob_stab_slows_the_attacker_before_it_moves() {
             crate::game::api_values::install_test_platform();
             with_stab_world(|game| {
                 game.with_turn(|game, lp| {
-                    let attacker = charging_zombie(game, 0.1);
-                    let mut target =
+                    let (attacker_base, attacker) = charging_zombie(game, 0.1);
+                    let (target_base, mut target) =
                         floating(game, 72, "minecraft:villager", Vec3::new(0.5, 80.0, 2.1));
                     target.no_ai = true;
-                    lp.common.lv.entities.mobs.push(attacker);
-                    lp.common.lv.entities.mobs.push(target);
+                    game.admit_new_mob(lp, attacker_base, ColdBase::new(), attacker);
+                    game.admit_new_mob(lp, target_base, ColdBase::new(), target);
                     game.tick_mobs(lp).unwrap();
-                    let mob = |_game: &ServerGame<'_>,
-                               lp: &sunrise_gameplay::game::server_side::ServerTurn,
-                               id| {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == id)
-                            .unwrap()
-                            .clone()
-                    };
-                    let (attacker, target) = (mob(game, lp, 71), mob(game, lp, 72));
+                    let (target, _) = live_mob(lp, 72);
                     assert!(target.health < 20.0, "the stab hurt the villager");
+                    let (_, attacker_base) = live_mob(lp, 71);
                     assert!(
-                        (attacker.core.position.z - (0.5 + 0.1 * 0.6)).abs() < 1e-9,
+                        (attacker_base.position().z - (0.5 + 0.1 * 0.6)).abs() < 1e-9,
                         "moved {} after the slowdown",
-                        attacker.core.position.z - 0.5
+                        attacker_base.position().z - 0.5
                     );
                 });
             });
@@ -190,23 +208,26 @@ fn discard_on_dismount_case(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     discard: bool,
 ) {
-    let attacker = charging_zombie(game, 0.15);
-    let mut target = floating(game, 72, "minecraft:villager", Vec3::new(0.5, 80.0, 2.1));
-    let mut pig = floating(game, 73, "minecraft:pig", Vec3::new(0.5, 80.0, 2.1));
+    let (attacker_base, attacker) = charging_zombie(game, 0.15);
+    let (target_base, mut target) =
+        floating(game, 72, "minecraft:villager", Vec3::new(0.5, 80.0, 2.1));
+    let (pig_base, mut pig) = floating(game, 73, "minecraft:pig", Vec3::new(0.5, 80.0, 2.1));
     target.no_ai = true;
     pig.no_ai = true;
-    lp.common.lv.entities.mobs.push(attacker);
-    lp.common.lv.entities.mobs.push(target);
-    lp.common.lv.entities.mobs.push(pig);
+    game.admit_new_mob(lp, attacker_base, ColdBase::new(), attacker);
+    game.admit_new_mob(lp, target_base, ColdBase::new(), target);
+    game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
     assert!(game.try_mount_mob(lp, 72, 73));
-    let seated = game.mob_object_mut(lp, 72).unwrap();
-    seated.previous = seated.core.position;
+    let seated_key = entity_key(lp, 72).unwrap();
+    let seated_at = lp.common.lv.store.base(seated_key).unwrap().position();
+    let seated = lp.common.lv.bodies.mobs.get_mut(seated_key).unwrap();
+    seated.previous = seated_at;
     game.tick_mobs(lp).unwrap();
-    let target = game.mob_object(&lp.common, 72).unwrap();
+    let target = game.mob_object(lp, 72).unwrap();
     assert!(target.health < 20.0, "the stab hurt the villager");
     assert_eq!(target.extra.mount, None, "the stab unseated the villager");
     assert_eq!(
-        lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 71),
+        entity_key(lp, 71).is_some(),
         !discard,
         "a discarded attacker leaves the level"
     );

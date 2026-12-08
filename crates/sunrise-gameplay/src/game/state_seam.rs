@@ -4,11 +4,16 @@ use super::{
     server_side::levels::{LevelId, LevelResidence},
 };
 use mod_api::WorldEpoch;
-use sunrise_gameplay_common::game::{Dim, lan_actions::TurnRefused, transactions::BodyGuard};
+use sunrise_gameplay_common::game::{
+    Dim, lan_actions::TurnRefused, resident_state::LevelBodies, transactions::BodyGuard,
+};
 use sunrise_level::{world::World, worldborder::WorldBorder};
 use sunrise_sim::{
-    join_seq::JoinSeq,
-    lan::{bodies::PlayerBodyId, guest::Guest, guest_list::GuestList},
+    lan::{
+        PlayerKey, bodies::PlayerBodyId, guest::Guest, guest_list::GuestList,
+        player_record::PlayerBody,
+    },
+    store::{entity_store::EntityStore, occupant::ServerOccupant},
     ticket_levels::ChunkTickets,
 };
 
@@ -63,7 +68,7 @@ impl LevelId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PlayerId {
-    Owner(Option<WorldEpoch>, JoinSeq),
+    Owner(Option<WorldEpoch>, PlayerBody),
     Guest(PlayerBodyId),
 }
 
@@ -81,10 +86,13 @@ impl PlayerId {
         if let Some(conn) = game.server.players.actor_conn() {
             return game.server.lan.as_ref()?.hub.guest(conn).map(Self::guest);
         }
-        lp.common.pl.player.as_ref()?;
+        let guard = lp.common.pl.player.current_guard()?;
         Some(Self::Owner(
             game.common.native_lifecycle.epoch(),
-            game.common.resident_entities.local_player.join(),
+            PlayerBody {
+                key: PlayerKey::CONSOLE,
+                guard,
+            },
         ))
     }
 
@@ -92,7 +100,7 @@ impl PlayerId {
     pub(super) fn journal_guard(self) -> BodyGuard {
         match self {
             Self::Guest(body) => BodyGuard::Row(body),
-            Self::Owner(_, join) => BodyGuard::Console(join),
+            Self::Owner(_, body) => BodyGuard::Console(body),
         }
     }
 
@@ -349,7 +357,8 @@ impl<'a> LevelWrite<'a> {
 }
 
 pub(super) struct EntitiesWrite<'a> {
-    pub(super) entities: &'a mut sunrise_gameplay_common::game::entity_store::EntityStore,
+    pub(super) store: &'a mut EntityStore<ServerOccupant>,
+    pub(super) bodies: &'a mut LevelBodies,
 }
 
 impl<'a> EntitiesWrite<'a> {
@@ -359,11 +368,14 @@ impl<'a> EntitiesWrite<'a> {
         game: &'a mut ServerGame<'_>,
         level: LevelId,
     ) -> Option<Self> {
-        let entities = match level.residence(lp, game)? {
-            LevelResidence::Installed => &mut lp.common.lv.entities,
-            LevelResidence::Home(dim) => &mut game.server.levels.0.home_mut(dim)?.common.entities,
+        let (store, bodies) = match level.residence(lp, game)? {
+            LevelResidence::Installed => (&mut lp.common.lv.store, &mut lp.common.lv.bodies),
+            LevelResidence::Home(dim) => {
+                let common = &mut *game.server.levels.0.home_mut(dim)?.common;
+                (&mut common.store, &mut common.bodies)
+            }
         };
-        Some(Self { entities })
+        Some(Self { store, bodies })
     }
 }
 

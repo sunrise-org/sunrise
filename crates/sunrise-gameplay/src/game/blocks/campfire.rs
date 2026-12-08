@@ -168,7 +168,7 @@ impl ServerGame<'_> {
     ) {
         let at = BlockPos::new(pos.0, pos.1, pos.2);
         for piece in sunrise_world::level::removal::drop_item_stack(
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
             at,
             stack.count,
         ) {

@@ -1,4 +1,4 @@
-use mod_api::{EntityRef, LivingRef};
+use mod_api::{EntityId, EntityRef, Incarnation, LivingRef};
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::creatures::last_hurt_mob_tests::MOB;
@@ -18,11 +18,16 @@ use sunrise_sim::mobs::MobEvent;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::projectiles::ProjectileKind;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
 };
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 #[test]
 #[ignore = "daily"]
@@ -60,6 +65,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
             bind_local_player(game, lp, PLAYER, 123);
             lp.common.pl.player.as_mut().unwrap().health.tick_count = PLAYER_AGE;
             add_mob(game, lp, PIG, "minecraft:pig", 4.0);
+            let pig_key = entity_key(lp, PIG).unwrap();
             let player = living(game, lp, PLAYER);
             let pig = game.entity(lp, PIG).unwrap();
             assert_eq!(
@@ -87,11 +93,18 @@ fn last_hurt_mob_follows_the_attacking_entity() {
 
             match std::env::var(CASE).unwrap().as_str() {
                 "arrow" => {
-                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
-                    let health = lp.common.lv.entities.mobs[0].health;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(pig_key)
+                        .unwrap()
+                        .invulnerable_flag = true;
+                    let health = lp.common.lv.bodies.mobs.get(pig_key).unwrap().health;
                     shoot(game, lp, Who::Player, arrow());
                     assert_eq!(
-                        lp.common.lv.entities.mobs[0].health, health,
+                        lp.common.lv.bodies.mobs.get(pig_key).unwrap().health,
+                        health,
                         "the pig refused damage"
                     );
                     assert_eq!(
@@ -111,7 +124,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         Some((pig, PLAYER_AGE)),
                         "no expiry"
                     );
-                    lp.common.lv.entities.mobs[0].health = 0.0;
+                    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = 0.0;
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -121,7 +134,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         "dead targets read as absent immediately"
                     );
                     game.tick_mob_effects(lp);
-                    lp.common.lv.entities.mobs[0].health = health;
+                    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = health;
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -130,7 +143,11 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         None,
                         "the player's base tick cleared it"
                     );
-                    let stale = LivingRef::new(EntityRef::new(player.entity().epoch(), 111));
+                    let stale = LivingRef::new(EntityRef::new(
+                        player.entity().epoch(),
+                        EntityId::new(111).unwrap(),
+                        Incarnation::ENTITY,
+                    ));
                     assert_eq!(
                         stale.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -141,13 +158,21 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                 }
                 "wind_charge" => {
                     add_mob(game, lp, MOB, "minecraft:breeze", 2.0);
-                    lp.common.lv.entities.mobs[1].age = MOB_AGE;
-                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
-                    let health = lp.common.lv.entities.mobs[0].health;
+                    let breeze_key = entity_key(lp, MOB).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(breeze_key).unwrap().age = MOB_AGE;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(pig_key)
+                        .unwrap()
+                        .invulnerable_flag = true;
+                    let health = lp.common.lv.bodies.mobs.get(pig_key).unwrap().health;
                     shoot(game, lp, Who::Mob(MOB), ProjectileKind::BreezeWindCharge);
                     let breeze = living(game, lp, MOB);
                     assert_eq!(
-                        lp.common.lv.entities.mobs[0].health, health,
+                        lp.common.lv.bodies.mobs.get(pig_key).unwrap().health,
+                        health,
                         "the pig refused damage"
                     );
                     assert_eq!(
@@ -171,7 +196,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         None,
                         "the shooter was the breeze"
                     );
-                    lp.common.lv.entities.mobs[0].health = 0.0;
+                    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = 0.0;
                     assert_eq!(
                         breeze.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -183,17 +208,22 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     let breeze = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == MOB)
+                        .get(entity_key(lp, MOB).unwrap())
                         .unwrap();
                     assert_eq!(breeze.last_hurt_mob, None, "the mob's base tick cleared it");
                 }
                 "melee" => {
-                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(pig_key)
+                        .unwrap()
+                        .invulnerable_flag = true;
                     lp.pl.attack_ticks = 20;
-                    game.attack_mob(lp, 0);
+                    game.attack_mob(lp, pig_key);
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -202,9 +232,15 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         None,
                         "a refused hit cannot set it"
                     );
-                    lp.common.lv.entities.mobs[0].invulnerable_flag = false;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(pig_key)
+                        .unwrap()
+                        .invulnerable_flag = false;
                     lp.pl.attack_ticks = 20;
-                    game.attack_mob(lp, 0);
+                    game.attack_mob(lp, pig_key);
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -214,7 +250,8 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     );
 
                     add_mob(game, lp, MOB, "minecraft:zombie", 3.0);
-                    lp.common.lv.entities.mobs[1].age = MOB_AGE;
+                    let zombie_key = entity_key(lp, MOB).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(zombie_key).unwrap().age = MOB_AGE;
                     let zombie = living(game, lp, MOB);
                     let swing = MobEvent::AttackMob {
                         target: PIG,
@@ -222,7 +259,13 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         source: Damage::mob(MOB, [3.0, 80.0, 0.5]),
                         remember_target: true,
                     };
-                    lp.common.lv.entities.mobs[0].invulnerable_flag = true;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(pig_key)
+                        .unwrap()
+                        .invulnerable_flag = true;
                     game.handle_mob_events(lp, vec![swing.clone()]).unwrap();
                     assert_eq!(
                         zombie.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -231,8 +274,20 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         }),
                         None
                     );
-                    lp.common.lv.entities.mobs[0].invulnerable_flag = false;
-                    lp.common.lv.entities.mobs[0].invulnerable = 0;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(pig_key)
+                        .unwrap()
+                        .invulnerable_flag = false;
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(pig_key)
+                        .unwrap()
+                        .invulnerable = 0;
                     game.handle_mob_events(lp, vec![swing]).unwrap();
                     assert_eq!(
                         zombie.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -244,7 +299,8 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                 }
                 "spear_order" => {
                     add_mob(game, lp, MOB, "minecraft:zombie", 3.0);
-                    lp.common.lv.entities.mobs[1].age = MOB_AGE;
+                    let zombie_key = entity_key(lp, MOB).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(zombie_key).unwrap().age = MOB_AGE;
                     let zombie = living(game, lp, MOB);
                     let stab = |target, contact, attempted_damage, otherwise_affected| {
                         vec![MobEvent::StabMemory {
@@ -292,7 +348,7 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                 }
                 "other_level" => {
                     lp.pl.attack_ticks = 20;
-                    game.attack_mob(lp, 0);
+                    game.attack_mob(lp, pig_key);
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -319,7 +375,8 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                 "wolf" => {
                     add_mob(game, lp, WOLF, "minecraft:wolf", 1.5);
                     let owner = game.acting_uuid(lp);
-                    let wolf = &mut lp.common.lv.entities.mobs[1];
+                    let wolf_key = entity_key(lp, WOLF).unwrap();
+                    let wolf = lp.common.lv.bodies.mobs.get_mut(wolf_key).unwrap();
                     sunrise_sim::mobs::tame::set_tame(wolf, true);
                     wolf.extra.owner = Some(owner);
                     wolf.no_ai = false;
@@ -327,10 +384,9 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     assert!(
                         lp.common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
-                            .iter()
-                            .find(|m| m.core.id == WOLF)
+                            .get(entity_key(lp, WOLF).unwrap())
                             .unwrap()
                             .ai
                             .target
@@ -343,10 +399,9 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     let wolf = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == WOLF)
+                        .get(entity_key(lp, WOLF).unwrap())
                         .unwrap();
                     assert_eq!(wolf.ai.target, Some(Who::Mob(PIG)));
                 }

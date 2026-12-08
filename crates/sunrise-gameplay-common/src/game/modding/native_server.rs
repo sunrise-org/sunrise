@@ -766,7 +766,7 @@ pub trait NativeServerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         player: PlayerRef,
     ) -> Option<LevelRef> {
         let dim = self.player_dimension_key(lp, player)?;
-        Some(self.side_level_ref(player.fields().entity.epoch(), dim))
+        Some(self.side_level_ref(player.epoch(), dim))
     }
 
     /// The dimension the online player is in (`ServerPlayer.level().dimension()`).
@@ -1080,7 +1080,7 @@ pub trait NativeServerGameExt3<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         player: PlayerRef,
     ) -> Option<bool> {
-        self.entity_is_shift_key_down(lp, player.entity())
+        self.entity_is_shift_key_down(lp, self.player_body(lp, player)?.entity())
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeServerGameExt3<'__sg> for G {}
@@ -1140,7 +1140,7 @@ pub mod tests {
     use super::*;
 
     #[cfg(any(test, feature = "test-support"))]
-    pub type Heard = Vec<(&'static str, u32, u128, &'static str, [i32; 2])>;
+    pub type Heard = Vec<(&'static str, u64, u128, &'static str, [i32; 2])>;
     #[cfg(any(test, feature = "test-support"))]
     /// Logs each of the watch trio: (hook, player id, UUID, level, chunk).
     pub struct Watcher(pub std::sync::Arc<std::sync::Mutex<Heard>>);
@@ -1149,7 +1149,7 @@ pub mod tests {
         pub fn log(&self, hook: &'static str, player: PlayerRef, chunk: mod_api::ChunkRef) {
             self.0.lock().unwrap().push((
                 hook,
-                player.entity().id(),
+                player.record().get(),
                 player.uuid(),
                 chunk.level().dimension_id(),
                 chunk.pos(),

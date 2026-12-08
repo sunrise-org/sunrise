@@ -2,6 +2,56 @@
 
 #[cfg(test)]
 pub(crate) mod tests {
+    fn first_cart(
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> &mut sunrise_gameplay_common::game::minecarts::Minecart {
+        lp.common
+            .lv
+            .bodies
+            .carts
+            .iter_mut()
+            .next()
+            .expect("a resident cart")
+            .1
+    }
+    fn first_boat(
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> &mut sunrise_gameplay_common::game::boats_common::Boat {
+        lp.common
+            .lv
+            .bodies
+            .boats
+            .iter_mut()
+            .next()
+            .expect("a resident boat")
+            .1
+    }
+    fn first_mob(
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> &mut sunrise_sim::mobs::Mob {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .iter_mut()
+            .next()
+            .expect("a resident mob")
+            .1
+    }
+    fn admit_base(
+        id: u32,
+        kind: &str,
+        at: sunrise_core::geometry::Vec3,
+    ) -> sunrise_sim::store::base::EntityBase {
+        sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::__private::resolved_entity_type_key(kind).unwrap(),
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        )
+    }
+
     use mod_api::HostTransaction as _;
     use sunrise_gameplay_common::game::server_side::native_item_places::tests::Bin;
     use sunrise_gameplay_common::game::{
@@ -169,7 +219,7 @@ pub(crate) mod tests {
                     .common
                     .inventory[3] = Some(ItemStack::new("minecraft:paper", 16));
                 let host_before = lp.common.pl.inventory.clone();
-                let dropped_before = lp.common.lv.entities.dropped.len();
+                let dropped_before = lp.common.lv.bodies.items.len();
                 let inventory = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                     guest_record(game, 0).common.inventory.clone()
                 };
@@ -192,7 +242,7 @@ pub(crate) mod tests {
                     ))
                 });
                 assert_eq!(result, Ok(Ok(())));
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped_before);
+                assert_eq!(lp.common.lv.bodies.items.len(), dropped_before);
                 assert_eq!(
                     inventory(game),
                     expected,
@@ -262,7 +312,7 @@ pub(crate) mod tests {
                     Ok(Err(ItemPlaceEditError::NotHeld))
                 );
                 assert_eq!(inventory(game), expected);
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped_before);
+                assert_eq!(lp.common.lv.bodies.items.len(), dropped_before);
             });
         });
     }
@@ -644,18 +694,14 @@ pub(crate) mod tests {
                 armor.data_mut().trim = Some(("minecraft:iron".into(), "minecraft:coast".into()));
                 assert!(game.living_set_equipment(lp, living, slot, Some(armor)));
                 // The separate gear data can differ from the resident stack.
-                let worn = lp.common.lv.entities.mobs[0]
-                    .extra
-                    .gear
-                    .as_deref_mut()
-                    .unwrap();
+                let worn = first_mob(lp).extra.gear.as_deref_mut().unwrap();
                 worn.slots[gear::CHEST][0].1 = 3;
                 worn.trims[gear::CHEST] =
                     Some(("minecraft:gold".into(), "minecraft:sentry".into()));
-                lp.common.lv.entities.mobs[0].first_tick = false;
+                first_mob(lp).first_tick = false;
                 // Track once to pair, again to cache a full idle state, then confirm it can go bare.
                 for _ in 0..3 {
-                    lp.common.lv.entities.mobs[0].needs_sync = false;
+                    first_mob(lp).needs_sync = false;
                     game.tick_lan(lp, false);
                 }
                 let host = game.server.lan.as_ref().unwrap();
@@ -732,11 +778,7 @@ pub(crate) mod tests {
                     received.data().unwrap().trim.as_ref().and_then(trim::named),
                     Some(("minecraft:gold", "minecraft:sentry"))
                 );
-                let resident = lp.common.lv.entities.mobs[0]
-                    .extra
-                    .equipment
-                    .get(slot as usize)
-                    .unwrap();
+                let resident = first_mob(lp).extra.equipment.get(slot as usize).unwrap();
                 assert_eq!(resident.tag_enchantment_level("minecraft:protection"), 1);
                 assert_eq!(
                     resident.data().unwrap().trim.as_ref().and_then(trim::named),
@@ -761,11 +803,7 @@ pub(crate) mod tests {
                     )
                 })
                 .unwrap();
-                let resident = lp.common.lv.entities.mobs[0]
-                    .extra
-                    .equipment
-                    .get(slot as usize)
-                    .unwrap();
+                let resident = first_mob(lp).extra.equipment.get(slot as usize).unwrap();
                 assert!(
                     resident
                         .data()
@@ -1848,12 +1886,7 @@ pub(crate) mod tests {
                     Some(ItemStack::new("minecraft:diamond_chestplate", 1))
                 ));
                 // A mob can have gear that the raw stack does not carry at all.
-                gear::upgrade(
-                    &mut lp.common.lv.entities.mobs[0],
-                    gear::CHEST,
-                    "minecraft:protection",
-                    2,
-                );
+                gear::upgrade(first_mob(lp), gear::CHEST, "minecraft:protection", 2);
                 let armor = |host: &dyn mod_api::Host| {
                     living.attribute_value(host, "minecraft:armor").unwrap()
                 };
@@ -1966,7 +1999,7 @@ pub(crate) mod tests {
                         before,
                         "parent abort restores the original modifiers"
                     );
-                    let mob = &lp.common.lv.entities.mobs[0];
+                    let mob = &*first_mob(lp);
                     let stack = mob.extra.equipment.get(slot as usize).unwrap();
                     assert_eq!(stack.item.as_ref(), "minecraft:diamond_chestplate");
                     assert!(stack.data().is_none(), "rollback restores the raw stack");
@@ -2337,7 +2370,7 @@ pub(crate) mod tests {
                 assert_eq!(items.amount(host, 0), 1);
 
                 // A gone entity answers nothing.
-                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.bodies.mobs = Default::default();
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 assert_eq!(items.amount(host, 4), 0);
@@ -2357,17 +2390,23 @@ pub(crate) mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 zombie(game, lp);
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    31,
-                    game.common
-                        .res
-                        .mob_types()
-                        .get("minecraft:zombie")
-                        .unwrap()
-                        .clone(),
-                    sunrise_core::geometry::Vec3::new(2.5, 64.0, 0.5),
-                    0.0,
-                ));
+                let kind = game
+                    .common
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                game.admit_new_mob(
+                    lp,
+                    admit_base(
+                        31,
+                        "minecraft:zombie",
+                        sunrise_core::geometry::Vec3::new(2.5, 64.0, 0.5),
+                    ),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    sunrise_sim::mobs::Mob::new(kind, 0.0),
+                );
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let chest = ItemStack::new("minecraft:diamond_chestplate", 1);
@@ -2394,10 +2433,8 @@ pub(crate) mod tests {
                     EquipmentSlot::Chest,
                     Some(chest.clone())
                 ));
-                let (a, b) = (
-                    &lp.common.lv.entities.mobs[0],
-                    &lp.common.lv.entities.mobs[1],
-                );
+                let mut resident = lp.common.lv.bodies.mobs.iter().map(|(_, mob)| mob);
+                let (a, b) = (resident.next().unwrap(), resident.next().unwrap());
                 assert_eq!(
                     a.equipment_stacks().get(4).cloned(),
                     b.equipment_stacks().get(4).cloned(),
@@ -2588,11 +2625,16 @@ pub(crate) mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common.lv.entities.carts.push(Minecart::new(
-                    500,
-                    CartKind::Chest,
-                    sunrise_core::geometry::Vec3::ZERO,
-                ));
+                game.admit_new_cart(
+                    lp,
+                    admit_base(
+                        500,
+                        "minecraft:chest_minecart",
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    Minecart::new(CartKind::Chest, sunrise_core::geometry::Vec3::ZERO),
+                );
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let entity = host.entity(500).unwrap();
@@ -2707,11 +2749,16 @@ pub(crate) mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common.lv.entities.carts.push(Minecart::new(
-                    500,
-                    CartKind::Chest,
-                    sunrise_core::geometry::Vec3::ZERO,
-                ));
+                game.admit_new_cart(
+                    lp,
+                    admit_base(
+                        500,
+                        "minecraft:chest_minecart",
+                        sunrise_core::geometry::Vec3::ZERO,
+                    ),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    Minecart::new(CartKind::Chest, sunrise_core::geometry::Vec3::ZERO),
+                );
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let entity = host.entity(500).unwrap();
@@ -3076,7 +3123,7 @@ pub(crate) mod tests {
                         Some(Box::new(MapSlotHandler {
                             inner: AttachedItems::single(
                                 &slot,
-                                Holder::Entity(entity.id()),
+                                Holder::Entity(entity.id().into()),
                                 1,
                                 valid,
                             ),
@@ -3133,7 +3180,7 @@ pub(crate) mod tests {
                     map_slot
                         .set(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
-                            Holder::Entity(entity.id()),
+                            Holder::Entity(entity.id().into()),
                             StackList::from([(0, (ItemResource::of(&map), 1))]),
                         )
                         .unwrap();
@@ -3974,10 +4021,15 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::boats_common::Boat;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let mut boat = Boat::new(600, "oak".into(), Vec3::new(1.0, 65.0, 2.0), 0.0);
+                let mut boat = Boat::new("oak".into(), Vec3::new(1.0, 65.0, 2.0), 0.0);
                 boat.chest = true;
                 boat.items.resize(27, None);
-                lp.common.lv.entities.boats.push(boat);
+                game.admit_new_boat(
+                    lp,
+                    admit_base(600, "minecraft:oak_boat", Vec3::new(1.0, 65.0, 2.0)),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    boat,
+                );
                 assert_eq!(
                     game.edit_entity_slots(lp, 600, |slots, at| {
                         assert_eq!(at, [1.0, 65.0, 2.0]);
@@ -4001,14 +4053,14 @@ pub(crate) mod tests {
                     slots[0] = Some(ItemStack::new("minecraft:sand", 7));
                 });
                 assert_eq!(
-                    lp.common.lv.entities.boats[0].items[0],
+                    first_boat(lp).items[0],
                     Some(ItemStack::new("minecraft:stone", 4))
                 );
                 assert_eq!(
                     game.edit_entity_slots(lp, 600, |slots, _| slots[0].clone()),
                     Some(Some(ItemStack::new("minecraft:sand", 7)))
                 );
-                lp.common.lv.entities.boats.remove(0);
+                lp.common.lv.bodies.boats = Default::default();
                 assert_eq!(
                     game.edit_entity_slots(lp, 600, |_, _| panic!("stale owner reached its menu")),
                     None::<()>
@@ -4024,11 +4076,12 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 let position = sunrise_core::geometry::Vec3::new(0.5, 65.0, 0.5);
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .push(Minecart::new(500, CartKind::Chest, position));
+                game.admit_new_cart(
+                    lp,
+                    admit_base(500, "minecraft:chest_minecart", position),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    Minecart::new(CartKind::Chest, position),
+                );
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let cart = host.entity(500).unwrap();
@@ -4045,30 +4098,26 @@ pub(crate) mod tests {
                     Err::<(), ()>(())
                 });
                 assert!(aborted.is_err());
-                assert!(
-                    lp.common.lv.entities.carts[0]
-                        .items
-                        .iter()
-                        .all(Option::is_none)
-                );
+                assert!(first_cart(lp).items.iter().all(Option::is_none));
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let went = host.transaction(|host, tx| items.insert(host, tx, &sticks, 70));
                 assert_eq!(went, Ok(70));
                 assert_eq!(
-                    lp.common.lv.entities.carts[0].items[0],
+                    first_cart(lp).items[0],
                     Some(ItemStack::new("minecraft:stick", 64))
                 );
                 assert_eq!(
-                    lp.common.lv.entities.carts[0].items[1],
+                    first_cart(lp).items[1],
                     Some(ItemStack::new("minecraft:stick", 6))
                 );
                 // A plain minecart has no items.
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .push(Minecart::new(501, CartKind::Rideable, position));
+                game.admit_new_cart(
+                    lp,
+                    admit_base(501, "minecraft:minecart", position),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    Minecart::new(CartKind::Rideable, position),
+                );
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let plain = host.entity(501).unwrap();
@@ -4091,9 +4140,14 @@ pub(crate) mod tests {
                     table: Tag::String("minecraft:chests/simple_dungeon".into()),
                     seed: Some(Tag::Long(42)),
                 };
-                let mut cart = Minecart::new(600, CartKind::Chest, pos);
+                let mut cart = Minecart::new(CartKind::Chest, pos);
                 cart.loot = Some(pending);
-                lp.common.lv.entities.carts.push(cart);
+                game.admit_new_cart(
+                    lp,
+                    admit_base(600, "minecraft:chest_minecart", pos),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    cart,
+                );
 
                 let _ = ItemPlace::EntitySlot {
                     entity: 600,
@@ -4103,8 +4157,8 @@ pub(crate) mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     |stack| stack.count(),
                 );
-                assert!(lp.common.lv.entities.carts[0].loot.is_none());
-                let (cart_slot, cart_rolled) = lp.common.lv.entities.carts[0]
+                assert!(first_cart(lp).loot.is_none());
+                let (cart_slot, cart_rolled) = first_cart(lp)
                     .items
                     .iter()
                     .enumerate()
@@ -4146,10 +4200,15 @@ pub(crate) mod tests {
                 );
 
                 // Reading a chest boat slot unpacks its pending loot table and clears persist.raw tags.
-                let mut read_boat = Boat::new(601, Arc::from("oak"), pos, 0.0);
+                let mut read_boat = Boat::new(Arc::from("oak"), pos, 0.0);
                 read_boat.chest = true;
                 read_boat.items = vec![None; 27];
-                lp.common.lv.entities.boats.push(read_boat);
+                game.admit_new_boat(
+                    lp,
+                    admit_base(601, "minecraft:oak_boat", pos),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    read_boat,
+                );
                 lp.common.lv.persist.raw.insert(
                     601,
                     Tag::compound([
@@ -4171,7 +4230,7 @@ pub(crate) mod tests {
                 let read_raw = lp.common.lv.persist.raw.get(&601);
                 assert!(read_raw.and_then(|tag| tag.get("LootTable")).is_none());
                 assert!(read_raw.and_then(|tag| tag.get("LootTableSeed")).is_none());
-                let (boat_slot, boat_rolled) = lp.common.lv.entities.boats[0]
+                let (boat_slot, boat_rolled) = first_boat(lp)
                     .items
                     .iter()
                     .enumerate()
@@ -4191,10 +4250,15 @@ pub(crate) mod tests {
                 );
 
                 // Writing via edit_entity_slots unpacks a chest boat's pending loot before running the edit.
-                let mut write_boat = Boat::new(602, Arc::from("oak"), pos, 0.0);
+                let mut write_boat = Boat::new(Arc::from("oak"), pos, 0.0);
                 write_boat.chest = true;
                 write_boat.items = vec![None; 27];
-                lp.common.lv.entities.boats.push(write_boat);
+                game.admit_new_boat(
+                    lp,
+                    admit_base(602, "minecraft:oak_boat", pos),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    write_boat,
+                );
                 lp.common.lv.persist.raw.insert(
                     602,
                     Tag::compound([
@@ -4308,9 +4372,14 @@ pub(crate) mod tests {
         use sunrise_gameplay_common::game::minecarts::{CART_KEY_Y, CartKind, Minecart};
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let mut cart = Minecart::new(600, CartKind::Chest, Vec3::new(1.0, 65.0, 2.0));
+                let mut cart = Minecart::new(CartKind::Chest, Vec3::new(1.0, 65.0, 2.0));
                 cart.items[0] = Some(ItemStack::new("minecraft:stone", 4));
-                lp.common.lv.entities.carts.push(cart);
+                game.admit_new_cart(
+                    lp,
+                    admit_base(600, "minecraft:chest_minecart", Vec3::new(1.0, 65.0, 2.0)),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    cart,
+                );
                 let key = (i32::MAX - 15, CART_KEY_Y, 600);
                 lp.common
                     .lv
@@ -4325,7 +4394,7 @@ pub(crate) mod tests {
                     Some(27)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.carts[0].items[0],
+                    first_cart(lp).items[0],
                     Some(ItemStack::new("minecraft:stone", 4))
                 );
                 let Some(BlockEntity::Chest(open)) = lp.common.lv.world.block_entities.get(&key)
@@ -4335,7 +4404,7 @@ pub(crate) mod tests {
                 assert_eq!(open[0], Some(ItemStack::new("minecraft:sand", 7)));
                 game.store_cart_items(&mut lp.common, key);
                 assert_eq!(
-                    lp.common.lv.entities.carts[0].items[0],
+                    first_cart(lp).items[0],
                     Some(ItemStack::new("minecraft:sand", 7))
                 );
                 game.edit_cart_slots(lp, 600, |slots| {
@@ -4343,11 +4412,11 @@ pub(crate) mod tests {
                 });
                 game.close_cart_container(lp, key);
                 assert_eq!(
-                    lp.common.lv.entities.carts[0].items[0],
+                    first_cart(lp).items[0],
                     Some(ItemStack::new("minecraft:gravel", 9))
                 );
                 assert!(!lp.common.lv.world.block_entities.contains_key(&key));
-                lp.common.lv.entities.carts.remove(0);
+                lp.common.lv.bodies.carts = Default::default();
                 assert_eq!(
                     game.edit_cart_slots(lp, 600, |_| panic!("stale owner reached its menu")),
                     None::<()>
@@ -4526,11 +4595,12 @@ pub(crate) mod tests {
                 open_to_lan(game, lp);
                 hopper_with(game, lp, "down", Some(ItemStack::new("minecraft:stick", 3)));
                 let position = sunrise_core::geometry::Vec3::new(0.5, 63.0, 0.5);
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .push(Minecart::new(500, CartKind::Chest, position));
+                game.admit_new_cart(
+                    lp,
+                    admit_base(500, "minecraft:chest_minecart", position),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    Minecart::new(CartKind::Chest, position),
+                );
                 // A guest standing in the same cell, and no pig anywhere.
                 let player = guest(1);
                 push_guest_at(game, player, [0.5, 63.0, 0.5]);
@@ -4544,7 +4614,7 @@ pub(crate) mod tests {
                 );
                 game.hopper_try_move_items(lp, (0, 64, 0));
                 assert_eq!(
-                    lp.common.lv.entities.carts[0].items[0],
+                    first_cart(lp).items[0],
                     Some(ItemStack::new("minecraft:stick", 1))
                 );
                 assert_eq!(
@@ -4584,14 +4654,14 @@ pub(crate) mod tests {
                     .block_entities
                     .insert((0, 64, 0), BlockEntity::Chest(slots));
                 pig(game, lp, 700, 63.0);
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.len();
                 game.dispense_from(lp, sunrise_core::position::BlockPos::new(0, 64, 0), dropper)
                     .unwrap();
                 assert_eq!(
                     *bin.held.lock().unwrap(),
                     Some(("minecraft:stick".into(), 1))
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                assert_eq!(lp.common.lv.bodies.items.len(), dropped);
                 match lp.common.lv.world.block_entities.get(&(0, 64, 0)) {
                     Some(BlockEntity::Chest(slots)) => {
                         assert_eq!(slots[4], Some(ItemStack::new("minecraft:stick", 1)));
@@ -4645,8 +4715,8 @@ pub(crate) mod tests {
                     };
                     c.items[0] = Some(ItemStack::new("minecraft:oak_planks", 1));
                     c.items[3] = Some(ItemStack::new("minecraft:oak_planks", 1));
-                    let dropped = lp.common.lv.entities.dropped.len();
-                    let mut random = lp.common.lv.world.random.clone();
+                    let dropped = lp.common.lv.bodies.items.len();
+                    let mut random = lp.common.lv.world.random.get().clone();
                     game.dispense_from(lp, BlockPos::new(0, 64, 0), crafter)
                         .unwrap();
                     assert_eq!(
@@ -4659,14 +4729,22 @@ pub(crate) mod tests {
                         panic!("the crafter is gone");
                     };
                     assert!(c.items.iter().all(Option::is_none));
-                    let output = &lp.common.lv.entities.dropped[dropped..];
+                    let output: Vec<_> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .skip(dropped)
+                        .map(|(_, item)| item)
+                        .collect();
                     if refused == 0 {
                         assert!(output.is_empty());
                         // One candidate-selection draw, including a single candidate, and no
                         // dispensing draws when the handler took the whole result.
                         random.next_int_bound(1).unwrap();
                         assert_eq!(
-                            lp.common.lv.world.random.clone().next_long(),
+                            lp.common.lv.world.random.get().clone().next_long(),
                             random.next_long()
                         );
                     } else {
@@ -4703,7 +4781,7 @@ pub(crate) mod tests {
                 game.with_turn(|game, lp| {
                     hopper_with(game, lp, "down", Some(ItemStack::new("minecraft:stick", 3)));
                     pig(game, lp, 700, 63.0);
-                    let mut before = lp.common.lv.world.random.clone();
+                    let mut before = lp.common.lv.world.random.get().clone();
                     game.hopper_try_move_items(lp, (0, 64, 0));
                     // Nothing to reach, and no draw made: no container entity was a candidate.
                     assert_eq!(
@@ -4711,7 +4789,13 @@ pub(crate) mod tests {
                         Some(ItemStack::new("minecraft:stick", 3))
                     );
                     assert_eq!(
-                        lp.common.lv.world.random.clone().next_int_bound(1 << 30),
+                        lp.common
+                            .lv
+                            .world
+                            .random
+                            .get()
+                            .clone()
+                            .next_int_bound(1 << 30),
                         before.next_int_bound(1 << 30)
                     );
                 });
@@ -4731,20 +4815,29 @@ pub(crate) mod tests {
         use sunrise_sim::entities::ArmorStand;
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(40, Vec3::ZERO, 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(41, Vec3::ZERO, 0.0));
+                game.admit_new_armor_stand(
+                    lp,
+                    admit_base(40, "minecraft:armor_stand", Vec3::ZERO),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
+                game.admit_new_armor_stand(
+                    lp,
+                    admit_base(41, "minecraft:armor_stand", Vec3::ZERO),
+                    sunrise_sim::store::cold::ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let stand_slot = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                   lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                   id: usize| {
-                    lp.common.lv.entities.armor_stands[id]
+                    lp.common
+                        .lv
+                        .bodies
+                        .armor_stands
+                        .iter()
+                        .nth(id)
+                        .unwrap()
+                        .1
                         .equipment
                         .get(4)
                         .cloned()

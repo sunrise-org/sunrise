@@ -1,9 +1,11 @@
 //! Server-side dropped-item handle reads and writes for native mods.
-use super::commands::Target;
-use mod_api::{EntityRef, ItemEntityRef, ItemStackView};
+use mod_api::{EntityId, EntityRef, ItemEntityRef, ItemStackView};
 use sunrise_gameplay_common::game::api_values::{project_stack, stack_read_metadata};
+use sunrise_gameplay_common::game::irrevocable_gate::SharedResources;
+use sunrise_gameplay_common::game::transactions::LevelKey;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::playerdata::{ints_uuid, uuid_ints};
+use sunrise_sim::store::key::EntityKey;
 
 impl crate::game::ServerGame<'_> {
     /// `ItemEntity.playerTouch(player)` now: see `ItemEntitiesBackendMut::player_touch_item`.
@@ -15,12 +17,12 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<u32, mod_api::PickupError> {
         use mod_api::PickupError;
         let turn = self.native_touch_turn(lp, player)?;
-        self.native_item_entity_index(lp, item, None)
+        self.native_item_entity_key(lp, item)
             .ok_or(PickupError::Stale)?;
         let id = item.entity().id();
         let mut taken = 0;
         turn.run(lp, self, |game, lp| {
-            taken = game.native_touch_item_now(lp, id)
+            taken = game.native_touch_item_now(lp, id.get())
         })
         .ok_or(PickupError::Stale)?;
         Ok(taken)
@@ -40,18 +42,13 @@ impl crate::game::ServerGame<'_> {
         let id = orb.entity().id();
         let mut taken = false;
         turn.run(lp, self, |game, lp| {
-            taken = game.native_touch_orb_now(lp, id)
+            taken = game.native_touch_orb_now(lp, id.get())
         })
         .ok_or(PickupError::Stale)?;
         Ok(taken)
     }
 
-    /// The receiver of `touch_item` or `touch_orb`: a living player, as the game's own pickup
-    /// pass skips the dead (`Player.aiStep` touches only while `getHealth() > 0`). Refused
-    /// inside a transaction: the pickup writes the inventory, the statistic, the ground entity
-    /// and the experience outside the journal and sends its take packets and sounds at once,
-    /// so an abort could not undo it, and restoring a journaled inventory would lose what it
-    /// took.
+    /// The receiver of `touch_item` or `touch_orb`: a living player, refused while the irrevocable gate is not clear.
     fn native_touch_turn(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -67,33 +64,24 @@ impl crate::game::ServerGame<'_> {
                     PickupError::Stale
                 }
             })?;
-        if self.has_open_transaction() {
-            return Err(PickupError::InTransaction);
-        }
+        self.admit_irrevocable_strict(
+            lp,
+            Some(LevelKey::of(&lp.common.lv)),
+            SharedResources::SNAPSHOT_JOURNALS,
+        )
+        .map_err(|_| PickupError::Unsettled)?;
         Ok(turn)
     }
 
-    /// Resolve the stable item identity, reusing the caller's known slot while it still matches.
-    pub(in crate::game) fn native_item_entity_index(
+    /// Resolve the item handle to its store key in the level in place.
+    pub(in crate::game) fn native_item_entity_key(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         item: ItemEntityRef,
-        hint: Option<usize>,
-    ) -> Option<usize> {
-        let (Target::Item(_), Some(location)) =
-            self.native_entity_target_with_location(lp, item.entity())?
-        else {
-            return None;
-        };
-        hint.filter(|&i| {
-            lp.common
-                .lv
-                .entities
-                .dropped
-                .get(i)
-                .is_some_and(|row| row.core.join == location.join)
-        })
-        .or_else(|| lp.common.lv.entities.dropped.locate(location.join))
+    ) -> Option<EntityKey> {
+        let id = EntityId::new(item.entity().id().get())?;
+        let key = lp.common.lv.store.by_id(id)?.entity_key()?;
+        lp.common.lv.bodies.items.contains(key).then_some(key)
     }
 
     pub(in crate::game) fn server_item_entity(
@@ -102,7 +90,7 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<ItemEntityRef> {
         let item = ItemEntityRef::new(entity);
-        self.native_item_entity_index(lp, item, None).map(|_| item)
+        self.native_item_entity_key(lp, item).map(|_| item)
     }
 
     /// Lend `ItemEntity.getItem`. Encode components only when the reader projects the view.
@@ -115,9 +103,9 @@ impl crate::game::ServerGame<'_> {
         let stack = &lp
             .common
             .lv
-            .entities
-            .dropped
-            .get(self.native_item_entity_index(lp, item, None)?)?
+            .bodies
+            .items
+            .get(self.native_item_entity_key(lp, item)?)?
             .stack;
         let metadata = stack_read_metadata(stack).ok()?;
         let project = |metadata| project_stack(stack, metadata).ok();
@@ -132,10 +120,10 @@ impl crate::game::ServerGame<'_> {
         item: ItemEntityRef,
         stack: Option<ItemStack>,
     ) -> bool {
-        let Some(index) = self.native_item_entity_index(lp, item, None) else {
+        let Some(key) = self.native_item_entity_key(lp, item) else {
             return false;
         };
-        self.journal_set_item_entity_at(lp, index, stack);
+        self.journal_set_item_entity_at(lp, key, stack);
         true
     }
 
@@ -146,7 +134,11 @@ impl crate::game::ServerGame<'_> {
         item: ItemEntityRef,
     ) -> Option<i32> {
         Some(
-            lp.common.lv.entities.dropped[self.native_item_entity_index(lp, item, None)?]
+            lp.common
+                .lv
+                .bodies
+                .items
+                .get(self.native_item_entity_key(lp, item)?)?
                 .pickup_delay,
         )
     }
@@ -158,10 +150,10 @@ impl crate::game::ServerGame<'_> {
         item: ItemEntityRef,
         ticks: i32,
     ) -> bool {
-        let Some(index) = self.native_item_entity_index(lp, item, None) else {
+        let Some(key) = self.native_item_entity_key(lp, item) else {
             return false;
         };
-        self.journal_set_item_pickup_delay(lp, index, ticks);
+        self.journal_set_item_pickup_delay(lp, key, ticks);
         true
     }
 
@@ -205,9 +197,9 @@ impl crate::game::ServerGame<'_> {
         Some(
             lp.common
                 .lv
-                .entities
-                .dropped
-                .get(self.native_item_entity_index(lp, item, None)?)?
+                .bodies
+                .items
+                .get(self.native_item_entity_key(lp, item)?)?
                 .age,
         )
     }
@@ -220,9 +212,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<u128> {
         lp.common
             .lv
-            .entities
-            .dropped
-            .get(self.native_item_entity_index(lp, item, None)?)?
+            .bodies
+            .items
+            .get(self.native_item_entity_key(lp, item)?)?
             .target
             .map(ints_uuid)
     }
@@ -234,10 +226,10 @@ impl crate::game::ServerGame<'_> {
         item: ItemEntityRef,
         target: Option<u128>,
     ) -> bool {
-        let Some(index) = self.native_item_entity_index(lp, item, None) else {
+        let Some(key) = self.native_item_entity_key(lp, item) else {
             return false;
         };
-        self.journal_set_item_target(lp, index, target.map(uuid_ints));
+        self.journal_set_item_target(lp, key, target.map(uuid_ints));
         true
     }
 
@@ -250,9 +242,9 @@ impl crate::game::ServerGame<'_> {
         let uuid = lp
             .common
             .lv
-            .entities
-            .dropped
-            .get(self.native_item_entity_index(lp, item, None)?)?
+            .bodies
+            .items
+            .get(self.native_item_entity_key(lp, item)?)?
             .thrower?;
         let target = self.target_by_uuid(lp, ints_uuid(uuid))?;
         if self.target_level(lp, target) != lp.common.lv.dim() {
@@ -267,12 +259,33 @@ impl crate::game::ServerGame<'_> {
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
-use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+
+    fn id_of(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> u32 {
+        lp.common.lv.store.base(key).unwrap().id.get()
+    }
+
+    fn item_id(lp: &crate::game::server_side::ServerTurn) -> u32 {
+        id_of(lp, lp.common.lv.bodies.items.iter().next().unwrap().0)
+    }
+
+    fn orb_id(lp: &crate::game::server_side::ServerTurn, i: usize) -> u32 {
+        id_of(lp, lp.common.lv.bodies.orbs.iter().nth(i).unwrap().0)
+    }
+
+    fn first_item(lp: &crate::game::server_side::ServerTurn) -> &sunrise_sim::entities::ItemEntity {
+        lp.common.lv.bodies.items.iter().next().unwrap().1
+    }
+
+    fn first_orb(
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> &sunrise_sim::entities::ExperienceOrb {
+        lp.common.lv.bodies.orbs.iter().next().unwrap().1
+    }
     use crate::game::native_entity_refs::tests::with_game;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::SideGame as _;
@@ -314,18 +327,14 @@ mod tests {
                     10,
                 );
                 let item = game
-                    .item_entity(
-                        lp,
-                        game.entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                            .unwrap(),
-                    )
+                    .item_entity(lp, game.entity(lp, item_id(lp)).unwrap())
                     .unwrap();
                 assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(0));
-                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert_eq!(lp.common.lv.bodies.items.len(), 1);
                 assert!(item.set_no_pickup_delay(&mut game.at(lp)));
                 assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(5));
                 assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
+                    lp.common.lv.bodies.items.is_empty(),
                     "the whole stack went in"
                 );
                 assert_eq!(held(game, lp), before + 5);
@@ -341,20 +350,18 @@ mod tests {
                 let orb = |game: &mut crate::game::ServerGame<'_>,
                            lp: &mut crate::game::server_side::ServerTurn,
                            i: usize| {
-                    let entity = game
-                        .entity(lp, lp.common.lv.entities.orbs[i].core.id)
-                        .unwrap();
+                    let entity = game.entity(lp, orb_id(lp, i)).unwrap();
                     mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), entity)
                         .unwrap()
                         .unwrap()
                 };
                 let (first, second) = (orb(game, lp, 0), orb(game, lp, 1));
                 assert_eq!(guest.touch_orb(&mut game.at(lp), first), Ok(true));
-                assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+                assert_eq!(lp.common.lv.bodies.orbs.len(), 1);
                 assert_eq!(guest.exp_cooldown(&game.at_ref(lp)), Some(2));
                 assert_eq!(guest.touch_orb(&mut game.at(lp), second), Ok(false));
                 assert_eq!(
-                    lp.common.lv.entities.orbs.len(),
+                    lp.common.lv.bodies.orbs.len(),
                     1,
                     "the delay left it on the ground"
                 );
@@ -401,18 +408,14 @@ mod tests {
                         10,
                     );
                     let item = game
-                        .item_entity(
-                            lp,
-                            game.entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                                .unwrap(),
-                        )
+                        .item_entity(lp, game.entity(lp, item_id(lp)).unwrap())
                         .unwrap();
                     assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(0));
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                    assert_eq!(lp.common.lv.bodies.items.len(), 1);
                     assert!(item.set_no_pickup_delay(&mut game.at(lp)));
                     assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(5));
                     assert!(
-                        lp.common.lv.entities.dropped.is_empty(),
+                        lp.common.lv.bodies.items.is_empty(),
                         "the whole stack went in"
                     );
                     assert_eq!(held(lp), before + 5);
@@ -430,21 +433,19 @@ mod tests {
                     let orb = |game: &mut crate::game::ServerGame<'_>,
                                lp: &mut crate::game::server_side::ServerTurn,
                                i: usize| {
-                        let entity = game
-                            .entity(lp, lp.common.lv.entities.orbs[i].core.id)
-                            .unwrap();
+                        let entity = game.entity(lp, orb_id(lp, i)).unwrap();
                         mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), entity)
                             .unwrap()
                             .unwrap()
                     };
                     let (first, second) = (orb(game, lp, 0), orb(game, lp, 1));
                     assert_eq!(player.touch_orb(&mut game.at(lp), first), Ok(true));
-                    assert_eq!(lp.common.lv.entities.orbs.len(), 1);
+                    assert_eq!(lp.common.lv.bodies.orbs.len(), 1);
                     assert_eq!(lp.common.pl.experience.total, 7);
                     assert_eq!(player.exp_cooldown(&game.at_ref(lp)), Some(2));
                     assert_eq!(player.touch_orb(&mut game.at(lp), second), Ok(false));
                     assert_eq!(
-                        lp.common.lv.entities.orbs.len(),
+                        lp.common.lv.bodies.orbs.len(),
                         1,
                         "the delay left it on the ground"
                     );
@@ -504,9 +505,7 @@ mod tests {
                         lp.pl.xp_delay = 0;
                         lp.common.pl.experience = Default::default();
                         game.add_orb(lp, [8.0, 64.0, 8.0], 7);
-                        let orb_entity = game
-                            .entity(lp, lp.common.lv.entities.orbs[0].core.id)
-                            .unwrap();
+                        let orb_entity = game.entity(lp, orb_id(lp, 0)).unwrap();
                         let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
                             &game.at(lp),
                             orb_entity,
@@ -516,10 +515,7 @@ mod tests {
                         assert_eq!(player.touch_orb(&mut game.at(lp), orb), Ok(false));
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
                         assert_eq!(
-                            (
-                                lp.common.lv.entities.orbs.len(),
-                                lp.common.lv.entities.orbs[0].count
-                            ),
+                            (lp.common.lv.bodies.orbs.len(), first_orb(lp).count),
                             (1, 1)
                         );
                         assert_eq!(lp.common.pl.experience.total, 0);
@@ -534,9 +530,7 @@ mod tests {
                     fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                     let guest = game.player(lp, 12).unwrap();
                     game.add_orb(lp, [3.0, 64.0, 5.0], 7);
-                    let orb_entity = game
-                        .entity(lp, lp.common.lv.entities.orbs[0].core.id)
-                        .unwrap();
+                    let orb_entity = game.entity(lp, orb_id(lp, 0)).unwrap();
                     let orb = mod_api::prelude::EntitiesServerHost::experience_orb(
                         &game.at(lp),
                         orb_entity,
@@ -546,10 +540,7 @@ mod tests {
                     assert_eq!(guest.touch_orb(&mut game.at(lp), orb), Ok(false));
                     assert_eq!(calls.load(Ordering::Relaxed), 2);
                     assert_eq!(
-                        (
-                            lp.common.lv.entities.orbs.len(),
-                            lp.common.lv.entities.orbs[0].count
-                        ),
+                        (lp.common.lv.bodies.orbs.len(), first_orb(lp).count),
                         (1, 1)
                     );
                     assert_eq!(guest.exp_cooldown(&game.at_ref(lp)), Some(0));
@@ -635,20 +626,16 @@ mod tests {
                             0,
                         );
                         let item = game
-                            .item_entity(
-                                lp,
-                                game.entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                                    .unwrap(),
-                            )
+                            .item_entity(lp, game.entity(lp, item_id(lp)).unwrap())
                             .unwrap();
                         assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(5));
                         assert_eq!(
                             lp.common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .map(|d| d.stack.count)
+                                .map(|(_, d)| d.stack.count)
                                 .collect::<Vec<_>>(),
                             vec![3],
                             "what did not fit stays on the ground"
@@ -663,14 +650,14 @@ mod tests {
                         lp.common.pl.inventory[0] = None;
                         assert!(item.set_target(&mut game.at(lp), Some(999)));
                         assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(0));
-                        assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                        assert_eq!(first_item(lp).stack.count, 3);
                         assert!(probe.take().is_empty());
 
                         // Anyone's again, but `item_picked_up` refuses it.
                         assert!(item.set_target(&mut game.at(lp), None));
                         probe.answer(mod_api::TriState::False);
                         assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(0));
-                        assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                        assert_eq!(first_item(lp).stack.count, 3);
                         assert!(probe.take().is_empty());
 
                         // A creative player with a full inventory takes the whole rest.
@@ -678,7 +665,7 @@ mod tests {
                         lp.common.pl.inventory[0] = stone();
                         lp.common.pl.creative = true;
                         assert_eq!(player.touch_item(&mut game.at(lp), item), Ok(3));
-                        assert!(lp.common.lv.entities.dropped.is_empty());
+                        assert!(lp.common.lv.bodies.items.is_empty());
                         assert_eq!(probe.take(), vec![(123, 3, None)]);
                     })
                 });
@@ -711,20 +698,16 @@ mod tests {
                         0,
                     );
                     let item = game
-                        .item_entity(
-                            lp,
-                            game.entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                                .unwrap(),
-                        )
+                        .item_entity(lp, game.entity(lp, item_id(lp)).unwrap())
                         .unwrap();
                     assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(5));
                     assert_eq!(
                         lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .map(|d| d.stack.count)
+                            .map(|(_, d)| d.stack.count)
                             .collect::<Vec<_>>(),
                         vec![3],
                         "what did not fit stays on the ground"
@@ -736,7 +719,7 @@ mod tests {
                     set_first(game, None);
                     assert!(item.set_target(&mut game.at(lp), Some(999)));
                     assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(0));
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert_eq!(first_item(lp).stack.count, 3);
                     assert_eq!(first(game), None);
                     assert!(probe.take().is_empty());
 
@@ -744,7 +727,7 @@ mod tests {
                     assert!(item.set_target(&mut game.at(lp), None));
                     probe.answer(mod_api::TriState::False);
                     assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(0));
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert_eq!(first_item(lp).stack.count, 3);
                     assert_eq!(first(game), None);
                     assert!(probe.take().is_empty());
 
@@ -759,16 +742,14 @@ mod tests {
                         .mode_parts()
                         .set_mode(sunrise_core::game_mode::GameMode::Creative);
                     assert_eq!(guest.touch_item(&mut game.at(lp), item), Ok(3));
-                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.is_empty());
                     assert_eq!(probe.take(), vec![(12, 3, None)]);
                 });
             });
         });
     }
 
-    /// `PlayerRef::touch_item` and `touch_orb` (#6126) refuse a dead guest (`Err(Stale)`), as
-    /// the game's pickup skips the dead, and any player inside an open transaction
-    /// (`Err(InTransaction)`), which could not undo a pickup. Nothing is taken either way.
+    /// `touch_item` and `touch_orb` (#6126) refuse a dead guest (`Err(Stale)`) and any player in an open transaction (`Err(Unsettled)`); nothing is taken.
     #[test]
     #[ignore = "daily"]
     fn a_dead_player_or_an_open_transaction_refuses_a_touch() {
@@ -799,15 +780,9 @@ mod tests {
                 );
                 game.add_orb(lp, [3.0, 64.0, 5.0], 7);
                 let item = game
-                    .item_entity(
-                        lp,
-                        game.entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                            .unwrap(),
-                    )
+                    .item_entity(lp, game.entity(lp, item_id(lp)).unwrap())
                     .unwrap();
-                let orb_entity = game
-                    .entity(lp, lp.common.lv.entities.orbs[0].core.id)
-                    .unwrap();
+                let orb_entity = game.entity(lp, orb_id(lp, 0)).unwrap();
                 let orb =
                     mod_api::prelude::EntitiesServerHost::experience_orb(&game.at(lp), orb_entity)
                         .unwrap()
@@ -837,17 +812,14 @@ mod tests {
                 assert_eq!(
                     inside,
                     Ok((
-                        Err(mod_api::PickupError::InTransaction),
-                        Err(mod_api::PickupError::InTransaction)
+                        Err(mod_api::PickupError::Unsettled),
+                        Err(mod_api::PickupError::Unsettled)
                     ))
                 );
                 assert_eq!(held(game, 13), living_before);
-                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert_eq!(lp.common.lv.bodies.items.len(), 1);
                 assert_eq!(
-                    (
-                        lp.common.lv.entities.orbs.len(),
-                        lp.common.lv.entities.orbs[0].count
-                    ),
+                    (lp.common.lv.bodies.orbs.len(), first_orb(lp).count),
                     (1, 1)
                 );
             });

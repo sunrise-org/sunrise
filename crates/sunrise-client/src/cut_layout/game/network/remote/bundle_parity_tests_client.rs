@@ -385,12 +385,8 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                         .as_bool()
                         .unwrap()
                 );
-                let painting = lp.common.lv
-                    .entities
-                    .paintings
-                    .iter()
-                    .find(|p| p.id == 2001)
-                    .unwrap();
+                let key = game.client.replicas.key_by_wire_i32(2001).unwrap();
+                let painting = lp.common.lv.bodies.paintings.get(key).unwrap();
                 assert_eq!(painting.asset.as_deref(), Some("alban"));
                 assert_eq!((painting.width, painting.height), (2, 1));
                 let (lo, hi) = painting.bounds();
@@ -554,14 +550,8 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                     )
                     .unwrap();
                     wait_pong_in_game(game, lp, &mut peer, 2);
-                    let before = lp
-                        .common
-                        .lv
-                        .entities
-                        .paintings
-                        .iter()
-                        .find(|p| p.id == 2002)
-                        .unwrap();
+                    let key = game.client.replicas.key_by_wire_i32(2002).unwrap();
+                    let before = lp.common.lv.bodies.paintings.get(key).unwrap();
                     assert_eq!((before.width, before.height), (1, 1));
                     // Send the recorded wire bytes for holder id 1 (0-based index 0: overridden minecraft:kebab).
                     let mut frame = sunrise_core::vanilla_bytes::Writer::new();
@@ -573,14 +563,8 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                     peer.send(&frame.data).unwrap();
                     wait_pong_in_game(game, lp, &mut peer, 3);
 
-                    let painting = lp
-                        .common
-                        .lv
-                        .entities
-                        .paintings
-                        .iter()
-                        .find(|p| p.id == 2002)
-                        .unwrap();
+                    let key = game.client.replicas.key_by_wire_i32(2002).unwrap();
+                    let painting = lp.common.lv.bodies.paintings.get(key).unwrap();
                     assert_eq!(painting.variant.as_deref(), Some(synced_name));
                     assert_eq!(
                         painting.asset.as_deref(),
@@ -613,14 +597,8 @@ pub(crate) fn entity_data_validation_inline_painting_and_pre_login_bundle_case(c
                     )
                     .unwrap();
                     wait_pong_in_game(game, lp, &mut peer, 4);
-                    let spawned = lp
-                        .common
-                        .lv
-                        .entities
-                        .paintings
-                        .iter()
-                        .find(|p| p.id == 2003)
-                        .unwrap();
+                    let key = game.client.replicas.key_by_wire_i32(2003).unwrap();
+                    let spawned = lp.common.lv.bodies.paintings.get(key).unwrap();
                     assert_eq!(spawned.variant.as_deref(), Some(synced_name));
                     assert_eq!(
                         spawned.asset.as_deref(),

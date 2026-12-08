@@ -6,6 +6,7 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::spear::OWN;
 use sunrise_gameplay_common::game::spear::Target;
 use sunrise_sim::spear_sim::hits_in_reach;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_items::items::ItemStack, sunrise_level::collisions::SceneCollisions,
     sunrise_sim::first_person_sim::Hand, sunrise_sim::mobs::Damage,
@@ -195,10 +196,15 @@ impl crate::game::ServerGame<'_> {
             .enumerate()
         {
             let (entity, target_motion) = match target {
-                Target::Mob(i) => (
-                    lp.common.lv.entities.mobs[i].core.id,
-                    self.common.mob_speed(&lp.common, i),
-                ),
+                Target::Mob(key) => {
+                    let (Some(base), Some(motion)) = (
+                        lp.common.lv.store.base(key),
+                        self.common.mob_speed(&lp.common, key),
+                    ) else {
+                        continue;
+                    };
+                    (base.id.get(), motion)
+                }
                 Target::Player(k) => {
                     let p = &self.server.stab_players[k];
                     (p.entity_id as u32, p.movement.scale(20.0))
@@ -224,8 +230,8 @@ impl crate::game::ServerGame<'_> {
                 // The attack damage attribute's base value (1) and the speed.
                 let amount = 1.0 + (relative * f64::from(kinetic.damage_multiplier)).floor() as f32;
                 match target {
-                    Target::Mob(i) => {
-                        if self.stab_mob(lp, i, amount, damages, pushes, dismounts) {
+                    Target::Mob(mob) => {
+                        if self.stab_mob(lp, mob, amount, damages, pushes, dismounts) {
                             affected = true;
                             last_mob = Some(contact);
                         }
@@ -241,24 +247,30 @@ impl crate::game::ServerGame<'_> {
         }
         self.keep_player_stabs(lp, kinetic, true, last_mob, on_players);
     }
-    /// `Player.stabAttack` on the mob at `index`: whether it was affected.
+    /// `Player.stabAttack` on the mob under `key`: whether it was affected.
     pub(in crate::game::server_side) fn stab_mob(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         base_damage: f32,
         deals_damage: bool,
         deals_knockback: bool,
         dismounts: bool,
     ) -> bool {
-        let kind = format!(
-            "minecraft:{}",
-            lp.common.lv.entities.mobs[index]
-                .kind
-                .id
-                .trim_start_matches("minecraft:")
-        );
-        let id = lp.common.lv.entities.mobs[index].core.id;
+        let lv = &lp.common.lv;
+        let Some((kind, id)) =
+            lv.bodies
+                .mobs
+                .get(key)
+                .zip(lv.store.base(key))
+                .map(|(mob, base)| {
+                    let kind =
+                        format!("minecraft:{}", mob.kind.id.trim_start_matches("minecraft:"));
+                    (kind, base.id.get())
+                })
+        else {
+            return false;
+        };
         let Some(p) = lp.common.pl.player.as_ref() else {
             return false;
         };
@@ -281,24 +293,15 @@ impl crate::game::ServerGame<'_> {
         } else {
             0.0
         };
-        let (old_health, join) = (
-            lp.common.lv.entities.mobs[index].health,
-            lp.common.lv.entities.mobs[index].core.join,
-        );
+        let Some(old_health) = lp.common.lv.bodies.mobs.get(key).map(|mob| mob.health) else {
+            return false;
+        };
         let (hurt, _) = if deals_damage {
-            self.hurt_by_player(lp, index, total, Damage::spear(from))
+            self.hurt_by_player(lp, key, total, Damage::spear(from))
         } else {
             (false, false)
         };
-        let Some(index) = self
-            .common
-            .mob_index
-            .find(&lp.common.lv.entities.mobs, id)
-            .filter(|&i| {
-                lp.common.lv.entities.mobs[i].core.join == join
-                    && !lp.common.lv.entities.mobs[i].removed
-            })
-        else {
+        if !crate::game::melee::live_mob(lp, key) {
             if hurt {
                 self.remember_player_target(lp, Some(id));
             }
@@ -311,37 +314,51 @@ impl crate::game::ServerGame<'_> {
             let aim = self.attacker_aim(lp, source.attacker);
             let plan = self.prepare_knockback_credit(lp, id as i32, None, &attack);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-            lp.common.lv.entities.mobs[index].attacker_aim = aim;
+            if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
+                mob.attacker_aim = aim;
+            }
             let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                 self,
                 &attack,
                 &mut credit,
                 None
             );
-            lp.common.lv.entities.mobs[index]
-                .knockback_full(level, 0.4, xd, zd, &source, total, false);
-            lp.common.lv.entities.mobs[index].attacker_aim = None;
+            if let Some(mut base) = lp.common.lv.store.base(key).copied() {
+                if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    mob.knockback_full(&mut base, level, 0.4, xd, zd, &source, total, false);
+                    mob.attacker_aim = None;
+                }
+                self.commit_base(lp, key, &base);
+            }
             let (strength, _) = self.extra_knockback(lp, &kind, id, 0.0, Some("minecraft:spear"));
             if strength > 0.0 {
                 let plan = self.prepare_knockback_credit(lp, id as i32, None, &attack);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                lp.common.lv.entities.mobs[index].attacker_aim = aim;
+                if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    mob.attacker_aim = aim;
+                }
                 let level = crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
                     None
                 );
-                lp.common.lv.entities.mobs[index].knockback_full(
-                    level,
-                    f64::from(strength),
-                    xd,
-                    zd,
-                    &source,
-                    total,
-                    true,
-                );
-                lp.common.lv.entities.mobs[index].attacker_aim = None;
+                if let Some(mut base) = lp.common.lv.store.base(key).copied() {
+                    if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
+                        mob.knockback_full(
+                            &mut base,
+                            level,
+                            f64::from(strength),
+                            xd,
+                            zd,
+                            &source,
+                            total,
+                            true,
+                        );
+                        mob.attacker_aim = None;
+                    }
+                    self.commit_base(lp, key, &base);
+                }
             }
             // ...and the attacker stops sprinting.
             self.common
@@ -349,28 +366,26 @@ impl crate::game::ServerGame<'_> {
         }
         // `Player.stabAttack`: a type in `cannot_be_dismounted_by_item_usage` stays seated.
         let dismounted = dismounts
-            && lp.common.lv.entities.mobs[index].extra.mount.is_some()
-            && !self.items().entity_type_tags.has_bit(
-                lp.common.lv.entities.mobs[index].kind.flags.entity_tag_slot,
-                sunrise_items::items::EntityTypeTags::CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE,
-            );
+            && lp.common.lv.bodies.mobs.get(key).is_some_and(|mob| {
+                mob.extra.mount.is_some()
+                    && !self.items().entity_type_tags.has_bit(
+                        mob.kind.flags.entity_tag_slot,
+                        sunrise_items::items::EntityTypeTags::CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE,
+                    )
+            });
         if dismounted {
             self.dismount_mob(lp, id);
         }
         if !hurt && !deals_knockback && !dismounted {
             return false;
         }
-        let mob = &lp.common.lv.entities.mobs[index];
+        let lv = &lp.common.lv;
+        let (Some(mob), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+            return false;
+        };
         let actual = old_health - mob.health;
-        let (feet, width, height) = (
-            [
-                mob.core.position.x,
-                mob.core.position.y,
-                mob.core.position.z,
-            ],
-            mob.kind.width,
-            mob.kind.height,
-        );
+        let at = base.position();
+        let (feet, width, height) = ([at.x, at.y, at.z], mob.kind.width, mob.kind.height);
         // attackVisualEffects: no attack sound, the enchantments' magic crit.
         if magic_boost > 0.0 {
             self.critical_hit(
@@ -419,8 +434,14 @@ impl crate::game::ServerGame<'_> {
         };
         let reach = (min, max, REACH.hitbox_margin);
         let clip = |from, to| self.clip_collider(lp, from, to);
-        let mobs = lp.common.lv.entities.mobs.len();
-        let mut boxes = self.common.hittable_mob_boxes(&lp.common);
+        let mob_boxes = self.common.hittable_mob_boxes(&lp.common);
+        let mobs = mob_boxes.len();
+        let keys: Vec<_> = mob_boxes.iter().map(|(key, _)| *key).collect();
+        let mut boxes: Vec<_> = mob_boxes
+            .into_iter()
+            .enumerate()
+            .map(|(i, (_, area))| (i, area))
+            .collect();
         boxes.extend(
             (self.server.stab_players.iter().enumerate()).map(|(k, p)| (mobs + k, p.bounds)),
         );
@@ -428,7 +449,7 @@ impl crate::game::ServerGame<'_> {
             .into_iter()
             .map(|(i, _)| {
                 if i < mobs {
-                    Target::Mob(i)
+                    Target::Mob(keys[i])
                 } else {
                     Target::Player(i - mobs)
                 }

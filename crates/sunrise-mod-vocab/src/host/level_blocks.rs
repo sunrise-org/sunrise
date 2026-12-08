@@ -286,7 +286,7 @@ pub trait LevelBlocksBackendMut {
     /// game event or advancement. A carrier-transfer fence can refuse a direct placement write
     /// (the origin, a companion or a callback write) with `Ok(false)`; neighbour updates follow
     /// the level's normal rules. A completed wither pattern in an open Host transaction returns
-    /// `LevelWriteError::InTransaction`.
+    /// `LevelWriteError::Unsettled`.
     fn level_place_block(
         &mut self,
         level: LevelRef,

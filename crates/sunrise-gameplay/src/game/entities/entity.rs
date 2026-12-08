@@ -1,14 +1,12 @@
 use super::commands::Target;
 use super::persist::ChunkKey;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::BlockPos;
+use sunrise_core::random::EntityRandom;
 use sunrise_core::random::RandomSource as _;
-use sunrise_gameplay_common::game::entity::{
-    Entity, EntityHandle, armor_stand_size, entity_lists, entity_lists_of, for_each_entity,
-};
-pub(in crate::game) use sunrise_gameplay_common::game::entity_common::InsideSources;
+use sunrise_gameplay_common::game::entity::{Entity, armor_stand_size};
 use sunrise_gameplay_common::game::entity_common::item_can_burn;
 use sunrise_gameplay_common::game::native_entity_refs_common::{
     NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt5 as _,
@@ -17,23 +15,52 @@ use sunrise_gameplay_common::game::{
     FallingBlock, boats_common::Boat, fireworks::Rocket, minecarts::Minecart, tnt_common::PrimedTnt,
 };
 use sunrise_sim::entities::{ArmorStand, ExperienceOrb, ItemEntity};
-use sunrise_sim::join_seq::{JoinSeq, Joined as _};
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+use sunrise_sim::store::base::{EntityBase, u128_to_uuid};
 use sunrise_sim::thrown_trident::ThrownTrident;
 
 #[allow(unused_imports)]
 pub(in crate::game) use super::pick_entity_server::visit_server_section_members;
 
-/// Assign a stored owner's delayed id at its existing allocation point.
-/// Kinds without a lifetime slot pass None; a bound owner must keep its id.
-pub fn assign_stored_id(
-    next: &mut u32,
-    id: &mut u32,
-    lifetime: Option<&sunrise_mod_runtime::attachments::AttachmentLifetime>,
-) -> u32 {
-    debug_assert!(*id != 0 || lifetime.is_none_or(|slot| !slot.is_bound()));
-    super::lan_entities::assign_entity_id(next, id)
+/// The store key of the live non-player entity `id` in the level in place.
+fn entity_key_of(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+/// The entity random of the live item or projectile `id`, which its tick keeps in the store.
+fn entity_random_of(lp: &mut crate::game::server_side::ServerTurn, id: u32) -> &mut EntityRandom {
+    let key = entity_key_of(lp, id).expect("a live entity has a store key");
+    lp.common
+        .lv
+        .store
+        .random_mut(key)
+        .expect("a live entity keeps its random")
+}
+
+/// The loose motion of an item mid-tick, which the tick commits to its base once it ends.
+pub struct ItemMotion<'a> {
+    pub id: u32,
+    pub pos: Vec3,
+    pub vel: &'a mut Vec3,
+    pub fall: &'a mut f64,
+    pub fire: &'a mut i32,
+    pub ticks: u32,
+}
+
+/// The loose motion of a projectile mid-tick: its place, motion and entity random.
+pub struct ProjectileMotion<'a> {
+    pub id: u32,
+    pub pos: Vec3,
+    pub vel: &'a mut Vec3,
+    pub random: &'a mut EntityRandom,
 }
 
 /// What `Entity.thunderHit` does to a kind: it sets the entity on fire and
@@ -44,7 +71,7 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     /// The kind's serializer overlays its object-owned attachments itself (for
     /// recursive object trees); the common save walk must not encode them twice.
     const SERIALIZES_ATTACHMENTS: bool = false;
-    /// The entity type's registry key, written once at construction into `EntityCore.kind`.
+    /// The entity type's registry key, written once at construction into the entity's base kind.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "consumed by typed entity hooks and tick walk")
@@ -56,7 +83,7 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)>;
     /// Loads a saved entity whose type id is `kind` as this kind and joins it to
@@ -70,7 +97,6 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag>;
     /// Width and height of the box a portal sweep follows, or None for a kind
     /// the game does not carry through portals (so far falling blocks; fishing
@@ -88,6 +114,7 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     /// cannot stays tracked, so its cooldown and process run out.
     fn can_use_portal(
         &self,
+        _base: &EntityBase,
         _lp: &crate::game::server_side::ServerTurn,
         _game: &crate::game::ServerGame<'_>,
     ) -> bool {
@@ -104,7 +131,7 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     }
     /// Whether this tick's movement can have entered a portal block: a stuck
     /// arrow or a trident in the ground that did not move enters none.
-    fn portal_sweeps(&self) -> bool {
+    fn portal_sweeps(&self, _base: &EntityBase) -> bool {
         true
     }
 }
@@ -124,6 +151,8 @@ pub(in crate::game::server_side) fn shot_alive(shot: &Projectile) -> bool {
 pub(in crate::game) struct ItemInside<'a, 'g> {
     pub(in crate::game) game: &'a mut crate::game::ServerGame<'g>,
     pub(in crate::game) item: &'a mut ItemEntity,
+    pub(in crate::game) id: u32,
+    pub(in crate::game) pos: Vec3,
     pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 
@@ -131,8 +160,8 @@ impl sunrise_sim::block_contact::InsideWalk for ItemInside<'_, '_> {
     type Effects = mod_api::InsideEffects;
     type Error = ();
     fn bounds_at(&self, at: Vec3) -> Aabb {
-        let b = self.item.bounds();
-        let d = at.subtract(self.item.core.position);
+        let b = self.item.bounds_at(self.pos);
+        let d = at.subtract(self.pos);
         Aabb::new(
             b.min_position().add_vector(d),
             b.max_position().add_vector(d),
@@ -204,7 +233,7 @@ impl sunrise_sim::block_contact::InsideWalk for ItemInside<'_, '_> {
         precise: bool,
         effects: &mut mod_api::InsideEffects,
     ) -> std::result::Result<(), ()> {
-        let id = self.item.core.id;
+        let id = self.id;
         self.game.fire_batch_inside(
             self.lp,
             id as i32,
@@ -220,6 +249,7 @@ impl sunrise_sim::block_contact::InsideWalk for ItemInside<'_, '_> {
             self.game.hurt_lent_item_entity(
                 &mut *self.lp,
                 self.item,
+                (id, self.pos),
                 1.0,
                 "minecraft:cactus",
                 None,
@@ -240,6 +270,8 @@ pub(in crate::game) struct ProjectileInside<'a, 'g> {
     pub(in crate::game) game: &'a mut crate::game::ServerGame<'g>,
     pub(in crate::game) shot: &'a mut Projectile,
     pub(in crate::game) builtins: bool,
+    pub(in crate::game) id: u32,
+    pub(in crate::game) pos: Vec3,
     pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 
@@ -247,8 +279,8 @@ impl sunrise_sim::block_contact::InsideWalk for ProjectileInside<'_, '_> {
     type Effects = mod_api::InsideEffects;
     type Error = ();
     fn bounds_at(&self, at: Vec3) -> Aabb {
-        let b = self.shot.bounds();
-        let d = at.subtract(self.shot.core.position);
+        let b = self.shot.bounds_at(self.pos);
+        let d = at.subtract(self.pos);
         Aabb::new(
             b.min_position().add_vector(d),
             b.max_position().add_vector(d),
@@ -321,7 +353,7 @@ impl sunrise_sim::block_contact::InsideWalk for ProjectileInside<'_, '_> {
         precise: bool,
         effects: &mut mod_api::InsideEffects,
     ) -> std::result::Result<(), ()> {
-        let (id, kind) = (self.shot.core.id, self.shot.entity_type());
+        let (id, kind) = (self.id, self.shot.entity_type());
         self.game
             .fire_batch_inside(self.lp, id as i32, kind, state, at, precise, effects);
         if self.builtins {
@@ -337,14 +369,14 @@ impl sunrise_sim::block_contact::InsideWalk for ProjectileInside<'_, '_> {
 struct ItemInsideAccess<'a, 'g> {
     game: &'a mut crate::game::ServerGame<'g>,
     item: &'a mut ItemEntity,
-    sources: InsideSources<'a>,
+    motion: ItemMotion<'a>,
     pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 
 impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
     #[inline]
     fn id(&self) -> u32 {
-        self.item.core.id
+        self.motion.id
     }
 
     #[inline]
@@ -359,42 +391,34 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
 
     #[inline]
     fn position(&self) -> [f64; 3] {
-        [
-            self.item.core.position.x,
-            self.item.core.position.y,
-            self.item.core.position.z,
-        ]
+        [self.motion.pos.x, self.motion.pos.y, self.motion.pos.z]
     }
 
     #[inline]
     fn bounding_box(&self) -> [[f64; 3]; 2] {
-        let b = self.item.bounds();
+        let b = self.item.bounds_at(self.motion.pos);
         let (lo, hi) = (b.min_position(), b.max_position());
         [[lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]]
     }
 
     #[inline]
     fn delta_movement(&self) -> [f64; 3] {
-        [
-            self.item.core.velocity.x,
-            self.item.core.velocity.y,
-            self.item.core.velocity.z,
-        ]
+        [self.motion.vel.x, self.motion.vel.y, self.motion.vel.z]
     }
 
     #[inline]
     fn fire_ticks(&self) -> i32 {
-        self.item.fire_ticks
+        *self.motion.fire
     }
 
     #[inline]
     fn is_on_fire(&self) -> bool {
-        self.item.fire_ticks > 0 && item_can_burn(self.game, self.item)
+        *self.motion.fire > 0 && item_can_burn(self.game, self.item)
     }
 
     #[inline]
     fn fall_distance(&self) -> f64 {
-        self.item.fall_distance
+        *self.motion.fall
     }
 
     #[inline]
@@ -411,10 +435,9 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
         if !delta.iter().all(|v| v.is_finite()) {
             return false;
         }
-        self.item.core.velocity = self
-            .item
-            .core
-            .velocity
+        *self.motion.vel = self
+            .motion
+            .vel
             .add_vector(Vec3::new(delta[0], delta[1], delta[2]));
         true
     }
@@ -424,7 +447,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
-        self.item.core.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
+        *self.motion.vel = Vec3::new(velocity[0], velocity[1], velocity[2]);
         true
     }
 
@@ -433,23 +456,23 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
         if !speed_multiplier.iter().all(|v| v.is_finite()) {
             return false;
         }
-        self.item.fall_distance = 0.0;
-        self.item.core.velocity = Vec3::new(
-            self.item.core.velocity.x * speed_multiplier[0],
-            self.item.core.velocity.y * speed_multiplier[1],
-            self.item.core.velocity.z * speed_multiplier[2],
+        *self.motion.fall = 0.0;
+        *self.motion.vel = Vec3::new(
+            self.motion.vel.x * speed_multiplier[0],
+            self.motion.vel.y * speed_multiplier[1],
+            self.motion.vel.z * speed_multiplier[2],
         );
         true
     }
 
     #[inline]
     fn reset_fall_distance(&mut self) {
-        self.item.fall_distance = 0.0;
+        *self.motion.fall = 0.0;
     }
 
     #[inline]
     fn set_remaining_fire_ticks(&mut self, ticks: i32) {
-        self.item.fire_ticks = ticks;
+        *self.motion.fire = ticks;
     }
 
     #[inline]
@@ -466,20 +489,21 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
         causing: Option<mod_api::EntityRef>,
     ) -> bool {
         let subject_pos = self.position();
+        let id = self.motion.id;
         let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(
             self.lp,
-            self.item.core.id,
-            Target::Item(self.item.core.id),
+            id,
+            Target::Item(id),
             subject_pos,
             direct,
             causing,
-            self.sources,
         ) else {
             return false;
         };
         self.game.hurt_lent_item_entity(
             &mut *self.lp,
             self.item,
+            (id, self.motion.pos),
             amount,
             damage_type,
             direct,
@@ -517,21 +541,21 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
     fn apply_effect(&mut self, effect: mod_api::InsideEffect) {
         match effect {
             mod_api::InsideEffect::Extinguish => {
-                self.item.fire_ticks = self.item.fire_ticks.min(0);
+                *self.motion.fire = (*self.motion.fire).min(0);
             }
             mod_api::InsideEffect::FireIgnite => {
                 if item_can_burn(self.game, self.item) {
-                    if self.item.fire_ticks < 0 {
-                        self.item.fire_ticks += 1;
+                    if *self.motion.fire < 0 {
+                        *self.motion.fire += 1;
                     }
-                    if self.item.fire_ticks >= 0 {
-                        self.item.fire_ticks = self.item.fire_ticks.max(160);
+                    if *self.motion.fire >= 0 {
+                        *self.motion.fire = (*self.motion.fire).max(160);
                     }
                 }
             }
             mod_api::InsideEffect::LavaIgnite => {
                 if item_can_burn(self.game, self.item) {
-                    self.item.fire_ticks = self.item.fire_ticks.max(300);
+                    *self.motion.fire = (*self.motion.fire).max(300);
                 }
             }
             mod_api::InsideEffect::Freeze | mod_api::InsideEffect::ClearFreeze => {}
@@ -544,9 +568,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
         match action {
             Action::PowderSnowMelt(pos) => {
                 if self.is_on_fire()
-                    && self
-                        .game
-                        .can_entity_grief(&*self.lp, Some(self.item.core.id))
+                    && self.game.can_entity_grief(&*self.lp, Some(self.motion.id))
                     && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id())
                 {
                     self.game.level_destroy_block(
@@ -576,6 +598,7 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
                 self.game.hurt_lent_item_entity(
                     &mut *self.lp,
                     self.item,
+                    (self.motion.id, self.motion.pos),
                     damage,
                     "minecraft:in_fire",
                     None,
@@ -588,18 +611,19 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
                     && self.game.hurt_lent_item_entity(
                         &mut *self.lp,
                         self.item,
+                        (self.motion.id, self.motion.pos),
                         4.0,
                         "minecraft:lava",
                         None,
                         None,
                         None,
                     )
-                    && (self.item.health <= 0 || self.item.ticks.is_multiple_of(10))
+                    && (self.item.health <= 0 || self.motion.ticks.is_multiple_of(10))
                 {
-                    let pitch = 2.0 + self.item.random.next_float() * 0.4;
+                    let pitch = 2.0 + entity_random_of(self.lp, self.motion.id).next_float() * 0.4;
                     self.game.server_play_sound(
                         "minecraft:entity.generic.burn",
-                        self.item.core.position.components(),
+                        self.motion.pos.components(),
                         0.4,
                         pitch,
                     );
@@ -614,14 +638,14 @@ impl mod_api::InsideEntityAccess for ItemInsideAccess<'_, '_> {
 struct ProjectileInsideAccess<'a, 'g> {
     game: &'a mut crate::game::ServerGame<'g>,
     shot: &'a mut Projectile,
-    sources: InsideSources<'a>,
+    motion: ProjectileMotion<'a>,
     pub lp: &'a mut crate::game::server_side::ServerTurn,
 }
 
 impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
     #[inline]
     fn id(&self) -> u32 {
-        self.shot.core.id
+        self.motion.id
     }
 
     #[inline]
@@ -636,27 +660,19 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
 
     #[inline]
     fn position(&self) -> [f64; 3] {
-        [
-            self.shot.core.position.x,
-            self.shot.core.position.y,
-            self.shot.core.position.z,
-        ]
+        [self.motion.pos.x, self.motion.pos.y, self.motion.pos.z]
     }
 
     #[inline]
     fn bounding_box(&self) -> [[f64; 3]; 2] {
-        let b = self.shot.bounds();
+        let b = self.shot.bounds_at(self.motion.pos);
         let (lo, hi) = (b.min_position(), b.max_position());
         [[lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]]
     }
 
     #[inline]
     fn delta_movement(&self) -> [f64; 3] {
-        [
-            self.shot.core.velocity.x,
-            self.shot.core.velocity.y,
-            self.shot.core.velocity.z,
-        ]
+        [self.motion.vel.x, self.motion.vel.y, self.motion.vel.z]
     }
 
     #[inline]
@@ -688,10 +704,9 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
         if !delta.iter().all(|v| v.is_finite()) {
             return false;
         }
-        self.shot.core.velocity = self
-            .shot
-            .core
-            .velocity
+        *self.motion.vel = self
+            .motion
+            .vel
             .add_vector(Vec3::new(delta[0], delta[1], delta[2]));
         true
     }
@@ -701,7 +716,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
-        self.shot.core.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
+        *self.motion.vel = Vec3::new(velocity[0], velocity[1], velocity[2]);
         true
     }
 
@@ -711,10 +726,10 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
             return false;
         }
         self.shot.fall_distance = 0.0;
-        self.shot.core.velocity = Vec3::new(
-            self.shot.core.velocity.x * speed_multiplier[0],
-            self.shot.core.velocity.y * speed_multiplier[1],
-            self.shot.core.velocity.z * speed_multiplier[2],
+        *self.motion.vel = Vec3::new(
+            self.motion.vel.x * speed_multiplier[0],
+            self.motion.vel.y * speed_multiplier[1],
+            self.motion.vel.z * speed_multiplier[2],
         );
         true
     }
@@ -755,19 +770,25 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
             return false;
         }
         let subject_pos = self.position();
+        let id = self.motion.id;
         let Some((direct, causing, from)) = self.game.resolve_inside_damage_sources(
             self.lp,
-            self.shot.core.id,
-            Target::Projectile(self.shot.core.id),
+            id,
+            Target::Projectile(id),
             subject_pos,
             direct,
             causing,
-            self.sources,
         ) else {
             return false;
         };
-        self.game
-            .hurt_lent_projectile(&mut *self.lp, self.shot, damage_type, direct, causing, from)
+        self.game.hurt_lent_projectile(
+            &mut *self.lp,
+            (&mut *self.shot, id),
+            damage_type,
+            direct,
+            causing,
+            from,
+        )
     }
 
     #[inline]
@@ -865,16 +886,12 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
                 // Entity.lavaHurt: the burn plays when `hurtServer` returned true,
                 // which only a shulker bullet's does (unless silent).
                 if self.builtin_hurt("minecraft:lava")
-                    && !self.game.entity_silent(&*self.lp, self.shot.core.id)
+                    && !self.game.entity_silent(&*self.lp, self.motion.id)
                 {
-                    let pitch = 2.0 + self.shot.random.0.next_float() * 0.4;
+                    let pitch = 2.0 + self.motion.random.next_float() * 0.4;
                     self.game.server_play_sound(
                         "minecraft:entity.generic.burn",
-                        [
-                            self.shot.core.position.x,
-                            self.shot.core.position.y,
-                            self.shot.core.position.z,
-                        ],
+                        [self.motion.pos.x, self.motion.pos.y, self.motion.pos.z],
                         0.4,
                         pitch,
                     );
@@ -896,16 +913,16 @@ impl ProjectileInsideAccess<'_, '_> {
                 if self.shot.destroyed {
                     return false;
                 }
-                let at = [
-                    self.shot.core.position.x,
-                    self.shot.core.position.y,
-                    self.shot.core.position.z,
-                ];
-                let silent = self.game.entity_silent(lp, self.shot.core.id);
+                let at = [self.motion.pos.x, self.motion.pos.y, self.motion.pos.z];
+                let silent = self.game.entity_silent(lp, self.motion.id);
                 let ctx = sunrise_level::sculk::Context {
                     owner: self.shot.owner,
-                    owner_uuid: self.shot.owner_uuid,
-                    ..self.game.entity_event_context(lp, self.shot.core.id, None)
+                    owner_uuid: self
+                        .shot
+                        .owner_ref
+                        .as_ref()
+                        .map(|owner| u128_to_uuid(owner.uuid())),
+                    ..self.game.entity_event_context(lp, self.motion.id, None)
                 };
                 self.shot.destroyed = true;
                 self.game.shulker_bullet_hurt(lp, at, silent);
@@ -921,9 +938,14 @@ impl ProjectileInsideAccess<'_, '_> {
             {
                 false
             }
-            _ => self
-                .game
-                .hurt_lent_projectile(lp, self.shot, damage_type, None, None, None),
+            _ => self.game.hurt_lent_projectile(
+                lp,
+                (&mut *self.shot, self.motion.id),
+                damage_type,
+                None,
+                None,
+                None,
+            ),
         }
     }
 }
@@ -1001,11 +1023,7 @@ impl crate::game::ServerGame<'_> {
         gone
     }
 
-    /// `VehicleEntity.hurtServer` from a block contact's
-    /// `EntityWrite::Hurt`: the registered type with no causing or direct
-    /// entity, through the same invulnerability observation as `/damage`.
-    /// A refused hit changes no health and plays no sound. Returns true when
-    /// the vehicle is no longer in the level.
+    /// `VehicleEntity.hurtServer` from a block contact's `EntityWrite::Hurt`; true when the vehicle is no longer in the level.
     pub fn vehicle_contact_hurt(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1013,14 +1031,19 @@ impl crate::game::ServerGame<'_> {
         damage_type: &str,
         amount: f32,
     ) -> bool {
-        let present = |lp: &crate::game::server_side::ServerTurn| match target {
-            Target::Boat(id) => lp.common.lv.entities.boats.iter().any(|b| b.core.id == id),
-            Target::Cart(id) => lp.common.lv.entities.carts.iter().any(|c| c.core.id == id),
-            _ => false,
-        };
         let id = match target {
             Target::Boat(id) | Target::Cart(id) => id,
             _ => return false,
+        };
+        let key_of = |lp: &crate::game::server_side::ServerTurn| {
+            let occupant = lp.common.lv.store.by_id(mod_api::EntityId::new(id)?)?;
+            occupant.entity_key()
+        };
+        let present = |lp: &crate::game::server_side::ServerTurn| {
+            key_of(lp).is_some_and(|key| match target {
+                Target::Boat(_) => lp.common.lv.bodies.boats.contains(key),
+                _ => lp.common.lv.bodies.carts.contains(key),
+            })
         };
         let registry = &self.common.health_resources.damage;
         let Some(kind) = registry.id(damage_type) else {
@@ -1028,25 +1051,16 @@ impl crate::game::ServerGame<'_> {
         };
         let ignites = registry.in_tag(kind, "minecraft:is_fire")
             || registry.in_tag(kind, "minecraft:is_explosion");
-        let entity_kind = match target {
-            Target::Boat(_) => lp
+        let entity_kind = key_of(&*lp).and_then(|key| match target {
+            Target::Boat(_) => lp.common.lv.bodies.boats.get(key).map(|b| b.entity_type()),
+            _ => lp
                 .common
                 .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-                .map(|b| b.entity_type()),
-            Target::Cart(_) => lp
-                .common
-                .lv
-                .entities
+                .bodies
                 .carts
-                .iter()
-                .find(|c| c.core.id == id)
+                .get(key)
                 .map(|c| c.kind.id().to_owned()),
-            _ => None,
-        };
+        });
         let Some(entity_kind) = entity_kind else {
             return !present(&*lp);
         };
@@ -1064,31 +1078,15 @@ impl crate::game::ServerGame<'_> {
         ) {
             return !present(&*lp);
         }
-        match target {
-            Target::Boat(_) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .position(|b| b.core.id == id)
-                {
-                    self.hurt_boat_result(lp, i, amount, false);
+        if let Some(key) = key_of(&*lp) {
+            match target {
+                Target::Boat(_) => {
+                    self.hurt_boat_result(lp, key, amount, false);
                 }
-            }
-            Target::Cart(_) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .position(|c| c.core.id == id)
-                {
+                _ => {
                     self.hurt_cart_result(
                         lp,
-                        i,
+                        key,
                         amount,
                         false,
                         ignites,
@@ -1096,7 +1094,6 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
             }
-            _ => {}
         }
         !present(&*lp)
     }
@@ -1114,7 +1111,7 @@ impl crate::game::ServerGame<'_> {
         // FarmlandBlock draws the level's float before checking LivingEntity.
         match &*self.common.res.facts().get(contact.state).name {
             "minecraft:farmland" => {
-                lp.common.lv.world.random.next_float();
+                lp.common.lv.world.random.get_mut().next_float();
             }
             "minecraft:honey_block" => {
                 let at = [feet.x, feet.y, feet.z];
@@ -1231,23 +1228,31 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemEntity,
+        (id, pos, vel, fall, fire, ticks): (u32, Vec3, &mut Vec3, &mut f64, &mut i32, u32),
         client: bool,
-        sources: InsideSources<'_>,
     ) -> bool {
+        let mut motion = ItemMotion {
+            id,
+            pos,
+            vel,
+            fall,
+            fire,
+            ticks,
+        };
         for write in self.server_body_step_on(
             lp,
-            (item.core.id, "minecraft:item"),
-            (item.core.position, item.bounds()),
+            (id, "minecraft:item"),
+            (pos, item.bounds_at(pos)),
             &item.ground,
-            &mut item.core.velocity,
+            &mut *motion.vel,
         ) {
-            self.apply_item_write(lp, item, write);
+            self.apply_item_write(lp, item, &mut motion, write);
             if item.health <= 0 {
                 return false;
             }
         }
         if !client {
-            self.sweep_item_inside(lp, item, sources);
+            self.sweep_item_inside(lp, item, motion);
             if item.health <= 0 {
                 return false;
             }
@@ -1274,20 +1279,22 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemEntity,
-        sources: InsideSources<'_>,
+        motion: ItemMotion<'_>,
     ) {
         use mod_api::InsideEntityAccess as _;
-        let fire_before = item.fire_ticks;
+        let fire_before = *motion.fire;
         let burning_before = fire_before > 0 && item_can_burn(self, item);
         let mut effects = mod_api::InsideEffects::default();
         let mut inside = ItemInside {
             game: self,
             item,
+            id: motion.id,
+            pos: motion.pos,
             lp: &mut *lp,
         };
         let movement = sunrise_world::entity_move::MovementRecord {
             from: inside.item.previous,
-            to: inside.item.core.position,
+            to: motion.pos,
             original: None,
         };
         let mut visited = std::mem::take(&mut inside.game.server.inside_visited_scratch);
@@ -1302,6 +1309,7 @@ impl crate::game::ServerGame<'_> {
             game,
             item,
             lp: inside_lp,
+            ..
         } = inside;
         visited.clear();
         game.server.inside_visited_scratch = visited;
@@ -1310,21 +1318,21 @@ impl crate::game::ServerGame<'_> {
         let mut access = ItemInsideAccess {
             game,
             item,
-            sources,
+            motion,
             lp: inside_lp,
         };
         effects.apply_and_clear(&mut access);
-        let at = access.item.core.position;
+        let at = access.motion.pos;
         if access
             .game
-            .rain_falls_on(&*access.lp, at, access.item.bounds().max_position().y)
+            .rain_falls_on(&*access.lp, at, access.item.bounds_at(at).max_position().y)
         {
-            access.item.fire_ticks = access.item.fire_ticks.min(0);
+            *access.motion.fire = (*access.motion.fire).min(0);
         }
         if !access.is_on_fire() {
             if burning_before {
-                let pitch =
-                    1.6 + (access.item.random.next_float() - access.item.random.next_float()) * 0.4;
+                let random = entity_random_of(&mut *access.lp, access.motion.id);
+                let pitch = 1.6 + (random.next_float() - random.next_float()) * 0.4;
                 access.game.server_play_sound(
                     "minecraft:entity.generic.extinguish_fire",
                     at.components(),
@@ -1332,8 +1340,8 @@ impl crate::game::ServerGame<'_> {
                     pitch,
                 );
             }
-            if access.item.fire_ticks <= fire_before {
-                access.item.fire_ticks = 0;
+            if *access.motion.fire <= fire_before {
+                *access.motion.fire = 0;
             }
         }
     }
@@ -1344,17 +1352,18 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         item: &mut ItemEntity,
+        motion: &mut ItemMotion<'_>,
         write: mod_api::EntityWrite,
     ) {
         let triple = |v: [f64; 3]| Vec3::new(v[0], v[1], v[2]);
         match write {
             mod_api::EntityWrite::Push(v) => {
-                item.core.velocity = item.core.velocity.add_vector(triple(v));
+                *motion.vel = motion.vel.add_vector(triple(v));
             }
-            mod_api::EntityWrite::SetMovement(v) => item.core.velocity = triple(v),
+            mod_api::EntityWrite::SetMovement(v) => *motion.vel = triple(v),
             mod_api::EntityWrite::StuckIn(v) => {
                 item.stuck = triple(v);
-                item.fall_distance = 0.0;
+                *motion.fall = 0.0;
             }
             mod_api::EntityWrite::Hurt {
                 damage_type,
@@ -1363,11 +1372,20 @@ impl crate::game::ServerGame<'_> {
                 if let Some(name) =
                     mod_api::__private::parts_installation::damage_type_name(damage_type)
                 {
-                    self.hurt_lent_item_entity(lp, item, amount, name, None, None, None);
+                    self.hurt_lent_item_entity(
+                        lp,
+                        item,
+                        (motion.id, motion.pos),
+                        amount,
+                        name,
+                        None,
+                        None,
+                        None,
+                    );
                 }
             }
-            mod_api::EntityWrite::ResetFallDistance => item.fall_distance = 0.0,
-            mod_api::EntityWrite::SetFireTicks(ticks) => item.fire_ticks = ticks,
+            mod_api::EntityWrite::ResetFallDistance => *motion.fall = 0.0,
+            mod_api::EntityWrite::SetFireTicks(ticks) => *motion.fire = ticks,
             mod_api::EntityWrite::AddEffect { .. } => {}
         }
     }
@@ -1379,7 +1397,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         shot: &mut Projectile,
-        sources: InsideSources<'_>,
+        motion: ProjectileMotion<'_>,
     ) {
         // A client's copy takes no block effects of its own: its fire is the
         // server's flag, and the blocks are the server's.
@@ -1397,11 +1415,13 @@ impl crate::game::ServerGame<'_> {
             game: self,
             shot,
             builtins,
+            id: motion.id,
+            pos: motion.pos,
             lp: &mut *lp,
         };
         let movement = sunrise_world::entity_move::MovementRecord {
             from: inside.shot.previous,
-            to: inside.shot.core.position,
+            to: motion.pos,
             original: None,
         };
         let mut visited = std::mem::take(&mut inside.game.server.inside_visited_scratch);
@@ -1423,32 +1443,27 @@ impl crate::game::ServerGame<'_> {
         let mut access = ProjectileInsideAccess {
             game,
             shot,
-            sources,
+            motion,
             lp: inside_lp,
         };
         effects.apply_and_clear(&mut access);
         let ProjectileInsideAccess {
             game,
             shot,
+            motion,
             lp: access_lp,
-            ..
         } = access;
         if !builtins || !shot_alive(shot) {
             return;
         }
-        let in_rain = game.rain_falls_on(
-            &*access_lp,
-            shot.core.position,
-            shot.bounds().max_position().y,
-        );
-        if let Some(pitch) = shot.finish_block_effects(fire_before, was_on_fire, in_rain) {
+        let at = motion.pos;
+        let in_rain = game.rain_falls_on(&*access_lp, at, shot.bounds_at(at).max_position().y);
+        if let Some(pitch) =
+            shot.finish_block_effects(&mut *motion.random, fire_before, was_on_fire, in_rain)
+        {
             game.server_play_sound(
                 "minecraft:entity.generic.extinguish_fire",
-                [
-                    shot.core.position.x,
-                    shot.core.position.y,
-                    shot.core.position.z,
-                ],
+                [at.x, at.y, at.z],
                 0.7,
                 pitch,
             );
@@ -1499,20 +1514,15 @@ impl crate::game::ServerGame<'_> {
         subject_pos: [f64; 3],
         direct: Option<mod_api::EntityRef>,
         causing: Option<mod_api::EntityRef>,
-        sources: InsideSources<'_>,
     ) -> Option<(Option<Target>, Option<Target>, Option<[f64; 3]>)> {
         let resolve = |handle: mod_api::EntityRef| {
-            let id = handle.id();
+            let id = handle.id().get();
             let resolved = if !self.is_logical_server()
                 || self.common.native_lifecycle.epoch() != Some(handle.epoch())
             {
                 None
             } else if id == subject_id {
                 Some((subject_target, Some(subject_pos)))
-            } else if let Some((target, pos)) = sources.and_then(|source| source(id)) {
-                (!matches!(target, Target::Projectile(_))
-                    || !self.projectile_removal_pending(lp, id))
-                .then_some((target, Some(pos)))
             } else {
                 self.native_entity_target(lp, handle)
                     .filter(|&target| self.target_level(lp, target) == lp.common.lv.dim())
@@ -1538,14 +1548,14 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn hurt_lent_projectile(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        shot: &mut Projectile,
+        (shot, id): (&mut Projectile, u32),
         damage_type: &str,
         direct: Option<Target>,
         causing: Option<Target>,
         position: Option<[f64; 3]>,
     ) -> bool {
         let creative = self.creative_source_of(lp, causing);
-        let vanilla = self.saved_refuses_damage(lp, shot.core.id, damage_type, creative);
+        let vanilla = self.saved_refuses_damage(lp, id, damage_type, creative);
         let source = sunrise_sim::health::HurtSource {
             damage_type,
             causing: causing
@@ -1557,13 +1567,7 @@ impl crate::game::ServerGame<'_> {
             position,
             direct_type: None,
         };
-        if !self.native_nonliving_invulnerable(
-            lp,
-            shot.core.id,
-            shot.entity_type(),
-            source,
-            vanilla,
-        ) {
+        if !self.native_nonliving_invulnerable(lp, id, shot.entity_type(), source, vanilla) {
             shot.sync_velocity = true;
         }
         false
@@ -1594,7 +1598,15 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
+        let mut lent = match sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world) {
+            Ok(lent) => lent,
+            Err(refusal) => {
+                log::warn!(
+                    "Sunrise: entity {entity} inside contact skipped, level random is lent: {refusal:?}"
+                );
+                return;
+            }
+        };
         let mut level = sunrise_sim::health::DamageLevel::lent(
             &lp.common.lv.world,
             self.common.level_data.game_time,
@@ -1611,118 +1623,13 @@ impl crate::game::ServerGame<'_> {
                 &mut level, dimension, entity, kind, state, at, precise, effects,
             );
         }
-        lent.give_back(&mut lp.common.lv.world);
+        if let Err(refusal) = lent.give_back(&mut lp.common.lv.world) {
+            log::error!(
+                "Sunrise: entity {entity} inside contact could not settle the level random: {refusal:?}"
+            );
+        }
     }
 }
-
-macro_rules! define_server_entity_handles {
-    (() $($kind:ident($ty:ty) $field:ident: $($list:ident).+,)*) => {
-        /// Allocation-free storage-order walk with stable IDs and verified index hints.
-        /// The next ID is captured before the caller can remove the current entity.
-        pub(in crate::game) struct EntityIdCursor {
-            before: JoinSeq,
-            $($field: (Option<(u32, JoinSeq)>, usize, usize),)*
-        }
-
-        /// Every list moved out of `Game`, for [`for_each_entity_mut`]: the
-        /// world stays readable while the entities change.
-        pub struct TakenEntities {
-            $(pub(in crate::game) $field: sunrise_sim::join_seq::JoinList<$ty, { sunrise_gameplay_common::game::entity::direct_entity_edit!($kind) }>,)*
-        }
-
-
-        impl $crate::game::ServerGame<'_> {
-            /// Moves every list out; give it back with `restore_entities`.
-            pub fn take_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> TakenEntities {
-                TakenEntities {
-                    $($field: lp.common$(.$list)+.lift(),)*
-                }
-            }
-            pub fn restore_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn, taken: TakenEntities) {
-                $({
-                    let expected = lp.common$(.$list)+.len() + taken.$field.len();
-                    lp.common$(.$list)+.restore(taken.$field, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                    debug_assert_eq!(lp.common$(.$list)+.len(), expected);
-                })*
-            }
-            /// Lends every typed entity list out for a pass and restores survivors before spawns.
-            #[inline(always)]
-            pub fn with_taken_entities<R>(
-                &mut self, lp: &mut crate::game::server_side::ServerTurn,
-                work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut TakenEntities) -> R,
-            ) -> R {
-                let mut taken = self.take_entities(lp);
-                let result = work(self, lp, &mut taken);
-                self.restore_entities(lp, taken);
-                result
-            }
-
-            pub(in crate::game::server_side) fn entity_id_cursor(&self, lp: &crate::game::server_side::ServerTurn) -> EntityIdCursor {
-                EntityIdCursor {
-                    before: JoinSeq::upcoming(),
-                    $($field: (lp.common$(.$list)+.first().map(|e| (e.id(), e.join_seq())), 0, lp.common$(.$list)+.len()),)*
-                }
-            }
-
-            /// Verify a stable identity before returning any index-bearing handle.
-            /// Removed next identities resume at the next surviving original join.
-            /// The captured join ceiling excludes entities spawned by callbacks.
-            pub(in crate::game::server_side) fn next_entity_id(&self, lp: &crate::game::server_side::ServerTurn, cursor: &mut EntityIdCursor) -> Option<(u32, EntityHandle)> {
-                $({
-                    let (next, hint, remaining) = &mut cursor.$field;
-                    if *remaining > 0 {
-                        if let Some((id, join)) = *next {
-                            let index = if lp.common$(.$list)+.get(*hint).is_some_and(|e| e.id() == id && e.join_seq() == join) {
-                                Some(*hint)
-                            } else {
-                                lp.common$(.$list)+.iter().position(|e| e.id() == id && e.join_seq() == join).or_else(|| {
-                                    lp.common$(.$list)+.iter().position(|e| e.join_seq() > join && e.join_seq() < cursor.before)
-                                })
-                            };
-                            if let Some(i) = index {
-                                *remaining -= 1;
-                                *hint = i + 1;
-                                *next = lp.common$(.$list)+.get(i + 1).filter(|e| e.join_seq() < cursor.before).map(|e| (e.id(), e.join_seq()));
-                                return Some((lp.common$(.$list)+[i].id(), EntityHandle::$kind(i)));
-                            }
-                        }
-                        *remaining = 0;
-                    }
-                })*
-                None
-            }
-
-            /// Resolve one stable ID, checking its cheap index hint before searching.
-            pub(in crate::game) fn refresh_entity_handle(&self, lp: &crate::game::server_side::ServerTurn, id: u32, hint: EntityHandle) -> Option<EntityHandle> {
-                match hint {
-                    $(EntityHandle::$kind(i) => {
-                        if lp.common$(.$list)+.get(i).is_some_and(|e| e.id() == id) { Some(hint) }
-                        else { lp.common$(.$list)+.iter().position(|e| e.id() == id).map(EntityHandle::$kind) }
-                    })*
-                }
-            }
-
-            /// Takes the entity out of its list (`Entity.discard` before it ever ticked).
-            pub(in crate::game::server_side) fn discard_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, handle: EntityHandle) {
-                match handle {
-                    $(EntityHandle::$kind(i) => {
-                        lp.common$(.$list)+.remove(i);
-                    })*
-                }
-            }
-
-            /// [`Self::entity_handles`], last of each list first, so the
-            /// caller can remove the entity it is on.
-            pub(in crate::game::server_side) fn entity_handles_rev(&self, lp: &crate::game::server_side::ServerTurn) -> impl Iterator<Item = EntityHandle> + use<> {
-                std::iter::empty()
-                    $(.chain((0..lp.common$(.$list)+.len()).rev().map(EntityHandle::$kind)))*
-            }
-        }
-
-    };
-}
-pub(crate) use define_server_entity_handles;
-entity_lists!(crate::game::entity_server::define_server_entity_handles,);
 
 /// The backing slots and pending loot roll of container entity `id`, edited where they sit: no loot roll, no resize, no journal.
 pub(in crate::game) fn raw_entity_slots_mut<R>(
@@ -1734,54 +1641,45 @@ pub(in crate::game) fn raw_entity_slots_mut<R>(
     ) -> R,
 ) -> Option<R> {
     use sunrise_level::containers::BlockEntity;
-    let key = (
+    let chest_key = (
         i32::MAX - 15,
         sunrise_gameplay_common::game::minecarts::CART_KEY_Y,
         id as i32,
     );
-    if let Some(i) = level
-        .entities
+    let entity = level
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()?;
+    if let Some(cart) = level
+        .bodies
         .carts
-        .iter()
-        .position(|c| c.core.id == id && c.kind.slots() > 0)
+        .get_mut(entity)
+        .filter(|c| c.kind.slots() > 0)
     {
         if !matches!(
-            level.world.block_entities.get(&key),
+            level.world.block_entities.get(&chest_key),
             Some(BlockEntity::Chest(_))
         ) {
-            return Some(
-                level
-                    .entities
-                    .carts
-                    .update(i, |c| edit(&mut c.items, &mut c.loot)),
-            );
+            return Some(edit(&mut cart.items, &mut cart.loot));
         }
-        let mut loot = level.entities.carts.update(i, |c| c.loot.take());
-        let Some(BlockEntity::Chest(open)) = level.world.block_entities.get_mut(&key) else {
+        let mut loot = cart.loot.take();
+        let Some(BlockEntity::Chest(open)) = level.world.block_entities.get_mut(&chest_key) else {
             unreachable!("the open chest was just found")
         };
         let out = edit(open, &mut loot);
-        level.entities.carts.update(i, |c| c.loot = loot);
+        cart.loot = loot;
         return Some(out);
     }
-    if let Some(i) = level
-        .entities
-        .boats
-        .iter()
-        .position(|b| b.core.id == id && b.chest)
-    {
+    if let Some(boat) = level.bodies.boats.get_mut(entity).filter(|b| b.chest) {
         let mut loot = level
             .persist
             .raw
             .get(&id)
             .and_then(sunrise_sim::save::PendingContainerLoot::from_tag);
         let before = loot.clone();
-        let out = match level.world.block_entities.get_mut(&key) {
+        let out = match level.world.block_entities.get_mut(&chest_key) {
             Some(BlockEntity::Chest(open)) => edit(open, &mut loot),
-            _ => level
-                .entities
-                .boats
-                .update(i, |b| edit(&mut b.items, &mut loot)),
+            _ => edit(&mut boat.items, &mut loot),
         };
         if loot != before
             && let Some(Tag::Compound(map)) = level.persist.raw.get_mut(&id)
@@ -1798,182 +1696,11 @@ pub(in crate::game) fn raw_entity_slots_mut<R>(
         return Some(out);
     }
     let mob = level
-        .entities
+        .bodies
         .mobs
-        .iter_mut()
-        .find(|m| m.core.id == id && m.extra.chested)?;
+        .get_mut(entity)
+        .filter(|m| m.extra.chested)?;
     Some(edit(&mut mob.extra.items, &mut None))
-}
-
-/// Takes every entity that joined at `mark` or later out of `level`'s lists but the `arrivals`, with no hook and no callback, and forgets what the level kept of each: the ids it took out.
-pub(in crate::game) fn discard_joined_since_physical(
-    level: &mut sunrise_gameplay_common::game::CommonLevel,
-    server: &mut crate::game::server_side::levels::ServerLevel,
-    mark: JoinSeq,
-    arrivals: &HashSet<u32>,
-) -> Vec<u32> {
-    let added = |id: u32, join: JoinSeq| join >= mark && !arrivals.contains(&id);
-    let mut gone = Vec::new();
-    macro_rules! apart {
-        ($($list:expr),* $(,)?) => {$(
-            $list.retain(|e| {
-                let out = added(e.id(), e.join_seq());
-                if out {
-                    gone.push(e.id());
-                }
-                !out
-            });
-        )*};
-    }
-    apart!(
-        level.entities.mobs,
-        level.entities.dropped,
-        level.entities.boats,
-        level.entities.carts,
-        level.entities.armor_stands,
-        level.entities.tnts,
-        level.entities.falling,
-        level.entities.orbs,
-        level.entities.projectiles,
-        level.entities.rockets,
-        level.entities.tridents,
-        level.entities.general.rows,
-    );
-    macro_rules! apart_fields {
-        ($($list:expr),* $(,)?) => {$(
-            $list.retain(|e| {
-                let out = added(e.id, e.join_seq());
-                if out {
-                    gone.push(e.id);
-                }
-                !out
-            });
-        )*};
-    }
-    apart_fields!(
-        level.entities.crystals,
-        level.entities.cushions,
-        level.entities.paintings,
-        level.entities.item_frames,
-        server.others.0,
-        level.entities.breath_clouds,
-        level.entities.bolts,
-        level.entities.fangs.list,
-        level.entities.ominous_spawners,
-        level.entities.knots,
-    );
-    if let Some(id) = level
-        .entities
-        .dragon
-        .as_ref()
-        .filter(|dragon| added(dragon.id, dragon.join_seq()))
-        .map(|dragon| dragon.id)
-    {
-        if id != 0 {
-            for part in 0..8 {
-                gone.push(sunrise_gameplay_common::game::dragon_common::dragon_part_id(id, part));
-            }
-        }
-        level.entities.dragon.discard();
-        gone.push(id);
-    }
-    for &id in gone.iter().filter(|&&id| id != 0) {
-        super::persist::forget_entity_in_level(level, id);
-    }
-    gone
-}
-
-impl crate::game::ServerGame<'_> {
-    #[inline(always)]
-    pub(in crate::game) fn with_lifted_mobs<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            &mut sunrise_sim::join_seq::JoinList<Mob>,
-        ) -> R,
-    ) -> R {
-        let mut mobs = lp.common.lv.entities.mobs.lift();
-        let result = work(self, lp, &mut mobs);
-        lp.common.lv.entities.mobs.restore(mobs, order);
-        result
-    }
-
-    #[inline(always)]
-    pub(in crate::game) fn with_lifted_projectiles<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            &mut sunrise_sim::join_seq::JoinList<Projectile, false>,
-        ) -> R,
-    ) -> R {
-        let mut projectiles = lp.common.lv.entities.projectiles.lift();
-        let result = work(self, lp, &mut projectiles);
-        lp.common
-            .lv
-            .entities
-            .projectiles
-            .restore(projectiles, order);
-        result
-    }
-
-    #[inline(always)]
-    pub(in crate::game) fn with_lifted_dropped<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            &mut sunrise_sim::join_seq::JoinList<ItemEntity>,
-        ) -> R,
-    ) -> R {
-        let mut items = lp.common.lv.entities.dropped.lift();
-        let result = work(self, lp, &mut items);
-        self.common.put_back_dropped(&mut lp.common, items);
-        result
-    }
-
-    #[inline(always)]
-    pub(in crate::game) fn with_lifted_breath_clouds<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            &mut sunrise_sim::join_seq::ResidentList<
-                sunrise_gameplay_common::game::dragon_common::Breath,
-            >,
-        ) -> R,
-    ) -> R {
-        let mut clouds = lp.common.lv.entities.breath_clouds.lift();
-        let result = work(self, lp, &mut clouds);
-        lp.common.lv.entities.breath_clouds.restore(clouds, order);
-        result
-    }
-
-    #[inline(always)]
-    pub(in crate::game) fn hand_back_projectile_pass<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        projectiles: &mut sunrise_sim::join_seq::JoinList<Projectile, false>,
-        order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R,
-    ) -> R {
-        lp.common
-            .lv
-            .entities
-            .projectiles
-            .restore(projectiles.take_owned_pass(), order);
-        let result = work(self, lp);
-        *projectiles = lp.common.lv.entities.projectiles.lift();
-        result
-    }
 }
 
 /// `level` with `effects` attached: the effects come first so they read the level's dimension before `level` borrows its world.
@@ -2042,24 +1769,16 @@ macro_rules! hit_reads_of {
 }
 #[allow(unused_imports)]
 pub(in crate::game) use hit_reads_of;
-/// A hit's one decision about its causing entity `$causing` (an entity id, 0 for none), taken
-/// before the site borrows the game's fields for the hit: whether a `HitHost` hook listens,
-/// the causer's place in `$game.entities.mobs` when it is a mob, and otherwise, when it is not the player
-/// in place either, the parked guest it may be (see [`Game::native_parked_causer`]). Expands to
-/// `(i32, bool, Option<usize>, Option<u32>)`: the causing id with the three; without a
-/// listener it looks nothing up.
+/// A hit's one decision about its causing entity id `$causing` (0 for none): `(id, a `HitHost` listens, the causer's store key when it is a mob, the parked guest it may be)`; without a listener it looks nothing up.
 macro_rules! causer_decision {
     ($lp:expr; $game:ident, $causing:expr) => {{
         let causing: i32 = $causing;
         let listened = causing != 0 && sunrise_sim::health::hit_host_listened();
         let mob = listened
             .then(|| {
-                $lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id as i32 == causing)
+                let id = mod_api::EntityId::new(u32::try_from(causing).ok()?)?;
+                let key = $lp.common.lv.store.by_id(id)?.entity_key()?;
+                $lp.common.lv.bodies.mobs.contains(key).then_some(key)
             })
             .flatten();
         let in_place = $lp
@@ -2076,29 +1795,57 @@ macro_rules! causer_decision {
 }
 #[allow(unused_imports)]
 pub(in crate::game) use causer_decision;
-/// The causing entity `$causing` a hit on the mob at `$index` of `$game.entities.mobs` lends its
-/// listeners, beside that victim, as `$decision` ([`causer_decision`]) decided: another mob of
-/// the list (split with `get_disjoint_mut`), the player in place, or a parked guest's record
-/// (read-only, as its `LivingRef` reads answer from it). A mob that caused its own hit is not
-/// lent again: the listener reads it as the victim. Expands to `(&mut Mob, Option<HitLend>)`.
+/// Binds `$victim` (the mob at store key `$key`) and `$lend` (an `Option<HitLend>` of the causer `$decision` lends its listeners) in the caller's scope; the causer's base is a copy kept beside them.
 macro_rules! victim_and_causer {
-    ($lp:expr; $game:ident, $index:expr, $causing:expr, $decision:expr) => {{
-        let (index, causing): (usize, i32) = ($index, $causing);
-        let (_, listened, mob, parked): (i32, bool, Option<usize>, Option<u32>) = $decision;
-        match mob {
-            Some(other) if other != index => {
-                let [victim, causer] = $lp
+    ($lp:expr; $game:ident, $key:expr, $causing:expr, $decision:expr => $victim:ident, $lend:ident) => {
+        let (key, causing): (sunrise_sim::store::key::EntityKey, i32) = ($key, $causing);
+        let (_, listened, mob, parked): (
+            i32,
+            bool,
+            Option<sunrise_sim::store::key::EntityKey>,
+            Option<u32>,
+        ) = $decision;
+        let mut causer_base = mob.filter(|&other| other != key).map(|other| {
+            $lp.common
+                .lv
+                .store
+                .base(other)
+                .copied()
+                .expect("a causer mob has its base")
+        });
+        let ($victim, $lend) = match mob {
+            Some(other) if other != key => {
+                let (victim, causer) = $lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .get_disjoint_mut([index, other])
+                    .get_pair_mut(key, other)
                     .expect("the victim and its causer are two mobs");
-                (victim, sunrise_sim::health::HitLend::mob(causer))
+                (
+                    victim,
+                    sunrise_sim::health::HitLend::mob(
+                        causer,
+                        causer_base.as_mut().expect("a causer mob has its base"),
+                    ),
+                )
             }
-            Some(_) => (&mut $lp.common.lv.entities.mobs[index], None),
+            Some(_) => (
+                $lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(key)
+                    .expect("the victim is a mob"),
+                None,
+            ),
             None => (
-                &mut $lp.common.lv.entities.mobs[index],
+                $lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(key)
+                    .expect("the victim is a mob"),
                 if listened {
                     sunrise_sim::health::HitLend::attacking_player(
                         $lp.common.pl.player.as_deref_mut(),
@@ -2117,28 +1864,28 @@ macro_rules! victim_and_causer {
                     None
                 },
             ),
-        }
-    }};
+        };
+    };
 }
 #[allow(unused_imports)]
 pub(in crate::game) use victim_and_causer;
-/// The causing entity a hit on the player in place lends its listeners, as `$decision`
-/// ([`causer_decision`]) decided: a mob of `$game.entities.mobs`, or a parked guest's record. The player
-/// causing its own hit is not lent again: the listener reads it as the victim.
+/// Binds `$lend` in the caller's scope to the causer `$decision` lends its listeners when the player in place is hit: a mob of the level (its base a copy) or a parked guest's record.
 macro_rules! player_victim_causer {
-    ($lp:expr; $game:ident, $decision:expr) => {{
-        let (causing, _, mob, parked): (i32, bool, Option<usize>, Option<u32>) = $decision;
-        match mob {
-            // The decision may be older than this level (the player's hurt builds three): the
-            // row must still be the causer.
-            Some(index) => $lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .get_mut(index)
-                .filter(|m| m.core.id as i32 == causing)
-                .and_then(|mob| sunrise_sim::health::HitLend::mob(mob)),
+    ($lp:expr; $game:ident, $decision:expr => $lend:ident) => {
+        let (causing, _, mob, parked): (
+            i32,
+            bool,
+            Option<sunrise_sim::store::key::EntityKey>,
+            Option<u32>,
+        ) = $decision;
+        let mut causer_base = mob.and_then(|key| $lp.common.lv.store.base(key).copied());
+        let $lend = match mob {
+            Some(key) => causer_base
+                .as_mut()
+                .filter(|base| base.id.get() as i32 == causing)
+                .and_then(|base| {
+                    sunrise_sim::health::HitLend::mob($lp.common.lv.bodies.mobs.get_mut(key)?, base)
+                }),
             None => parked.and_then(|conn| {
                 sunrise_sim::health::HitLend::parked_guest(
                     $game.server.lan.as_ref().map(|lan| &lan.hub),
@@ -2146,8 +1893,8 @@ macro_rules! player_victim_causer {
                     &$game.server.players,
                 )
             }),
-        }
-    }};
+        };
+    };
 }
 #[allow(unused_imports)]
 pub(in crate::game) use player_victim_causer;
@@ -2201,12 +1948,12 @@ macro_rules! damage_level_at {
 macro_rules! damage_level_of {
     ($lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
         crate::game::entity_server::damage_level_at!(
-            $lp.common.lv.dim(); $lp; $game, $attack, no_push, $lend $(, $equipment)?
+            $lp.common.lv.store.level(); $lp; $game, $attack, no_push, $lend $(, $equipment)?
         )
     };
     ($lp:expr; $game:ident, $attack:expr, $credit:expr, $lend:expr) => {
         crate::game::entity_server::damage_level_at!(
-            $lp.common.lv.dim(); $lp; $game, $attack, $credit, $lend
+            $lp.common.lv.store.level(); $lp; $game, $attack, $credit, $lend
         )
     };
 }
@@ -2236,118 +1983,6 @@ macro_rules! player_resolver {
 pub(in crate::game) use hit_effects_of;
 #[allow(unused_imports)]
 pub(in crate::game) use player_resolver;
-
-macro_rules! walk_lists_mut {
-    (($lists:expr, $entity:ident, $body:block)
-     $($kind:ident($ty:ty) $field:ident: $($list:ident).+,)*) => {
-        $($lists.$field.for_each_mut(|$entity| $body);)*
-    };
-}
-#[allow(unused_imports)]
-pub(crate) use walk_lists_mut;
-
-/// [`for_each_entity`] over [`TakenEntities`], with the entity mutable.
-macro_rules! for_each_entity_mut {
-    ($lists:expr, $entity:ident => $body:block) => {
-        sunrise_gameplay_common::game::entity::entity_lists!(
-            $crate::game::entity_server::walk_lists_mut,
-            $lists,
-            $entity,
-            $body
-        )
-    };
-}
-#[allow(unused_imports)]
-pub(in crate::game) use for_each_entity_mut;
-
-macro_rules! save_lists {
-    (($lp:expr, $game:expr, $keys:expr, $out:expr, $include_transient:expr)
-     $($kind:ident($ty:ty) $field:ident: $($list:ident).+,)*) => {
-        $(for i in 0..$lp.common$(.$list)+.len() {
-            let id = $lp.common$(.$list)+[i].id();
-            if ($include_transient || !$lp.common.lv.persist.transient.contains(&id)) {
-                if let Some((key, mut tag)) = <$ty as $crate::game::entity_server::ServerEntity>::save_nbt($lp, $game, i, $keys) {
-                    if !<$ty as $crate::game::entity_server::ServerEntity>::SERIALIZES_ATTACHMENTS {
-                        $game.write_entity_attachments($lp, &mut tag, id);
-                    }
-                    $out.entry(key).or_default().push((id, $lp.common$(.$list)+[i].join_seq(), tag));
-                }
-            }
-        })*
-    };
-}
-#[allow(unused_imports)]
-pub(crate) use save_lists;
-
-/// Saves every entity of every list in `entity_lists!` into `$out` by chunk,
-/// each with its id and join number (`$out` maps a chunk to `(id, JoinSeq, Tag)`),
-/// each through its own `ServerEntity::save_nbt`: one loop per list, static dispatch,
-/// nothing allocated beyond the tags. A kind added to the lists cannot be left
-/// out, since `save_nbt` has no default.
-macro_rules! save_entities_of_every_kind {
-    ($lp:expr; $game:expr, $keys:expr, $out:expr, $include_transient:expr) => {
-        sunrise_gameplay_common::game::entity::entity_lists!(
-            $crate::game::entity_server::save_lists,
-            $lp,
-            $game,
-            $keys,
-            $out,
-            $include_transient
-        )
-    };
-}
-#[allow(unused_imports)]
-pub(in crate::game) use save_entities_of_every_kind;
-
-/// A matched kind consumes only its own explicit token; failed kind probes never do.
-macro_rules! load_with_transfer {
-    ($game:expr, $state:expr, $ordinary:ident, $transfer:ident, $($arg:expr),+ $(,)?) => {{
-        if let Some(state) = $state.take() {
-            $game.$transfer($($arg),+, Some(state));
-        } else {
-            $game.$ordinary($($arg),+);
-        }
-    }};
-}
-#[allow(unused_imports)]
-pub(in crate::game) use load_with_transfer;
-
-macro_rules! load_lists {
-    (($lp:expr, $game:expr, $kind:expr, $uuid:expr, $player:expr, $tag:expr, $transferred:expr)
-     $($kind_name:ident($ty:ty) $field:ident: $($list:ident).+,)*) => {{
-        let mut tag = $tag;
-        $(match <$ty as $crate::game::entity_server::ServerEntity>::load_nbt($lp, $game, $kind, $uuid, $player, tag, $transferred) {
-            Ok(()) => return Ok(()),
-            Err(back) => tag = back,
-        })*
-        Err(tag)
-    }};
-}
-#[allow(unused_imports)]
-pub(crate) use load_lists;
-
-/// Loads a saved entity as the first kind in `entity_lists!` that claims its
-/// type id, through that kind's own `ServerEntity::load_nbt`: one test per kind,
-/// static dispatch, nothing allocated (the compound moves through). Evaluates
-/// to `Err(tag)` when no kind claims it, and `return`s `Ok` from the caller
-/// otherwise. A kind added to the lists cannot be left out, since `load_nbt`
-/// has no default.
-macro_rules! load_entity_of_any_kind {
-    ($lp:expr; $game:expr, $kind:expr, $uuid:expr, $player:expr, $tag:expr, $transferred:expr) => {
-        sunrise_gameplay_common::game::entity::entity_lists!(
-            $crate::game::entity_server::load_lists,
-            $lp,
-            $game,
-            $kind,
-            $uuid,
-            $player,
-            $tag,
-            $transferred
-        )
-    };
-}
-#[allow(unused_imports)]
-pub(in crate::game) use load_entity_of_any_kind;
 
 /// The type ids the minecart kind loads.
 pub(in crate::game::server_side) fn loads_as_cart(kind: &str) -> bool {
@@ -2379,8 +2014,8 @@ impl crate::game::ServerGame<'_> {
             || loads_as_cart(kind)
             || loads_as_tnt(kind)
     }
-    /// Loads a saved entity as the first kind in `entity_lists!` that claims
-    /// its type id: `Err` hands the compound back when none does.
+
+    /// Loads a saved entity as the first kind that claims its type id: `Err` hands the compound back when none does.
     pub fn load_listed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2389,103 +2024,50 @@ impl crate::game::ServerGame<'_> {
         player_uuid: Option<[i32; 4]>,
         tag: Tag,
     ) -> Result<(), Tag> {
-        load_entity_of_any_kind!(lp; self, kind, uuid, player_uuid, tag, &mut None)
-    }
-    /// Restore a live portal object with its explicitly captured runtime ownership.
-    /// This dispatch covers only reconstructible portal kinds; ordinary disk loads
-    /// continue through the canonical kind walk without transfer state.
-    pub fn load_listed_transferred(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        kind: &str,
-        uuid: Option<[i32; 4]>,
-        player_uuid: Option<[i32; 4]>,
-        tag: Tag,
-        state: super::entity_initialization::TransferredEntityState,
-    ) -> Result<(), Tag> {
-        let mut state = Some(state);
-        load_entity_of_any_kind!(lp; self, kind, uuid, player_uuid, tag, &mut state)
-            .or_else(|tag| {
-                self.load_unlisted_transferred(
-                    lp,
-                    Self::chunk_of(sunrise_sim::entity_nbt::position(&tag).unwrap_or_default()),
-                    kind,
-                    uuid,
-                    tag,
-                    &mut state,
-                )
-            })
-            .or_else(|tag| {
-                let saved = tag.clone();
-                self.load_other_transferred(lp, tag, kind, state.take())
-                    .map(|_| ())
-                    .ok_or(saved)
-            })
+        type Loader = fn(
+            &mut crate::game::server_side::ServerTurn,
+            &mut crate::game::ServerGame<'_>,
+            &str,
+            Option<[i32; 4]>,
+            Option<[i32; 4]>,
+            Tag,
+        ) -> Result<(), Tag>;
+        const LOADERS: [Loader; 12] = [
+            <Mob as ServerEntity>::load_nbt,
+            <ItemEntity as ServerEntity>::load_nbt,
+            <Boat as ServerEntity>::load_nbt,
+            <Minecart as ServerEntity>::load_nbt,
+            <ArmorStand as ServerEntity>::load_nbt,
+            <PrimedTnt as ServerEntity>::load_nbt,
+            <FallingBlock as ServerEntity>::load_nbt,
+            <ExperienceOrb as ServerEntity>::load_nbt,
+            <Projectile as ServerEntity>::load_nbt,
+            <Rocket as ServerEntity>::load_nbt,
+            <ThrownTrident as ServerEntity>::load_nbt,
+            <sunrise_gameplay_common::game::general::GeneralRow as ServerEntity>::load_nbt,
+        ];
+        let mut tag = tag;
+        for load in LOADERS {
+            match load(lp, self, kind, uuid, player_uuid, tag) {
+                Ok(()) => return Ok(()),
+                Err(back) => tag = back,
+            }
+        }
+        Err(tag)
     }
 
-    /// The ids of the entities that are not on the walk of `entity_lists!`.
-    pub fn entity_ids_off_walk<'a>(
-        &'a self,
-        lp: &'a crate::game::server_side::ServerTurn,
-    ) -> impl Iterator<Item = u32> + 'a {
-        lp.common
-            .lv
-            .entities
-            .cushions
-            .iter()
-            .map(|e| e.id)
-            .chain(lp.common.lv.entities.item_frames.iter().map(|e| e.id))
-            .chain(lp.common.lv.entities.paintings.iter().map(|e| e.id))
-            .chain(lp.lv.others.0.iter().map(|e| e.id))
-            .chain(lp.common.lv.entities.breath_clouds.iter().map(|e| e.id))
-            .chain(lp.common.lv.entities.bolts.iter().map(|e| e.id))
-            .chain(lp.common.lv.entities.fangs.list.iter().map(|e| e.id))
-            .chain(lp.common.lv.entities.crystals.iter().map(|e| e.id))
-            .chain(lp.common.lv.entities.dragon.iter().map(|e| e.id))
-            .chain(
-                lp.common
-                    .lv
-                    .entities
-                    .dragon
-                    .iter()
-                    .filter(|dragon| dragon.id != 0)
-                    .flat_map(|dragon| {
-                        (0..dragon.parts.len()).map(move |offset| {
-                            sunrise_gameplay_common::game::dragon_common::dragon_part_id(
-                                dragon.id, offset,
-                            )
-                        })
-                    }),
-            )
-            .chain(lp.common.lv.entities.ominous_spawners.iter().map(|e| e.id))
-            .chain(lp.common.lv.entities.knots.iter().map(|e| e.id))
-            // Cast hooks live with their players, not in the saveable lists.
-            // Keep both their identities and attachment holders until they leave.
-            .chain(self.fishing_hooks_here(lp).map(|(hook, _)| hook.id()))
-            .chain(self.natural_knot_id_iter(lp))
-    }
-    /// The ids of every entity in the level that is not removed: one walk.
+    /// The ids of every live entity in the level and of their dragon parts.
     pub(in crate::game::server_side) fn live_entity_ids(
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> HashSet<u32> {
-        let mut alive: HashSet<u32> = self.entity_ids_off_walk(lp).collect();
-        for_each_entity!(entity_lists_of!(lp.common), entity => {
-            if !entity.is_removed() {
-                alive.insert(entity.id());
-            }
-        });
+        let store = &lp.common.lv.store;
+        let mut alive = HashSet::with_capacity(store.live_count());
+        for (key, base) in store.iter_live_bases() {
+            alive.insert(base.id.get());
+            alive.extend(store.part_aliases(key).iter().map(|(part, _)| part.get()));
+        }
         alive
-    }
-    /// Saves every entity of every kind that lies in `keys` into `out`, by chunk.
-    pub fn save_every_entity(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        keys: &HashSet<ChunkKey>,
-        out: &mut HashMap<ChunkKey, Vec<(u32, JoinSeq, Tag)>>,
-        include_transient: bool,
-    ) {
-        save_entities_of_every_kind!(lp; self, keys, out, include_transient);
     }
 }
 
@@ -2493,15 +2075,15 @@ impl ServerEntity for Mob {
     const SERIALIZES_ATTACHMENTS: bool = true;
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        self.kind.type_key
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_mob(lp, index, keys)
+        game.save_mob(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2510,20 +2092,11 @@ impl ServerEntity for Mob {
         _uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !game.loads_as_mob(kind) {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_mob,
-            load_mob_transferred,
-            lp,
-            tag,
-            None
-        );
+        game.load_mob(lp, tag, None);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -2534,25 +2107,26 @@ impl ServerEntity for Mob {
     }
     fn can_use_portal(
         &self,
+        base: &EntityBase,
         lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
     ) -> bool {
-        game.mob_portal_eligible(lp, self)
+        game.mob_portal_eligible(lp, self, base)
     }
 }
 
 impl ServerEntity for ItemEntity {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        mod_api::__private::entity_types::ITEM
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_item(lp, index, keys)
+        game.save_item(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2561,20 +2135,11 @@ impl ServerEntity for ItemEntity {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !(kind == "minecraft:item") {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_item,
-            load_item_transferred,
-            lp,
-            tag,
-            uuid
-        );
+        game.load_item(lp, tag, uuid);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -2585,15 +2150,15 @@ impl ServerEntity for ItemEntity {
 impl ServerEntity for ExperienceOrb {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        mod_api::__private::entity_types::EXPERIENCE_ORB
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_orb(lp, index, keys)
+        game.save_orb(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2602,20 +2167,11 @@ impl ServerEntity for ExperienceOrb {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !(kind == "minecraft:experience_orb") {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_orb,
-            load_orb_transferred,
-            lp,
-            tag,
-            uuid
-        );
+        game.load_orb(lp, tag, uuid);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -2626,15 +2182,15 @@ impl ServerEntity for ExperienceOrb {
 impl ServerEntity for Boat {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        self.kind()
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_boat(lp, index, keys)
+        game.save_boat(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2643,21 +2199,11 @@ impl ServerEntity for Boat {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !game.loads_as_boat(kind) {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_boat,
-            load_boat_transferred,
-            lp,
-            tag,
-            uuid,
-            kind
-        );
+        game.load_boat(lp, tag, uuid, kind);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -2668,25 +2214,26 @@ impl ServerEntity for Boat {
     }
     fn can_use_portal(
         &self,
+        base: &EntityBase,
         lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
     ) -> bool {
-        game.vehicle_can_use_portal(lp, self.core.id)
+        game.vehicle_can_use_portal(lp, base.id.get())
     }
 }
 
 impl ServerEntity for Minecart {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        sunrise_gameplay_common::game::minecarts::cart_key(self.kind)
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_cart(lp, index, keys)
+        game.save_cart(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2695,21 +2242,11 @@ impl ServerEntity for Minecart {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !loads_as_cart(kind) {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_cart,
-            load_cart_transferred,
-            lp,
-            tag,
-            uuid,
-            kind
-        );
+        game.load_cart(lp, tag, uuid, kind);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -2720,25 +2257,26 @@ impl ServerEntity for Minecart {
     }
     fn can_use_portal(
         &self,
+        base: &EntityBase,
         lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
     ) -> bool {
-        game.vehicle_can_use_portal(lp, self.core.id)
+        game.vehicle_can_use_portal(lp, base.id.get())
     }
 }
 
 impl ServerEntity for ArmorStand {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        mod_api::__private::entity_types::ARMOR_STAND
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_armor_stand(lp, index, keys)
+        game.save_armor_stand(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2747,20 +2285,11 @@ impl ServerEntity for ArmorStand {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !(kind == "minecraft:armor_stand") {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_armor_stand,
-            load_armor_stand_transferred,
-            lp,
-            tag,
-            uuid
-        );
+        game.load_armor_stand(lp, tag, uuid);
         Ok(())
     }
     /// `ArmorStand.getDefaultDimensions`: the box a portal sweep follows, and
@@ -2780,15 +2309,15 @@ impl ServerEntity for ArmorStand {
 impl ServerEntity for PrimedTnt {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        mod_api::__private::entity_types::TNT
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_tnt(lp, index, keys)
+        game.save_tnt(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2797,20 +2326,11 @@ impl ServerEntity for PrimedTnt {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !loads_as_tnt(kind) {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_tnt,
-            load_tnt_transferred,
-            lp,
-            tag,
-            uuid
-        );
+        game.load_tnt(lp, tag, uuid);
         Ok(())
     }
     /// `PrimedTnt` is 0.98 across.
@@ -2819,25 +2339,26 @@ impl ServerEntity for PrimedTnt {
     }
     fn can_use_portal(
         &self,
+        base: &EntityBase,
         lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
     ) -> bool {
-        game.tnt_can_use_portal(lp, self.core.id)
+        game.tnt_can_use_portal(lp, base.id.get())
     }
 }
 
 impl ServerEntity for FallingBlock {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        mod_api::__private::entity_types::FALLING_BLOCK
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_falling(lp, index, keys)
+        game.save_falling(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2846,20 +2367,11 @@ impl ServerEntity for FallingBlock {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !(kind == "minecraft:falling_block") {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_falling,
-            load_falling_transferred,
-            lp,
-            tag,
-            uuid
-        );
+        game.load_falling(lp, tag, uuid);
         Ok(())
     }
 }
@@ -2867,7 +2379,7 @@ impl ServerEntity for FallingBlock {
 impl ServerEntity for Projectile {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        self.kind.type_key()
     }
     fn portal_after_move(&self) -> bool {
         !matches!(
@@ -2879,10 +2391,10 @@ impl ServerEntity for Projectile {
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_projectile(lp, index, keys)
+        game.save_projectile(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2891,59 +2403,24 @@ impl ServerEntity for Projectile {
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         match kind {
             "minecraft:arrow" | "minecraft:spectral_arrow" => {
-                load_with_transfer!(
-                    game,
-                    transferred,
-                    load_arrow,
-                    load_arrow_transferred,
-                    lp,
-                    tag,
-                    uuid,
-                    player_uuid
-                )
+                game.load_arrow(lp, kind, tag, uuid, player_uuid);
             }
             "minecraft:llama_spit" | "minecraft:shulker_bullet" => {
-                load_with_transfer!(
-                    game,
-                    transferred,
-                    load_spit_or_bullet,
-                    load_spit_or_bullet_transferred,
-                    lp,
-                    tag,
-                    uuid,
-                    player_uuid
-                )
+                game.load_spit_or_bullet(lp, kind, tag, uuid, player_uuid);
             }
             "minecraft:fireball"
             | "minecraft:small_fireball"
             | "minecraft:dragon_fireball"
             | "minecraft:wind_charge"
             | "minecraft:breeze_wind_charge"
-            | "minecraft:wither_skull" => load_with_transfer!(
-                game,
-                transferred,
-                load_fireball,
-                load_fireball_transferred,
-                lp,
-                tag,
-                uuid,
-                player_uuid
-            ),
+            | "minecraft:wither_skull" => {
+                game.load_fireball(lp, kind, tag, uuid, player_uuid);
+            }
             id if sunrise_sim::entity_nbt::throwable_kind(id).is_some() => {
-                load_with_transfer!(
-                    game,
-                    transferred,
-                    load_throwable,
-                    load_throwable_transferred,
-                    lp,
-                    tag,
-                    uuid,
-                    player_uuid
-                )
+                game.load_throwable(lp, kind, tag, uuid, player_uuid);
             }
             _ => return Err(tag),
         }
@@ -2957,23 +2434,23 @@ impl ServerEntity for Projectile {
     fn portal_from(&self) -> Option<Vec3> {
         Some(self.previous)
     }
-    fn portal_sweeps(&self) -> bool {
-        !super::nether_portal::is_arrow(self) || !self.stuck || self.previous != self.core.position
+    fn portal_sweeps(&self, base: &EntityBase) -> bool {
+        !super::nether_portal::is_arrow(self) || !self.stuck || self.previous != base.position()
     }
 }
 
 impl ServerEntity for Rocket {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        mod_api::__private::entity_types::FIREWORK_ROCKET
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_rocket(lp, index, keys)
+        game.save_rocket(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2982,21 +2459,11 @@ impl ServerEntity for Rocket {
         uuid: Option<[i32; 4]>,
         player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !(kind == "minecraft:firework_rocket") {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_rocket,
-            load_rocket_transferred,
-            lp,
-            tag,
-            uuid,
-            player_uuid
-        );
+        game.load_rocket(lp, tag, uuid, player_uuid);
         Ok(())
     }
     /// A rocket that carries its owner stays.
@@ -3011,7 +2478,7 @@ impl ServerEntity for Rocket {
 impl ServerEntity for ThrownTrident {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.core.kind
+        mod_api::__private::entity_types::TRIDENT
     }
     fn portal_after_move(&self) -> bool {
         true
@@ -3019,10 +2486,10 @@ impl ServerEntity for ThrownTrident {
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut crate::game::ServerGame<'_>,
-        index: usize,
+        key: sunrise_sim::store::key::EntityKey,
         keys: &HashSet<ChunkKey>,
     ) -> Option<(ChunkKey, Tag)> {
-        game.save_trident(lp, index, keys)
+        game.save_trident(lp, key, keys)
     }
     fn load_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -3031,20 +2498,11 @@ impl ServerEntity for ThrownTrident {
         uuid: Option<[i32; 4]>,
         _player_uuid: Option<[i32; 4]>,
         tag: Tag,
-        transferred: &mut Option<super::entity_initialization::TransferredEntityState>,
     ) -> Result<(), Tag> {
         if !(kind == "minecraft:trident") {
             return Err(tag);
         }
-        load_with_transfer!(
-            game,
-            transferred,
-            load_trident,
-            load_trident_transferred,
-            lp,
-            tag,
-            uuid
-        );
+        game.load_trident(lp, tag, uuid);
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -3053,8 +2511,8 @@ impl ServerEntity for ThrownTrident {
     fn portal_from(&self) -> Option<Vec3> {
         Some(self.previous)
     }
-    fn portal_sweeps(&self) -> bool {
-        !self.in_ground || self.previous != self.core.position
+    fn portal_sweeps(&self, base: &EntityBase) -> bool {
+        !self.in_ground || self.previous != base.position()
     }
 }
 
@@ -3063,24 +2521,33 @@ pub(in crate::game) mod no_gravity_stand_tests {
     use super::Entity as _;
     use sunrise_core::geometry::Vec3;
     use sunrise_sim::entities::ArmorStand;
+    use sunrise_sim::store::base::EntityBase;
 
     #[test]
     fn a_no_gravity_stand_is_not_swept_for_the_blocks_it_is_in() {
-        let mut stand = ArmorStand::new(1, Vec3::new(0.5, 100.0, 0.5), 0.0);
+        let at = Vec3::new(0.5, 100.0, 0.5);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(1).unwrap(),
+            mod_api::__private::entity_types::ARMOR_STAND,
+            [0; 4],
+            at,
+            300,
+        );
+        let mut stand = ArmorStand::new(at, 0.0);
         // A resting stand presses a plate (measured beside the real server)...
-        assert!(stand.sweeps_blocks_inside() && stand.triggers_blocks());
+        assert!(stand.sweeps_blocks_inside() && stand.triggers_blocks(&base));
         // ...a NoGravity one does not, nor does a marker.
         stand.no_gravity = true;
         assert!(!stand.sweeps_blocks_inside());
         stand.no_gravity = false;
         stand.marker = true;
-        assert!(!stand.triggers_blocks());
+        assert!(!stand.triggers_blocks(&base));
     }
 }
 
 #[cfg(test)]
 pub(in crate::game) mod load_claim_tests {
-    /// `Mob` is first in `entity_lists!` and claims every id in `mob_types`;
+    /// `Mob` is first in `load_listed` and claims every id in `mob_types`;
     /// the old load tried every other kind first. Both agree only while no
     /// mob species shares an id with another kind, which this checks.
     #[test]
@@ -3133,71 +2600,23 @@ pub(in crate::game) mod trident_selector_tests {
     use super::Entity as _;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_sim::store::base::EntityBase;
     use sunrise_sim::thrown_trident::ThrownTrident;
 
     /// `@e`, `/kill` and `/data` reach a thrown trident like any other entity
     /// (`EntityTypeTest.forClass(Entity.class)`: every entity in the level).
     #[test]
     fn a_thrown_trident_is_a_selector_target() {
-        let t = ThrownTrident::remote(9, Vec3::new(0.5, 100.0, 0.5), 0.0, 0.0);
-        assert_eq!(t.selector_target(), Some(Target::Trident(9)));
-    }
-}
-
-#[cfg(test)]
-pub(in crate::game) mod join_order_tests {
-    use sunrise_gameplay_common::game::server_side::entity_server::join_order_tests::{at, mixed};
-
-    use sunrise_gameplay_common::game::entity::{EntityHandle, JoinOrderError};
-    use sunrise_sim::entities::ArmorStand;
-    use sunrise_sim::join_seq::JoinList;
-
-    /// The walk visits entities in the order they joined, not list by list.
-    #[test]
-    fn mixed_kinds_are_visited_in_join_order() {
-        let (lists, joined) = mixed();
-        assert_eq!(lists.walk().unwrap(), joined);
-        // Walked list by list they would come in another order.
-        assert_ne!(joined[0], EntityHandle::ArmorStand(0));
-    }
-
-    /// An entity taken out and put back (a tick takes its list) keeps its place.
-    #[test]
-    fn an_entity_put_back_keeps_its_join_number() {
-        let (mut lists, joined) = mixed();
-        let taken = lists.tridents.lift();
-        let before: Vec<_> = taken
-            .iter()
-            .map(sunrise_sim::join_seq::Joined::join_seq)
-            .collect();
-        let mut back = JoinList::default();
-        for t in taken {
-            back.push(t);
-        }
-        lists.tridents = back;
-        let after: Vec<_> = lists
-            .tridents
-            .iter()
-            .map(sunrise_sim::join_seq::Joined::join_seq)
-            .collect();
-        assert_eq!(before, after);
-        assert_eq!(lists.walk().unwrap(), joined);
-    }
-
-    /// The walk is checked: a list out of join order, or an entity that never
-    /// went through the list's `push`, is reported and not walked past.
-    #[test]
-    fn the_walk_reports_a_list_out_of_order_and_an_entity_that_never_joined() {
-        let (mut lists, _) = mixed();
-        lists.tridents.swap(0, 1);
-        assert!(matches!(lists.walk(), Err(JoinOrderError::OutOfOrder(_))));
-        let (mut lists, _) = mixed();
-        lists.stands.push(ArmorStand::new(9, at(), 0.0));
-        lists.stands[2].core.join = sunrise_sim::join_seq::JoinSeq::UNJOINED;
-        assert_eq!(
-            lists.walk(),
-            Err(JoinOrderError::Unjoined(EntityHandle::ArmorStand(2)))
+        let at = Vec3::new(0.5, 100.0, 0.5);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(9).unwrap(),
+            mod_api::__private::entity_types::TRIDENT,
+            [0; 4],
+            at,
+            300,
         );
+        let t = ThrownTrident::remote(at, 0.0, 0.0);
+        assert_eq!(t.selector_target(&base), Some(Target::Trident(9)));
     }
 }
 
@@ -3207,12 +2626,9 @@ pub(in crate::game) mod type_key_tests {
     use mod_api::__private::entity_types as types;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::{
-        FallingBlock,
         boats_common::Boat,
         fireworks::Rocket,
-        general::GeneralRow,
         minecarts::{CartKind, Minecart},
-        tnt_common::PrimedTnt,
     };
     use sunrise_sim::{
         entities::{ArmorStand, ExperienceOrb, ItemEntity},
@@ -3220,19 +2636,18 @@ pub(in crate::game) mod type_key_tests {
         projectiles::{Projectile, ProjectileKind},
         thrown_trident::ThrownTrident,
     };
-    use sunrise_world::registry::BlockStateId;
 
     #[test]
     fn type_key_per_family() {
         let at = Vec3::new(0.5, 64.0, 0.5);
         assert_eq!(
-            ServerEntity::type_key(&Boat::new(1, "oak".into(), at, 0.0)),
+            ServerEntity::type_key(&Boat::new("oak".into(), at, 0.0)),
             types::OAK_BOAT
         );
-        let chest = Boat::new(2, "bamboo".into(), at, 0.0).with_chest();
+        let chest = Boat::new("bamboo".into(), at, 0.0).with_chest();
         assert_eq!(ServerEntity::type_key(&chest), types::BAMBOO_CHEST_RAFT);
         assert_eq!(
-            ServerEntity::type_key(&Minecart::new(3, CartKind::Hopper, at)),
+            ServerEntity::type_key(&Minecart::new(CartKind::Hopper, at)),
             types::HOPPER_MINECART
         );
         let arrow = ProjectileKind::Arrow {
@@ -3253,402 +2668,30 @@ pub(in crate::game) mod type_key_tests {
             types::SPECTRAL_ARROW
         );
         assert_eq!(
-            ServerEntity::type_key(&ThrownTrident::remote(4, at, 0.0, 0.0)),
+            ServerEntity::type_key(&ThrownTrident::remote(at, 0.0, 0.0)),
             types::TRIDENT
         );
         assert_eq!(
-            ServerEntity::type_key(&Rocket::remote(7, at, Vec3::ZERO)),
+            ServerEntity::type_key(&Rocket::remote(at)),
             types::FIREWORK_ROCKET
         );
         assert_eq!(
-            ServerEntity::type_key(&ExperienceOrb::new(5, at, Vec3::ZERO, 1)),
+            ServerEntity::type_key(&ExperienceOrb::new(at, 1)),
             types::EXPERIENCE_ORB
         );
         assert_eq!(
-            ServerEntity::type_key(&ArmorStand::new(6, at, 0.0)),
+            ServerEntity::type_key(&ArmorStand::new(at, 0.0)),
             types::ARMOR_STAND
         );
         let item = ItemEntity::new(
-            8,
             sunrise_items::items::ItemStack::new("minecraft:stick", 1),
             at,
-            Vec3::ZERO,
             0.0,
         );
         assert_eq!(ServerEntity::type_key(&item), types::ITEM);
-        let mob = Mob::new(9, sunrise_sim::mobs::sensor_scan_tests::kind(), at, 0.0);
+        let mob = Mob::new(sunrise_sim::mobs::sensor_scan_tests::kind(), 0.0);
         assert_eq!(ServerEntity::type_key(&mob), types::COW);
-        let tnt = PrimedTnt {
-            size_answer: None,
-            attachment_lifetime: Default::default(),
-            rotation: [0.0; 2],
-            core: sunrise_sim::entity_core::EntityCore::new(types::TNT, 10, at, Vec3::ZERO),
-            no_gravity: false,
-            previous: at,
-            fuse: 80,
-            ticks: 0,
-            ground: Default::default(),
-            fall_distance: 0.0,
-            stuck: Vec3::ZERO,
-            in_water: false,
-            owner: None,
-            guest: None,
-            power: 4.0,
-            used_portal: false,
-            block_state: None,
-        };
-        assert_eq!(ServerEntity::type_key(&tnt), types::TNT);
-        let falling = FallingBlock {
-            size_answer: None,
-            ground: Default::default(),
-            fire_ticks: 0,
-            sync_velocity: false,
-            attachment_lifetime: Default::default(),
-            rotation: [0.0; 2],
-            core: sunrise_sim::entity_core::EntityCore::new(
-                types::FALLING_BLOCK,
-                11,
-                at,
-                Vec3::ZERO,
-            ),
-            state: BlockStateId(0),
-            blocks_building: true,
-            start_pos: sunrise_core::position::BlockPos::new(0, 64, 0),
-            previous: at,
-            age: 0,
-            no_gravity: false,
-            portal: Default::default(),
-            drop_item: false,
-            fall_distance: 0.0,
-            stuck: Vec3::ZERO,
-            damage: Default::default(),
-            saved: None,
-        };
-        assert_eq!(ServerEntity::type_key(&falling), types::FALLING_BLOCK);
-        let general_key = mod_api::__private::parts_installation::entity_type_key(
-            sunrise_mod_runtime::vanilla_entity_types::NAMES.len() as u32,
-        );
-        let general = GeneralRow {
-            core: sunrise_sim::entity_core::EntityCore::new(general_key, 12, at, Vec3::ZERO),
-            uuid: [0, 0, 0, 12],
-            type_slot: 0,
-            previous: at,
-            rotation: [0.0; 2],
-            previous_rotation: [0.0; 2],
-            owner: None,
-            fall_distance: 0.0,
-            custom_name: None,
-            custom_name_visible: false,
-            base: Default::default(),
-            on_ground: false,
-            tick_count: 0,
-            no_physics: false,
-            horizontal_collision: false,
-            vertical_collision: false,
-            vertical_collision_below: false,
-            fluids: Default::default(),
-            under_water: false,
-            payload_version: 0,
-            payload_bytes: Vec::new(),
-            mount: None,
-            vehicle_order: 12,
-            boarding_cooldown: 0,
-            attachment_lifetime: Default::default(),
-        };
-        assert_eq!(ServerEntity::type_key(&general), general_key);
-    }
-}
-
-#[cfg(test)]
-pub(in crate::game) mod set_rotation_tests {
-    use super::Entity as _;
-    use sunrise_sim::entities::ExperienceOrb;
-
-    /// `Entity.teleportSetPosition`: yaw as given, pitch clamped to -90..90, on
-    /// every kind (the ones with no field of their own used to drop it).
-    #[test]
-    fn set_rotation_keeps_yaw_and_clamps_pitch_on_kinds_that_had_none() {
-        let mut orb = ExperienceOrb {
-            size_answer: None,
-            attachment_lifetime: Default::default(),
-            fall_distance: 0.0,
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::EXPERIENCE_ORB,
-                0,
-                sunrise_core::geometry::Vec3::ZERO,
-                sunrise_core::geometry::Vec3::ZERO,
-            ),
-            no_gravity: false,
-            previous: sunrise_core::geometry::Vec3::ZERO,
-            value: 1,
-            age: 0,
-            ground: Default::default(),
-            count: 1,
-            ticks: 0,
-            health: 5,
-            air: 300,
-            rotation: [0.0, 0.0],
-            following: None,
-            fire_ticks: 0,
-        };
-        orb.set_rotation([90.0, 10.0]);
-        assert_eq!(orb.rotation(), [90.0, 10.0]);
-        orb.set_rotation([0.0, 200.0]);
-        assert_eq!(orb.rotation(), [0.0, 90.0]);
-    }
-}
-
-#[cfg(test)]
-pub(in crate::game) mod scoped_edit_tests {
-    use super::*;
-    use sunrise_gameplay_common::game::entity::entity_access;
-
-    #[test]
-    fn scoped_walk_skips_only_one_entity_and_keeps_later_kinds() {
-        let mut lists = TakenEntities {
-            mobs: Default::default(),
-            dropped: Default::default(),
-            boats: Default::default(),
-            carts: Default::default(),
-            armor_stands: Default::default(),
-            tnts: Default::default(),
-            falling: Default::default(),
-            orbs: Default::default(),
-            projectiles: Default::default(),
-            rockets: Default::default(),
-            tridents: Default::default(),
-            general: Default::default(),
-        };
-        lists
-            .boats
-            .push(Boat::new(1, "oak".into(), Vec3::ZERO, 0.0));
-        lists
-            .boats
-            .push(Boat::new(2, "oak".into(), Vec3::ZERO, 0.0));
-        lists.carts.push(Minecart::new(
-            3,
-            super::super::minecarts::CartKind::Rideable,
-            Vec3::ZERO,
-        ));
-        let mut visited = Vec::new();
-        for_each_entity_mut!(lists, entity => {
-            if entity.id() == 1 {
-                return;
-            }
-            visited.push(entity.id());
-            entity.velocity_mut().x = 4.0;
-        });
-        assert_eq!(visited, [2, 3]);
-        assert_eq!(lists.boats[0].core.velocity.x, 0.0);
-        assert_eq!(lists.boats[1].core.velocity.x, 4.0);
-        assert_eq!(lists.carts[0].core.velocity.x, 4.0);
-        let previous = entity_access!(exclusive, lists.boats, 1, boat, {
-            let previous = boat.core.velocity.x;
-            boat.core.velocity.x = 7.0;
-            previous
-        });
-        assert_eq!(previous, 4.0);
-        assert_eq!(lists.boats[1].core.velocity.x, 7.0);
     }
 }
 
 use sunrise_gameplay_common::game::block_props::BlockPropsGameExt2 as _;
-
-#[cfg(any(test, feature = "test-support"))]
-#[path = "entity/taken_pass_tests.rs"]
-pub mod taken_pass_tests;
-
-#[cfg(test)]
-mod vehicle_contact_hurt_tests {
-    use super::*;
-    use crate::game::{ServerGame, native_entity_refs::tests::with_game};
-    use mod_api::{self, BlockPart, Hooks, ModEntry, Registrar, RegistrationContext};
-    use std::sync::Arc;
-    use sunrise_core::geometry::Vec3;
-    use sunrise_core::nbt::{Compound, Tag};
-    use sunrise_level::chunk::Chunk;
-
-    fn boat(id: u32) -> Boat {
-        Boat::new(id, Arc::from("oak"), Vec3::new(8.5, 64.0, 8.5), 0.0)
-    }
-
-    fn cart(id: u32) -> super::super::minecarts::Minecart {
-        super::super::minecarts::Minecart::new(
-            id,
-            super::super::minecarts::CartKind::Rideable,
-            Vec3::new(8.5, 64.0, 8.5),
-        )
-    }
-
-    #[derive(Clone)]
-    struct HullHeat {
-        damage_type: mod_api::DamageTypeKey,
-        amount: f32,
-    }
-
-    #[mod_api::sunrise_part]
-    impl BlockPart for HullHeat {
-        fn step_on(&self, _: mod_api::LevelRandomSide<'_>, event: &mut mod_api::StepOnEvent<'_>) {
-            event.write_entity(mod_api::EntityWrite::Hurt {
-                damage_type: self.damage_type,
-                amount: self.amount,
-            });
-        }
-    }
-
-    #[derive(Clone)]
-    struct HullHeatBlocks {
-        amount: f32,
-    }
-
-    #[mod_api::__subscriptions]
-    impl Hooks for HullHeatBlocks {
-        fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
-            let stone = r.block_key("minecraft:stone");
-            let damage_type = r.damage_type_key("minecraft:cactus");
-            r.block_part(
-                stone,
-                HullHeat {
-                    damage_type,
-                    amount: self.amount,
-                },
-            );
-        }
-    }
-
-    /// A stone floor with a `step_on` Part that hurts the stepping body by
-    /// `amount` (ten times the hull wear, as `VehicleEntity.hurtServer` does).
-    fn with_hull_heat(
-        amount: f32,
-        test: impl FnOnce(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn),
-    ) {
-        let mods: mod_api::Mods = vec![ModEntry::new(
-            "hull_heat",
-            Box::new(HullHeatBlocks { amount }),
-        )]
-        .into();
-        mod_platform::testing::with_mods(mods.clone(), || {
-            sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
-            sunrise_gameplay_common::game::native_hooks::bounce_restitution::install_block_contact_hooks();
-            with_game(|game| {
-                game.with_turn(|game, lp| {
-                    lp.common
-                        .lv
-                        .world
-                        .chunks
-                        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
-                    let stone = game
-                        .pack
-                        .assets
-                        .registry
-                        .default_state("minecraft:stone")
-                        .unwrap();
-                    lp.common.lv.world.set(8, 63, 8, stone).unwrap();
-                    test(game, lp);
-                })
-            });
-        });
-    }
-
-    /// A boat's `step_on` contact reaches the stored hull through its real
-    /// tick: the wear and hurt wobble survive the ticked copy's store-back.
-    #[test]
-    #[ignore = "daily"]
-    fn a_surviving_contact_hurt_reaches_a_boat_through_its_tick() {
-        with_hull_heat(1.0, |game, lp| {
-            let mut b = boat(1);
-            b.ground.on_ground = true;
-            lp.common.lv.entities.boats.push(b);
-            game.tick_boats(lp);
-            assert_eq!(lp.common.lv.entities.boats.len(), 1);
-            assert!(
-                lp.common.lv.entities.boats[0].damage > 0.0,
-                "the contact wears the stored hull"
-            );
-            assert_eq!(lp.common.lv.entities.boats[0].hurt_time, 10);
-        });
-    }
-
-    /// A cart's `step_on` contact reaches the stored cart through its real tick.
-    #[test]
-    #[ignore = "daily"]
-    fn a_surviving_contact_hurt_reaches_a_cart_through_its_tick() {
-        with_hull_heat(1.0, |game, lp| {
-            let mut c = cart(2);
-            c.ground.on_ground = true;
-            lp.common.lv.entities.carts.push(c);
-            game.tick_carts(lp);
-            assert_eq!(lp.common.lv.entities.carts.len(), 1);
-            assert!(
-                lp.common.lv.entities.carts[0].damage > 0.0,
-                "the contact wears the stored cart"
-            );
-            assert_eq!(lp.common.lv.entities.carts[0].hurt_time, 10);
-        });
-    }
-
-    /// A breaking contact hurt removes the boat and stops the rest of its
-    /// tick: no later pass indexes the removed row.
-    #[test]
-    #[ignore = "daily"]
-    fn a_breaking_contact_hurt_removes_a_boat_through_its_tick() {
-        with_hull_heat(5.0, |game, lp| {
-            let mut b = boat(1);
-            b.ground.on_ground = true;
-            lp.common.lv.entities.boats.push(b);
-            game.tick_boats(lp);
-            assert!(lp.common.lv.entities.boats.is_empty());
-        });
-    }
-
-    /// A hit that survives the first `step_on` and breaks the boat on the
-    /// second pass must stop the tick before the contacts pass indexes the
-    /// removed row (the breaking-boat test above stops on the first pass).
-    #[test]
-    #[ignore = "daily"]
-    fn a_second_pass_breaking_hurt_removes_a_boat_without_a_later_pass() {
-        with_hull_heat(2.5, |game, lp| {
-            let mut b = boat(1);
-            b.ground.on_ground = true;
-            lp.common.lv.entities.boats.push(b);
-            game.tick_boats(lp);
-            assert!(lp.common.lv.entities.boats.is_empty());
-        });
-    }
-
-    #[test]
-    #[ignore = "daily"]
-    fn a_breaking_contact_hurt_removes_a_cart_through_its_tick() {
-        with_hull_heat(5.0, |game, lp| {
-            let mut c = cart(2);
-            c.ground.on_ground = true;
-            lp.common.lv.entities.carts.push(c);
-            game.tick_carts(lp);
-            assert!(lp.common.lv.entities.carts.is_empty());
-        });
-    }
-
-    /// The same contact on an `Invulnerable` hull is refused before
-    /// `hurtServer`: no wear, no hurt wobble, nothing to sound.
-    #[test]
-    #[ignore = "daily"]
-    fn an_invulnerable_vehicle_refuses_a_contact_hurt() {
-        with_game(|game| {
-            game.with_turn(|game, lp| {
-                lp.common.lv.entities.boats.push(boat(1));
-                lp.common.lv.entities.carts.push(cart(2));
-                for id in [1, 2] {
-                    let mut compound = Compound::new();
-                    compound.insert("Invulnerable".into(), Tag::Byte(1));
-                    lp.common.lv.persist.raw.insert(id, Tag::Compound(compound));
-                }
-                assert!(!game.vehicle_contact_hurt(lp, Target::Boat(1), "minecraft:cactus", 2.0));
-                assert!(!game.vehicle_contact_hurt(lp, Target::Cart(2), "minecraft:cactus", 2.0));
-                assert_eq!(lp.common.lv.entities.boats[0].damage, 0.0);
-                assert_eq!(lp.common.lv.entities.carts[0].damage, 0.0);
-                assert_eq!(lp.common.lv.entities.boats[0].hurt_time, 0);
-                assert_eq!(lp.common.lv.entities.carts[0].hurt_time, 0);
-            })
-        });
-    }
-}

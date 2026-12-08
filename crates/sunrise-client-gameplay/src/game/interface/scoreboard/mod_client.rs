@@ -1,10 +1,77 @@
 use super::chat_common::PLAYER_NAME;
-use std::collections::HashMap;
 use sunrise_client::actions::Action;
 use sunrise_client::{hud::HudBatch, hud_layout, hud_overlays};
 use sunrise_game_data::scoreboard::{self as sb};
+use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_gameplay_common::game::scoreboard_common::{pet_team, root_owner, tame_owner};
+use sunrise_sim::mobs::Who;
+use sunrise_sim::mobs::teams::{ActorTeams, TeamHolder, TeamsView};
 use sunrise_sim::{lan::playerdata::ints_uuid, save::uuid_text};
+
+/// The client's live actor facts for `TeamsView`, borrowed by the caller for the view's lifetime.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct ClientActors<'s> {
+    client: &'s crate::game::client_side::ClientState,
+    lv: &'s CommonLevel,
+}
+
+impl<'s> ClientActors<'s> {
+    pub(in crate::game) fn new(
+        client: &'s crate::game::client_side::ClientState,
+        lv: &'s CommonLevel,
+    ) -> Self {
+        Self { client, lv }
+    }
+}
+
+impl ActorTeams for ClientActors<'_> {
+    fn acting_player_name(&self) -> &str {
+        self.client
+            .remote
+            .as_ref()
+            .map_or("", |r| r.profile_name.as_str())
+    }
+    fn player_name(&self, id: u32) -> Option<&str> {
+        let r = self.client.remote.as_ref()?;
+        let id = id as i32;
+        if id == r.entity_id {
+            return Some(r.profile_name.as_str());
+        }
+        r.level_player_names.get(&id).map(String::as_str)
+    }
+    fn entity_uuid(&self, id: u32) -> Option<[i32; 4]> {
+        self.client
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .and_then(|key| self.client.replica_store.base(key))
+            .map(|base| base.uuid)
+            .or_else(|| self.lv.persist.uuids.get(&id).copied())
+    }
+    fn tame_owner(&self, id: u32) -> Option<[i32; 4]> {
+        let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+        tame_owner(self.lv.bodies.mobs.get(key)?)
+    }
+    fn holder_by_uuid(&self, uuid: [i32; 4]) -> Option<TeamHolder<'_>> {
+        let bits = ints_uuid(uuid);
+        if let Some(r) = self.client.remote.as_ref() {
+            if r.profile == bits {
+                return Some(TeamHolder::Player(r.profile_name.as_str()));
+            }
+            if let Some((id, _)) = r.level_players.iter().find(|(_, u)| **u == bits)
+                && let Some(name) = r.level_player_names.get(id)
+            {
+                return Some(TeamHolder::Player(name.as_str()));
+            }
+        }
+        let (wire, _, _) = self.client.replicas.iter_wire().find(|(_, key, _)| {
+            self.client
+                .replica_store
+                .base(*key)
+                .is_some_and(|base| base.uuid == uuid)
+        })?;
+        Some(TeamHolder::Entity(wire.get()))
+    }
+}
 
 pub(in crate::game) fn tab_players_needed(shown: bool, changed: bool) -> bool {
     shown || changed
@@ -167,67 +234,37 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         self.client_team_with_owner(lp, id, || {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
+            self.client
+                .replicas
+                .key_by_wire_i32(id as i32)
+                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                 .and_then(tame_owner)
         })
     }
-    /// Client-side [`client_mob_team`](Self::client_mob_team) for a mob already in hand.
-    pub(in crate::game) fn client_mob_team_of(
-        &self,
-        lp: &crate::game::ClientTurn,
-        m: &sunrise_sim::mobs::Mob,
-    ) -> Option<&sb::Team> {
-        if self.common.score.board.teams.is_empty() {
-            return None;
-        }
-        self.client_team_with_owner(lp, m.core.id, || tame_owner(m))
+    /// Client-side `Entity.getTeam` of a mob by wire id, answered through the caller's `actors`.
+    pub(in crate::game) fn client_mob_team_of<'t>(
+        &'t self,
+        actors: &'t dyn ActorTeams,
+        wire: u32,
+    ) -> Option<&'t sb::Team> {
+        TeamsView::new(&self.common.score.board, actors).of(Who::Mob(wire))
     }
-    /// Client-side team snapshot for `MobWorld` (viewer, remote players, and client-tracked mobs).
-    pub(in crate::game) fn client_mob_teams(
+    /// Runs `f` with a mob's client team, resolved through a frame-local `ClientActors`.
+    pub(in crate::game) fn with_client_mob_team<R>(
         &self,
         lp: &crate::game::ClientTurn,
-    ) -> sunrise_sim::mobs::Teams<'_> {
-        if self.common.score.board.teams.is_empty() {
-            return Default::default();
-        }
-        let tame_owners: HashMap<u32, [i32; 4]> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter_map(|m| Some((m.core.id, tame_owner(m)?)))
-            .collect();
-        let own = self
-            .client
-            .remote
-            .as_ref()
-            .and_then(|r| Some((u32::try_from(r.entity_id).ok()?, self.client_player_team()?)));
-        let others = self
-            .remote_player_names()
-            .into_iter()
-            .filter_map(|(id, name)| Some((id, self.common.score.board.players_team(&name)?)));
-        let players: HashMap<u32, &sb::Team> = own.into_iter().chain(others).collect();
-        sunrise_sim::mobs::Teams {
-            player: self.client_player_team(),
-            players,
-            mobs: lp
-                .common
-                .lv
-                .persist
-                .uuids
-                .keys()
-                .filter_map(|id| {
-                    let owner = || tame_owners.get(id).copied();
-                    Some((*id, self.client_team_with_owner(lp, *id, owner)?))
-                })
-                .collect(),
-        }
+        wire: u32,
+        f: impl FnOnce(Option<&sb::Team>) -> R,
+    ) -> R {
+        let actors = ClientActors::new(&self.client, &lp.common.lv);
+        f(self.client_mob_team_of(&actors, wire))
+    }
+    /// Client-side team view for `MobWorld`, answered through the caller's `actors`.
+    pub(in crate::game) fn client_mob_teams<'s>(
+        &'s self,
+        actors: &'s dyn ActorTeams,
+    ) -> TeamsView<'s> {
+        TeamsView::new(&self.common.score.board, actors)
     }
     fn client_team_with_owner(
         &self,
@@ -266,14 +303,12 @@ impl crate::game::ClientGame<'_> {
                         .iter()
                         .find_map(|(&id, &u)| (u == uuid).then_some(id))
                 })?;
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == pet && m.extra.tame)?
-                .extra
-                .owner
+            let m = self
+                .client
+                .replicas
+                .key_by_wire_i32(pet as i32)
+                .and_then(|key| lp.common.lv.bodies.mobs.get(key))?;
+            if m.extra.tame { m.extra.owner } else { None }
         };
         let root = root_owner(owner, pet_owner);
         let root_u128 = ints_uuid(root);

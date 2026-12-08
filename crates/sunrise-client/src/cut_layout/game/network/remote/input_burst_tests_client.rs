@@ -37,14 +37,19 @@ fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
             game.set_screen(lp, Screen::Playing);
             game.remote_send_carried(lp);
             sent(packets);
+            game.spawn_entity(lp, 47, "minecraft:oak_boat", [0.0; 3], [0.0; 3]);
+            let boat_key = game
+                .client
+                .replicas
+                .key_by_wire_i32(47)
+                .expect("the boat replica spawned above");
             let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
-                47,
                 "oak".into(),
                 Vec3::ZERO,
                 0.0,
             );
             boat.chest = true;
-            lp.common.lv.entities.boats.push(boat);
+            lp.common.lv.bodies.boats.insert(boat_key, boat);
             lp.common.pl.riding = Some(47);
             for key in [
                 KeyCode::KeyQ,

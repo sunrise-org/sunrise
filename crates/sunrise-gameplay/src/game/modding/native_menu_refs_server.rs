@@ -1,8 +1,8 @@
 use super::lan_crafting::machine_menu_kind;
 use mod_api::__private::game::*;
 use mod_api::{
-    EntityRef, HostTransaction, ItemResource, LevelReadError, MenuRef, MenuSlotBacking, PlayerRef,
-    ResourceHandler,
+    EntityId, EntityRef, HostTransaction, Incarnation, ItemResource, LevelReadError, MenuRef,
+    MenuSlotBacking, PlayerRef, ResourceHandler,
 };
 use sunrise_gameplay_common::game::api_values::stack_value;
 use sunrise_gameplay_common::game::equip_answers::EquipAnswersGameExt1 as _;
@@ -328,10 +328,14 @@ impl crate::game::ServerGame<'_> {
             .linked_slots(world)
             .and_then(|links| links.backing(slot))
         {
-            return linked.map(|(pos, n)| {
-                if pos.1 == VEHICLE_KEY_Y {
+            return linked.and_then(|(pos, n)| {
+                Some(if pos.1 == VEHICLE_KEY_Y {
                     MenuSlotBacking::Entity {
-                        entity: EntityRef::new(level.epoch(), pos.2 as u32),
+                        entity: EntityRef::new(
+                            level.epoch(),
+                            EntityId::new(pos.2 as u32)?,
+                            Incarnation::ENTITY,
+                        ),
                         slot: n,
                     }
                 } else {
@@ -340,12 +344,16 @@ impl crate::game::ServerGame<'_> {
                         pos: [pos.0, pos.1, pos.2],
                         slot: n,
                     }
-                }
+                })
             });
         }
         Some(match open.slots.backing(world, slot)? {
             SlotBacking::Block(pos, n) if pos.1 == VEHICLE_KEY_Y => MenuSlotBacking::Entity {
-                entity: EntityRef::new(level.epoch(), pos.2 as u32),
+                entity: EntityRef::new(
+                    level.epoch(),
+                    EntityId::new(pos.2 as u32)?,
+                    Incarnation::ENTITY,
+                ),
                 slot: n,
             },
             SlotBacking::Block(pos, n) => MenuSlotBacking::BlockEntity {
@@ -672,7 +680,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 if pos.1 == VEHICLE_KEY_Y {
                     let entity = pos.2 as u32;
-                    self.journal_entity(lp, entity);
+                    self.server_journal_entity(lp, entity);
                     return self
                         .edit_entity_slots(lp, entity, |slots, _| {
                             let Some(held) = slots.get_mut(index) else {
@@ -876,11 +884,13 @@ impl crate::game::ServerGame<'_> {
                 _ => {}
             }
         }
+        let body_id = self
+            .server_player_body(lp, menu.fields().player)?
+            .id()
+            .get();
         let guests = &mut self.server.lan.as_mut()?.hub.guests;
         let index = guests.iter().position(|g| {
-            g.placed
-                && g.uuid == menu.fields().player.uuid()
-                && g.entity_id as u32 == menu.fields().player.entity().id()
+            g.placed && g.uuid == menu.fields().player.uuid() && g.entity_id as u32 == body_id
         })?;
         match backing {
             MenuSlotBacking::Ender(n) => {

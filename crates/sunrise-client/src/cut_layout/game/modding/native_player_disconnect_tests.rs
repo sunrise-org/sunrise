@@ -156,14 +156,13 @@ fn disconnect_refuses_the_owner_stale_and_offline_players() {
             game.server.lan.as_mut().unwrap().hub.singleplayer_owner = None;
 
             let stale = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(
-                    mod_api::WorldEpoch::new(a.entity().epoch().get() + 1),
-                    a.entity().id(),
-                ),
+                mod_api::WorldEpoch::new(a.epoch().get() + 1),
+                a.record(),
                 a.uuid(),
             );
-            let wrong_uuid = mod_api::__private::game::player_ref(a.entity(), 99);
-            let wrong_entity = mod_api::__private::game::player_ref(b.entity(), a.uuid());
+            let wrong_uuid = mod_api::__private::game::player_ref(a.epoch(), a.record(), 99);
+            let wrong_entity =
+                mod_api::__private::game::player_ref(b.epoch(), b.record(), a.uuid());
             for invalid in [stale, wrong_uuid, wrong_entity] {
                 assert!(
                     !invalid

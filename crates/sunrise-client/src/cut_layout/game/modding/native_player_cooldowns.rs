@@ -30,12 +30,9 @@ mod tests {
 
     /// `player`'s handle from another world epoch, which names no one.
     fn stale(player: mod_api::PlayerRef) -> mod_api::PlayerRef {
-        let entity = player.entity();
         mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(
-                mod_api::WorldEpoch::new(entity.epoch().get() + 1),
-                entity.id(),
-            ),
+            mod_api::WorldEpoch::new(player.epoch().get() + 1),
+            player.record(),
             player.uuid(),
         )
     }

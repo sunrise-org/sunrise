@@ -7,7 +7,8 @@
 //! the local client's live semantic sneak state; fire and underwater reads also
 //! use the client's own cached state.
 //! Ticks lived (`Entity.tickCount`) are read for players, mobs, items, orbs and minecarts.
-use super::commands::Target;
+use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of};
+use super::native_mob_refs::{mob_body, mob_body_mut};
 use mod_api::EntityRef;
 use sunrise_gameplay_common::game::native_entity_state_common::Body;
 use sunrise_sim::mobs::sync;
@@ -83,13 +84,10 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
     ) -> Option<mod_api::MainHand> {
-        let (target, location) = self.native_entity_target_with_location(lp, entity)?;
-        let left = match target {
+        let left = match self.native_entity_target(lp, entity)? {
             Target::Player => return self.guest_main_arm(self.server.players.actor_conn()?),
             Target::Guest(conn) => return self.guest_main_arm(conn),
-            Target::Mob(_) => lp.common.lv.entities.mobs
-                [lp.common.lv.entities.mobs.locate(location?.join)?]
-            .main_arm_left(),
+            Target::Mob(id) => mob_body(lp, id)?.main_arm_left(),
             Target::Stand(_) | Target::Dragon(_) => false,
             _ => return None,
         };
@@ -158,18 +156,11 @@ impl crate::game::ServerGame<'_> {
             Some(target @ Target::Guest(_)) => self
                 .player_motion_mut(lp, target)
                 .is_some_and(|(_, body)| body.set_sprinting(sprinting).is_ok()),
-            Some(Target::Mob(id)) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-                .is_some_and(|m| {
-                    m.extra.sprinting = sprinting;
-                    m.needs_sync = true;
-                    true
-                }),
+            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
+                m.extra.sprinting = sprinting;
+                m.needs_sync = true;
+                true
+            }),
             _ => false,
         }
     }
@@ -182,9 +173,11 @@ impl crate::game::ServerGame<'_> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.is_in_lava()),
             Body::Mob(m) => Some(m.fluids.in_lava),
-            Body::Other(Target::General(id)) => {
-                Some(lp.common.lv.entities.general.row(id)?.fluids.in_lava)
-            }
+            Body::Other(Target::General(id)) => Some(
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.general, id)?
+                    .fluids
+                    .in_lava,
+            ),
             Body::Other(_) => None,
         }
     }
@@ -208,31 +201,22 @@ impl crate::game::ServerGame<'_> {
         let server = self.common.is_logical_server();
         let (grant, ticks) = match target {
             Target::Mob(id) => {
-                let Some(mob) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id && !m.removed)
-                else {
+                let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
                     return false;
                 };
                 mob.needs_sync |= server && mob.mod_fire_immune != immune;
                 (&mut mob.mod_fire_immune, &mut mob.fire_ticks)
             }
             Target::Stand(id) => {
-                let Some(stand) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|s| s.core.id == id)
-                else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
                     return false;
                 };
-                (&mut stand.mod_fire_immune, &mut stand.fire_ticks)
+                let Some(stand) = lp.common.lv.bodies.armor_stands.get_mut(key) else {
+                    return false;
+                };
+                stand.mod_fire_immune = immune;
+                let burning = lp.common.lv.store.base(key).map_or(0, |b| b.fire_ticks);
+                return !(immune && server && burning > 0) || self.set_store_fire_ticks(lp, key, 0);
             }
             Target::Player | Target::Guest(_) => {
                 let Some(player) = self.native_player_body_mut(lp, target) else {
@@ -277,24 +261,13 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Falling(id) => {
                 return Some(
-                    lp.common
-                        .lv
-                        .entities
-                        .falling
-                        .iter()
-                        .find(|f| f.core.id == id)?
+                    body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.falling, id)?
                         .portal
                         .cooldown,
                 );
             }
             Target::Projectile(id) => {
-                let p = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id)?;
+                let p = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)?;
                 if matches!(p.kind, sunrise_sim::projectiles::ProjectileKind::EnderPearl) {
                     return Some(self.pearl_portal_cooldown(id));
                 }
@@ -347,13 +320,8 @@ impl crate::game::ServerGame<'_> {
         }
         match self.native_entity_target(lp, entity) {
             Some(Target::Projectile(id)) => {
-                let Some(projectile) = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id)
+                let Some(projectile) =
+                    body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
                 else {
                     return false;
                 };
@@ -427,14 +395,7 @@ impl crate::game::ServerGame<'_> {
                     None => false,
                 }
             }
-            Some(Target::Mob(id)) => match lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|mob| mob.core.id == id)
-            {
+            Some(Target::Mob(id)) => match mob_body_mut(lp, id) {
                 Some(mob) => {
                     mob.air = air;
                     mob.needs_sync = true;
@@ -481,33 +442,12 @@ impl crate::game::ServerGame<'_> {
                     .get("invisibility")
                     .is_some(),
             ),
-            Target::Mob(id) => {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?;
-                Some(m.is_invisible())
-            }
+            Target::Mob(id) => Some(mob_body(lp, id)?.is_invisible()),
             Target::Stand(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|s| s.core.id == id)?
-                    .invisible,
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.armor_stands, id)?.invisible,
             ),
             Target::Frame(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .find(|f| f.id == id)?
-                    .invisible,
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, id)?.invisible,
             ),
             _ => None,
         }
@@ -531,18 +471,11 @@ impl crate::game::ServerGame<'_> {
                     p.ticks_frozen = ticks;
                     true
                 }),
-            Some(Target::Mob(id)) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-                .is_some_and(|m| {
-                    m.ticks_frozen = ticks;
-                    m.needs_sync = true;
-                    true
-                }),
+            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
+                m.ticks_frozen = ticks;
+                m.needs_sync = true;
+                true
+            }),
             _ => false,
         }
     }
@@ -594,48 +527,27 @@ impl crate::game::ServerGame<'_> {
         invisible: bool,
     ) -> bool {
         match self.native_entity_target(lp, entity) {
-            Some(Target::Mob(id)) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-                .is_some_and(|m| {
-                    m.invisible = invisible;
-                    m.needs_sync = true;
-                    true
-                }),
-            Some(Target::Stand(id)) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter_mut()
-                .find(|s| s.core.id == id)
-                .is_some_and(|s| {
+            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
+                m.invisible = invisible;
+                m.needs_sync = true;
+                true
+            }),
+            Some(Target::Stand(id)) => {
+                let lv = &mut lp.common.lv;
+                body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id).is_some_and(|s| {
                     s.invisible = invisible;
                     true
-                }),
+                })
+            }
             // `ItemFrame` saves the flag with its chunk.
             Some(Target::Frame(id)) => {
-                let Some(frame) = lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter_mut()
-                    .find(|f| f.id == id)
-                else {
+                let lv = &mut lp.common.lv;
+                let Some(frame) = body_by_id_mut(&lv.store, &mut lv.bodies.item_frames, id) else {
                     return false;
                 };
                 frame.invisible = invisible;
                 let pos = frame.pos;
-                lp.common
-                    .lv
-                    .world
-                    .modified
-                    .insert((pos[0] >> 4, pos[2] >> 4));
+                lv.world.modified.insert((pos[0] >> 4, pos[2] >> 4));
                 true
             }
             _ => false,
@@ -668,6 +580,8 @@ pub mod tests {
     #[cfg(test)]
     use std::ops::ControlFlow;
     #[cfg(test)]
+    use sunrise_core::geometry::Vec3;
+    #[cfg(test)]
     use sunrise_gameplay_common::game::SideGame as _;
     #[cfg(test)]
     use sunrise_gameplay_common::game::native_entity_state_common::{
@@ -676,6 +590,78 @@ pub mod tests {
     #[cfg(test)]
     use sunrise_sim::mobs::{Mob, Species};
     use sunrise_sim::motion::PlayerMotion;
+    #[cfg(test)]
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
+
+    #[cfg(test)]
+    fn test_base(kind: mod_api::EntityTypeKey, id: u32) -> EntityBase {
+        EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        )
+    }
+
+    #[cfg(test)]
+    fn add_test_projectile(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        projectile: sunrise_sim::projectiles::Projectile,
+    ) -> u32 {
+        let random =
+            sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(1));
+        game.add_projectile(lp, projectile, Vec3::ZERO, random)
+            .expect("a test projectile is admitted")
+            .1
+    }
+
+    #[cfg(test)]
+    fn first_item_id(lp: &crate::game::server_side::ServerTurn) -> u32 {
+        let (key, _) = lp.common.lv.bodies.items.iter().next().unwrap();
+        lp.common.lv.store.base(key).unwrap().id.get()
+    }
+
+    #[cfg(test)]
+    fn first_projectile_id(lp: &crate::game::server_side::ServerTurn) -> u32 {
+        let (key, _) = lp.common.lv.bodies.projectiles.iter().next().unwrap();
+        wire_id(lp, key)
+    }
+
+    #[cfg(test)]
+    fn wire_id(
+        lp: &crate::game::server_side::ServerTurn,
+        key: sunrise_sim::store::key::EntityKey,
+    ) -> u32 {
+        lp.common.lv.store.base(key).unwrap().id.get()
+    }
+
+    #[cfg(test)]
+    fn move_to(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: sunrise_sim::store::key::EntityKey,
+        to: sunrise_core::geometry::Vec3,
+    ) {
+        use sunrise_sim::store::occupant::ServerOccupant;
+        let pin = game
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .unwrap();
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server(game.server.levels.0.directory_mut(), pin);
+        edit.set_position(ServerOccupant::Entity(key), to);
+        edit.commit();
+    }
 
     #[cfg(test)]
     /// The reads' order: highest first, water before lava in a tie, an untouched fluid left
@@ -754,33 +740,38 @@ pub mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
-                let entity = game.entity(lp, 42).unwrap();
+                let mob = Mob::new(kind, 0.0);
+                let key = game.admit_new_mob(
+                    lp,
+                    test_base(mob.kind.type_key, 9001),
+                    ColdBase::new(),
+                    mob,
+                );
+                let id = wire_id(lp, key);
+                let entity = game.entity(lp, id).unwrap();
                 assert!(entity.set_air_supply(&mut game.at(lp), -7));
-                assert_eq!(lp.common.lv.entities.mobs[0].air, -7);
+                assert_eq!(mob_body(lp, id).unwrap().air, -7);
                 assert!(entity.set_remaining_fire_ticks(&mut game.at(lp), 37));
-                assert_eq!(lp.common.lv.entities.mobs[0].fire_ticks, 37);
+                assert_eq!(mob_body(lp, id).unwrap().fire_ticks, 37);
                 assert!(entity.clear_fire(&mut game.at(lp)));
-                assert_eq!(lp.common.lv.entities.mobs[0].fire_ticks, 0);
+                assert_eq!(mob_body(lp, id).unwrap().fire_ticks, 0);
                 assert!(game.entity_set_remaining_fire_ticks(lp, entity, -12));
                 assert!(game.entity_clear_fire(lp, entity));
-                assert_eq!(lp.common.lv.entities.mobs[0].fire_ticks, -12);
+                assert_eq!(mob_body(lp, id).unwrap().fire_ticks, -12);
                 assert!(entity.set_ticks_frozen(&mut game.at(lp), 31));
-                assert_eq!(lp.common.lv.entities.mobs[0].ticks_frozen, 31);
+                assert_eq!(mob_body(lp, id).unwrap().ticks_frozen, 31);
                 assert!(entity.set_invisible(&mut game.at(lp), true));
-                assert!(lp.common.lv.entities.mobs[0].invisible);
-                lp.common.lv.entities.mobs[0].add_effect("minecraft:invisibility", 100, 0);
+                assert!(mob_body(lp, id).unwrap().invisible);
+                mob_body_mut(lp, id)
+                    .unwrap()
+                    .add_effect("minecraft:invisibility", 100, 0);
                 assert!(entity.set_invisible(&mut game.at(lp), false));
                 assert_eq!(entity.is_invisible(&game.at_ref(lp)), Some(false));
                 assert!(entity.set_glowing(&mut game.at(lp), true));
-                assert!(lp.common.lv.entities.mobs[0].glowing);
+                assert!(mob_body(lp, id).unwrap().glowing);
                 assert!(entity.set_no_gravity(&mut game.at(lp), true));
-                assert!(lp.common.lv.entities.mobs[0].no_gravity);
-                assert!(lp.common.lv.entities.mobs[0].needs_sync);
+                assert!(mob_body(lp, id).unwrap().no_gravity);
+                assert!(mob_body(lp, id).unwrap().needs_sync);
             })
         });
     }
@@ -813,28 +804,34 @@ pub mod tests {
                     [0.0; 3],
                     0,
                 );
-                let item = game
-                    .entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                    .unwrap();
+                let item_id = first_item_id(lp);
+                let item = game.entity(lp, item_id).unwrap();
                 assert_eq!(item.no_gravity(&game.at_ref(lp)), Some(false));
 
                 assert!(item.set_no_gravity(&mut game.at(lp), true));
-                assert!(lp.common.lv.entities.dropped[0].no_gravity);
-                assert!(lp.common.lv.entities.dropped[0].needs_sync);
+                let (_, dropped) = lp.common.lv.bodies.items.iter().next().unwrap();
+                assert!(dropped.no_gravity);
+                assert!(dropped.needs_sync);
                 assert_eq!(item.no_gravity(&game.at_ref(lp)), Some(true));
 
                 // Every kind keeps the flag (#5082): a stand too.
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(43, Vec3::ZERO, 0.0));
-                let stand = game.entity(lp, 43).unwrap();
+                let stand_key = game.admit_new_armor_stand(
+                    lp,
+                    test_base(mod_api::__private::entity_types::ARMOR_STAND, 9002),
+                    ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
+                let stand_id = wire_id(lp, stand_key);
+                let stand = game.entity(lp, stand_id).unwrap();
                 assert_eq!(stand.no_gravity(&game.at_ref(lp)), Some(false));
                 assert!(stand.set_no_gravity(&mut game.at(lp), true));
                 assert_eq!(stand.no_gravity(&game.at_ref(lp)), Some(true));
 
-                let stale = EntityRef::new(WorldEpoch::new(item.epoch().get() + 1), item.id());
+                let stale = EntityRef::new(
+                    WorldEpoch::new(item.epoch().get() + 1),
+                    item.id(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert_eq!(stale.no_gravity(&game.at_ref(lp)), None);
                 assert!(!stale.set_no_gravity(&mut game.at(lp), true));
             })
@@ -954,22 +951,26 @@ pub mod tests {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(42, kind, Vec3::ZERO, 0.0));
-            lp.common.lv.entities.mobs[0].fire_ticks = 37;
-            let mob = game.entity(lp, 42).unwrap();
+            let zombie = Mob::new(kind, 0.0);
+            let mob_key = game.admit_new_mob(
+                lp,
+                test_base(zombie.kind.type_key, 9001),
+                ColdBase::new(),
+                zombie,
+            );
+            let mob_id = wire_id(lp, mob_key);
+            mob_body_mut(lp, mob_id).unwrap().fire_ticks = 37;
+            let mob = game.entity(lp, mob_id).unwrap();
             assert_eq!(mob.fire_ticks(&game.at_ref(lp)), Some(37));
 
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(43, Vec3::ZERO, 0.0));
-            lp.common.lv.entities.armor_stands[0].fire_ticks = 23;
-            let stand = game.entity(lp, 43).unwrap();
+            let stand_key = game.admit_new_armor_stand(
+                lp,
+                test_base(mod_api::__private::entity_types::ARMOR_STAND, 9002),
+                ColdBase::new(),
+                ArmorStand::new(Vec3::ZERO, 0.0),
+            );
+            assert!(game.set_store_fire_ticks(lp, stand_key, 23));
+            let stand = game.entity(lp, wire_id(lp, stand_key)).unwrap();
             assert_eq!(stand.fire_ticks(&game.at_ref(lp)), Some(23));
 
             game.spawn_item(
@@ -984,10 +985,10 @@ pub mod tests {
                 [0.0; 3],
                 0,
             );
-            lp.common.lv.entities.dropped[0].fire_ticks = 19;
-            let item = game
-                .entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                .unwrap();
+            let item_id = first_item_id(lp);
+            let item_key = entity_key_of(&lp.common.lv.store, item_id).unwrap();
+            assert!(game.set_store_fire_ticks(lp, item_key, 19));
+            let item = game.entity(lp, item_id).unwrap();
             assert_eq!(item.fire_ticks(&game.at_ref(lp)), Some(19));
 
             let mut snowball = sunrise_sim::projectiles::Projectile::new(
@@ -995,10 +996,9 @@ pub mod tests {
                 Vec3::ZERO,
                 None,
             );
-            snowball.core.id = 45;
             snowball.fire_ticks = 159;
-            lp.common.lv.entities.projectiles.push(snowball);
-            let proj = game.entity(lp, 45).unwrap();
+            let snowball_id = add_test_projectile(game, lp, snowball);
+            let proj = game.entity(lp, snowball_id).unwrap();
             assert_eq!(proj.fire_ticks(&game.at_ref(lp)), Some(159));
             assert_eq!(proj.is_on_fire(&game.at_ref(lp)), Some(true));
             assert!(proj.set_remaining_fire_ticks(&mut game.at(lp), 40));
@@ -1013,31 +1013,27 @@ pub mod tests {
                 Vec3::ZERO,
                 None,
             );
-            arrow.core.id = 46;
             arrow.arrow.as_mut().unwrap().fire_ticks = 80;
-            lp.common.lv.entities.projectiles.push(arrow);
-            let arrow_ref = game.entity(lp, 46).unwrap();
+            let arrow_id = add_test_projectile(game, lp, arrow);
+            let arrow_ref = game.entity(lp, arrow_id).unwrap();
             assert_eq!(arrow_ref.fire_ticks(&game.at_ref(lp)), Some(80));
             assert_eq!(arrow_ref.is_on_fire(&game.at_ref(lp)), Some(true));
             assert!(arrow_ref.clear_fire(&mut game.at(lp)));
             assert_eq!(arrow_ref.fire_ticks(&game.at_ref(lp)), Some(0));
 
-            lp.common
-                .lv
-                .entities
-                .boats
-                .push(super::super::boats_common::Boat::new(
-                    44,
-                    "oak".into(),
-                    Vec3::ZERO,
-                    0.0,
-                ));
-            let boat = game.entity(lp, 44).unwrap();
+            let boat_body = super::super::boats_common::Boat::new("oak".into(), Vec3::ZERO, 0.0);
+            let boat_base = test_base(boat_body.kind(), 9003);
+            let boat_key = game.admit_new_boat(lp, boat_base, ColdBase::new(), boat_body);
+            let boat = game.entity(lp, wire_id(lp, boat_key)).unwrap();
             // A boat keeps the base state every `Entity` has (#5082).
             assert_eq!(boat.fire_ticks(&game.at_ref(lp)), Some(0));
             assert!(boat.set_remaining_fire_ticks(&mut game.at(lp), 5));
             assert_eq!(boat.fire_ticks(&game.at_ref(lp)), Some(5));
-            let stale = EntityRef::new(WorldEpoch::new(mob.epoch().get() + 1), mob.id());
+            let stale = EntityRef::new(
+                WorldEpoch::new(mob.epoch().get() + 1),
+                mob.id(),
+                mod_api::Incarnation::ENTITY,
+            );
             assert_eq!(stale.fire_ticks(&game.at_ref(lp)), None);
         });
     }
@@ -1078,12 +1074,15 @@ pub mod tests {
                     }
                     lp.common.lv.world.set(0, 64, 8, portal).unwrap();
                     lp.common.lv.world.set(0, 65, 8, portal).unwrap();
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        40,
-                        zombie,
-                        Vec3::new(0.5, 64.0, 8.5),
-                        0.0,
-                    ));
+                    let mob = Mob::new(zombie, 0.0);
+                    let mob_key = game.admit_new_mob(
+                        lp,
+                        test_base(mob.kind.type_key, 9001),
+                        ColdBase::new(),
+                        mob,
+                    );
+                    move_to(game, lp, mob_key, Vec3::new(0.5, 64.0, 8.5));
+                    let mob_id = wire_id(lp, mob_key);
                     use sunrise_gameplay_common::game::GameGameExt1 as _;
                     lp.common.load_ticking_neighbourhood(0, 0);
                     game.update_chunk_tickets(lp);
@@ -1091,7 +1090,7 @@ pub mod tests {
                         game.entity_ticking_area(lp)(0, 8),
                         "the mob's chunk ticks entities"
                     );
-                    let mob = game.entity(lp, 40).unwrap();
+                    let mob = game.entity(lp, mob_id).unwrap();
 
                     // A written positive value blocks the portal: the mob stays, and
                     // standing in the portal refills the countdown.
@@ -1100,7 +1099,7 @@ pub mod tests {
                     game.find_entity_portals(lp);
                     game.handle_entity_portals(lp);
                     assert!(
-                        lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 40),
+                        lp.common.lv.bodies.mobs.contains(mob_key),
                         "the mob stays in its portal"
                     );
                     let held = mob.portal_cooldown(&game.at_ref(lp)).unwrap();
@@ -1111,15 +1110,7 @@ pub mod tests {
                     );
 
                     // Out of the portal, the value counts down one per tick.
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == 40)
-                        .unwrap()
-                        .core
-                        .position = Vec3::new(0.5, 64.0, 12.5);
+                    move_to(game, lp, mob_key, Vec3::new(0.5, 64.0, 12.5));
                     game.handle_entity_portals(lp);
                     assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(held - 1));
 
@@ -1128,21 +1119,13 @@ pub mod tests {
                     assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(held - 1));
 
                     // 0 lets it enter on the next tick.
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == 40)
-                        .unwrap()
-                        .core
-                        .position = Vec3::new(0.5, 64.0, 8.5);
+                    move_to(game, lp, mob_key, Vec3::new(0.5, 64.0, 8.5));
                     assert!(mob.set_portal_cooldown(&mut game.at(lp), 0));
                     assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(0));
                     game.find_entity_portals(lp);
                     game.handle_entity_portals(lp);
                     assert!(
-                        !lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 40),
+                        !lp.common.lv.bodies.mobs.contains(mob_key),
                         "0 lets the mob through"
                     );
                 })
@@ -1179,46 +1162,42 @@ pub mod tests {
                     .registry
                     .default_state("minecraft:sand")
                     .unwrap();
-                game.server.next_entity += 1;
-                let id = game.server.next_entity;
-                lp.common.lv.entities.falling.push(FallingBlock {
-                    size_answer: None,
-                    ground: Default::default(),
-                    fire_ticks: 0,
-                    sync_velocity: false,
-                    attachment_lifetime: Default::default(),
-                    rotation: [0.0, 0.0],
-                    core: sunrise_sim::entity_core::EntityCore::new(
-                        mod_api::__private::entity_types::FALLING_BLOCK,
-                        id,
-                        Vec3::ZERO,
-                        Vec3::ZERO,
-                    ),
-                    state,
-                    blocks_building: true,
-                    start_pos: BlockPos::default(),
-                    previous: Vec3::ZERO,
-                    age: 0,
-                    no_gravity: false,
-                    portal: PortalState {
-                        cooldown: 25,
-                        process: None,
+                let key = game.admit_new_falling(
+                    lp,
+                    test_base(mod_api::__private::entity_types::FALLING_BLOCK, 9001),
+                    ColdBase::new(),
+                    FallingBlock {
+                        size_answer: None,
+                        ground: Default::default(),
+                        fire_ticks: 0,
+                        sync_velocity: false,
+                        attachment_lifetime: Default::default(),
+                        rotation: [0.0, 0.0],
+                        state,
+                        blocks_building: true,
+                        start_pos: BlockPos::default(),
+                        previous: Vec3::ZERO,
+                        age: 0,
+                        no_gravity: false,
+                        portal: PortalState {
+                            cooldown: 25,
+                            process: None,
+                        },
+                        drop_item: false,
+                        fall_distance: 0.0,
+                        stuck: Vec3::ZERO,
+                        damage: sunrise_sim::falling_block::Damage::falling("minecraft:sand"),
+                        saved: None,
                     },
-                    drop_item: false,
-                    fall_distance: 0.0,
-                    stuck: Vec3::ZERO,
-                    damage: sunrise_sim::falling_block::Damage::falling("minecraft:sand"),
-                    saved: None,
-                });
-                let falling = game.entity(lp, id).unwrap();
+                );
+                let falling = game.entity(lp, wire_id(lp, key)).unwrap();
                 assert!(!falling.set_portal_cooldown(&mut game.at(lp), 40));
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .falling
-                        .iter()
-                        .find(|f| f.core.id == id)
+                        .get(key)
                         .unwrap()
                         .portal
                         .cooldown,
@@ -1253,9 +1232,7 @@ pub mod tests {
                     [0.0; 3],
                     0,
                 );
-                let item = game
-                    .entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                    .unwrap();
+                let item = game.entity(lp, first_item_id(lp)).unwrap();
                 assert!(item.set_portal_cooldown(&mut game.at(lp), 40));
                 assert_eq!(item.portal_cooldown(&game.at_ref(lp)), Some(40));
             })
@@ -1272,7 +1249,8 @@ pub mod tests {
 
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                game.add_projectile(
+                add_test_projectile(
+                    game,
                     lp,
                     Projectile::new(
                         ProjectileKind::Arrow {
@@ -1284,9 +1262,7 @@ pub mod tests {
                         None,
                     ),
                 );
-                let arrow = game
-                    .entity(lp, lp.common.lv.entities.projectiles[0].core.id)
-                    .unwrap();
+                let arrow = game.entity(lp, first_projectile_id(lp)).unwrap();
                 assert!(arrow.set_portal_cooldown(&mut game.at(lp), 40));
                 assert_eq!(arrow.portal_cooldown(&game.at_ref(lp)), Some(40));
             })
@@ -1303,13 +1279,12 @@ pub mod tests {
 
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                game.add_projectile(
+                add_test_projectile(
+                    game,
                     lp,
                     Projectile::new(ProjectileKind::WindCharge, Vec3::ZERO, None),
                 );
-                let charge = game
-                    .entity(lp, lp.common.lv.entities.projectiles[0].core.id)
-                    .unwrap();
+                let charge = game.entity(lp, first_projectile_id(lp)).unwrap();
                 assert!(!charge.set_portal_cooldown(&mut game.at(lp), 40));
                 assert_eq!(charge.portal_cooldown(&game.at_ref(lp)), None);
             })

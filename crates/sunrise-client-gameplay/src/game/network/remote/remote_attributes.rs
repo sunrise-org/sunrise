@@ -27,7 +27,7 @@ impl ClientGame<'_> {
     /// `LivingEntity.refreshDirtyAttributes`: clamp health to max health on living tick.
     #[cfg(any(test, feature = "test-support"))]
     pub fn refresh_remote_attributes(&mut self, lp: &mut crate::game::ClientTurn) {
-        for m in &mut lp.common.lv.entities.mobs {
+        for (_, m) in lp.common.lv.bodies.mobs.iter_mut() {
             if m.extra.max_health_dirty {
                 m.extra.max_health_dirty = false;
                 m.health = m.health.min(m.attrs.max_health);
@@ -116,19 +116,9 @@ impl ClientGame<'_> {
         let speed = self.remote_attribute_value("minecraft:movement_speed", values);
         let jump = self.remote_attribute_value("minecraft:jump_strength", values);
         let nameplate = self.remote_nameplate_values(values);
-        let Some(m) = self
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, id as u32)
-        else {
-            if let Some(a) = lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter_mut()
-                .find(|a| a.core.id == id as u32)
-            {
+        let key = self.client.replicas.key_by_wire_i32(id);
+        let Some(m) = key.and_then(|key| lp.common.lv.bodies.mobs.get_mut(key)) else {
+            if let Some(a) = key.and_then(|key| lp.common.lv.bodies.armor_stands.get_mut(key)) {
                 if let Some(value) = nameplate.name_tag {
                     a.nameplate.name_tag = Some(value);
                 }

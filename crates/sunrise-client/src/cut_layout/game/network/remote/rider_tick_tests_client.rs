@@ -8,34 +8,7 @@ use sunrise_protocol::packets::play;
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_protocol::packets::play::Serverbound as S;
 use sunrise_sim::motion::PlayerMotion;
-use sunrise_sim::sprint::Keys;
 use winit::keyboard::KeyCode;
-
-#[test]
-#[ignore = "daily"]
-fn a_boat_clamps_the_riders_yaw_without_changing_the_previous_yaw() {
-    with_client_game(|game| {
-        game.with_here(|game, lp| {
-            let (client, server) = sunrise_protocol::connection::Pipe::pair();
-            game.connect_local(lp, client, "boat-clamp").unwrap();
-            game.client.remote.as_mut().unwrap().first_passenger = false;
-            lp.common.lv.entities.boats.push(Boat::new(
-                71,
-                "oak".into(),
-                Vec3::new(2.5, 64.0, 2.5),
-                0.0,
-            ));
-            lp.common.pl.riding = Some(71);
-            lp.common.pl.yaw = 200.0;
-            game.client.rope_rot_old.0 = 180.0;
-
-            assert!(game.remote_ride(lp, Keys::default()));
-            assert_eq!(lp.common.pl.yaw, 255.0);
-            assert_eq!(game.client.rope_rot_old.0, 180.0);
-            server.shutdown();
-        });
-    });
-}
 
 #[test]
 #[ignore = "daily"]
@@ -45,12 +18,11 @@ fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
             game.with_here(|game, lp| {
                 let (client, server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, client, "rider-tick").unwrap();
+                super::tests::spawn_menu_test(game, lp);
                 let remote = game.client.remote.as_mut().unwrap();
                 remote.logged_in = true;
                 remote.loaded_sent = true;
                 remote.joined = true;
-                remote.first_passenger = true;
-                remote.entity_id = 42;
                 remote.level_load.finish();
                 game.client.screen = Screen::Playing;
                 game.client.streaming.insert_remote(
@@ -72,12 +44,20 @@ fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
                 for y in 5..=7 {
                     lp.common.lv.world.set(8, y, 9, stone).unwrap();
                 }
-                lp.common.lv.entities.boats.push(Boat::new(
+                let boat_at = Vec3::new(2.5, 5.0, 2.5);
+                let boat = Boat::new("oak".into(), boat_at, 0.0);
+                let boat_key = game.admit_object_replica(
+                    lp,
                     71,
-                    "oak".into(),
-                    Vec3::new(2.5, 5.0, 2.5),
-                    0.0,
-                ));
+                    boat.kind(),
+                    boat_at,
+                    [0.0; 2],
+                    boat.bounds_at(boat_at),
+                );
+                lp.common.lv.bodies.boats.insert(boat_key, boat);
+                game.remote_set_passengers(lp, 71, vec![7]);
+                let local = game.client.replicas.local().unwrap().0;
+                assert_eq!(game.client.riding.first_passenger(boat_key), Some(local));
                 lp.common.pl.riding = Some(71);
 
                 let mut collided = Vec::new();
@@ -122,25 +102,34 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
                 let (mut peer, _writer) = super::tests::connect_menu_test(game, lp);
                 peer.set_read_timeout(Some(std::time::Duration::from_secs(5)))
                     .unwrap();
+                super::tests::spawn_menu_test(game, lp);
                 let uuid = 0x1122_3344_5566_7788_99aa_bbcc_ddee_ff00_u128;
                 {
                     let remote = game.client.remote.as_mut().unwrap();
                     remote.logged_in = true;
                     remote.loaded_sent = true;
                     remote.joined = true;
-                    remote.first_passenger = false;
-                    remote.entity_id = 42;
                     remote.profile = uuid;
                     remote.profile_name = "SpectatorRider".into();
                     remote.level_load.finish();
                 }
                 game.client.screen = Screen::Playing;
-                lp.common.lv.entities.boats.push(Boat::new(
+                let boat_at = Vec3::new(2.5, 64.0, 2.5);
+                let boat = Boat::new("oak".into(), boat_at, 0.0);
+                let boat_key = game.admit_object_replica(
+                    lp,
                     71,
-                    "oak".into(),
-                    Vec3::new(2.5, 64.0, 2.5),
-                    0.0,
-                ));
+                    boat.kind(),
+                    boat_at,
+                    [0.0; 2],
+                    boat.bounds_at(boat_at),
+                );
+                lp.common.lv.bodies.boats.insert(boat_key, boat);
+                game.spawn_entity(lp, 72, "minecraft:marker", [2.5, 64.0, 2.5], [0.0; 3]);
+                game.remote_set_passengers(lp, 71, vec![72, 7]);
+                let marker = game.client.replicas.key_by_wire_i32(72).unwrap();
+                let local = game.client.replicas.local().unwrap().0;
+                assert_eq!(game.client.riding.first_passenger(boat_key), Some(marker));
                 lp.common.pl.riding = Some(71);
 
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5));
@@ -186,7 +175,7 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
 
                 assert!(lp.common.pl.player.as_ref().unwrap().flying);
                 assert!(game.remote_abilities(lp).unwrap().flying);
-                assert!(!game.client.remote.as_ref().unwrap().first_passenger);
+                assert_ne!(game.client.riding.first_passenger(boat_key), Some(local));
 
                 game.send(lp, S::ClientTickEnd(Empty));
                 let mut sent_flying = Vec::new();

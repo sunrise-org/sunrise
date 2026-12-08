@@ -3,17 +3,43 @@
 use mod_api::prelude::ScoreboardServerHost as _;
 use mod_api::{
     __private::{HookPanicReport, game::CallbackOwner, take_hook_panics},
-    ConsumeEffectEvent, Hooks, HostTransaction, ModEntry, ObjectiveRenderType, ServerHost, Text,
+    ConsumeEffectEvent, EntityId, Hooks, HostTransaction, ModEntry, ObjectiveRenderType,
+    ServerHost, Text,
 };
 use std::sync::{Arc, Mutex};
 use sunrise_core::{geometry::Vec3, nbt::Tag};
 use sunrise_items::items::{ConsumeEffect, ConsumeSound, ItemStack, parse_consumable};
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::{
+    mobs::Mob,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    },
+};
 use {
-    sunrise_gameplay::game::native_entity_refs::tests::{fixture_resident_column, with_game},
+    sunrise_gameplay::game::native_entity_refs::tests::{
+        bind_local_player, fixture_resident_column, with_game,
+    },
     sunrise_gameplay::game::server_side::native_guest_turn_tests::with_guests,
     sunrise_gameplay_common::game::{Dim, api_values::TryIntoApi},
 };
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+    at: Vec3,
+) {
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+}
 
 struct First(Arc<Mutex<Vec<&'static str>>>);
 #[mod_api::__subscriptions]
@@ -84,11 +110,7 @@ fn nested_consume_effects_follow_call_order_even_for_the_same_kind() {
                 game.server_items = Some(Arc::new(items));
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(21, kind, Vec3::new(0.0, 64.0, 0.0), 0.0));
+                admit_mob(game, lp, 21, Mob::new(kind, 0.0), Vec3::new(0.0, 64.0, 0.0));
                 let living = game.living(lp, game.entity(lp, 21).unwrap()).unwrap();
                 let stack = ItemStack::new("minecraft:pufferfish", 2)
                     .try_into_api()
@@ -124,7 +146,7 @@ struct PlayerConsumption(Arc<Mutex<Vec<(mod_api::EntityRef, u32)>>>);
 impl Hooks for PlayerConsumption {
     fn consume_effect(&self, host: &mut dyn ServerHost, event: &mut ConsumeEffectEvent<'_>) {
         if event.kind == "player_meal:effect" {
-            assert_eq!(host.entity(event.user.id()), Some(event.user));
+            assert_eq!(host.entity(event.user.id().into()), Some(event.user));
             self.0
                 .lock()
                 .unwrap()
@@ -152,7 +174,7 @@ fn consuming_player_is_supplied_outside_a_guest_action() {
                     );
                     body.entity_id = 7;
                     lp.common.pl.player.set_live(body);
-                    game.bind_local_player_residency(lp);
+                    bind_local_player(game, lp, 7, 7);
                     assert!(game.native_acting_player(lp).is_none());
                     let user = game.entity(lp, 7).unwrap();
                     let stack = ItemStack::new("minecraft:pufferfish", 4);
@@ -199,7 +221,7 @@ fn replacing_the_consumed_hand_keeps_the_new_item_and_emits_no_remainder() {
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
                 body.entity_id = 7;
                 lp.common.pl.player.set_live(body);
-                game.bind_local_player_residency(lp);
+                bind_local_player(game, lp, 7, 7);
                 lp.common.pl.creative = false;
                 lp.common.pl.inventory.fill(None);
                 let mut stack = ItemStack::new("minecraft:honey_bottle", 1);
@@ -222,7 +244,7 @@ fn replacing_the_consumed_hand_keeps_the_new_item_and_emits_no_remainder() {
                     Some(&ItemStack::new("minecraft:stick", 1))
                 );
                 assert_eq!(lp.common.pl.inventory.iter().flatten().count(), 1);
-                assert!(lp.common.lv.entities.dropped.is_empty());
+                assert!(lp.common.lv.bodies.items.is_empty());
             });
         });
     });
@@ -271,7 +293,7 @@ fn potion_finishes_with_its_patched_effects_after_potion_contents() {
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
                 body.entity_id = 7;
                 lp.common.pl.player.set_live(body);
-                game.bind_local_player_residency(lp);
+                bind_local_player(game, lp, 7, 7);
                 lp.common.pl.creative = false;
                 lp.common.pl.player.as_mut().unwrap().random.set_seed(41);
                 let mut potion =
@@ -351,7 +373,7 @@ fn a_consume_callback_panic_leaves_later_effects_and_other_callbacks_running() {
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 65.0, 0.0));
                 body.entity_id = 7;
                 lp.common.pl.player.set_live(body);
-                game.bind_local_player_residency(lp);
+                bind_local_player(game, lp, 7, 7);
                 lp.common.pl.creative = false;
                 let stack = ItemStack::new("minecraft:apple", 1);
                 let info = game.items().get(&stack.item).unwrap().clone();
@@ -403,7 +425,7 @@ impl Hooks for PanickingEffectListener {
         _: &mut dyn ServerHost,
         event: &mut mod_api::MobEffectApplicableEvent,
     ) -> Option<mod_api::EffectApplicable> {
-        if event.entity.entity().id() == 13
+        if u32::from(event.entity.entity().id()) == 13
             && self.0.swap(false, std::sync::atomic::Ordering::Relaxed)
         {
             panic!("foreign effect listener");
@@ -497,7 +519,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 lp.common.lv.world.chunks.clear(); // No candidate has a loaded block to land on.
-                let mut level_random = lp.common.lv.world.random.clone();
+                let mut level_random = lp.common.lv.world.random.get().clone();
                 let stack = ItemStack::new("minecraft:apple", 1);
                 let info = game.items().get(&stack.item).unwrap().clone();
                 let consumable = parse_consumable(&serde_json::json!({
@@ -542,7 +564,7 @@ fn interleaved_guests_keep_their_vanilla_consume_draw_order() {
                     .unwrap();
                 }
                 assert_eq!(
-                    lp.common.lv.world.random.next_long(),
+                    lp.common.lv.world.random.get_mut().next_long(),
                     level_random.next_long()
                 );
             });
@@ -605,7 +627,7 @@ fn a_foxs_later_custom_effect_keeps_the_original_user_and_stack_after_discard() 
                 game.server_items = Some(Arc::new(items));
 
                 let kind = game.res.mob_types().get("minecraft:fox").unwrap().clone();
-                let mut fox = Mob::new(21, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
+                let mut fox = Mob::new(kind, 0.0);
                 fox.ground.on_ground = true;
                 fox.extra.ints[1] = 601;
                 let mut stack = ItemStack::new("minecraft:chorus_fruit", 7);
@@ -614,8 +636,16 @@ fn a_foxs_later_custom_effect_keeps_the_original_user_and_stack_after_discard() 
                     .set_loot_name("minecraft:custom_name", &serde_json::json!("Fox fruit"));
                 let expected_stack = stack.try_into_api().unwrap();
                 fox.extra.set_main_hand_stack(Some(stack));
+                let base = EntityBase::new(
+                    EntityId::new(21).unwrap(),
+                    fox.kind.type_key,
+                    [0, 0, 0, 21],
+                    Vec3::new(8.5, 64.0, 8.5),
+                    DEFAULT_MAX_AIR,
+                );
                 let decision = sunrise_sim::mobs::fox::decide_consumption(
                     &fox,
+                    &base,
                     &sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
@@ -624,7 +654,7 @@ fn a_foxs_later_custom_effect_keeps_the_original_user_and_stack_after_discard() 
                 )
                 .unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                lp.common.lv.entities.mobs.push(fox);
+                admit_mob(game, lp, 21, fox, Vec3::new(8.5, 64.0, 8.5));
                 let user = game.entity(lp, 21).unwrap();
                 assert!(!game.apply_fox_consumption(lp, &decision));
                 assert!(game.entity(lp, 21).is_none());
@@ -874,6 +904,10 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                                         Vec3::ZERO,
                                         Some(Who::Player),
                                     ),
+                                    Vec3::ZERO,
+                                    sunrise_core::random::EntityRandom::own(
+                                        sunrise_core::random::LegacyRandom::new(0),
+                                    ),
                                 );
                                 panic!("cross-level command body");
                             },
@@ -906,10 +940,10 @@ fn a_panicking_guest_turn_restores_cross_level_state_and_quarantines_its_join_li
                             |_game, lp| {
                                 lp.common
                                     .lv
-                                    .entities
+                                    .bodies
                                     .projectiles
                                     .iter()
-                                    .any(|projectile| projectile.guest == Some(13))
+                                    .any(|(_, projectile)| projectile.guest == Some(13))
                             },
                         ),
                         Some(true)

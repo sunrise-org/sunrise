@@ -5,10 +5,10 @@ use crate::game::server_side::players::{Home, Retire};
 use mod_api::__private::game::*;
 use mod_api::LevelRef;
 use mod_api::{
-    ActionOutcome, ActionRefused, EntityRef, ExperienceOrbRef, ExperienceOrbWriteError, FakeEffect,
-    GameMode, GlobalPos, Identifier, LevelReadError, PlayerAction, PlayerActionSetup,
-    PlayerDataRefusal, PlayerRef, PlayerRespawnConfig, ScopedActionResult, Sidebar, TextFormError,
-    VirtualHost,
+    ActionOutcome, ActionRefused, EntityId, EntityRef, ExperienceOrbRef, ExperienceOrbWriteError,
+    FakeEffect, GameMode, GlobalPos, Identifier, Incarnation, LevelReadError, PlayerAction,
+    PlayerActionSetup, PlayerBodyRef, PlayerDataRefusal, PlayerRef, PlayerRespawnConfig,
+    ScopedActionResult, Sidebar, TextFormError, VirtualHost,
 };
 use serde_json::json;
 #[allow(unused_imports)]
@@ -32,11 +32,13 @@ use sunrise_gameplay_common::game::native_server::orb_meets;
 use sunrise_gameplay_common::game::native_server::ordered_box;
 use sunrise_gameplay_common::game::native_server::register_command_nodes;
 use sunrise_gameplay_common::game::native_server::system_chat;
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_gameplay_common::game::{GameGameExt1 as _, GameGameExt3 as _};
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::{ActorIdentity, GuestRead, PlayerKey, PlayerPartsRef};
+use sunrise_sim::store::{entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant};
 use sunrise_sim::{
     lan::{
         abilities::PlayerAbilities, data::component_nbt, guest::Guest, scoreboard::SidebarContents,
@@ -71,6 +73,111 @@ impl PlayerTurn {
 }
 
 impl crate::game::ServerGame<'_> {
+    /// The exact record handle of `key`; none without a world epoch or a live record.
+    pub(in crate::game) fn server_player_ref(
+        &self,
+        _lp: &crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) -> Option<PlayerRef> {
+        self.mint_player_ref(key)
+    }
+
+    /// `server_player_ref` for a caller with no turn in hand.
+    pub(in crate::game) fn mint_player_ref(&self, key: PlayerKey) -> Option<PlayerRef> {
+        let epoch = self.common.native_lifecycle.epoch()?;
+        let identity = &self.server.players.header(key)?.identity;
+        (identity.entity_id != 0).then_some(())?;
+        let record = self.server.players.record_token(key)?;
+        Some(player_ref(epoch, record, identity.uuid))
+    }
+
+    /// The wire id and incarnation of the exact current body of `key`; the acting body is the turn's.
+    fn server_player_body_identity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) -> Option<(EntityId, Incarnation)> {
+        let guard = if self.player_in_turn(key) {
+            self.server_acting_body(lp)
+                .filter(|body| body.key == key)?
+                .guard
+        } else {
+            self.server.players.player_body_of(key)?.guard
+        };
+        let id = EntityId::new(self.server.players.header(key)?.identity.entity_id as u32)?;
+        Some((id, guard_incarnation(guard)?))
+    }
+
+    /// The exact handle of whatever holds wire id `wire` now; minting only, never a resolve.
+    pub(in crate::game) fn server_mint_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        wire: u32,
+    ) -> Option<EntityRef> {
+        let epoch = self.common.native_lifecycle.epoch()?;
+        let id = EntityId::new(wire)?;
+        let inc = match lp.common.lv.store.by_id(id)? {
+            ServerOccupant::Entity(_) => Incarnation::ENTITY,
+            ServerOccupant::Player(body) => guard_incarnation(body.guard)?,
+        };
+        Some(entity_ref(epoch, id, inc))
+    }
+
+    /// The exact key `entity` names in the acting level; none for another epoch or a replaced body.
+    pub(in crate::game) fn server_entity_key(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<EntityKey> {
+        (self.common.native_lifecycle.epoch()? == entity.epoch()
+            && entity.incarnation() == Incarnation::ENTITY)
+            .then_some(())?;
+        lp.common.lv.store.by_id(entity.id())?.entity_key()
+    }
+
+    /// The exact handle of the live entity at `key` in the acting level.
+    pub(in crate::game) fn server_entity_ref(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> Option<EntityRef> {
+        let epoch = self.common.native_lifecycle.epoch()?;
+        let base = lp.common.lv.store.base(key).filter(|b| !b.is_removed())?;
+        Some(entity_ref(epoch, base.id, Incarnation::ENTITY))
+    }
+
+    /// The exact current body handle of `key` (the acting body when `key` is in the turn).
+    pub(in crate::game) fn server_player_body_ref(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) -> Option<PlayerBodyRef> {
+        let player = self.server_player_ref(lp, key)?;
+        let (id, inc) = self.server_player_body_identity(lp, key)?;
+        Some(player_body_ref(player, id, inc))
+    }
+
+    /// `player`'s record key: the epoch must match, then the exact record token, never the UUID.
+    pub(in crate::game) fn server_player_key(
+        &self,
+        _lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<PlayerKey> {
+        (self.common.native_lifecycle.epoch()? == player.epoch()).then_some(())?;
+        self.server.players.key_of_token(player.record())
+    }
+
+    /// `EntitiesBackend::player_body` on the server.
+    pub(in crate::game) fn server_player_body(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Option<PlayerBodyRef> {
+        let key = self.server_player_key(lp, player)?;
+        let (id, inc) = self.server_player_body_identity(lp, key)?;
+        Some(player_body_ref(player, id, inc))
+    }
+
     /// Whether the acting player is in the level in place: a guest's own level is their hub
     /// record's, also when a hook of another level borrows them into its turn. A raw throw,
     /// equip sound or block break requires that level in place; `/give`'s effects replay in
@@ -110,13 +217,10 @@ impl crate::game::ServerGame<'_> {
         player: PlayerRef,
         action: PlayerAction,
     ) -> Result<(usize, u32), ActionRefused> {
-        if self.common.native_lifecycle.epoch() != Some(player.fields().entity.epoch()) {
+        let Some(key) = self.server_player_key(lp, player) else {
             return Err(ActionRefused::Stale);
-        }
-        let found = match self.resolve_who(Who::Placed {
-            uuid: player.fields().uuid,
-            entity: player.fields().entity.id(),
-        }) {
+        };
+        let found = match self.resolve_who(Who::Placed(key)) {
             Some(Resolved::Guest(guest, Some(index))) => Some((index, guest)),
             _ => None,
         };
@@ -145,7 +249,9 @@ impl crate::game::ServerGame<'_> {
         }
         if let PlayerAction::Attack { target } | PlayerAction::InteractOn { target, .. } = action
             && (self.common.native_lifecycle.epoch() != Some(target.epoch())
-                || target.id() == player.fields().entity.id())
+                || self
+                    .server_player_body(lp, player)
+                    .is_some_and(|body| body.id() == target.id()))
         {
             return Err(ActionRefused::InvalidTarget);
         }
@@ -185,7 +291,7 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        let epoch = self.common.native_lifecycle.epoch()?;
+        self.common.native_lifecycle.epoch()?;
         if self
             .common
             .level
@@ -210,10 +316,11 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .find(|g| g.uuid == uuid && g.dimension == level.dimension_id())
         {
-            return (g.name == name).then_some(mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(epoch, g.entity_id as u32),
-                uuid,
-            ));
+            return if g.name == name {
+                self.server_player_ref(lp, g.player)
+            } else {
+                None
+            };
         }
         let id = self.server.next_entity.checked_add(1)?;
         // The guest record keeps the same 32 bits as its signed carrier, as `Hub::admit` does
@@ -248,10 +355,7 @@ impl crate::game::ServerGame<'_> {
         guest.dimension = level.dimension_id().to_owned();
         host.hub.guests.push(guest, &mut self.server.players);
         self.server.next_entity = id;
-        Some(mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, id),
-            uuid,
-        ))
+        self.server_player_ref(lp, player)
     }
     /// The player whose action or command a hook hears, as their state is
     /// swapped in (command executors, `native_right_click_block`,
@@ -263,13 +367,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<PlayerRef> {
         lp.common.pl.player.as_ref()?;
         self.server.players.actor_name()?;
-        Some(mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(
-                self.common.native_lifecycle.epoch()?,
-                self.native_acting_entity(lp),
-            ),
-            self.server.players.actor_uuid()?,
-        ))
+        self.server_player_ref(lp, self.server.players.actor()?)
     }
     /// Runs `f` with the player `uuid`'s state in place, against the level in place: theirs
     /// already when they are acting (a guest in their turn, or the `Game`'s own player where no
@@ -495,12 +593,8 @@ impl crate::game::ServerGame<'_> {
         let graph = host.hub.command_graph(permission);
         let mut hidden = Vec::new();
         if mod_api::__private::listened(mod_api::HookId::PlayerCommandsSent)
-            && let Some(epoch) = self.common.native_lifecycle.epoch()
+            && let Some(player) = self.server_player_ref(lp, guest.player)
         {
-            let player = mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(epoch, guest.entity_id as u32),
-                guest.uuid,
-            );
             let mut dispatch = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
                 let roots = graph.roots();
                 let send = Arc::new(());
@@ -594,9 +688,6 @@ impl crate::game::ServerGame<'_> {
     /// The real players on this server, in join order, including an integrated
     /// server's own player even when the world is not open to LAN. Empty on a client.
     pub fn native_server_players(&self) -> Vec<PlayerRef> {
-        let Some(epoch) = self.common.native_lifecycle.epoch() else {
-            return Vec::new();
-        };
         let Some(host) = &self.server.lan else {
             return Vec::new();
         };
@@ -604,12 +695,7 @@ impl crate::game::ServerGame<'_> {
         // players remain connected while their bodies are suspended by a turn.
         host.hub
             .online_players()
-            .map(|g| {
-                mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(epoch, g.entity_id as u32),
-                    g.uuid,
-                )
-            })
+            .filter_map(|g| self.mint_player_ref(g.player))
             .collect()
     }
     pub(in crate::game) fn perform_fake_action(
@@ -636,14 +722,8 @@ impl crate::game::ServerGame<'_> {
                 hand,
                 target,
                 location,
-            } => {
-                let id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(target.id());
-                self.guest_interact(lp, conn, gi, id, hand, location)
-            }
-            PlayerAction::Attack { target } => {
-                let id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(target.id());
-                self.guest_attack(lp, conn, gi, id)
-            }
+            } => self.guest_interact(lp, conn, gi, target.wire_id(), hand, location),
+            PlayerAction::Attack { target } => self.guest_attack(lp, conn, gi, target.wire_id()),
             PlayerAction::BreakBlock { pos } => self.guest_break_block(lp, conn, gi, pos),
         };
         // FAIL ends the click, but is not a consuming InteractionResult.
@@ -705,12 +785,8 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         uuid: u128,
     ) -> Option<PlayerRef> {
-        let epoch = self.common.native_lifecycle.epoch()?;
-        let id = self.player_lookup(lp, uuid)?;
-        Some(mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, id),
-            uuid,
-        ))
+        let key = self.player_lookup(lp, uuid)?;
+        self.server_player_ref(lp, key)
     }
     pub(in crate::game) fn server_player_read_both<'a>(
         &'a self,
@@ -794,8 +870,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<mod_api::DimensionKey> {
-        let epoch = self.common.native_lifecycle.epoch()?;
-        if epoch != player.fields().entity.epoch() {
+        if self.common.native_lifecycle.epoch()? != player.epoch() {
             return None;
         }
         if self.native_acting_player(lp) == Some(player) {
@@ -811,15 +886,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(guest) = self.online_player_record(lp, player) {
             return Some(Dim::named(&guest.dimension).key());
         }
-        if self.server.serving.is_some()
-            && self.server_player(lp, player.uuid()) == Some(player)
-            && self
-                .common
-                .level
-                .player_uuid
-                .map(sunrise_sim::lan::playerdata::ints_uuid)
-                == Some(player.uuid())
-        {
+        if self.player_handle_key(lp, player) == Some(PlayerKey::CONSOLE) {
             return Some(lp.common.lv.dim().key());
         }
         None
@@ -981,18 +1048,21 @@ impl crate::game::ServerGame<'_> {
     }
     /// Remove a fake without treating it as a disconnect or saving it.
     pub fn player_remove_fake(&mut self, player: PlayerRef) -> bool {
-        if self.server.players.in_player_action()
-            || self.common.native_lifecycle.epoch() != Some(player.fields().entity.epoch())
-        {
+        if self.server.players.in_player_action() {
             return false;
         }
+        if self.common.native_lifecycle.epoch() != Some(player.epoch()) {
+            return false;
+        }
+        let Some(key) = self.server.players.key_of_token(player.record()) else {
+            return false;
+        };
         let Some(mut host) = self.server.lan.take() else {
             return false;
         };
         let index = host.hub.guests.iter().position(|g| {
             g.is_fake()
-                && g.uuid == player.fields().uuid
-                && g.entity_id as u32 == player.fields().entity.id()
+                && g.player == key
                 && host
                     .hub
                     .holder_guest(g.uuid, &g.dimension)
@@ -1187,20 +1257,18 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let runs = host.hub.chunk_watches.take();
-        let Some(epoch) = self.common.native_lifecycle.epoch() else {
-            return;
-        };
         for run in runs {
             // A level the server no longer holds: nothing to name.
             let Some(level) = self.level(lp, &run.dimension) else {
                 continue;
             };
             for watch in run.watches {
-                let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(watch.entity_id);
-                let player = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(epoch, id),
-                    watch.uuid,
-                );
+                let Some(player) = self
+                    .record_of_uuid(lp, watch.uuid)
+                    .and_then(|key| self.server_player_ref(lp, key))
+                else {
+                    continue;
+                };
                 let chunk = mod_api::ChunkRef::new(level, watch.chunk);
                 match watch.kind {
                     ChunkWatchKind::Watch => self.native_chunk_watch(lp, player, chunk),
@@ -1341,7 +1409,6 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub(in crate::game) fn native_player_by_name(&self, name: &str) -> Option<PlayerRef> {
-        let epoch = self.common.native_lifecycle.epoch()?;
         let player = self
             .server
             .lan
@@ -1349,20 +1416,15 @@ impl crate::game::ServerGame<'_> {
             .hub
             .online_players()
             .find(|player| player.name.eq_ignore_ascii_case(name))?;
-        Some(mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, player.entity_id as u32),
-            player.uuid,
-        ))
+        self.mint_player_ref(player.player)
     }
 
     fn player_connection_record(
         &self,
-        _lp: &crate::game::server_side::ServerTurn,
+        lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<&Guest> {
-        (self.common.native_lifecycle.epoch()? == player.entity().epoch()).then_some(())?;
-        let guests = &self.server.lan.as_ref()?.hub.guests;
-        let guest = guests.get(guests.identity_index(player.uuid(), player.entity().id())?)?;
+        let guest = self.player_key_row(self.server_player_key(lp, player)?)?;
         (guest.participates_online()
             && (guest.joined() || self.server.players.actor_conn() == Some(guest.conn)))
         .then_some(guest)
@@ -1731,7 +1793,7 @@ impl crate::game::ServerGame<'_> {
             return Err(Refusal::Client);
         }
         let hub = &self.server.lan.as_ref().ok_or(Refusal::Stale)?.hub;
-        if self.common.native_lifecycle.epoch() != Some(player.entity().epoch()) {
+        if self.common.native_lifecycle.epoch() != Some(player.epoch()) {
             return Err(Refusal::Stale);
         }
         Ok(hub.hidden.get(&player.uuid()).copied())
@@ -1755,7 +1817,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn player_hide(&mut self, player: PlayerRef, level: Option<u8>) -> bool {
-        if self.common.native_lifecycle.epoch() != Some(player.entity().epoch()) {
+        if self.common.native_lifecycle.epoch() != Some(player.epoch()) {
             return false;
         }
         let uuid = player.uuid();
@@ -1826,26 +1888,30 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(LevelReadError::Unavailable);
         }
+        let id = entity.id().get();
         if self.common.native_lifecycle.epoch() != Some(entity.epoch())
-            || self.server.held_out.contains(&entity.id())
+            || self.server.held_out.contains(&id)
         {
             return Err(LevelReadError::Stale);
         }
-        let id = entity.id();
         let target = super::commands::Target::Orb(id);
-        if let Some(orb) = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == id) {
-            return if self.resident_source_target_visible(lp, lp.common.lv.dim().key(), target) {
-                Ok(orb)
-            } else {
-                Err(LevelReadError::Stale)
+        let lv = &lp.common.lv;
+        if let Some(key) = orb_key(&lv.store, &lv.bodies, entity) {
+            return match lv.bodies.orbs.get(key) {
+                Some(orb) if self.resident_source_target_visible(lp, lv.dim().key(), target) => {
+                    Ok(orb)
+                }
+                _ => Err(LevelReadError::Stale),
             };
         }
         for (dim, parked) in self.server.levels.0.iter_home() {
-            if let Some(orb) = parked.common.entities.orbs.iter().find(|o| o.core.id == id) {
-                return if self.resident_source_target_visible(lp, dim.key(), target) {
-                    Ok(orb)
-                } else {
-                    Err(LevelReadError::Stale)
+            let common = &parked.common;
+            if let Some(key) = orb_key(&common.store, &common.bodies, entity) {
+                return match common.bodies.orbs.get(key) {
+                    Some(orb) if self.resident_source_target_visible(lp, dim.key(), target) => {
+                        Ok(orb)
+                    }
+                    _ => Err(LevelReadError::Stale),
                 };
             }
         }
@@ -1861,34 +1927,27 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(ExperienceOrbWriteError::Unavailable);
         }
+        let id = entity.id().get();
         if self.common.native_lifecycle.epoch() != Some(entity.epoch())
-            || self.server.held_out.contains(&entity.id())
+            || self.server.held_out.contains(&id)
         {
             return Err(ExperienceOrbWriteError::Stale);
         }
-        let id = entity.id();
         let target = super::commands::Target::Orb(id);
-        if lp.common.lv.entities.orbs.iter().any(|o| o.core.id == id) {
+        if let Some(key) = orb_key(&lp.common.lv.store, &lp.common.lv.bodies, entity) {
             if !self.resident_source_target_visible(lp, lp.common.lv.dim().key(), target) {
                 return Err(ExperienceOrbWriteError::Stale);
             }
             return lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .orbs
-                .iter_mut()
-                .find(|o| o.core.id == id)
+                .get_mut(key)
                 .ok_or(ExperienceOrbWriteError::Stale);
         }
-        let Some(dim) = self.server.levels.0.iter_home().find_map(|(dim, parked)| {
-            parked
-                .common
-                .entities
-                .orbs
-                .iter()
-                .any(|o| o.core.id == id)
-                .then_some(dim)
+        let Some((dim, key)) = self.server.levels.0.iter_home().find_map(|(dim, parked)| {
+            orb_key(&parked.common.store, &parked.common.bodies, entity).map(|key| (dim, key))
         }) else {
             return Err(ExperienceOrbWriteError::Stale);
         };
@@ -1899,14 +1958,7 @@ impl crate::game::ServerGame<'_> {
             .levels
             .0
             .home_mut(dim)
-            .and_then(|parked| {
-                parked
-                    .common
-                    .entities
-                    .orbs
-                    .iter_mut()
-                    .find(|o| o.core.id == id)
-            })
+            .and_then(|parked| parked.common.bodies.orbs.get_mut(key))
             .ok_or(ExperienceOrbWriteError::Stale)
     }
 
@@ -1937,36 +1989,36 @@ impl crate::game::ServerGame<'_> {
         let (min, max) = ordered_box(min, max).ok_or(LevelReadError::Unavailable)?;
         let epoch = level.epoch();
         let dimension = level.dimension();
-        let orbs = if dimension == lp.common.lv.dim().key() {
-            &lp.common.lv.entities.orbs
+        let (store, bodies) = if dimension == lp.common.lv.dim().key() {
+            (&lp.common.lv.store, &lp.common.lv.bodies)
         } else {
-            &self
+            let common = &self
                 .server
                 .levels
                 .0
                 .home_of(level.dimension_id())
                 .ok_or(LevelReadError::Stale)?
-                .common
-                .entities
-                .orbs
+                .common;
+            (&common.store, &common.bodies)
         };
-        for o in orbs.iter() {
+        for (key, o) in bodies.orbs.iter() {
+            let Some(base) = store.base(key).filter(|base| !base.is_removed()) else {
+                continue;
+            };
+            let at = base.position();
             if o.count == 0
-                || self.server.held_out.contains(&o.core.id)
+                || self.server.held_out.contains(&base.id.get())
                 || !self.resident_source_target_visible(
                     lp,
                     dimension,
-                    super::commands::Target::Orb(o.core.id),
+                    super::commands::Target::Orb(base.id.get()),
                 )
-                || !orb_meets(
-                    [o.core.position.x, o.core.position.y, o.core.position.z],
-                    min,
-                    max,
-                )
+                || !orb_meets([at.x, at.y, at.z], min, max)
             {
                 continue;
             }
-            if visit(ExperienceOrbRef::new(EntityRef::new(epoch, o.core.id))).is_break() {
+            let orb = EntityRef::new(epoch, base.id, Incarnation::ENTITY);
+            if visit(ExperienceOrbRef::new(orb)).is_break() {
                 return Ok(core::ops::ControlFlow::Break(()));
             }
         }
@@ -2157,13 +2209,7 @@ impl crate::game::ServerGame<'_> {
             // must be placed and not displaced.
             Target::Guest(conn) => {
                 let guest = self.command_guest(conn)?;
-                let player = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        self.common.native_lifecycle.epoch()?,
-                        sunrise_gameplay_common::game::entity_ids::entity_id_bits(guest.entity_id),
-                    ),
-                    guest.uuid,
-                );
+                let player = self.server_player_ref(lp, guest.player)?;
                 self.player_handle_view(lp, player).map(|_| player)
             }
             _ => None,
@@ -2176,7 +2222,9 @@ impl crate::game::ServerGame<'_> {
         target: super::commands::Target,
     ) -> Option<mod_api::EntityRef> {
         if let Some(player) = self.native_command_player_target(lp, target) {
-            return Some(player.entity());
+            return self
+                .server_player_body(lp, player)
+                .map(|body| body.entity());
         }
         let id = sunrise_gameplay_common::game::commands_common::target_id(target)?;
         self.in_target_level(lp, target, |game, lp| game.entity(lp, id))
@@ -2358,25 +2406,26 @@ impl crate::game::ServerGame<'_> {
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: Some(&self.stations().brewing),
-            mobs: &parts.common.entities.mobs,
+            store: &parts.common.store,
+            bodies: &parts.common.bodies,
         };
         containers.capability_site(at, parts.common.world.block(x, y, z), false)
     }
 
-    pub(in crate::game) fn signal_level_mobs<'a>(
+    pub(in crate::game) fn signal_level_view<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
-    ) -> Option<&'a [sunrise_sim::mobs::Mob]> {
+    ) -> Option<(&'a EntityStore<ServerOccupant>, &'a LevelBodies)> {
         let live = self.live_level(lp, level).ok()?;
         if live.key() == sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv) {
-            Some(&lp.common.lv.entities.mobs)
+            Some((&lp.common.lv.store, &lp.common.lv.bodies))
         } else {
             self.server
                 .levels
                 .0
                 .home(live.key().dim)
-                .map(|l| &*l.common.entities.mobs)
+                .map(|l| (&l.common.store, &l.common.bodies))
         }
     }
 
@@ -2386,7 +2435,8 @@ impl crate::game::ServerGame<'_> {
         world: &World,
         at: mod_api::BlockSide,
     ) -> Option<usize> {
-        self.level_container_size(world, self.signal_level_mobs(lp, at.level)?, at)
+        let (store, bodies) = self.signal_level_view(lp, at.level)?;
+        self.level_container_size(world, store, bodies, at)
     }
 
     pub(in crate::game) fn server_signal_lend_container_stack(
@@ -2397,8 +2447,8 @@ impl crate::game::ServerGame<'_> {
         slot: usize,
         read: &mut dyn for<'a> FnMut(mod_api::ItemStackView<'a>),
     ) {
-        if let Some(mobs) = self.signal_level_mobs(lp, at.level) {
-            self.level_lend_container_stack(world, mobs, at, slot, read);
+        if let Some((store, bodies)) = self.signal_level_view(lp, at.level) {
+            self.level_lend_container_stack(world, store, bodies, at, slot, read);
         }
     }
 
@@ -2443,32 +2493,24 @@ impl crate::game::ServerGame<'_> {
 /// What a player query asks `resolve_who` to find.
 enum Who {
     Cloning(u128),
-    Lookup {
-        uuid: u128,
-        owner: Option<u32>,
-    },
-    Handle {
-        player: PlayerRef,
-        owner: Option<u32>,
-    },
-    Placed {
-        uuid: u128,
-        entity: u32,
-    },
+    Lookup { uuid: u128, owner: bool },
+    Handle(PlayerKey),
+    Placed(PlayerKey),
 }
 
 /// Where a queried player lives right now.
 enum Resolved<'a> {
-    Acting { entity: u32 },
+    Acting(PlayerKey),
     Guest(&'a Guest, Option<usize>),
-    Owner { entity: u32 },
+    Owner,
 }
 
 impl Resolved<'_> {
-    fn entity(&self) -> u32 {
+    fn key(&self) -> PlayerKey {
         match self {
-            Self::Acting { entity } | Self::Owner { entity } => *entity,
-            Self::Guest(guest, _) => guest.entity_id as u32,
+            Self::Acting(key) => *key,
+            Self::Guest(guest, _) => guest.player,
+            Self::Owner => PlayerKey::CONSOLE,
         }
     }
 }
@@ -2494,9 +2536,9 @@ impl crate::game::ServerGame<'_> {
             }
             Who::Lookup { uuid, owner } => {
                 if players.actor_uuid() == Some(uuid) && !players.actor_fake() {
-                    return Some(Resolved::Acting {
-                        entity: players.actor_entity()?,
-                    });
+                    return Some(Resolved::Acting(
+                        players.actor().unwrap_or(PlayerKey::CONSOLE),
+                    ));
                 }
                 let guest = match self.resolve_who(Who::Cloning(uuid)) {
                     Some(Resolved::Guest(guest, _)) => Some(guest),
@@ -2511,46 +2553,44 @@ impl crate::game::ServerGame<'_> {
                 if let Some(guest) = guest {
                     return Some(Resolved::Guest(guest, None));
                 }
-                if players.actor_uuid().is_none()
-                    && self.server.serving.is_some()
-                    && self
-                        .common
-                        .level
-                        .player_uuid
-                        .map(sunrise_sim::lan::playerdata::ints_uuid)
-                        == Some(uuid)
-                {
-                    return Some(Resolved::Owner { entity: owner? });
+                if players.actor_uuid().is_none() && owner && self.console_is_owner(uuid) {
+                    return Some(Resolved::Owner);
                 }
                 None
             }
-            Who::Handle { player, owner } => {
-                (self.common.native_lifecycle.epoch()? == player.fields().entity.epoch())
-                    .then_some(())?;
-                let uuid = player.fields().uuid;
-                let entity = player.fields().entity.id();
-                if players.actor_fake()
-                    && players.actor_uuid() == Some(uuid)
-                    && players.actor_entity() == Some(entity)
-                {
-                    return Some(Resolved::Acting { entity });
+            Who::Handle(key) => {
+                if key == PlayerKey::CONSOLE {
+                    let uuid = players.header(key)?.identity.uuid;
+                    return self.console_is_owner(uuid).then_some(Resolved::Owner);
                 }
-                if let Some(found) = self.resolve_who(Who::Lookup { uuid, owner })
-                    && found.entity() == entity
-                {
-                    return Some(found);
+                if players.actor() == Some(key) {
+                    return Some(Resolved::Acting(key));
                 }
-                let guests = &self.server.lan.as_ref()?.hub.guests;
-                let guest = guests.get(guests.identity_index(uuid, entity)?)?;
-                if !guest.placed || !guest.is_fake() || players.actor_conn() == Some(guest.conn) {
+                let guest = self.player_key_row(key)?;
+                if players.actor_conn() == Some(guest.conn) {
                     return None;
                 }
-                Some(Resolved::Guest(guest, None))
+                let online = self
+                    .server
+                    .lan
+                    .as_ref()
+                    .is_some_and(|host| host.hub.online(guest));
+                let cloning = matches!(
+                    self.resolve_who(Who::Cloning(guest.uuid)),
+                    Some(Resolved::Guest(clone, _)) if clone.conn == guest.conn
+                );
+                let placed_fake = guest.placed && guest.is_fake();
+                (online || cloning || placed_fake).then_some(Resolved::Guest(guest, None))
             }
-            Who::Placed { uuid, entity } => {
-                let guests = &self.server.lan.as_ref()?.hub.guests;
-                let index = guests.identity_index(uuid, entity)?;
-                let guest = guests.get(index)?;
+            Who::Placed(key) => {
+                let guest = self.player_key_row(key)?;
+                let index = self
+                    .server
+                    .lan
+                    .as_ref()?
+                    .hub
+                    .guests
+                    .connection_index(guest.conn)?;
                 guest.placed.then_some(Resolved::Guest(guest, Some(index)))
             }
         }
@@ -2597,40 +2637,19 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         player: PlayerRef,
     ) -> Option<PlayerKey> {
-        let owner = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|body| body.entity_id as u32);
-        match self.resolve_who(Who::Handle { player, owner }) {
-            Some(Resolved::Acting { .. }) => {
-                Some(self.server.players.actor().unwrap_or(PlayerKey::CONSOLE))
-            }
-            Some(Resolved::Guest(guest, _)) => Some(guest.player),
-            Some(Resolved::Owner { .. }) => Some(PlayerKey::CONSOLE),
-            None => self.console_at_rest_key(player),
-        }
+        let key = self.server_player_key(lp, player)?;
+        Some(self.resolve_who(Who::Handle(key))?.key())
     }
 
-    /// The console's key when its record rests or is suspended, with a body or without one.
-    fn console_at_rest_key(&self, player: PlayerRef) -> Option<PlayerKey> {
-        let fields = player.fields();
-        (self.common.native_lifecycle.epoch()? == fields.entity.epoch()).then_some(())?;
-        let record = self.server.players.console()?;
-        let owner = self
-            .common
-            .level
-            .player_uuid
-            .map(sunrise_sim::lan::playerdata::ints_uuid);
-        (self.server.serving.is_some()
-            && owner == Some(fields.uuid)
-            && record
+    /// Whether `uuid` is the open world's single-player owner, whose record is the console's.
+    fn console_is_owner(&self, uuid: u128) -> bool {
+        self.server.serving.is_some()
+            && self
                 .common
-                .player
-                .as_ref()
-                .is_none_or(|body| body.entity_id as u32 == fields.entity.id()))
-        .then_some(PlayerKey::CONSOLE)
+                .level
+                .player_uuid
+                .map(sunrise_sim::lan::playerdata::ints_uuid)
+                == Some(uuid)
     }
 
     /// Whether `player` is suspended beneath an open action, so an action on it is `Nested`.
@@ -2656,19 +2675,14 @@ impl crate::game::ServerGame<'_> {
         Some((key, self.server.players.get_mut(key)?))
     }
 
-    /// The entity id of the online player `uuid` names.
+    /// The record key of the online player `uuid` names.
     pub(in crate::game) fn player_lookup(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         uuid: u128,
-    ) -> Option<u32> {
-        let owner = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|body| body.entity_id as u32);
-        Some(self.resolve_who(Who::Lookup { uuid, owner })?.entity())
+    ) -> Option<PlayerKey> {
+        let owner = lp.common.pl.player.is_some();
+        Some(self.resolve_who(Who::Lookup { uuid, owner })?.key())
     }
 }
 
@@ -2687,6 +2701,22 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
+
+/// The incarnation a player body's guard serial names.
+fn guard_incarnation(guard: sunrise_sim::lan::player_record::BodyGuard) -> Option<Incarnation> {
+    Incarnation::new(guard.get())
+}
+
+/// The orb body `entity` names in one level's store: the exact id and incarnation, in the orb column.
+fn orb_key(
+    store: &EntityStore<ServerOccupant>,
+    bodies: &LevelBodies,
+    entity: EntityRef,
+) -> Option<EntityKey> {
+    (entity.incarnation() == Incarnation::ENTITY).then_some(())?;
+    let key = store.by_id(entity.id())?.entity_key()?;
+    bodies.orbs.contains(key).then_some(key)
+}
 
 /// What stays the fake's own while a scoped action runs on its temporary record: its body state, ender chest, presence, ride, death, carry, known movement, experience, score, advancements, data, permission, sleep and respawn fields.
 fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {

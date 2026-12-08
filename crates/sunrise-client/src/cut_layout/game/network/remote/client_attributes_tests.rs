@@ -33,11 +33,11 @@ fn update_attributes_answers_the_local_players_living_reads() {
                 .player
                 .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             lp.common.pl.player.as_mut().unwrap().entity_id = 42;
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(60, zombie, Vec3::ZERO, 0.0));
+            let kind = zombie.type_key;
+            let mob = Mob::new(zombie, 0.0);
+            let bounds = mob.bounds_at(Vec3::ZERO);
+            let mob_key = game.admit_object_replica(lp, 60, kind, Vec3::ZERO, [0.0, 0.0], bounds);
+            lp.common.lv.bodies.mobs.insert(mob_key, mob);
             let remote = game.client.remote.as_mut().unwrap();
             remote.entity_id = 42;
             remote.logged_in = true;

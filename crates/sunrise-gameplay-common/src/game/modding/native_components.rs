@@ -122,14 +122,20 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn item_burn_time(&self, item: mod_api::ItemKey) -> Option<i32> {
         let item = mod_api::__private::item_key_id(item)?;
         let (time, _) = self.items().get(item)?.fuel.as_ref()?;
-        Some(self.active_providers().int_value(time))
+        Some(sunrise_world::loot::providers::eval_const_int(
+            self.items().loot_generation(),
+            time,
+        ))
     }
     /// Item `item`'s chance to raise a composter's level (its `compostable` component's layers provider
     /// resolved), None where it is not compostable. API @API:item_components@.
     fn item_compost_chance(&self, item: mod_api::ItemKey) -> Option<f32> {
         let item = mod_api::__private::item_key_id(item)?;
         let layers = self.items().get(item)?.compostable.as_ref()?;
-        Some(self.active_providers().layer_chance(layers))
+        Some(sunrise_world::loot::providers::eval_layer_chance(
+            self.items().loot_generation(),
+            layers,
+        ))
     }
     /// The slot `stack` is equipped to (`Equippable.slot`) after its component patch, behind
     /// `ItemResource::equippable_slot`, through the opaque backend. API @API:item_components@.
@@ -252,7 +258,7 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             self.item_enchantments(),
             &effective,
             &ctx,
-            &lp.common.lv.world.random,
+            lp.common.lv.world.random.get(),
             base_damage,
         ))
     }

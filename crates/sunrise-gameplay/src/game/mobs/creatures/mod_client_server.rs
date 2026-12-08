@@ -1,6 +1,10 @@
 use crate::game::ServerGame;
+use crate::game::loot_facts::StoreEntityReads;
+use sunrise_gameplay_common::game::container_loot_level::OwnedEntityFacts;
 use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, ability};
 use sunrise_sim::mobs::{Species, Who};
+use sunrise_sim::store::key::EntityKey;
+use sunrise_world::loot::access::LootEntityReads as _;
 
 impl ServerGame<'_> {
     /// `Armadillo.mobInteract`: a brush brushes a scute off an adult
@@ -8,10 +12,15 @@ impl ServerGame<'_> {
     pub(in crate::game) fn interact_armadillo(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         item: &str,
     ) -> bool {
-        let m = &lp.common.lv.entities.mobs[index];
+        let (Some(m), Some(base)) = (
+            lp.common.lv.bodies.mobs.get(key),
+            lp.common.lv.store.base(key),
+        ) else {
+            return false;
+        };
         if !self.common.held(&lp.common).is_some_and(|s| {
             self.stack_can_perform(lp, s, ability::BRUSH_BRUSH, item == "minecraft:brush")
         }) || m.species() != Species::Armadillo
@@ -20,15 +29,16 @@ impl ServerGame<'_> {
         {
             return false;
         }
-        let (id, at) = (m.core.id, m.core.position);
-        let feet = [at.x, at.y, at.z];
+        let (id, at) = (base.id.get(), base.position());
+        let feet = at.components();
+        let kind = crate::game::native_hooks::mob_kind(m);
         let tool = self.common.held(&lp.common).cloned();
         let table = "minecraft:brush/armadillo";
-        let target = self.target_loot_entity(lp, crate::game::commands::Target::Mob(id));
-        let actor = self.interacting_loot_entity(lp);
-        let mut stacks =
-            self.entity_interact_loot_at(lp, table, target, Some(actor), tool.as_ref());
-        let kind = crate::game::native_hooks::mob_kind(&lp.common.lv.entities.mobs[index]);
+        let Some(target) = self.mob_loot_facts(lp, key) else {
+            return false;
+        };
+        let actor = self.acting_loot_facts(lp);
+        let mut stacks = self.entity_interact_loot_at(lp, table, target, actor, tool.as_ref());
         let player = Some(self.native_acting_id(lp));
         self.native_use_drops(
             lp,
@@ -61,6 +71,25 @@ impl ServerGame<'_> {
             }
         }
         true
+    }
+    /// The mob `key` as `THIS_ENTITY`, copied out so the roll's operands can borrow the game mutably.
+    pub(in crate::game) fn mob_loot_facts(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> Option<OwnedEntityFacts> {
+        let lv = &lp.common.lv;
+        let baby = lv.bodies.mobs.get(key)?.is_baby();
+        let tags = self.server.world_tables.0.as_ref()?.tag_generation();
+        let reads = StoreEntityReads::new(lv.store.view(), key, tags, &self.common.score, baby)?;
+        let facts = reads.facts();
+        Some(OwnedEntityFacts {
+            row: facts.row,
+            uuid: facts.uuid,
+            pos: facts.pos,
+            flags: facts.flags,
+            team: reads.team().map(str::to_owned),
+        })
     }
 }
 

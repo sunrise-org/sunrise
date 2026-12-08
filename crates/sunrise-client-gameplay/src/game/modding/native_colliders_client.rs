@@ -1,5 +1,5 @@
 use crate::game::ClientGame;
-use mod_api::EntityRef;
+use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::native_collider_state::{
     Placement, PlacementKey, origin_bits, stack_in_graph,
@@ -38,16 +38,22 @@ impl ClientGame<'_> {
 
     /// Where the collider entity `id` stands in the client's view.
     pub fn client_collider_origin(&self, id: u32) -> Option<Vec3> {
-        let epoch = self.common.native_lifecycle.epoch()?;
-        let at = self.native_client_tracked(EntityRef::new(epoch, id))?.1;
+        let at = self
+            .native_client_tracked(self.client_entity_ref_by_wire(id)?)?
+            .1;
         Some(Vec3::new(at[0], at[1], at[2]))
     }
 
     pub(in crate::game::client_side) fn client_vehicle_stack(&self, id: u32) -> Vec<u32> {
-        let Some(remote) = &self.client.remote else {
+        let Some(key) = EntityId::new(id).and_then(|wire| self.client.replicas.key_by_wire(wire))
+        else {
             return vec![id];
         };
-        stack_in_graph(&remote.passenger_vehicles, id)
+        stack_in_graph(&self.client.riding, key)
+            .into_iter()
+            .filter_map(|member| self.client.replicas.wire_of_key(member))
+            .map(EntityId::get)
+            .collect()
     }
 
     /// The frame the collider of entity `id` has now on the client.
@@ -74,10 +80,12 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game::client_side) fn client_is_alone(&self, id: u32) -> bool {
-        self.client
-            .remote
-            .as_ref()
-            .is_none_or(|r| r.passenger_vehicle(id).is_none() && !r.has_passengers(id))
+        let Some(key) = EntityId::new(id).and_then(|wire| self.client.replicas.key_by_wire(wire))
+        else {
+            return true;
+        };
+        let riding = &self.client.riding;
+        riding.vehicle_of(key).is_none() && !riding.has_passengers(key)
     }
 
     pub(in crate::game::client_side) fn client_stack_is(&self, id: u32, kept: &[u32]) -> bool {

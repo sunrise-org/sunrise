@@ -26,11 +26,11 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: i32,
     ) -> Option<u32> {
-        let epoch = self.common.native_lifecycle.epoch()?;
-        let living = mod_api::LivingRef::new(mod_api::EntityRef::new(
-            epoch,
+        let entity = self.server_mint_entity(
+            lp,
             sunrise_gameplay_common::game::entity_ids::entity_id_bits(id),
-        ));
+        )?;
+        let living = mod_api::LivingRef::new(entity);
         match self.native_living_target(lp, living)? {
             Target::Guest(conn) if self.server.players.actor_conn() != Some(conn) => Some(conn),
             _ => None,
@@ -78,8 +78,8 @@ mod issue_6336_tests {
                 _: &mut LivingIncomingDamageEvent<'_>,
             ) -> Flow {
                 self.0.lock().unwrap().push([
-                    hit.victim().map(|view| view.id()),
-                    hit.causing().map(|view| view.id()),
+                    hit.victim().map(|view| view.id().get()),
+                    hit.causing().map(|view| view.id().get()),
                 ]);
                 Flow::Cancel
             }
@@ -139,7 +139,6 @@ mod issue_6336_tests {
                             .seed([3.0, 64.0, 5.0]);
                         let lan = game.server.lan.as_mut().unwrap();
                         lan.hub.guests.push(guest, &mut game.server.players);
-                        game.reset_entity_residency(lp);
 
                         // DamageSource.getEntity names the parked guest while the host takes the hit.
                         let _ = game.hurt_player_from(

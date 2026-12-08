@@ -36,7 +36,7 @@ thread_local! {
 
 /// The selected object and whether it was a passenger for the cramming count.
 /// A paused round also pins the mob's join so it cannot push a replacement.
-pub(super) type PushTarget = (Who, bool, Option<crate::join_seq::JoinSeq>);
+pub(super) type PushTarget = (Who, bool, Option<crate::store::key::EntityKey>);
 thread_local! {
     static PUSH_TARGETS: std::cell::RefCell<Vec<PushTarget>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -324,10 +324,34 @@ impl MobWorld<'_> {
     pub fn has_tag(&self, tag: &str, block: &str) -> bool {
         self.block_tags.get(tag).is_some_and(|s| s.contains(block))
     }
-    /// `EntityType.is`: membership in the owning side's bound tags.
+    /// `EntityType.is`: membership in the level's bound tag generation, else the item tables' tags.
     pub fn entity_has(&self, tag: &str, id: &str) -> bool {
-        self.items
-            .is_some_and(|items| items.entity_type_tags.contains(tag, id))
+        let typed = self.tags.and_then(|tags| {
+            let tag = sunrise_game_data::tags::EntityTypeTag::from_id(tag)?;
+            let key = mod_api::__private::entity_types::vanilla_key(id)?;
+            Some(Self::generation_has(tags, tag, key))
+        });
+        typed.unwrap_or_else(|| {
+            self.items
+                .is_some_and(|items| items.entity_type_tags.contains(tag, id))
+        })
+    }
+    /// `EntityType.is` for a generated tag and a type key, over the level's bound generation.
+    pub fn entity_type_has(
+        &self,
+        tag: sunrise_game_data::tags::EntityTypeTag,
+        key: mod_api::EntityTypeKey,
+    ) -> bool {
+        self.tags
+            .is_some_and(|tags| Self::generation_has(tags, tag, key))
+    }
+    fn generation_has(
+        tags: &sunrise_game_data::tags::TagGeneration,
+        tag: sunrise_game_data::tags::EntityTypeTag,
+        key: mod_api::EntityTypeKey,
+    ) -> bool {
+        tags.entity_row(key)
+            .is_some_and(|row| tags.entity_has(tag, row))
     }
     /// Membership in a prebound gameplay tag, indexed by the mob type's registry slot.
     #[inline]
@@ -724,32 +748,24 @@ impl MobWorld<'_> {
                     passenger: s.passenger,
                 })
                 .or_else(|| {
-                    self.armor_stands.iter().find(|s| s.core.id == id).map(|s| {
-                        let (width, height, eye) = s.probe_dimensions();
-                        let half = width / 2.0;
-                        let bounds = Aabb::new(
-                            Vec3::new(
-                                s.core.position.x - half,
-                                s.core.position.y,
-                                s.core.position.z - half,
-                            ),
-                            Vec3::new(
-                                s.core.position.x + half,
-                                s.core.position.y + height,
-                                s.core.position.z + half,
-                            ),
-                        );
-                        TargetInfo {
-                            position: s.core.position,
-                            eye_y: s.core.position.y + eye,
-                            bounds,
-                            hitbox: bounds,
-                            alive: s.health > 0.0,
-                            can_be_seen_as_enemy: false,
-                            is_player: false,
-                            creative: false,
-                            passenger: false,
-                        }
+                    let (s, base) = self.armor_stands?.armor_stand(id)?;
+                    let (width, height, eye) = s.probe_dimensions();
+                    let half = width / 2.0;
+                    let at = base.position();
+                    let bounds = Aabb::new(
+                        Vec3::new(at.x - half, at.y, at.z - half),
+                        Vec3::new(at.x + half, at.y + height, at.z + half),
+                    );
+                    Some(TargetInfo {
+                        position: at,
+                        eye_y: at.y + eye,
+                        bounds,
+                        hitbox: bounds,
+                        alive: s.health > 0.0,
+                        can_be_seen_as_enemy: false,
+                        is_player: false,
+                        creative: false,
+                        passenger: false,
                     })
                 }),
         }
@@ -1083,12 +1099,13 @@ fn run_test_world(
     let mut world = crate::world::World::new(air, 0);
     build(&mut world, registry);
     let lid_openers = std::collections::HashMap::new();
+    let board = crate::scoreboard::Scoreboard::default();
     let w = MobWorld {
         side: &crate::block_contact::DrySide(&motion.health.damage),
         variant_tables: None,
         mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
         goal_host: None,
-        teams: Default::default(),
+        teams: super::TeamsView::new(&board, &super::teams::NoActors),
         professions: crate::mobs::villager::profession_table(),
         loop_context: crate::test_resources::server_loop_context(),
         world: &world,
@@ -1108,7 +1125,7 @@ fn run_test_world(
         others,
         live_mobs: None,
         dragon: None,
-        armor_stands: &[],
+        armor_stands: None,
         leash_boats: &[],
         who_lookup: None,
         others_grid: None,
@@ -1137,6 +1154,7 @@ fn run_test_world(
         world_seed: 0,
         sea_level: 63,
         items: Some(items),
+        tags: None,
         lid_openers: &lid_openers,
         mod_effects: None,
         mob_hooks: None,

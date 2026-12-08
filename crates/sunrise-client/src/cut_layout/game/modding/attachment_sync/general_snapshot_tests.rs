@@ -65,7 +65,6 @@ fn with_robot(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &At
                 game.options.dedicated = Some(Vec::new());
                 game.native_level_opened(lp, sunrise_gameplay_common::game::Dim::Overworld);
                 game.build_registries();
-                game.reset_entity_residency(lp);
                 value_key
             });
             test(game, &value_key)
@@ -98,7 +97,8 @@ fn robot(
     };
     game.load_listed(lp, "sync_route:robot", None, None, record.to_tag())
         .unwrap();
-    lp.common.lv.entities.general.rows[0].core.id
+    let key = lp.common.lv.bodies.general.iter().next().unwrap().0;
+    lp.common.lv.store.base(key).unwrap().id.get()
 }
 
 fn value_of(changes: &[sunrise_mod_runtime::attachments::AttachmentSync]) -> Option<i32> {

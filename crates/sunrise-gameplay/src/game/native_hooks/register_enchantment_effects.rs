@@ -10,6 +10,7 @@ pub fn native_register_enchantment_effects(
 
 #[cfg(test)]
 mod tests {
+    use super::super::register_mob_parts::tests::admit;
     use mod_api::{
         EnchantmentEntityEffect, EnchantmentEntityEffectCodec, EnchantmentEntityEffectContext,
         EnchantmentValueEffect, EnchantmentValueEffectCodec, Hooks, ModEntry, RandomSource,
@@ -25,7 +26,7 @@ mod tests {
     use sunrise_gameplay_common::game::Dim;
     use sunrise_gameplay_common::game::tables::GameItems as _;
     use sunrise_items::items::ItemStack;
-    use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
+    use sunrise_sim::{mobs::Mob, motion::PlayerMotion, store::base::RemovalReason};
 
     type Observations = Arc<Mutex<Vec<(u32, f32)>>>;
     type Hits = Arc<Mutex<Vec<(String, u32, u32)>>>;
@@ -65,7 +66,7 @@ mod tests {
     impl EnchantmentEntityEffect for HitEffect {
         fn apply(&self, host: &mut dyn ServerHost, context: &EnchantmentEntityEffectContext<'_>) {
             let holder = context.holder.unwrap();
-            assert_eq!(host.entity(holder.id()), Some(holder.entity()));
+            assert_eq!(host.entity(holder.id().get()), Some(holder.entity()));
             match self.1.as_str() {
                 "tick-main" | "tick-feet" => {
                     let slot = if self.1 == "tick-main" {
@@ -86,7 +87,7 @@ mod tests {
                         assert_eq!(holder.id(), context.affected.id());
                         assert_eq!(context.slot, Some(mod_api::EquipmentSlot::Feet));
                         assert_eq!(context.item.damage(), 22);
-                        assert_eq!(context.causing.map(|entity| entity.id()), Some(7));
+                        assert_eq!(context.causing.map(|entity| entity.id().get()), Some(7));
                     } else {
                         assert_eq!(context.item.damage(), 11);
                         assert_eq!(context.causing, Some(holder.entity()));
@@ -108,10 +109,11 @@ mod tests {
                     }
                 }
             }
-            self.0
-                .lock()
-                .unwrap()
-                .push((self.1.clone(), holder.id(), context.affected.id()));
+            self.0.lock().unwrap().push((
+                self.1.clone(),
+                holder.id().get(),
+                context.affected.id().get(),
+            ));
         }
     }
     struct PanicCodec(Arc<AtomicUsize>);
@@ -316,13 +318,14 @@ mod tests {
                 game.with_console_body(lp, console_body, |game, lp| {
                     bind_local_player(game, lp, 7, 1);
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    lp.common.lv.entities.mobs.push(Mob::new(
+                    let primary_key = admit(
+                        game,
+                        lp,
                         21,
-                        kind.clone(),
                         Vec3::new(1.0, 64.0, 0.0),
-                        0.0,
-                    ));
-                    let mut victim = Mob::new(22, kind, Vec3::new(1.5, 64.0, 0.0), 0.0);
+                        Mob::new(kind.clone(), 0.0),
+                    );
+                    let mut victim = Mob::new(kind, 0.0);
                     let mut boots = ItemStack::new("minecraft:stick", 1);
                     boots.damage = 22;
                     boots.enchant("damage_test:swept_boots", 1);
@@ -330,20 +333,26 @@ mod tests {
                         .extra
                         .set_slot_stack(sunrise_items::equipment::FEET, Some(boots));
                     let health = victim.health;
-                    lp.common.lv.entities.mobs.push(victim);
+                    let victim_key = admit(game, lp, 22, Vec3::new(1.5, 64.0, 0.0), victim);
                     let mut weapon = ItemStack::new("minecraft:stick", 1);
                     weapon.damage = 11;
                     weapon.enchant("damage_test:sweep", 1);
                     lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon);
-                    let primary = lp.common.lv.entities.mobs[0].bounds();
+                    let primary = lp.common.lv.store.bounds(primary_key).unwrap();
 
                     cancel.store(true, Ordering::Relaxed);
                     game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
-                    assert_eq!(lp.common.lv.entities.mobs[1].health, health);
+                    assert_eq!(
+                        lp.common.lv.bodies.mobs.get(victim_key).unwrap().health,
+                        health
+                    );
                     assert!(hits.lock().unwrap().is_empty());
                     cancel.store(false, Ordering::Relaxed);
                     game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
-                    assert_eq!(health - lp.common.lv.entities.mobs[1].health, 2.0);
+                    assert_eq!(
+                        health - lp.common.lv.bodies.mobs.get(victim_key).unwrap().health,
+                        2.0
+                    );
                     assert_eq!(*reads.lock().unwrap(), [(1, 1.0), (1, 1.0)]);
                     assert_eq!(
                         *hits.lock().unwrap(),
@@ -385,7 +394,7 @@ mod tests {
                 );
                 assert!(game.entity_ticking_area(lp)(1, 0));
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut mob = Mob::new(71, kind, Vec3::new(1.0, 80.0, 0.5), 0.0);
+                let mut mob = Mob::new(kind, 0.0);
                 mob.no_ai = true;
                 mob.no_gravity = true;
                 mob.ground.on_ground = true;
@@ -398,7 +407,7 @@ mod tests {
                     stack.enchant(id, 1);
                     mob.extra.set_slot_stack(slot, Some(stack));
                 }
-                lp.common.lv.entities.mobs.push(mob);
+                admit(game, lp, 71, Vec3::new(1.0, 80.0, 0.5), mob);
                 for _ in 0..2 {
                     game.tick_creature_entities(lp).unwrap();
                     assert_eq!(
@@ -526,19 +535,41 @@ mod tests {
                                 .get("minecraft:iron_golem")
                                 .unwrap()
                                 .clone();
+                            let mut golem_key = None;
                             let mut damage_with = |levels: &[(&str, u32)]| {
-                                lp.common.lv.entities.mobs.clear();
-                                lp.common.lv.entities.mobs.push(Mob::new(
+                                if let Some(previous) = golem_key.take() {
+                                    let pin = game
+                                        .server
+                                        .levels
+                                        .0
+                                        .pin_lifetime(lp.common.lv.store.lifetime())
+                                        .expect("installed level lifetime is open");
+                                    lp.common
+                                        .lv
+                                        .store
+                                        .edit_server_direct(game.server.levels.0.directory_mut(), pin)
+                                        .remove(previous, RemovalReason::Discarded)
+                                        .expect("the golem is resident");
+                                    lp.common.lv.bodies.mobs.remove(previous);
+                                }
+                                let key = admit(
+                                    game,
+                                    lp,
                                     21,
-                                    golem.clone(),
                                     Vec3::new(1.0, 64.0, 0.0),
-                                    0.0,
-                                ));
+                                    Mob::new(golem.clone(), 0.0),
+                                );
+                                golem_key = Some(key);
                                 if levels.iter().any(|(id, _)| *id == "damage_test:force") {
                                     let mut boots = ItemStack::new("minecraft:stick", 1);
                                     boots.damage = 22;
                                     boots.enchant("damage_test:equipment", 1);
-                                    lp.common.lv.entities.mobs[0]
+                                    lp.common
+                                        .lv
+                                        .bodies
+                                        .mobs
+                                        .get_mut(key)
+                                        .unwrap()
                                         .extra
                                         .set_slot_stack(sunrise_items::equipment::FEET, Some(boots));
                                 }
@@ -550,9 +581,9 @@ mod tests {
                                     .collect();
                                 lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon);
                                 lp.pl.attack_ticks = 100;
-                                let before = lp.common.lv.entities.mobs[0].health;
-                                game.attack_mob(lp, 0);
-                                before - lp.common.lv.entities.mobs[0].health
+                                let before = lp.common.lv.bodies.mobs.get(key).unwrap().health;
+                                game.attack_mob(lp, key);
+                                before - lp.common.lv.bodies.mobs.get(key).unwrap().health
                             };
                             let sharpness = ("minecraft:sharpness", 3);
                             let force = ("damage_test:force", 2);
@@ -606,24 +637,25 @@ mod tests {
                             );
                             assert_eq!(panics.load(Ordering::Relaxed), 1);
                             assert!(mod_api::__private::take_hook_panics().is_empty());
-                            let mut trident = sunrise_sim::projectiles::Projectile::new(
-                                sunrise_sim::projectiles::ProjectileKind::Trident,
-                                Vec3::ZERO,
-                                Some(sunrise_sim::mobs::Who::Player),
-                            );
-                            let mut weapon = ItemStack::new("minecraft:trident", 1);
-                            weapon.damage = 11;
-                            weapon.data_mut().enchantments = vec![("damage_test:force".into(), 2)];
-                            trident.arrow.as_mut().unwrap().pickup_item = weapon;
-                            assert_eq!(
-                                game.shot_damage(
+                            let mut trident = ItemStack::new("minecraft:trident", 1);
+                            trident.damage = 11;
+                            trident.data_mut().enchantments = vec![("damage_test:force".into(), 2)];
+                            let trident_damage = |game: &mut crate::game::ServerGame<'_>,
+                                                  lp: &mut crate::game::server_side::ServerTurn| {
+                                let ctx = sunrise_items::enchant::EffectContext {
+                                    this: Some("minecraft:iron_golem"),
+                                    ..Default::default()
+                                };
+                                game.evaluate_weapon_value(
                                     lp,
-                                    &mut trident,
-                                    Some("minecraft:iron_golem"),
-                                    sunrise_sim::mobs::Who::Mob(21)
-                                ),
-                                22.0
-                            );
+                                    &trident,
+                                    "minecraft:damage",
+                                    Some(21),
+                                    ctx,
+                                    8.0,
+                                )
+                            };
+                            assert_eq!(trident_damage(game, lp), 22.0);
                             let mut arrow = sunrise_sim::projectiles::Projectile::new(
                                 sunrise_sim::projectiles::ProjectileKind::Arrow {
                                     base_damage: 2.0,
@@ -633,17 +665,46 @@ mod tests {
                                 Vec3::ZERO,
                                 Some(sunrise_sim::mobs::Who::Player),
                             );
-                            arrow.core.velocity = Vec3::new(3.0, 0.0, 0.0);
                             let mut bow = ItemStack::new("minecraft:bow", 1);
                             bow.damage = 11;
                             bow.data_mut().enchantments = vec![("damage_test:force".into(), 2)];
                             arrow.arrow.as_mut().unwrap().fired_from_weapon = Some(bow);
+                            let arrow_id = 500;
+                            let arrow_kind = arrow.kind.type_key();
+                            let mut arrow_base = sunrise_sim::store::base::EntityBase::new(
+                                mod_api::EntityId::new(arrow_id).unwrap(),
+                                arrow_kind,
+                                [0, 0, 0, arrow_id as i32],
+                                Vec3::ZERO,
+                                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                            );
+                            arrow_base.velocity = Vec3::new(3.0, 0.0, 0.0);
+                            let stored = arrow.clone();
+                            crate::game::server_side::entity_io::admit_loaded_body(
+                                game,
+                                lp,
+                                arrow_base,
+                                sunrise_sim::store::cold::ColdBase::new(),
+                                arrow.bounds_at(Vec3::ZERO),
+                                sunrise_sim::store::entity_store::FamilyBody::for_kind(arrow_kind),
+                                &[],
+                                true,
+                                move |bodies, key| {
+                                    bodies.projectiles.insert(key, stored);
+                                },
+                            )
+                            .unwrap();
+                            let mut random = sunrise_core::random::EntityRandom::own(
+                                sunrise_core::random::LegacyRandom::new(0),
+                            );
                             assert_eq!(
                                 game.shot_damage(
                                     lp,
+                                    arrow_id,
                                     &mut arrow,
                                     Some("minecraft:iron_golem"),
-                                    sunrise_sim::mobs::Who::Mob(21)
+                                    sunrise_sim::mobs::Who::Mob(21),
+                                    &mut random,
                                 ),
                                 30.0
                             );
@@ -655,19 +716,23 @@ mod tests {
                             {
                                 *critical = true;
                             }
-                            arrow.random.0 = sunrise_core::random::LegacyRandom::new(42);
+                            random = sunrise_core::random::EntityRandom::own(
+                                sunrise_core::random::LegacyRandom::new(42),
+                            );
                             assert_eq!(
                                 game.shot_damage(
                                     lp,
+                                    arrow_id,
                                     &mut arrow,
                                     Some("minecraft:iron_golem"),
-                                    sunrise_sim::mobs::Who::Mob(21)
+                                    sunrise_sim::mobs::Who::Mob(21),
+                                    &mut random,
                                 ),
                                 39.0
                             );
                             // java.util.Random(42): nextInt(17) = 9, then nextInt() = 234785527.
                             use sunrise_core::random::RandomSource;
-                            assert_eq!(arrow.random.0.next_int(), 234785527);
+                            assert_eq!(random.next_int(), 234785527);
                             assert_eq!(
                                 *reads.lock().unwrap(),
                                 [(2, 10.0), (2, 20.0), (2, 4.0), (2, 8.0), (2, 4.0), (2, 8.0)]
@@ -684,15 +749,7 @@ mod tests {
                             let error = game.reload_datapacks(lp, false, &[]).err().unwrap();
                             assert!(error.to_string().contains("damage_test:force"));
                             assert!(error.to_string().contains("factor"));
-                            assert_eq!(
-                                game.shot_damage(
-                                    lp,
-                                    &mut trident,
-                                    Some("minecraft:iron_golem"),
-                                    sunrise_sim::mobs::Who::Mob(21)
-                                ),
-                                22.0
-                            );
+                            assert_eq!(trident_damage(game, lp), 22.0);
                             invalid["effects"]["minecraft:damage"][0]["effect"]["effects"][1]["factor"] =
                                 serde_json::json!(3);
                             std::fs::write(
@@ -705,15 +762,7 @@ mod tests {
                                 .stage_world_tables(lp, &stack, false, &resources)
                                 .unwrap()
                                 .tables;
-                            assert_eq!(
-                                game.shot_damage(
-                                    lp,
-                                    &mut trident,
-                                    Some("minecraft:iron_golem"),
-                                    sunrise_sim::mobs::Who::Mob(21)
-                                ),
-                                32.0
-                            );
+                            assert_eq!(trident_damage(game, lp), 32.0);
                             invalid["effects"]["minecraft:post_attack"][0]["effect"]["effects"][2]["fail_decode"] =
                                 serde_json::json!(true);
                             std::fs::write(
@@ -731,15 +780,7 @@ mod tests {
                                     hook: "enchantment_entity_decode",
                                 }]
                             );
-                            assert_eq!(
-                                game.shot_damage(
-                                    lp,
-                                    &mut trident,
-                                    Some("minecraft:iron_golem"),
-                                    sunrise_sim::mobs::Who::Mob(21)
-                                ),
-                                32.0
-                            );
+                            assert_eq!(trident_damage(game, lp), 32.0);
                             std::fs::remove_dir_all(root).unwrap();
                         })
                     });

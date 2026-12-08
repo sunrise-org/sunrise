@@ -260,8 +260,6 @@ pub mod end_common;
 pub mod entity_ids;
 #[path = "game/modding/entity_sections.rs"]
 pub mod entity_sections;
-#[path = "game/entities/entity_store.rs"]
-pub mod entity_store;
 #[path = "game/modding/entity_type_rows.rs"]
 pub mod entity_type_rows;
 #[path = "game/items/equip_answers.rs"]
@@ -662,9 +660,7 @@ pub use sunrise_core::{
 #[allow(unused_imports)]
 pub use sunrise_core::{geometry::Vec3, random::RandomSource};
 #[allow(unused_imports)]
-pub use sunrise_gameplay_common::lan::idle as lan_idle;
-#[allow(unused_imports)]
-pub use sunrise_gameplay_common::{interaction_shapes, item_areas, mob_index};
+pub use sunrise_gameplay_common::interaction_shapes;
 #[allow(unused_imports)]
 pub use sunrise_level::random_source;
 #[allow(unused_imports)]
@@ -978,16 +974,14 @@ pub struct GameLevel<'w> {
     pub player_collision: Option<PlayerCollision>,
     /// Minecart boxes (detector rails).
     pub cart_boxes: &'w [([f64; 3], [f64; 3])],
-    /// The item frames a comparator reads through a conductor.
-    pub item_frames: &'w [sunrise_sim::entities::ItemFrame],
-    /// The minecarts, in `cart_boxes` order, for a detector rail's comparator.
-    pub carts: &'w mut sunrise_sim::join_seq::JoinList<minecarts::Minecart, false>,
     /// Arrow and thrown trident boxes (wooden buttons).
     pub arrow_boxes: &'w [([f64; 3], [f64; 3])],
-    /// Every entity on the walk; see `entity::for_each_entity`.
-    pub other_entities: entity::EntityLists<'w>,
-    /// End crystals, which aren't on the walk yet.
-    pub crystals: &'w [dragon_common::Crystal],
+    /// The level's entity store: identity, position and bounds of every entity in it.
+    pub store: &'w sunrise_sim::store::entity_store::EntityStore<
+        sunrise_sim::store::occupant::ServerOccupant,
+    >,
+    /// The level's typed bodies, keyed like `store` (item frames, minecarts, crystals and the rest).
+    pub bodies: &'w mut resident_state::LevelBodies,
     /// The fishing hooks here, which aren't on the walk either. None ignores
     /// block triggers, so each counts on a plate or tripwire. The flag says
     /// whether it also reaches `entityInside` (`applyEffectsFromBlocks`): not
@@ -1009,7 +1003,8 @@ pub struct GameLevel<'w> {
     pub loot: Option<std::sync::Arc<sunrise_world::loot::LootData>>,
     pub loot_storage: std::sync::Arc<sunrise_world::loot::copy::StorageData>,
     /// The level's world clocks, for `time_check` in loot conditions.
-    pub loot_clocks: std::collections::BTreeMap<String, i64>,
+    pub clocks: &'w clocks::WorldClocks,
+    pub tag_generation: Option<&'w sunrise_game_data::tags::TagGeneration>,
     pub registry: &'static sunrise_world::registry::BlockRegistry,
     pub block_registries: &'w sunrise_command::args::Registries,
     pub rules: sunrise_world::level::GameRules,
@@ -1056,7 +1051,7 @@ pub struct GameLevel<'w> {
     pub drop_entity: Option<mod_api::EntityRef>,
     /// `LootContextParams.INTERACTING_ENTITY` of a block-interaction drop: the
     /// player whose click `use_without_item` runs for.
-    pub interacting: Option<sunrise_world::loot::LootEntity>,
+    pub interacting: Option<container_loot_level::OwnedEntityFacts>,
     /// `LootContextParams.TOOL` of a block-interaction drop, when an item triggered the interaction (`None` for bare-hand `use_without_item`).
     pub interacting_tool: Option<ItemStack>,
     /// What a location predicate of such a drop reads beyond the level's own
@@ -1128,23 +1123,47 @@ pub fn server_only_block_use(
 impl GameLevel<'_> {
     /// `LilyPadBlock.entityInside`: the boxes of the boats that can break a pad.
     pub fn boat_trigger_boxes(&self) -> impl Iterator<Item = Aabb> + '_ {
-        self.entities().boats.iter().map(boats_common::Boat::bounds)
+        let store = self.store;
+        self.bodies
+            .boats
+            .iter()
+            .filter_map(move |(key, _)| store.bounds(key))
     }
     /// How many entities in `area` press plates and tripwires, or with
     /// `LIVING` only the living ones; a constant so a list of other kinds
     /// compiles to no loop at all.
     fn count_triggers<const LIVING: bool>(&self, area: Aabb) -> usize {
-        use entity::{Entity as _, for_each_entity};
-        let mut count = 0;
-        for_each_entity!(self.entities(), entity => {
-            if (!LIVING || entity.is_living())
-                && entity.triggers_blocks()
-                && area.intersects(entity.bounds())
-            {
-                count += 1;
-            }
-        });
-        count
+        fn count<const LIVING: bool, E: entity::Entity>(
+            store: &sunrise_sim::store::entity_store::EntityStore<
+                sunrise_sim::store::occupant::ServerOccupant,
+            >,
+            column: &sunrise_sim::store::column::SlotColumn<E>,
+            area: Aabb,
+        ) -> usize {
+            column
+                .iter()
+                .filter(|&(key, e)| {
+                    store.base(key).is_some_and(|base| {
+                        (!LIVING || e.is_living())
+                            && e.triggers_blocks(base)
+                            && area.intersects(e.bounds(base))
+                    })
+                })
+                .count()
+        }
+        let (s, b) = (self.store, &*self.bodies);
+        count::<LIVING, _>(s, &b.mobs, area)
+            + count::<LIVING, _>(s, &b.items, area)
+            + count::<LIVING, _>(s, &b.boats, area)
+            + count::<LIVING, _>(s, &b.carts, area)
+            + count::<LIVING, _>(s, &b.armor_stands, area)
+            + count::<LIVING, _>(s, &b.tnts, area)
+            + count::<LIVING, _>(s, &b.falling, area)
+            + count::<LIVING, _>(s, &b.orbs, area)
+            + count::<LIVING, _>(s, &b.projectiles, area)
+            + count::<LIVING, _>(s, &b.rockets, area)
+            + count::<LIVING, _>(s, &b.tridents, area)
+            + count::<LIVING, _>(s, &b.general, area)
     }
     /// Every entity box that blocks building: the players who aren't
     /// spectators, the minecarts and the `Blockers` (a removed mob or a marker
@@ -1156,16 +1175,19 @@ impl GameLevel<'_> {
                 Vec3::new(hi[0], hi[1], hi[2]),
             )
         };
-        let b = self.entities();
+        let (store, b) = (self.store, &*self.bodies);
         let guests: &[_] = self.building_player_boxes.unwrap_or(self.guest_boxes.0);
         self.player_box
             .iter()
             .chain(guests)
             .map(boxed)
-            .chain(b.mobs.iter().filter(|m| !m.removed).map(Mob::bounds))
             .chain(
-                b.non_mob_building_blocker_boxes(self.cart_boxes.iter().map(boxed), self.crystals),
+                b.mobs
+                    .iter()
+                    .filter(|(_, m)| !m.removed)
+                    .filter_map(|(key, m)| store.base(key).map(|base| m.bounds(base))),
             )
+            .chain(b.non_mob_building_blocker_boxes(store, self.cart_boxes.iter().map(boxed)))
             .collect()
     }
 }
@@ -1184,7 +1206,6 @@ pub struct FallingBlock {
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
     /// `Entity.yRot` and `xRot` (`/tp`, `/data get ... Rotation`).
     pub rotation: [f32; 2],
-    pub core: sunrise_sim::entity_core::EntityCore,
     pub state: BlockStateId,
     /// `FallingBlockEntity.fall` and `recreateFromPacket` set `blocksBuilding`;
     /// constructing an entity from NBT leaves the default false.
@@ -1220,8 +1241,6 @@ pub struct FallingBlock {
     pub size_answer: Option<sunrise_sim::pose::SizeAnswer>,
 }
 
-sunrise_sim::impl_joined_core!(FallingBlock);
-
 impl sunrise_sim::entity_rules::EntityRules for FallingBlock {
     fn is_no_gravity(&self) -> bool {
         self.no_gravity
@@ -1237,15 +1256,10 @@ sunrise_mod_runtime::impl_attachment_lifetime!(FallingBlock);
 impl FallingBlock {
     /// `EntityType.FALLING_BLOCK.getDimensions()`: width, height and eye height.
     const DIMENSIONS: [f32; 3] = [0.98, 0.98, 0.833_000_06];
-    /// Its box (`falling_block::bounds`), or its `entity_size` answer's.
-    pub fn bounds(&self) -> sunrise_core::geometry::Aabb {
-        let vanilla = sunrise_sim::falling_block::bounds(self.core.position);
-        sunrise_sim::pose::SizeAnswer::sized_box(
-            self.size_answer,
-            Self::DIMENSIONS,
-            self.core.position,
-            vanilla,
-        )
+    /// Its box at `pos` (`falling_block::bounds`), or its `entity_size` answer's.
+    pub fn bounds_at(&self, pos: Vec3) -> sunrise_core::geometry::Aabb {
+        let vanilla = sunrise_sim::falling_block::bounds(pos);
+        sunrise_sim::pose::SizeAnswer::sized_box(self.size_answer, Self::DIMENSIONS, pos, vanilla)
     }
     /// Where `FallingBlockRenderer` draws the block's model corner, `alpha`
     /// into the tick: centred on the entity, then moved by `offset`, the
@@ -1254,19 +1268,16 @@ impl FallingBlock {
     /// pointed dripstone keeps the place it hung at while it falls.
     pub fn model_origin(
         &self,
+        pos: Vec3,
         alpha: f64,
         offset: impl Fn(BlockStateId, i32, i32) -> Option<[f64; 3]>,
     ) -> glam::DVec3 {
-        let [dx, dy, dz] = offset(
-            self.state,
-            self.core.position.x.floor() as i32,
-            self.core.position.z.floor() as i32,
-        )
-        .unwrap_or([0.0; 3]);
+        let [dx, dy, dz] =
+            offset(self.state, pos.x.floor() as i32, pos.z.floor() as i32).unwrap_or([0.0; 3]);
         glam::DVec3::new(
-            self.previous.x + (self.core.position.x - self.previous.x) * alpha - 0.5 + dx,
-            self.previous.y + (self.core.position.y - self.previous.y) * alpha + dy,
-            self.previous.z + (self.core.position.z - self.previous.z) * alpha - 0.5 + dz,
+            self.previous.x + (pos.x - self.previous.x) * alpha - 0.5 + dx,
+            self.previous.y + (pos.y - self.previous.y) * alpha + dy,
+            self.previous.z + (pos.z - self.previous.z) * alpha - 0.5 + dz,
         )
     }
 }
@@ -1628,8 +1639,6 @@ pub struct CommonGame<'a> {
     pub native_settings: native_hooks::mod_settings::SharedSettings,
     /// The native damage hooks every level of this game lends to its hits.
     pub damage_hooks: sunrise_sim::health::DamageHooks,
-    /// `mobs` by network id, for the packets that name one (`game/mobs/mob_index.rs`).
-    pub mob_index: mob_index::MobIndex,
     pub creatures: creatures::Creatures,
     /// The hand an item use acts with (`InteractionHand`): the off hand only
     /// for its turn in `use_item` and while its item is being used.
@@ -1665,7 +1674,6 @@ pub struct CommonGame<'a> {
     pub recipe_tables: native_recipe_tables::RecipeTables,
     /// The native lifecycle bookkeeping.
     pub native_lifecycle: native_lifecycle_common::NativeLifecycle,
-    pub resident_entities: resident_state::ResidentEntities,
     /// The game's `config/` folder beside `options.txt` (or `server.properties` on a dedicated server), lent by `Host::config_dir`.
     pub config_root: std::sync::Arc<std::path::Path>,
     /// Native mods' config files this game loaded (game/modding/native_configs.rs).
@@ -1744,8 +1752,6 @@ pub struct CommonPlayer {
     pub portal_player: sunrise_sim::nether_portal::PortalState,
     /// The boat the player rides.
     pub riding: Option<u32>,
-    /// The player's fishing hook.
-    pub hook: sunrise_sim::join_seq::ResidentSlot<fishing_common::Hook>,
     /// MultiPlayerGameMode.previousLocalPlayerMode (F3+N goes back to it).
     pub previous_mode: Option<sunrise_command::args::GameMode>,
     /// `Player.entityInteractionRange` and `blockInteractionRange`, refreshed
@@ -1803,7 +1809,6 @@ impl Default for CommonPlayer {
             sleep_timer: Default::default(),
             portal_player: Default::default(),
             riding: Default::default(),
-            hook: Default::default(),
             previous_mode: Default::default(),
             entity_reach: Default::default(),
             block_reach: Default::default(),
@@ -1860,7 +1865,9 @@ pub trait HasTurn {
 /// The state of one level: what a level exchange moves as a whole.
 pub struct CommonLevel {
     pub world: World,
-    pub entities: entity_store::EntityStore,
+    pub store:
+        sunrise_sim::store::entity_store::EntityStore<sunrise_sim::store::occupant::ServerOccupant>,
+    pub bodies: resident_state::LevelBodies,
     dim: Dim,
     clock: clocks::ClockId,
     pub end: end_state::EndLevelState,
@@ -1881,7 +1888,6 @@ impl CommonLevel {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         world: World,
-        entities: entity_store::EntityStore,
         dim: Dim,
         clock_id: clocks::ClockId,
         end: end_state::EndLevelState,
@@ -1891,9 +1897,17 @@ impl CommonLevel {
         border: sunrise_level::worldborder::WorldBorder,
     ) -> Self {
         let instance_id = Self::next_instance_id();
+        let store = sunrise_sim::store::entity_store::EntityStore::new(
+            sunrise_sim::store::level_lifetime::LevelLifetime {
+                key: sunrise_core::LevelKey::from_interned_id(dim.id()),
+                instance: sunrise_sim::store::level_lifetime::LevelInstance::new(instance_id)
+                    .expect("non-zero instance id"),
+            },
+        );
         Self {
             world,
-            entities,
+            store,
+            bodies: resident_state::LevelBodies::default(),
             dim,
             clock: clock_id,
             end,
@@ -1948,12 +1962,11 @@ impl CommonLevel {
         *slot = next;
     }
 
-    /// A new level for `dim` on `world` that takes `old`'s entities, End state, ticks, events, memory, border and flatness; its portal cache starts empty.
+    /// A new level for `dim` on `world` that takes `old`'s End state, ticks, events, memory, border and flatness; its store, bodies and portal cache start empty.
     fn succeeding(old: &mut Self, dim: Dim, clock_id: clocks::ClockId, world: World) -> Self {
         let world_flat = old.world_flat;
         let mut next = Self::new(
             world,
-            std::mem::take(&mut old.entities),
             dim,
             clock_id,
             std::mem::take(&mut old.end),
@@ -2463,58 +2476,6 @@ impl crate::game::CommonGame<'_> {
             player.main_hand = held;
         }
     }
-    /// Where a loot roll at `origin` happens, for a mod's own loot kinds:
-    /// the block entity it may copy from, and this level as
-    /// `LootContext.getLevel` gives it (`Level.isRaining`: rain above 0.2;
-    /// `isThundering`: thunder above 0.9; neither where `canHaveWeather` is
-    /// false: a level with a ceiling or no sky light, or the End).
-    pub fn loot_place_at(
-        &self,
-        lp: &crate::game::CommonTurn,
-        origin: [f64; 3],
-        block_entity: Option<sunrise_core::nbt::Tag>,
-    ) -> sunrise_world::loot::LootPlace {
-        let (block_entity, block_components) = match block_entity {
-            Some(saved) => {
-                let source = spill_common::source_snapshot(saved, None, None);
-                (Some(source.nbt), Some(source.components))
-            }
-            None => (None, None),
-        };
-        let levels = lp.lv.world.weather.levels(1.0);
-        // Level.canHaveWeather: sky light, no ceiling and not the End.
-        let can_have_weather = lp.lv.world.shape.sky_light
-            && !lp.lv.world.shape.has_ceiling
-            && lp.lv.dim() != Dim::End;
-        let (raining, thundering) = weather::loot_weather(levels, can_have_weather);
-        sunrise_world::loot::LootPlace {
-            origin: Some(origin),
-            block_entity,
-            block_components,
-            storage: Some(self.score.storage.snapshot()),
-            level: Some(sunrise_world::loot::LootLevel {
-                dimension: lp.lv.dim().id().to_owned(),
-                game_time: self.level_data.game_time,
-                day_time: self.day_time(&lp.lv),
-                raining,
-                thundering,
-                clocks: self.loot_clock_ticks(lp),
-            }),
-        }
-    }
-    /// The item entities `tick_dropped_items` took out, back in the level,
-    /// before those its hooks spawned meanwhile (`addFreshEntity` appends).
-    /// They keep their join numbers; the spawned ones got theirs on joining.
-    pub fn put_back_dropped(
-        &mut self,
-        lp: &mut crate::game::CommonTurn,
-        items: sunrise_sim::join_seq::JoinList<ItemEntity>,
-    ) {
-        lp.lv
-            .entities
-            .dropped
-            .restore(items, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-    }
     /// `AbstractCandleBlock.getParticleOffsets`, in sixteenths of a block:
     /// `CandleBlock.PARTICLE_OFFSETS` by its `candles` (one to four wicks),
     /// then `CandleCakeBlock.PARTICLE_OFFSETS`, whose one wick sits a block up.
@@ -2604,27 +2565,8 @@ impl crate::game::CommonGame<'_> {
 
     /// Clear all entity collections shared by server and client games.
     pub fn clear_shared_entities(&mut self, lp: &mut crate::game::CommonTurn) {
-        lp.lv.entities.mobs.clear();
-        lp.lv.entities.dropped.clear();
-        lp.lv.entities.orbs.clear();
-        lp.lv.entities.projectiles.clear();
-        lp.lv.entities.falling.clear();
-        lp.lv.entities.tnts.clear();
-        lp.lv.entities.boats.clear();
-        lp.lv.entities.carts.clear();
-        lp.lv.entities.armor_stands.clear();
-        lp.lv.entities.cushions.clear();
-        lp.lv.entities.item_frames.clear();
-        lp.lv.entities.paintings.clear();
-        lp.lv.entities.dragon.discard();
-        lp.lv.entities.crystals.clear();
-        lp.lv.entities.breath_clouds.clear();
-        lp.lv.entities.tridents.clear();
-        lp.lv.entities.rockets.clear();
-        lp.lv.entities.bolts.clear();
-        lp.lv.entities.ominous_spawners.clear();
-        lp.lv.entities.fangs.list.clear();
-        self.potions.clear_thrown();
+        lp.lv.store = sunrise_sim::store::entity_store::EntityStore::new(lp.lv.store.lifetime());
+        lp.lv.bodies.clear();
         self.end.clear_remote_eyes();
         lp.pl.riding = None;
         lp.lv.persist = Default::default();
@@ -3131,15 +3073,20 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         {
             return false;
         }
-        let Some(index) = self.mob_interaction_target(lp, target) else {
+        let Some(key) = self.mob_interaction_target(lp, target) else {
             return false;
         };
-        let mob = &lp.common.lv.entities.mobs[index];
+        let (Some(base), Some(mob)) = (
+            lp.common.lv.store.base(key),
+            lp.common.lv.bodies.mobs.get(key),
+        ) else {
+            return false;
+        };
         if mob.removed || !mob.alive() {
             return false;
         }
         let (entity, kind) = (
-            mob.core.id as i32,
+            base.id.wire(),
             sunrise_command::args::normalize(&mob.kind.id),
         );
         let Some(stack) = self
@@ -3297,16 +3244,20 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         reach: f64,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(sunrise_sim::store::key::EntityKey, f64, [f64; 3])> {
         let source = self.side_pick_camera_id(lp);
         let (eye, dir) = self.aim(lp)?;
         let mut nearest = f64::INFINITY;
-        let mut best: Option<(usize, f64, [f64; 3])> = None;
-        for (i, m) in lp.common.lv.entities.mobs.iter().enumerate() {
-            if m.removed || Some(m.core.id) == source {
+        let mut best: Option<(sunrise_sim::store::key::EntityKey, f64, [f64; 3])> = None;
+        let store = &lp.common.lv.store;
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            if m.removed || Some(base.id.get()) == source {
                 continue;
             }
-            if let Some(t) = ray_box(eye, dir, reach, m.bounds())
+            if let Some(t) = ray_box(eye, dir, reach, m.bounds(base))
                 && t != 0.0
                 && t < nearest
             {
@@ -3316,7 +3267,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     eye[1] + dir[1] * t,
                     eye[2] + dir[2] * t,
                 );
-                best = Some((i, t, interact_location(point, m.core.position)));
+                best = Some((key, t, interact_location(point, base.position())));
             }
         }
         best
@@ -3432,7 +3383,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         String,
         TransformKind,
     )> {
-        let mut random = lp.common.lv.world.random.clone();
+        let mut random = lp.common.lv.world.random.get().clone();
         self.block_transform_with_random(lp, stack, hit, sneaking, &mut random)
     }
 
@@ -3494,7 +3445,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         String,
         TransformKind,
     )> {
-        let mut random = context.world.random.clone();
+        let mut random = context.world.random.get().clone();
         self.block_transform_in_with_random(lp, stack, hit, context, &mut random)
     }
 
@@ -3774,8 +3725,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let tick = wp.tick;
         let native_settings = mod_sources.settings.clone();
         let damage_hooks = native_hooks::DAMAGE_HOOKS;
-        let entities = Default::default();
-        let mob_index = Default::default();
         let creatures = Default::default();
         let use_start = Default::default();
         let equipment = Default::default();
@@ -3790,7 +3739,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let painting_variants = wp.painting_variants;
         let maps = maps::Maps::default();
         let pending = Default::default();
-        let hook = Default::default();
         let transactions = Default::default();
         let loop_states = Default::default();
         let item_features = wp.item_features;
@@ -3801,7 +3749,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let mods = mod_sources;
         let recipe_tables = Default::default();
         let native_lifecycle = Default::default();
-        let resident_entities = Default::default();
         let config_root = mod_api::__private::RegistrationData::resolved_config_dir();
         let native_configs = Default::default();
         let native_net = Default::default();
@@ -3820,7 +3767,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let adv = Default::default();
         let lv = Box::new(CommonLevel::new(
             world,
-            entities,
             dim,
             clocks::ClockId::OVERWORLD,
             Default::default(),
@@ -3864,7 +3810,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             sleep_timer: 0,
             portal_player,
             riding: None,
-            hook,
             previous_mode: None,
             entity_reach: 3.0,
             block_reach: 4.5,
@@ -3901,7 +3846,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             tick,
             native_settings,
             damage_hooks,
-            mob_index,
             creatures,
             hand,
             autosaving: false,
@@ -3924,7 +3868,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             mods,
             recipe_tables,
             native_lifecycle,
-            resident_entities,
             config_root,
             native_configs,
             native_net,
@@ -4262,9 +4205,6 @@ pub mod lan_common;
 #[path = "game/network/lan_menu_data.rs"]
 pub mod lan_menu_data;
 
-#[path = "game/network/lan_mob_metadata.rs"]
-pub mod lan_mob_metadata;
-
 #[path = "game/network/lan_particle_data.rs"]
 pub mod lan_particle_data;
 
@@ -4381,9 +4321,6 @@ pub mod native_recipe_tables;
 
 #[path = "game/modding/native_net_common.rs"]
 pub mod native_net_common;
-
-#[path = "game/modding/dragon_parts_table.rs"]
-pub mod dragon_parts_table;
 
 #[path = "game/modding/attachment_indexes.rs"]
 pub mod attachment_indexes;

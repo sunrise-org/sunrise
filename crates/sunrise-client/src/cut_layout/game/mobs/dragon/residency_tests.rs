@@ -1,4 +1,5 @@
 //! Production singleton installation/removal and id-allocation contracts.
+use super::{discard_dragon, dragon_body, dragon_body_mut};
 #[cfg(feature = "client")]
 use crate::game::server_side::native_entity_refs::tests::with_client_game;
 use sunrise_core::geometry::Vec3;
@@ -6,13 +7,34 @@ use sunrise_core::nbt::Tag;
 use sunrise_gameplay::game::native_entity_refs::tests::{with_game, with_resident_game};
 use sunrise_gameplay_common::game::creatures::SpawnSite;
 use sunrise_gameplay_common::game::dragon_common::Dragon;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+
+fn discard_orbs(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let ids: Vec<u32> = lp
+        .common
+        .lv
+        .bodies
+        .orbs
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .collect();
+    for id in ids {
+        let entity = game.entity(lp, id).unwrap();
+        assert!(game.entity_discard(lp, entity));
+    }
+    game.native_removals_flush(lp);
+}
 
 #[test]
 #[ignore = "daily"]
 fn singleton_dragon_spawn_install_refusal_and_kill() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.lv.entities.dragon.discard();
+            discard_dragon(game, lp);
             let before = game.server.next_entity;
             let id = game
                 .spawn_dragon_spawned(lp, [0.0, 80.0, 0.0], SpawnSite::Plain)
@@ -27,22 +49,11 @@ fn singleton_dragon_spawn_install_refusal_and_kill() {
                     .is_none()
             );
             assert_eq!(game.server.next_entity, before + 9);
-            let mut replacement = Dragon::new(Vec3::ZERO, 0.0, 0);
-            replacement.id = 900;
-            let refused = lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .install(replacement)
-                .err()
-                .unwrap();
-            assert_eq!(refused.id, 900);
-            assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().id, id);
+            assert_eq!(dragon_body(lp).unwrap().id, id);
             game.kill_dragon(lp, id + 1);
-            assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().id, id);
+            assert_eq!(dragon_body(lp).unwrap().id, id);
             game.kill_dragon(lp, id);
-            assert!(lp.common.lv.entities.dragon.is_none());
+            assert!(dragon_body(lp).is_none());
         });
     });
 }
@@ -52,27 +63,23 @@ fn singleton_dragon_spawn_install_refusal_and_kill() {
 fn singleton_dragon_load_keeps_state_and_reserves_nine_ids() {
     with_resident_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.lv.entities.dragon.discard();
+            discard_dragon(game, lp);
             let mut saved = Dragon::new(Vec3::new(2.0, 90.0, 3.0), 25.0, 0);
             saved.health = 73.0;
             let uuid = [17, 0, 0, 3];
             let tag = saved.to_nbt(uuid, None, &Default::default());
             let before = game.server.next_entity;
             game.load_dragon(lp, tag.clone(), Some(uuid));
-            let dragon = lp.common.lv.entities.dragon.as_ref().unwrap();
+            let dragon = dragon_body(lp).unwrap();
             assert_eq!(dragon.id, before + 1);
             assert_eq!(dragon.position, saved.position);
             assert_eq!(dragon.health, 73.0);
-            assert!(dragon.join.is_joined());
-            assert_eq!(lp.common.lv.entities.dragon.locate(dragon.join), Some(0));
+            assert_eq!(lp.common.lv.bodies.dragons.iter().len(), 1);
             assert_eq!(game.server.next_entity, before + 9);
             assert_eq!(lp.common.lv.persist.uuids.get(&dragon.id), Some(&uuid));
             game.load_dragon(lp, tag, Some(uuid));
             assert_eq!(game.server.next_entity, before + 9);
-            assert_eq!(
-                lp.common.lv.entities.dragon.as_ref().unwrap().id,
-                before + 1
-            );
+            assert_eq!(dragon_body(lp).unwrap().id, before + 1);
             let chunks = game.entity_chunks(lp, &[(0, 0)].into_iter().collect(), false);
             assert_eq!(chunks.len(), 1);
             assert_eq!(chunks[0].1.len(), 1);
@@ -89,7 +96,7 @@ fn singleton_dragon_load_keeps_state_and_reserves_nine_ids() {
                 entity.discard(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
             );
             game.native_removals_flush(lp);
-            assert!(lp.common.lv.entities.dragon.is_none());
+            assert!(dragon_body(lp).is_none());
         });
     });
 }
@@ -99,13 +106,13 @@ fn singleton_dragon_load_keeps_state_and_reserves_nine_ids() {
 fn singleton_fight_dragon_install_reserves_nine_ids() {
     with_game(|game| {
         game.with_turn(|game, lp| {
-            lp.common.lv.entities.dragon.discard();
+            discard_dragon(game, lp);
             let before = game.server.next_entity;
             game.create_new_dragon(lp);
-            let dragon = lp.common.lv.entities.dragon.as_ref().unwrap();
+            let dragon = dragon_body(lp).unwrap();
             assert_eq!(dragon.id, before + 1);
             assert_eq!(game.server.next_entity, before + 9);
-            assert!(dragon.join.is_joined());
+            assert_eq!(lp.common.lv.bodies.dragons.iter().len(), 1);
             assert_eq!(
                 lp.lv.fight.dragon_uuid,
                 lp.common.lv.persist.uuids.get(&dragon.id).copied()
@@ -132,73 +139,48 @@ fn install_server_dragon(
 fn singleton_client_dragon_install_explicitly_replaces_network_owner() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            lp.common.lv.entities.dragon.discard();
             game.spawn_remote_dragon(lp, 420, [1.0, 80.0, 2.0], 45.0);
-            assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().id, 420);
+            assert_eq!(
+                lp.common
+                    .lv
+                    .bodies
+                    .dragons
+                    .iter()
+                    .next()
+                    .map(|(_, d)| d)
+                    .unwrap()
+                    .id,
+                420
+            );
             game.spawn_remote_dragon(lp, 840, [3.0, 90.0, 4.0], 90.0);
-            let dragon = lp.common.lv.entities.dragon.as_ref().unwrap();
+            let dragon = lp
+                .common
+                .lv
+                .bodies
+                .dragons
+                .iter()
+                .next()
+                .map(|(_, d)| d)
+                .unwrap();
             assert_eq!(dragon.id, 840);
             assert_eq!(dragon.position, Vec3::new(3.0, 90.0, 4.0));
             game.remove_remote_dragon(lp, 420);
-            assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().id, 840);
-            game.remove_remote_dragon(lp, 840);
-            assert!(lp.common.lv.entities.dragon.is_none());
-        });
-    });
-}
-
-#[test]
-#[ignore = "daily"]
-fn singleton_late_dragon_id_reserves_all_eight_parts_once() {
-    with_game(|game| {
-        game.with_turn(|game, lp| {
-            lp.common.lv.entities.dragon.discard();
-            assert!(
+            assert_eq!(
                 lp.common
                     .lv
-                    .entities
-                    .dragon
-                    .install(Dragon::new(Vec3::ZERO, 0.0, 0))
-                    .is_ok()
+                    .bodies
+                    .dragons
+                    .iter()
+                    .next()
+                    .map(|(_, d)| d)
+                    .unwrap()
+                    .id,
+                840
             );
-            let before = game.server.next_entity;
-            game.assign_dragon_and_crystal_ids(lp);
-            assert_eq!(
-                lp.common.lv.entities.dragon.as_ref().unwrap().id,
-                before + 1
-            );
-            assert_eq!(game.server.next_entity, before + 9);
-            game.assign_dragon_and_crystal_ids(lp);
-            assert_eq!(game.server.next_entity, before + 9);
+            game.remove_remote_dragon(lp, 840);
+            assert!(lp.common.lv.bodies.dragons.iter().next().is_none());
         });
     });
-}
-
-#[cfg(feature = "client")]
-#[test]
-#[ignore = "daily"]
-fn singleton_lifecycle_commands_unload_and_parked_owners() {
-    crate::game::server_side::entity_server::taken_pass_tests::LifecycleFixture {
-        seed: |game, lp, entries| {
-            game.discard_resident_dragon(lp);
-            for &(id, at) in entries {
-                install_server_dragon(game, lp, id, at);
-            }
-        },
-        ids: |_, lp| {
-            lp.common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .map(|d| vec![d.id])
-                .unwrap_or_default()
-        },
-        target: sunrise_gameplay_common::game::commands_common::Target::Dragon,
-        unloads_with_chunk: true,
-        remote: None,
-    }
-    .run_singleton();
 }
 
 #[cfg(feature = "client")]
@@ -208,22 +190,19 @@ fn singleton_death_fight_scan_and_resets_discard_owners() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             install_server_dragon(game, lp, 601, [1.0, 80.0, 1.0]);
-            lp.common.lv.entities.dragon.as_mut().unwrap().death_time = 199;
+            dragon_body_mut(lp).unwrap().death_time = 199;
             game.tick_dragon_death(lp);
-            assert!(lp.common.lv.entities.dragon.is_none(), "death completion");
+            assert!(dragon_body(lp).is_none(), "death completion");
             install_server_dragon(game, lp, 602, [1.0, 80.0, 1.0]);
             game.scan_state(lp);
-            assert!(
-                lp.common.lv.entities.dragon.is_none(),
-                "fight scan without exit portal"
-            );
+            assert!(dragon_body(lp).is_none(), "fight scan without exit portal");
             install_server_dragon(game, lp, 603, [1.0, 80.0, 1.0]);
             game.clear_entities(lp);
-            assert!(lp.common.lv.entities.dragon.is_none(), "world reset");
+            assert!(dragon_body(lp).is_none(), "world reset");
             install_server_dragon(game, lp, 605, [1.0, 80.0, 1.0]);
             game.set_allow_commands(true);
             assert!(game.run_command(lp, "kill @e[type=minecraft:ender_dragon]"));
-            assert!(lp.common.lv.entities.dragon.is_none(), "command selector");
+            assert!(dragon_body(lp).is_none(), "command selector");
             install_server_dragon(game, lp, 606, [1.0, 80.0, 1.0]);
             lp.common.lv.world.modified.clear();
             game.tick_dragon(lp);
@@ -237,7 +216,10 @@ fn singleton_death_fight_scan_and_resets_discard_owners() {
         game.with_here(|game, lp| {
             game.spawn_remote_dragon(lp, 604, [1.0, 80.0, 1.0], 0.0);
             game.clear_remote_projectiles(lp);
-            assert!(lp.common.lv.entities.dragon.is_none(), "remote reset");
+            assert!(
+                lp.common.lv.bodies.dragons.iter().next().is_none(),
+                "remote reset"
+            );
         });
     });
 }
@@ -270,7 +252,7 @@ fn singleton_join_rejection_discards_the_installed_dragon() {
                             .is_none()
                     );
                     assert!(
-                        lp.common.lv.entities.dragon.is_none(),
+                        dragon_body(lp).is_none(),
                         "join rejection left its owner installed"
                     );
                 });
@@ -333,6 +315,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
     };
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+    use sunrise_core::random::{EntityRandom, LegacyRandom};
     use sunrise_gameplay::game::ServerGame;
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
     use sunrise_gameplay_common::game::commands_common::Target;
@@ -342,7 +325,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
     use sunrise_items::items::ItemStack;
     use sunrise_sim::mobs::{DamageKind, Mob, Who};
     use sunrise_sim::motion::PlayerMotion;
-    use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+    use sunrise_sim::projectiles::{Hit, Projectile, ProjectileKind};
 
     #[derive(Clone, Debug, PartialEq)]
     struct SeenDeath {
@@ -440,11 +423,11 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                             lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                             phase: Phase|
      -> u32 {
-        lp.common.lv.entities.dragon.discard();
+        discard_dragon(game, lp);
         let id = game
             .spawn_dragon_spawned(lp, [0.0, 80.0, 0.0], SpawnSite::Plain)
             .unwrap();
-        let d = lp.common.lv.entities.dragon.as_mut().unwrap();
+        let d = dragon_body_mut(lp).unwrap();
         d.health = 1.0;
         d.set_phase(phase);
         id
@@ -477,7 +460,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     lp.lv.fight.dragon_uuid = lp.common.lv.persist.uuids.get(&id).copied();
                     lp.lv.fight.killed = false;
                     lp.lv.fight.previously_killed = false;
-                    lp.common.lv.entities.orbs.clear();
+                    discard_orbs(game, lp);
                     game.hurt_dragon(
                         lp,
                         0,
@@ -486,7 +469,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                         Some(FightWho::Host),
                         DamageKind::PlayerAttack,
                     );
-                    let d = lp.common.lv.entities.dragon.as_ref().unwrap();
+                    let d = dragon_body(lp).unwrap();
                     let deaths = probe.deaths.lock().unwrap();
                     assert_eq!(deaths.len(), 1);
                     assert_eq!(deaths[0].kind, "minecraft:ender_dragon");
@@ -517,39 +500,30 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                         let meta_path = lp.lv.save.0.root.join("data/sunrise/entity_metadata.dat");
                         let meta = sunrise_sim::save::read_dat(&meta_path).unwrap();
                         assert_eq!(meta.get("version"), Some(&Tag::Int(1)));
-                        lp.common.lv.entities.dragon.discard();
+                        discard_dragon(game, lp);
                         lp.common.lv.persist.dragon_death_canceled = None;
                         lp.common.lv.persist.entity_metadata_on_disk = false;
                         lp.common.lv.world.queue_entity_nbt((0, 0), records);
                         game.spawn_loaded_entities(lp);
                         assert!(
-                            lp.common
-                                .lv
-                                .entities
-                                .dragon
-                                .as_ref()
-                                .unwrap()
-                                .death_canceled,
+                            dragon_body(lp).unwrap().death_canceled,
                             "persisted veto survives save/load through versioned engine metadata"
                         );
                         // Advancing 20 ticks removes the unhealed body without XP or fight completion.
                         for _ in 0..19 {
                             game.tick_dragon(lp);
                         }
-                        assert!(lp.common.lv.entities.dragon.is_some());
-                        assert_eq!(
-                            lp.common.lv.entities.dragon.as_ref().unwrap().death_time,
-                            19
-                        );
-                        assert!(lp.common.lv.entities.orbs.is_empty());
+                        assert!(dragon_body(lp).is_some());
+                        assert_eq!(dragon_body(lp).unwrap().death_time, 19);
+                        assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
                         assert!(!lp.lv.fight.killed);
                         game.tick_dragon(lp);
                         assert!(
-                            lp.common.lv.entities.dragon.is_none(),
+                            dragon_body(lp).is_none(),
                             "cancelled dragon removed at tick 20"
                         );
                         assert!(
-                            lp.common.lv.entities.orbs.is_empty(),
+                            lp.common.lv.bodies.orbs.iter().len() == 0,
                             "cancelled dragon drops no XP"
                         );
                         assert!(
@@ -601,7 +575,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                         Some(FightWho::Host),
                         DamageKind::PlayerAttack,
                     );
-                    let d = lp.common.lv.entities.dragon.as_ref().unwrap();
+                    let d = dragon_body(lp).unwrap();
                     assert_eq!(d.health, 0.0);
                     assert!(!matches!(d.phase, Phase::Dying { .. }));
                     if cancelled {
@@ -628,7 +602,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 // 1c. Pre-existing raw sunrise:death_canceled fields stay intact and never act as vetoes.
                 let meta_path = lp.lv.save.0.root.join("data/sunrise/entity_metadata.dat");
                 for (i, raw_val) in [Tag::Byte(1), Tag::Byte(0)].into_iter().enumerate() {
-                    lp.common.lv.entities.dragon.discard();
+                    discard_dragon(game, lp);
                     lp.common.lv.persist.dragon_death_canceled = None;
                     lp.common.lv.persist.entity_metadata_on_disk = false;
                     let mut legacy = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0).to_nbt(
@@ -643,13 +617,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     lp.common.lv.world.queue_entity_nbt((0, 0), vec![legacy]);
                     game.spawn_loaded_entities(lp);
                     assert!(
-                        !lp.common
-                            .lv
-                            .entities
-                            .dragon
-                            .as_ref()
-                            .unwrap()
-                            .death_canceled,
+                        !dragon_body(lp).unwrap().death_canceled,
                         "raw sunrise:death_canceled field is never treated as a veto"
                     );
                     game.save_entities(lp, true).unwrap();
@@ -664,7 +632,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                         "loading/saving non-vetoed dragon creates no engine metadata file"
                     );
                 }
-                lp.common.lv.entities.dragon.discard();
+                discard_dragon(game, lp);
                 let summoned = game
                     .summon_with_nbt(
                         lp,
@@ -675,13 +643,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     .unwrap();
                 assert!(summoned.is_some());
                 assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .dragon
-                        .as_ref()
-                        .unwrap()
-                        .death_canceled,
+                    !dragon_body(lp).unwrap().death_canceled,
                     "/summon raw sunrise:death_canceled is never treated as a veto"
                 );
 
@@ -701,17 +663,41 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     Vec3::new(0.0, 80.0, 0.0),
                     Some(Who::Player),
                 );
-                shot.core.id = 912;
                 shot.arrow.as_mut().unwrap().fired_from_weapon = Some(bow);
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:stick", 1));
-                game.hit_special(lp, SPECIAL, 50.0, true, DamageKind::Arrow, Some(&shot));
+                let (shot_key, shot_id) = game
+                    .add_projectile(
+                        lp,
+                        shot,
+                        Vec3::new(3.0, 0.0, 0.0),
+                        EntityRandom::own(LegacyRandom::new(1)),
+                    )
+                    .unwrap();
+                let landed = lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .get(shot_key)
+                    .unwrap()
+                    .clone();
+                game.projectile_hit(
+                    lp,
+                    shot_key,
+                    &landed,
+                    Hit::Entity {
+                        who: Who::Mob(SPECIAL),
+                        at: Vec3::new(0.0, 80.0, 0.0),
+                    },
+                )
+                .unwrap();
                 {
                     let deaths = probe.deaths.lock().unwrap();
                     assert_eq!(deaths.len(), 1);
                     assert_eq!(deaths[0].damage_type, "minecraft:arrow");
                     assert_eq!(deaths[0].causing, 55);
-                    assert_eq!(deaths[0].direct, 912);
+                    assert_eq!(deaths[0].direct, shot_id as i32);
                     assert_eq!(deaths[0].direct_type.as_deref(), Some("minecraft:arrow"));
                     assert_eq!(deaths[0].weapon.as_ref(), Some(&expected_bow));
                 }
@@ -738,7 +724,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     );
                 }
                 assert_eq!(
-                    lp.common.lv.entities.dragon.as_ref().unwrap().last_source,
+                    dragon_body(lp).unwrap().last_source,
                     Some(("minecraft:explosion", None, None)),
                     "baseline LAN damage source stays separate from hook blast payload"
                 );
@@ -746,7 +732,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 // 2c. Lethal firework rocket blast carries rocket ID and type while keeping baseline last_source.
                 clear(&probe);
                 spawn_one_hp(game, lp);
-                let reach = lp.common.lv.entities.dragon.as_ref().unwrap().whole_box();
+                let reach = dragon_body(lp).unwrap().whole_box();
                 game.rocket_blast_dragon(
                     lp,
                     Vec3::new(0.0, 80.0, 0.0),
@@ -768,7 +754,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     );
                 }
                 assert_eq!(
-                    lp.common.lv.entities.dragon.as_ref().unwrap().last_source,
+                    dragon_body(lp).unwrap().last_source,
                     Some(("minecraft:fireworks", Some(55), None)),
                     "baseline LAN damage source stays separate from hook rocket payload"
                 );
@@ -777,25 +763,19 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 clear(&probe);
                 let prev_dim = lp.common.lv.dim();
                 game.adopt_level_dim(lp, Dim::End).unwrap();
-                game.reset_entity_residency(lp);
                 spawn_one_hp(game, lp);
-                let crystal_tag = lp.common.lv.entities.dragon.as_ref().unwrap().to_nbt(
-                    [2, 0, 0, 1],
-                    None,
-                    game.res.items(),
-                );
+                let crystal_tag =
+                    dragon_body(lp)
+                        .unwrap()
+                        .to_nbt([2, 0, 0, 1], None, game.res.items());
                 let mut crystal = Crystal::from_nbt(&crystal_tag, 0).unwrap();
                 crystal.id = 942;
-                lp.common
-                    .lv
-                    .entities
-                    .dragon
-                    .as_mut()
-                    .unwrap()
-                    .nearest_crystal = Some(0);
-                game.crystal_destroyed(lp, 0, &crystal, Some(FightWho::Host), false);
+                let crystal_key = game
+                    .admit_crystal(lp, crystal.clone(), [2, 0, 0, 1])
+                    .unwrap();
+                dragon_body_mut(lp).unwrap().nearest_crystal = Some(crystal_key);
+                game.crystal_destroyed(lp, crystal_key, &crystal, Some(FightWho::Host), false);
                 game.adopt_level_dim(lp, prev_dim).unwrap();
-                game.reset_entity_residency(lp);
                 {
                     let deaths = probe.deaths.lock().unwrap();
                     assert_eq!(deaths.len(), 1);
@@ -808,7 +788,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     );
                 }
                 assert_eq!(
-                    lp.common.lv.entities.dragon.as_ref().unwrap().last_source,
+                    dragon_body(lp).unwrap().last_source,
                     Some(("minecraft:player_explosion", Some(55), None)),
                     "baseline LAN damage source stays separate from hook crystal payload"
                 );
@@ -822,18 +802,24 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    920,
-                    zombie.clone(),
+                let zombie_920 = Mob::new(zombie.clone(), 0.0);
+                let base_920 = EntityBase::new(
+                    mod_api::EntityId::new(920).unwrap(),
+                    zombie_920.kind.type_key,
+                    [0, 0, 0, 920],
                     Vec3::new(0.0, 80.0, 0.0),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    921,
-                    zombie,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base_920, ColdBase::new(), zombie_920);
+                let zombie_921 = Mob::new(zombie, 0.0);
+                let base_921 = EntityBase::new(
+                    mod_api::EntityId::new(921).unwrap(),
+                    zombie_921.kind.type_key,
+                    [0, 0, 0, 921],
                     Vec3::new(1.0, 80.0, 0.0),
-                    0.0,
-                ));
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base_921, ColdBase::new(), zombie_921);
                 assert!(game.hurt_target(
                     lp,
                     Target::Dragon(dragon_id),
@@ -873,7 +859,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     DamageKind::PlayerAttack,
                 );
                 {
-                    let d = lp.common.lv.entities.dragon.as_ref().unwrap();
+                    let d = dragon_body(lp).unwrap();
                     assert_eq!(d.health, 0.0);
                     assert!(matches!(d.phase, Phase::Hover { .. }));
                     assert_eq!(
@@ -911,7 +897,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     "discarded dragon awards no kill credit"
                 );
                 game.native_removals_flush(lp);
-                assert!(lp.common.lv.entities.dragon.is_none());
+                assert!(dragon_body(lp).is_none());
                 probe.discard.store(false, Ordering::SeqCst);
 
                 // 5. Guest-turn and missing-guest kill credit match posted UUID and awarded kill.
@@ -957,7 +943,7 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                 clear(&probe);
                 spawn_one_hp(game, lp);
                 {
-                    let d = lp.common.lv.entities.dragon.as_mut().unwrap();
+                    let d = dragon_body_mut(lp).unwrap();
                     d.hurt_by_player = Some((FightWho::Guest(99), d.ticks));
                 }
                 game.hurt_dragon(lp, 0, 50.0, true, None, DamageKind::Explosion);

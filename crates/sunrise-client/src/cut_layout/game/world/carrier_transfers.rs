@@ -1378,7 +1378,8 @@ pub(crate) mod tests {
                 // Under the obligation — the transfer's own state between
                 // acquire and release — every route refuses.
                 {
-                    let _lease = sunrise_sim::join_seq::visibility::PassLease::enter();
+                    let _lease =
+                        sunrise_gameplay_common::game::transactions::SaveGateLease::enter();
                     assert!(game.save_game_with(lp, true).is_err(), "autosave");
                     assert!(game.save_level(lp, true).is_err(), "save-all");
                     game.server.levels.0.request_save(lp.common.lv.dim());

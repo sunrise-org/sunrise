@@ -1,6 +1,7 @@
 //! Placing the local player in a world it opened: at its saved position once the chunks around it
 //! are lit, or at the world spawn, then capturing the mouse.
 use super::*;
+use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
 impl crate::game::ServerGame<'_> {
     /// The player's body once its spawn area is lit; `None` while it is not.
@@ -96,7 +97,13 @@ impl crate::game::ServerGame<'_> {
         player.pitch = lp.common.pl.pitch;
         player.glider = self.common.glider_worn(&lp.common);
         self.common.previous_position = feet;
-        lp.common.pl.hook.discard();
+        let own_hook = self
+            .own_profile_uuid(lp)
+            .and_then(|owner| self.common.own_hook(&lp.common, owner))
+            .and_then(|(key, _)| lp.common.lv.store.base(key).map(|base| base.id.get()));
+        if let Some(id) = own_hook {
+            self.remove_fishing_hook(lp, id);
+        }
         if let Some(header) = self.server.players.installed_header_mut() {
             header.attachments.retire();
         }

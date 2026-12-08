@@ -760,10 +760,8 @@ pub(crate) mod styled_name_model_tests {
                         "unloaded"
                     );
                     let gone = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(
-                            player.entity().epoch(),
-                            player.entity().id() + 100,
-                        ),
+                        player.epoch(),
+                        mod_api::PlayerRecord::new(player.record().get() + 100).unwrap(),
                         player.uuid(),
                     );
                     assert_eq!(pick(game, lp, gone, [0, 64, 0], false), None, "stale");

@@ -9,23 +9,19 @@ fn a_spawn_egg_beats_the_biome_variant() {
     }
     let data = crate::mobs::MobTypes::load(&root).unwrap();
     let spawn = |kind: &str, id: u32| {
-        let mut m = Mob::new(
-            id,
-            Arc::new(data.types[kind].clone()),
-            Vec3::new(0.0, 4.0, 0.0),
-            0.0,
-        );
+        let mut m = Mob::new(Arc::new(data.types[kind].clone()), 0.0);
+        let base = crate::mobs::living::test_base(&m, id, Vec3::new(0.0, 4.0, 0.0));
         // What `finalizeSpawn` leaves in a temperate biome.
         m.extra.variant = 0;
-        m
+        (base, m)
     };
     let variants = crate::mobs::variants::VariantTables::load_prepared(&root);
     let mut egg = crate::items::ItemStack::new("minecraft:chicken_spawn_egg", 1);
     egg.data_mut()
         .set_other("minecraft:chicken/variant", Some(string("minecraft:warm")));
-    let mut hen = spawn("minecraft:chicken", 1);
+    let (hen_base, mut hen) = spawn("minecraft:chicken", 1);
     hen.extra.chicken_variant = variants.chicken.lookup("minecraft:temperate");
-    apply_item_components(&mut hen, &egg);
+    apply_item_components(&mut hen, &hen_base, &egg);
     apply_item_variant_components(&mut hen, &egg, &variants);
     assert_eq!(
         hen.extra.chicken_variant,
@@ -39,8 +35,8 @@ fn a_spawn_egg_beats_the_biome_variant() {
         "minecraft:mooshroom/variant",
         Some(string("minecraft:brown")),
     );
-    let mut mooshroom = spawn("minecraft:mooshroom", 3);
-    apply_item_components(&mut mooshroom, &egg);
+    let (mooshroom_base, mut mooshroom) = spawn("minecraft:mooshroom", 3);
+    apply_item_components(&mut mooshroom, &mooshroom_base, &egg);
     let (id, variant) = crate::mobs::finalize::variant_component(&mooshroom).unwrap();
     assert_eq!(
         (id, variant.as_str()),
@@ -50,8 +46,8 @@ fn a_spawn_egg_beats_the_biome_variant() {
     let mut egg = crate::items::ItemStack::new("minecraft:sheep_spawn_egg", 1);
     egg.data_mut()
         .set_other("minecraft:sheep/color", Some(string("lime")));
-    let mut sheep = spawn("minecraft:sheep", 2);
-    apply_item_components(&mut sheep, &egg);
+    let (sheep_base, mut sheep) = spawn("minecraft:sheep", 2);
+    apply_item_components(&mut sheep, &sheep_base, &egg);
     assert_eq!(sheep.extra.color, 5, "lime, not the white it started as");
     // ZombieNautilus.applyImplicitComponents: the egg carries the coral
     // variant over the temperate one the biome picked.
@@ -60,8 +56,8 @@ fn a_spawn_egg_beats_the_biome_variant() {
         "minecraft:zombie_nautilus/variant",
         Some(string("minecraft:warm")),
     );
-    let mut nautilus = spawn("minecraft:zombie_nautilus", 4);
-    apply_item_components(&mut nautilus, &egg);
+    let (nautilus_base, mut nautilus) = spawn("minecraft:zombie_nautilus", 4);
+    apply_item_components(&mut nautilus, &nautilus_base, &egg);
     apply_item_variant_components(&mut nautilus, &egg, &variants);
     assert_eq!(
         nautilus
@@ -84,24 +80,21 @@ fn a_fox_or_frog_spawn_egg_picks_its_variant_component() {
     }
     let data = crate::mobs::MobTypes::load(&root).unwrap();
     let spawn = |kind: &str, id: u32| {
-        Mob::new(
-            id,
-            Arc::new(data.types[kind].clone()),
-            Vec3::new(0.0, 4.0, 0.0),
-            0.0,
-        )
+        let m = Mob::new(Arc::new(data.types[kind].clone()), 0.0);
+        let base = crate::mobs::living::test_base(&m, id, Vec3::new(0.0, 4.0, 0.0));
+        (base, m)
     };
     // A red fox, as a spawn in a forest leaves it.
-    let mut fox = spawn("minecraft:fox", 1);
+    let (fox_base, mut fox) = spawn("minecraft:fox", 1);
     assert_eq!(fox.extra.variant, 0);
     let mut egg = crate::items::ItemStack::new("minecraft:fox_spawn_egg", 1);
     egg.data_mut()
         .set_other("minecraft:fox/variant", Some(string("minecraft:snow")));
-    apply_item_components(&mut fox, &egg);
+    apply_item_components(&mut fox, &fox_base, &egg);
     assert_eq!(fox.extra.variant, 1, "Fox.Variant.SNOW, not red");
     // A temperate frog, as a swamp spawn leaves it.
     let variants = crate::mobs::variants::VariantTables::load_prepared(&root);
-    let mut frog = spawn("minecraft:frog", 2);
+    let (frog_base, mut frog) = spawn("minecraft:frog", 2);
     assert_eq!(
         frog.frog_variant(&variants.frog)
             .and_then(|r| variants.frog.id(r)),
@@ -110,7 +103,7 @@ fn a_fox_or_frog_spawn_egg_picks_its_variant_component() {
     let mut egg = crate::items::ItemStack::new("minecraft:frog_spawn_egg", 1);
     egg.data_mut()
         .set_other("minecraft:frog/variant", Some(string("minecraft:warm")));
-    apply_item_components(&mut frog, &egg);
+    apply_item_components(&mut frog, &frog_base, &egg);
     apply_item_variant_components(&mut frog, &egg, &variants);
     assert_eq!(
         frog.frog_variant(&variants.frog)
@@ -122,7 +115,7 @@ fn a_fox_or_frog_spawn_egg_picks_its_variant_component() {
     let mut egg = crate::items::ItemStack::new("minecraft:fox_spawn_egg", 1);
     egg.data_mut()
         .set_other("minecraft:fox/variant", Some(string("minecraft:temperate")));
-    apply_item_components(&mut fox, &egg);
+    apply_item_components(&mut fox, &fox_base, &egg);
     assert_eq!(fox.extra.variant, 0, "unknown names read as red");
 }
 
@@ -139,23 +132,20 @@ fn a_horse_or_llama_spawn_egg_picks_its_variant_component() {
     }
     let data = crate::mobs::MobTypes::load(&root).unwrap();
     let spawn = |kind: &str, id: u32| {
-        Mob::new(
-            id,
-            Arc::new(data.types[kind].clone()),
-            Vec3::new(0.0, 4.0, 0.0),
-            0.0,
-        )
+        let m = Mob::new(Arc::new(data.types[kind].clone()), 0.0);
+        let base = crate::mobs::living::test_base(&m, id, Vec3::new(0.0, 4.0, 0.0));
+        (base, m)
     };
     // A black horse (Horse.Variant.BLACK, 4) with a white field (markings
     // 2), as a spawn in a plains leaves it.
-    let mut horse = spawn("minecraft:horse", 1);
+    let (mut horse_base, mut horse) = spawn("minecraft:horse", 1);
     (horse.extra.variant, horse.extra.variant2) = (4, 2);
     let mut egg = crate::items::ItemStack::new("minecraft:horse_spawn_egg", 1);
     egg.data_mut().set_other(
         "minecraft:horse/variant",
         Some(string("minecraft:dark_brown")),
     );
-    apply_item_components(&mut horse, &egg);
+    apply_item_components(&mut horse, &horse_base, &egg);
     assert_eq!(horse.extra.variant, 6, "Horse.Variant.DARK_BROWN");
     assert_eq!(
         horse.extra.variant2, 2,
@@ -169,9 +159,10 @@ fn a_horse_or_llama_spawn_egg_picks_its_variant_component() {
     );
     // The save keeps the packed `Variant` int and gains no `variant` name,
     // which only `VariantUtils.writeVariant` species store.
+    horse_base.uuid = [1, 2, 3, 4];
     let tag = mob_to_nbt(
         &horse,
-        [1, 2, 3, 4],
+        &horse_base,
         None,
         None,
         |_| None,
@@ -186,13 +177,13 @@ fn a_horse_or_llama_spawn_egg_picks_its_variant_component() {
     let mut egg = crate::items::ItemStack::new("minecraft:llama_spawn_egg", 1);
     egg.data_mut()
         .set_other("minecraft:llama/variant", Some(string("minecraft:gray")));
-    let mut llama = spawn("minecraft:llama", 2);
+    let (llama_base, mut llama) = spawn("minecraft:llama", 2);
     assert_eq!(llama.extra.variant, 0);
-    apply_item_components(&mut llama, &egg);
+    apply_item_components(&mut llama, &llama_base, &egg);
     assert_eq!(llama.extra.variant, 3, "Llama.Variant.GRAY");
     // TraderLlama inherits the llama's arm.
-    let mut trader = spawn("minecraft:trader_llama", 3);
-    apply_item_components(&mut trader, &egg);
+    let (trader_base, mut trader) = spawn("minecraft:trader_llama", 3);
+    apply_item_components(&mut trader, &trader_base, &egg);
     assert_eq!(trader.extra.variant, 3, "the trader llama reads it too");
 }
 
@@ -222,32 +213,33 @@ fn a_spawn_eggs_entity_data_reaches_the_mob_it_spawned() {
         egg
     };
     let spawn = |stack: &crate::items::ItemStack| {
-        let mut m = Mob::new(
-            2,
-            types["minecraft:zombie"].clone(),
-            Vec3::new(0.0, 4.0, 0.0),
-            0.0,
-        );
-        apply_item_components(&mut m, stack);
+        let mut m = Mob::new(types["minecraft:zombie"].clone(), 0.0);
+        let mut base = crate::mobs::living::test_base(&m, 2, Vec3::new(0.0, 4.0, 0.0));
+        apply_item_components(&mut m, &base, stack);
         let Some(data) = crate::block_entity_item::spawn_egg_entity_data(stack, &m.kind.id, false)
         else {
-            return m;
+            return (base, m);
         };
+        base.uuid = [1, 2, 3, 4];
         let tag = crate::data_cmd::merged(
-            &mob_to_nbt(&m, [1, 2, 3, 4], None, None, |_| None, &Default::default()),
+            &mob_to_nbt(&m, &base, None, None, |_| None, &Default::default()),
             data,
         );
         mob_from_nbt(&tag, &types, 2, None).unwrap()
     };
     // `entity_data={NoAI:1b}`: no id, so the egg's own type holds the data.
-    assert!(spawn(&egg(Some(Tag::compound([("NoAI", Tag::Byte(1))])))).no_ai);
+    assert!(
+        spawn(&egg(Some(Tag::compound([("NoAI", Tag::Byte(1))]))))
+            .1
+            .no_ai
+    );
     // `entity_data.id` names another type: the egg's own type, data skipped.
-    let other = spawn(&egg(Some(Tag::compound([
+    let (_, other) = spawn(&egg(Some(Tag::compound([
         ("id", string("minecraft:pig")),
         ("NoAI", Tag::Byte(1)),
     ]))));
     assert_eq!(other.kind.id.as_str(), "minecraft:zombie");
     assert!(!other.no_ai);
     // A plain egg is unchanged.
-    assert!(!spawn(&egg(None)).no_ai);
+    assert!(!spawn(&egg(None)).1.no_ai);
 }

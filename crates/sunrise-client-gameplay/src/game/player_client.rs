@@ -1,17 +1,20 @@
-use mod_api::{CrosshairTarget, EntityRef, LevelRef, PlayerAbilities, PlayerRef};
+use mod_api::{
+    CrosshairTarget, EntityId, EntityRef, Incarnation, LevelRef, PlayerAbilities, PlayerBodyRef,
+    PlayerRef, ReplicaSerial, WorldEpoch,
+};
 use sunrise_command::args::GameMode;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
-use sunrise_sim::{
-    join_seq::residency::{Kind, Owner, Source},
-    lan::playerdata::uuid_ints,
-};
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::stepped_interpolation::PosRot;
 use {
-    crate::game::client_side::interactions, crate::game::pick_entity::CrosshairDecision,
-    crate::game::pick_entity::aabb_extents, crate::game::text_displays::Shows,
-    crate::game::tutorial, sunrise_gameplay_common::game::Hit,
-    sunrise_gameplay_common::game::commands_common::Target,
+    crate::game::client_side::interactions,
+    crate::game::pick_entity::CrosshairDecision,
+    crate::game::pick_entity::aabb_extents,
+    crate::game::text_displays::Shows,
+    crate::game::tutorial,
+    sunrise_gameplay_common::game::Hit,
+    sunrise_gameplay_common::game::commands_common::{Target, entity_key_of},
     sunrise_gameplay_common::game::dragon_common::SPECIAL,
     sunrise_gameplay_common::game::dragon_common::dragon_part_index,
     sunrise_gameplay_common::game::game_mode_common::mode_from_id,
@@ -88,15 +91,14 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Vec3 {
-        if let Some(i) = lp.common.pl.riding.and_then(|v| {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == v)
-        }) {
-            return self.common.mob_speed(&lp.common, i).scale(1.0 / 20.0);
+        if let Some(speed) = lp
+            .common
+            .pl
+            .riding
+            .and_then(|v| entity_key_of(&lp.common.lv.store, v))
+            .and_then(|key| self.common.mob_speed(&lp.common, key))
+        {
+            return speed.scale(1.0 / 20.0);
         }
         lp.common.pl.player.as_ref().map_or(Vec3::ZERO, |p| {
             p.position.subtract(self.common.previous_position)
@@ -137,12 +139,13 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         player: PlayerRef,
     ) -> Option<PlayerAbilities> {
-        if self.common.native_lifecycle.epoch() != Some(player.entity().epoch()) {
+        if self.common.native_lifecycle.epoch() != Some(player.epoch()) {
             return None;
         }
         let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
+        let body = self.client_player_body(player)?;
         if remote.profile() != player.uuid()
-            || u32::try_from(remote.entity_id).ok()? != player.entity().id()
+            || u32::try_from(remote.entity_id).ok()? != body.id().get()
         {
             return None;
         }
@@ -187,15 +190,75 @@ impl crate::game::ClientGame<'_> {
             )
     }
 
-    /// Preserves checked `u32::try_from(remote.entity_id)` from `native_server.rs::player`.
+    /// The logged-in local player's record handle.
     pub(in crate::game) fn client_local_player(&self) -> Option<PlayerRef> {
-        let epoch = self.common.native_lifecycle.epoch()?;
         let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
-        let id = u32::try_from(remote.entity_id).ok()?;
-        Some(mod_api::__private::game::player_ref(
-            EntityRef::new(epoch, id),
-            remote.profile(),
+        self.client_player_ref(remote.profile())
+    }
+
+    /// The session record handle of the player with profile `uuid`; `None` before it was sighted.
+    pub(in crate::game) fn client_player_ref(&self, uuid: u128) -> Option<PlayerRef> {
+        let epoch = self.common.native_lifecycle.epoch()?;
+        let record = self.client.replicas.player_record_of(uuid)?;
+        Some(mod_api::__private::game::player_ref(epoch, record, uuid))
+    }
+
+    /// `EntitiesBackend::player_body`: the record's current exact replica, `None` when stale or untracked.
+    pub(in crate::game) fn client_player_body(&self, player: PlayerRef) -> Option<PlayerBodyRef> {
+        let epoch = self.common.native_lifecycle.epoch()?;
+        if player.epoch() != epoch {
+            return None;
+        }
+        let uuid = self
+            .client
+            .replicas
+            .uuid_of_player_record(player.record())?;
+        let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
+        let wire = if remote.profile() == uuid {
+            u32::try_from(remote.entity_id).ok()?
+        } else {
+            remote.player_entity(uuid)?
+        };
+        let replica = self.client.replicas.mint_by_wire(EntityId::new(wire)?)?;
+        let inc = Incarnation::new(replica.serial.get())?;
+        Some(mod_api::__private::game::player_body_ref(
+            player,
+            replica.wire,
+            inc,
         ))
+    }
+
+    /// Mints the exact handle of the replica at `key`.
+    pub(in crate::game) fn client_entity_ref(&self, key: EntityKey) -> Option<EntityRef> {
+        let epoch = self.common.native_lifecycle.epoch()?;
+        let wire = self.client.replicas.wire_of_key(key)?;
+        self.client_entity_ref_by_wire_id(epoch, wire)
+    }
+
+    /// Mints the exact handle of the replica currently holding wire id `wire`.
+    pub(in crate::game) fn client_entity_ref_by_wire(&self, wire: u32) -> Option<EntityRef> {
+        let epoch = self.common.native_lifecycle.epoch()?;
+        self.client_entity_ref_by_wire_id(epoch, EntityId::new(wire)?)
+    }
+
+    fn client_entity_ref_by_wire_id(&self, epoch: WorldEpoch, wire: EntityId) -> Option<EntityRef> {
+        let replica = self.client.replicas.mint_by_wire(wire)?;
+        let inc = Incarnation::new(replica.serial.get())?;
+        Some(EntityRef::new(epoch, replica.wire, inc))
+    }
+
+    /// Exact resolve of `entity`: `None` for another epoch or a replaced replica.
+    pub(in crate::game) fn client_entity_key(&self, entity: EntityRef) -> Option<EntityKey> {
+        if Some(entity.epoch()) != self.common.native_lifecycle.epoch() {
+            return None;
+        }
+        let serial = ReplicaSerial::new(entity.incarnation().get())?;
+        self.client
+            .replicas
+            .resolve_exact(crate::game::client_side::replicas::ReplicaId {
+                wire: entity.id(),
+                serial,
+            })
     }
 
     pub(in crate::game) fn client_remove_local_player_body(
@@ -203,14 +266,13 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
     ) {
         self.reset_client_item_use(lp);
-        lp.common.pl.hook.discard();
+        self.discard_own_hook(lp);
         let id = lp
             .common
             .pl
             .player
             .as_ref()
             .map(|player| player.entity_id as u32);
-        self.common.resident_entities.local_player.retire();
         lp.pl.attachments.retire();
         lp.common.pl.player.clear();
         if self.client.remote.is_some()
@@ -224,30 +286,18 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
-        let journal = self.common.resident_entities.table.borrow().producer();
         let Some(player) = lp.common.pl.player.as_ref() else {
-            self.common.resident_entities.local_player.retire();
             return;
         };
         let id = player.entity_id as u32;
-        let old = self.common.resident_entities.local_player.identity();
-        let admitted = self.common.resident_entities.local_player.bind(
-            &journal,
-            Owner {
-                dimension: lp.common.lv.dim().key(),
-                kind: Kind::Player,
-            },
-            id,
-            Source::LocalPlayer,
-            self.client
-                .remote
-                .as_ref()
-                .filter(|remote| remote.logged_in)
-                .map(|remote| uuid_ints(remote.profile())),
-        );
-        if self.client.remote.is_some() && admitted {
-            if let Some(old) = old.filter(|old| old.id.get() != id) {
-                self.pick_section_remove(lp, old.id.get());
+        let old = self
+            .client
+            .replicas
+            .local_id()
+            .map(|local| local.wire.get());
+        if self.client.remote.is_some() {
+            if let Some(old) = old.filter(|old| *old != id) {
+                self.pick_section_remove(lp, old);
             }
             self.pick_section_sync_id(lp, id);
         }
@@ -256,16 +306,9 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_ref()
             .filter(|remote| remote.logged_in)
-            && let Some(epoch) = self.common.native_lifecycle.epoch()
-            && let Ok(wire_id) = u32::try_from(remote.entity_id)
+            && let Some(player) = self.client_player_ref(remote.profile())
         {
-            remote
-                .session
-                .payload_transport()
-                .bind_player(mod_api::__private::game::player_ref(
-                    EntityRef::new(epoch, wire_id),
-                    remote.profile(),
-                ));
+            remote.session.payload_transport().bind_player(player);
         }
     }
 
@@ -335,19 +378,16 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_mob_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, point) = hit?;
-            let index = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == entity.id())?;
-            let feet = lp.common.lv.entities.mobs[index].core.position;
+            let key = self.client_entity_key(entity)?;
+            if !lp.common.lv.bodies.mobs.contains(key) {
+                return None;
+            }
+            let feet = self.client.replica_store.base(key)?.position();
             return Some((
-                index,
+                key,
                 distance,
                 [point[0] - feet.x, point[1] - feet.y, point[2] - feet.z],
             ));
@@ -358,13 +398,13 @@ impl crate::game::ClientGame<'_> {
         let CrosshairDecision::Entity(hit) = self.compute_crosshair_decision(lp) else {
             return None;
         };
-        let i = self
-            .common
-            .mob_index
-            .find_ref(&lp.common.lv.entities.mobs, hit.id)?;
-        let feet = lp.common.lv.entities.mobs[i].core.position;
+        let key = self.client.replicas.key_by_wire(EntityId::new(hit.id)?)?;
+        if !lp.common.lv.bodies.mobs.contains(key) {
+            return None;
+        }
+        let feet = self.client.replica_store.base(key)?.position();
         Some((
-            i,
+            key,
             hit.distance_sq.sqrt(),
             [
                 hit.point[0] - feet.x,
@@ -396,26 +436,29 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_frame_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp
+            let key = self.client_entity_key(entity)?;
+            return lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .item_frames
-                .iter()
-                .position(|f| f.id == entity.id())?;
-            return Some((index, distance));
+                .contains(key)
+                .then_some((key, distance));
         }
         let (eye, dir) = self.client_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, f) in lp.common.lv.entities.item_frames.iter().enumerate() {
-            if pick.consider_box(lp, self, f.id, from, to, aabb_extents(f.bounds())) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
+        for (key, f) in lp.common.lv.bodies.item_frames.iter() {
+            let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                continue;
+            };
+            if pick.consider_box(lp, self, wire.get(), from, to, aabb_extents(f.bounds())) {
+                best = Some((key, pick.hovered.unwrap().distance_sq.sqrt()));
             }
         }
         best
@@ -424,33 +467,40 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_boat_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp
+            let key = self.client_entity_key(entity)?;
+            return lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .boats
-                .iter()
-                .position(|f| f.core.id == entity.id())?;
-            return Some((index, distance));
+                .contains(key)
+                .then_some((key, distance));
         }
         let (eye, dir) = self.client_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, b) in lp.common.lv.entities.boats.iter().enumerate() {
+        for (key, _) in lp.common.lv.bodies.boats.iter() {
+            let (Some(wire), Some(base), Some(bounds)) = (
+                self.client.replicas.wire_of_key(key),
+                self.client.replica_store.base(key),
+                self.client.replica_store.bounds(key),
+            ) else {
+                continue;
+            };
             if pick.consider_box(
                 lp,
                 self,
-                b.core.id,
+                wire.get(),
                 from,
                 to,
-                self.client_copy_box_inner(lp, b.core.id, b.core.position, b.bounds()),
+                self.client_copy_box_inner(lp, wire.get(), base.position(), bounds),
             ) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
+                best = Some((key, pick.hovered.unwrap().distance_sq.sqrt()));
             }
         }
         best
@@ -459,33 +509,40 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_cart_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp
+            let key = self.client_entity_key(entity)?;
+            return lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .carts
-                .iter()
-                .position(|f| f.core.id == entity.id())?;
-            return Some((index, distance));
+                .contains(key)
+                .then_some((key, distance));
         }
         let (eye, dir) = self.client_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, c) in lp.common.lv.entities.carts.iter().enumerate() {
+        for (key, _) in lp.common.lv.bodies.carts.iter() {
+            let (Some(wire), Some(base), Some(bounds)) = (
+                self.client.replicas.wire_of_key(key),
+                self.client.replica_store.base(key),
+                self.client.replica_store.bounds(key),
+            ) else {
+                continue;
+            };
             if pick.consider_box(
                 lp,
                 self,
-                c.core.id,
+                wire.get(),
                 from,
                 to,
-                self.client_copy_box_inner(lp, c.core.id, c.core.position, c.bounds()),
+                self.client_copy_box_inner(lp, wire.get(), base.position(), bounds),
             ) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
+                best = Some((key, pick.hovered.unwrap().distance_sq.sqrt()));
             }
         }
         best
@@ -494,37 +551,44 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_armor_stand_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, point) = hit?;
-            let index = lp
+            let key = self.client_entity_key(entity)?;
+            return lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .armor_stands
-                .iter()
-                .position(|f| f.core.id == entity.id())?;
-            return Some((index, distance, point));
+                .contains(key)
+                .then_some((key, distance, point));
         }
         let (eye, dir) = self.client_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, a) in lp.common.lv.entities.armor_stands.iter().enumerate() {
+        for (key, a) in lp.common.lv.bodies.armor_stands.iter() {
             if a.marker {
                 continue;
             }
+            let (Some(wire), Some(base), Some(bounds)) = (
+                self.client.replicas.wire_of_key(key),
+                self.client.replica_store.base(key),
+                self.client.replica_store.bounds(key),
+            ) else {
+                continue;
+            };
             if pick.consider_box(
                 lp,
                 self,
-                a.core.id,
+                wire.get(),
                 from,
                 to,
-                self.client_copy_box_inner(lp, a.core.id, a.core.position, a.bounds()),
+                self.client_copy_box_inner(lp, wire.get(), base.position(), bounds),
             ) {
                 let hit = pick.hovered.unwrap();
-                best = Some((i, hit.distance_sq.sqrt(), hit.point));
+                best = Some((key, hit.distance_sq.sqrt(), hit.point));
             }
         }
         best
@@ -533,26 +597,29 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn client_painting_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let index = lp
+            let key = self.client_entity_key(entity)?;
+            return lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .paintings
-                .iter()
-                .position(|f| f.id == entity.id())?;
-            return Some((index, distance));
+                .contains(key)
+                .then_some((key, distance));
         }
         let (eye, dir) = self.client_aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (i, p) in lp.common.lv.entities.paintings.iter().enumerate() {
-            if pick.consider_box(lp, self, p.id, from, to, aabb_extents(p.bounds())) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
+        for (key, p) in lp.common.lv.bodies.paintings.iter() {
+            let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                continue;
+            };
+            if pick.consider_box(lp, self, wire.get(), from, to, aabb_extents(p.bounds())) {
+                best = Some((key, pick.hovered.unwrap().distance_sq.sqrt()));
             }
         }
         best
@@ -564,15 +631,14 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<(u32, f64)> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            let id = entity.id();
-            if let Some(d) = lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .filter(|d| d.id != 0 || self.client.remote.is_some())
-                && let Some(part) = dragon_part_index(d.id, id)
+            let id = entity.id().get();
+            if let Some((dragon_key, _)) = lp.common.lv.bodies.dragons.iter().next()
+                && let Some(dragon_id) = self
+                    .client
+                    .replica_store
+                    .base(dragon_key)
+                    .map(|base| base.id.get())
+                && let Some(part) = dragon_part_index(dragon_id, id)
             {
                 return Some((SPECIAL + part as u32, distance));
             }
@@ -676,9 +742,19 @@ impl crate::game::ClientGame<'_> {
         match target {
             Target::Guest(_) => None,
             Target::Other(_) => self.native_client_tracked(entity).map(|(_, pos)| pos),
-            Target::DragonPart(id) => lp.common.lv.entities.dragon.as_ref().and_then(|d| {
-                dragon_part_index(d.id, id).map(|i| pos3(&DragonPartRef::new(id, d, i)))
-            }),
+            Target::DragonPart(id) => {
+                lp.common
+                    .lv
+                    .bodies
+                    .dragons
+                    .iter()
+                    .next()
+                    .and_then(|(key, d)| {
+                        let dragon_id = self.client.replica_store.base(key)?.id.get();
+                        dragon_part_index(dragon_id, id)
+                            .map(|i| pos3(&DragonPartRef::new(id, d, i)))
+                    })
+            }
             Target::Hook(id) => {
                 with_common_entity_projection(&lp.common, &self.common, target, pos3).or_else(
                     || {
@@ -703,11 +779,9 @@ impl crate::game::ClientGame<'_> {
             Target::General(id) => {
                 with_common_entity_projection(&lp.common, &self.common, target, pos3).or_else(
                     || {
-                        self.client
-                            .remote
-                            .as_ref()
-                            .and_then(|r| r.general.rows.get(&(id as i32)))
-                            .map(|row| row.position)
+                        let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
+                        let p = self.client.replica_store.base(key)?.position();
+                        Some([p.x, p.y, p.z])
                     },
                 )
             }

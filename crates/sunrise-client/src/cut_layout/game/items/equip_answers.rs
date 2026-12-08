@@ -10,8 +10,13 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
 #[cfg(test)]
 mod tests {
+    use mod_api::EntityId;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use sunrise_client_lib::mobs::equip::CanEquip;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     use {
         crate::game::equip_answers::*,
         sunrise_gameplay_common::game::equip_answers::take_equip_conversions,
@@ -91,7 +96,6 @@ mod tests {
                     let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, at);
                     body.entity_id = 7;
                     lp.common.pl.player.set_live(body);
-                    game.bind_local_player_residency(lp);
                 });
                 test(game, asked)
             });
@@ -158,7 +162,6 @@ mod tests {
         installed(|asked| {
             sunrise_gameplay::game::native_guest_turn_tests::with_guests(|game| {
                 game.with_turn(|game, lp| {
-                    game.reset_entity_residency(lp);
                     let mut bundle = ItemStack::new("minecraft:bundle", 1);
                     let mut contents = Contents::of(game.items(), &bundle).unwrap();
                     let mut helmet = ItemStack::new("minecraft:iron_helmet", 1);
@@ -265,6 +268,7 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn missing_and_despawned_entities_refuse_but_no_listener_keeps_data() {
+        use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
         use sunrise_sim::mobs::Mob;
         with_cobbler(|game, asked| {
             game.with_turn(|game, lp| {
@@ -280,20 +284,35 @@ mod tests {
                 .unwrap()
                 .clone();
             let at = sunrise_core::geometry::Vec3::new(6.5, 64.0, 5.5);
-            let index = lp.common.lv.entities.mobs.len();
-            lp.common.lv
-                .entities
-                .mobs
-                .push(Mob::new(21, kind.clone(), at, 0.0));
+            let mob = Mob::new(kind.clone(), 0.0);
+            let base = EntityBase::new(
+                EntityId::new(21).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 21],
+                at,
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), mob);
             let prepared = game.equip_stack(&rich_helmet());
             assert!(game.can_equip(lp, &prepared, "feet", 21, "minecraft:zombie", false));
             let before = asked.load(Ordering::Relaxed);
             assert!(!game.can_equip(lp, &prepared, "feet", 9999, "minecraft:zombie", true));
-            lp.common.lv.entities.mobs.remove(index);
+            let despawned = game.entity(lp, 21).unwrap();
+            assert!(game.entity_remove(lp, despawned, mod_api::RemovalReason::Discarded));
+            game.native_removals_flush(lp);
             assert!(!game.can_equip(lp, &prepared, "feet", 21, "minecraft:zombie", true));
             assert_eq!(asked.load(Ordering::Relaxed), before);
-            lp.common.lv.entities.mobs.push(Mob::new(21, kind, at, 0.0));
-            assert!(game.can_equip(lp, &prepared, "feet", 21, "minecraft:zombie", false));
+            let respawn = Mob::new(kind, 0.0);
+            let respawn_id = game.take_entity_id();
+            let base = EntityBase::new(
+                EntityId::new(respawn_id).unwrap(),
+                respawn.kind.type_key,
+                [0, 0, 0, respawn_id as i32],
+                at,
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), respawn);
+            assert!(game.can_equip(lp, &prepared, "feet", respawn_id, "minecraft:zombie", false));
             assert_eq!(asked.load(Ordering::Relaxed), before + 1);
             take_equip_conversions();
             let other = ItemStack::new("minecraft:diamond_helmet", 3);

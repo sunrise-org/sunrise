@@ -34,10 +34,9 @@ impl PickDispatchExt for PickAccumulator {
             if !candidate.inside
                 && (candidate.distance_sq < self.nearest_sq() || self.nearest_sq() == 0.0)
                 && same_vehicle
-                && let Some(epoch) = game.native_lifecycle.epoch()
                 && let Some(wire_id) = game.wire_entity_id(lp, candidate.id)
+                && let Some(entity) = game.client_entity_ref_by_wire(wire_id as u32)
             {
-                let entity = mod_api::EntityRef::new(epoch, wire_id as u32);
                 game.ask_can_rider_interact(lp, entity, &mut allowed);
                 if game.pick_camera_id(lp) != camera {
                     // Camera changed during hook; refuse the pick rather than recasting it.
@@ -100,17 +99,22 @@ impl ClientGame<'_> {
 
     fn pick_vehicle_step(&self, lp: &crate::game::ClientTurn, entity: u32) -> Option<u32> {
         if self.pick_camera_id(lp) == Some(entity) && self.remote_camera_id().is_none() {
-            return lp.common.pl.riding.or_else(|| {
-                self.client
-                    .remote
-                    .as_ref()
-                    .and_then(|r| r.passenger_vehicle(entity))
-            });
+            return lp
+                .common
+                .pl
+                .riding
+                .or_else(|| self.replica_vehicle_wire(entity));
         }
-        if let Some(remote) = &self.client.remote {
-            return remote.passenger_vehicle(entity);
+        if self.client.remote.is_some() {
+            return self.replica_vehicle_wire(entity);
         }
         None
+    }
+
+    fn replica_vehicle_wire(&self, entity: u32) -> Option<u32> {
+        let key = self.client.replicas.key_by_wire_i32(entity as i32)?;
+        let vehicle = self.client.riding.vehicle_of(key)?;
+        Some(self.client.replicas.wire_of_key(vehicle)?.get())
     }
 
     /// Walks the full vehicle chain (including retained off-level entities) with cycle detection.

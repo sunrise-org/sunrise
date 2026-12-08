@@ -40,31 +40,40 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             let at = sunrise_core::geometry::Vec3::new(1.0, 70.0, 1.0);
-            let mk_orb = |id| sunrise_sim::entities::ExperienceOrb {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                fall_distance: 0.0,
-                rotation: [0.0, 0.0],
-                core: sunrise_sim::entity_core::EntityCore::new(
-                    mod_api::__private::entity_types::EXPERIENCE_ORB,
-                    id,
+            let admit_orb = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                             lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                             id: u32| {
+                let orb = sunrise_sim::entities::ExperienceOrb {
+                    ground: sunrise_world::ground_support::GroundState::from_ground_flag(true),
+                    no_gravity: true,
+                    ..sunrise_sim::entities::ExperienceOrb::new(at, 3)
+                };
+                let kind = mod_api::__private::entity_types::EXPERIENCE_ORB;
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    kind,
+                    Default::default(),
                     at,
-                    sunrise_core::geometry::Vec3::ZERO,
-                ),
-                previous: at,
-                value: 3,
-                age: 0,
-                ground: sunrise_world::ground_support::GroundState::from_ground_flag(true),
-                count: 1,
-                fire_ticks: 0,
-                ticks: 0,
-                health: 5,
-                air: 300,
-                no_gravity: true,
-                following: None,
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                let bounds = orb.bounds_at(at);
+                sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+                    game,
+                    lp,
+                    base,
+                    Default::default(),
+                    bounds,
+                    sunrise_sim::store::entity_store::FamilyBody::for_kind(kind),
+                    &[],
+                    true,
+                    move |bodies, key| {
+                        bodies.orbs.insert(key, orb);
+                    },
+                )
+                .expect("an orb id is free in its level");
             };
-            lp.common.lv.entities.orbs.push(mk_orb(40));
-            lp.common.lv.entities.orbs.push(mk_orb(41));
+            admit_orb(game, lp, 40);
+            admit_orb(game, lp, 41);
             let overworld = game
                 .level(lp, lp.common.lv.dim().id())
                 .expect("active overworld handle");
@@ -79,7 +88,7 @@ pub(crate) mod tests {
                     min,
                     max,
                     &mut |orb| {
-                        ids.push(orb.entity().id());
+                        ids.push(orb.entity().id().get());
                         core::ops::ControlFlow::Continue(())
                     },
                 )?;
@@ -100,7 +109,7 @@ pub(crate) mod tests {
                     [0.0, 69.0, 0.0],
                     [2.0, 71.0, 2.0],
                     &mut |orb| {
-                        stopped.push(orb.entity().id());
+                        stopped.push(orb.entity().id().get());
                         core::ops::ControlFlow::Break(())
                     }
                 ),
@@ -172,7 +181,7 @@ pub(crate) mod tests {
             assert_eq!(
                 parked_orbs
                     .iter()
-                    .map(|orb| orb.entity().id())
+                    .map(|orb| orb.entity().id().get())
                     .collect::<Vec<_>>(),
                 vec![40, 41]
             );
@@ -343,12 +352,20 @@ pub(crate) mod tests {
                     })),
                 );
                 let mut cart = sunrise_gameplay_common::game::minecarts::Minecart::new(
-                    99,
                     sunrise_gameplay_common::game::minecarts::CartKind::CommandBlock,
                     Vec3::new(1.0, 64.0, 1.0),
                 );
                 cart.command.command = "origin".into();
-                lp.common.lv.entities.carts.push(cart);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(99).unwrap(),
+                    sunrise_gameplay_common::game::minecarts::cart_key(
+                        sunrise_gameplay_common::game::minecarts::CartKind::CommandBlock,
+                    ),
+                    [0, 0, 0, 99],
+                    Vec3::new(1.0, 64.0, 1.0),
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                game.admit_new_cart(lp, base, sunrise_sim::store::cold::ColdBase::new(), cart);
             });
             test(game);
         });
@@ -783,9 +800,27 @@ pub(crate) mod fake_action_tests {
 
     use sunrise_items::items::ItemStack;
 
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::{
         boats_common::Boat, minecarts::CART_KEY_Y, minecarts::CartKind, minecarts::Minecart,
+        minecarts::cart_key,
     };
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
 
     /// A fake player's use on a trader frees it again: the session the use
     /// opened closes through the merchant's own close path, so the trader is
@@ -810,10 +845,9 @@ pub(crate) mod fake_action_tests {
                 let mob = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
+                    .get(entity_key(lp, id).unwrap())
                     .unwrap();
                 // With no offers the menu never opens, and this test would say nothing.
                 let offers = mob.extra.trade.as_ref().map_or(0, |t| t.offers.len());
@@ -844,20 +878,37 @@ pub(crate) mod fake_action_tests {
                 let diamonds = Some(ItemStack::new("minecraft:diamond", 5));
                 let mut vehicles = Vec::new();
                 for (id, kind) in [(6100, CartKind::Chest), (6101, CartKind::Hopper)] {
-                    let mut cart = Minecart::new(id, kind, at);
+                    let mut cart = Minecart::new(kind, at);
                     cart.items[3] = diamonds.clone();
                     vehicles.push((id, false));
-                    lp.common.lv.entities.carts.push(cart);
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(id).unwrap(),
+                        cart_key(kind),
+                        [0, 0, 0, id as i32],
+                        at,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_cart(lp, base, ColdBase::new(), cart);
                 }
-                let mut boat = Boat::new(6102, "oak".into(), at, 0.0).with_chest();
+                let mut boat = Boat::new("oak".into(), at, 0.0).with_chest();
                 boat.items[3] = diamonds.clone();
                 // ChestBoat.interact opens the chest for a sneaking player.
                 vehicles.push((6102, true));
-                lp.common.lv.entities.boats.push(boat);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(6102).unwrap(),
+                    boat.kind(),
+                    [0, 0, 0, 6102],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_boat(lp, base, ColdBase::new(), boat);
 
                 for (id, sneaking) in vehicles {
-                    let target =
-                        mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), id);
+                    let target = mod_api::EntityRef::new(
+                        game.native_lifecycle.epoch().unwrap(),
+                        mod_api::EntityId::new(id).unwrap(),
+                        mod_api::Incarnation::ENTITY,
+                    );
                     let interact = PlayerAction::InteractOn {
                         hand: Hand::Main,
                         target,
@@ -891,23 +942,15 @@ pub(crate) mod fake_action_tests {
                             "vehicle {id} left a stand-in",
                         );
                         assert!(lp.common.pl.container.is_none());
+                        let vehicle = entity_key(lp, id).unwrap();
                         let items = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .carts
-                            .iter()
-                            .find(|c| c.core.id == id)
+                            .get(vehicle)
                             .map(|c| &c.items)
-                            .or_else(|| {
-                                lp.common
-                                    .lv
-                                    .entities
-                                    .boats
-                                    .iter()
-                                    .find(|b| b.core.id == id)
-                                    .map(|b| &b.items)
-                            })
+                            .or_else(|| lp.common.lv.bodies.boats.get(vehicle).map(|b| &b.items))
                             .unwrap();
                         assert_eq!(items[3], diamonds, "vehicle {id} lost its items");
                     }
@@ -932,9 +975,16 @@ pub(crate) mod fake_action_tests {
             game.with_turn(|game, lp| {
                 let (player, fake_conn, real_conn) = fake(game, lp, None, 0);
                 let at = sunrise_core::geometry::Vec3::new(2.5, 64.0, 0.5);
-                let mut cart = Minecart::new(6110, CartKind::Chest, at);
+                let mut cart = Minecart::new(CartKind::Chest, at);
                 cart.items[3] = Some(ItemStack::new("minecraft:diamond", 5));
-                lp.common.lv.entities.carts.push(cart);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(6110).unwrap(),
+                    cart_key(CartKind::Chest),
+                    [0, 0, 0, 6110],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_cart(lp, base, ColdBase::new(), cart);
                 let gi = game
                     .server
                     .lan
@@ -989,7 +1039,11 @@ pub(crate) mod fake_action_tests {
                 {
                     items[4] = emerald.clone();
                 }
-                let target = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), 6110);
+                let target = mod_api::EntityRef::new(
+                    game.native_lifecycle.epoch().unwrap(),
+                    mod_api::EntityId::new(6110).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert_eq!(
                     game.player_perform_action(
                         lp,
@@ -1017,10 +1071,9 @@ pub(crate) mod fake_action_tests {
                 let items = &lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .carts
-                    .iter()
-                    .find(|c| c.core.id == 6110)
+                    .get(entity_key(lp, 6110).unwrap())
                     .unwrap()
                     .items;
                 assert_eq!(
@@ -1082,12 +1135,15 @@ pub(crate) mod fake_action_tests {
                     .cooldowns
                     .add("minecraft:bucket".into(), 100);
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    5000,
-                    kind,
+                let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(5000).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 5000],
                     sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.5),
-                    0.0,
-                ));
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let target = game.entity(lp, 5000).unwrap();
                 let setup = PlayerActionSetup::new(
                     Some(sunrise_gameplay_common::game::api_values::test_snapshot(
@@ -1258,13 +1314,17 @@ pub(crate) mod fake_action_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let (player, _, _) = fake(game, lp, None, 0);
-                let mut stand = sunrise_sim::entities::ArmorStand::new(
-                    5001,
-                    sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.5),
-                    0.0,
-                );
+                let pos = sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.5);
+                let mut stand = sunrise_sim::entities::ArmorStand::new(pos, 0.0);
                 stand.equipment[0] = Some(ItemStack::new("test:missing", 1));
-                lp.common.lv.entities.armor_stands.push(stand);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(5001).unwrap(),
+                    mod_api::__private::entity_types::ARMOR_STAND,
+                    [0, 0, 0, 5001],
+                    pos,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_armor_stand(lp, base, ColdBase::new(), stand);
                 let target = game.entity(lp, 5001).unwrap();
                 let setup = PlayerActionSetup::new(
                     None,
@@ -1278,7 +1338,7 @@ pub(crate) mod fake_action_tests {
                     target,
                     location: [0.0, 1.5, 0.0],
                 };
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 let result = player
                     .perform_action_scoped(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -1290,14 +1350,21 @@ pub(crate) mod fake_action_tests {
                 assert_eq!((result.held, result.other.len()), (None, 0));
                 assert_eq!(result.unrepresentable, 1);
                 assert_eq!(
-                    lp.common.lv.entities.armor_stands.last().unwrap().equipment[0],
+                    lp.common
+                        .lv
+                        .bodies
+                        .armor_stands
+                        .get(entity_key(lp, 5001).unwrap())
+                        .unwrap()
+                        .equipment[0],
                     None
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped + 1);
-                let item = lp.common.lv.entities.dropped.last().unwrap();
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped + 1);
+                let (item_key, item) = lp.common.lv.bodies.items.iter().last().unwrap();
+                let item_at = lp.common.lv.store.base(item_key).unwrap().position();
                 assert_eq!(item.stack, ItemStack::new("test:missing", 1));
                 assert_eq!(item.pickup_delay, 10);
-                assert_eq!((item.core.position.x, item.core.position.z), (0.5, 0.5));
+                assert_eq!((item_at.x, item_at.z), (0.5, 0.5));
             });
         });
     }
@@ -1331,13 +1398,17 @@ pub(crate) mod fake_action_tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     let (player, _, _) = fake(game, lp, None, 0);
-                    let mut stand = sunrise_sim::entities::ArmorStand::new(
-                        5001,
-                        sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.5),
-                        0.0,
-                    );
+                    let pos = sunrise_core::geometry::Vec3::new(2.0, 64.0, 0.5);
+                    let mut stand = sunrise_sim::entities::ArmorStand::new(pos, 0.0);
                     stand.equipment[0] = Some(ItemStack::new("test:missing", 1));
-                    lp.common.lv.entities.armor_stands.push(stand);
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(5001).unwrap(),
+                        mod_api::__private::entity_types::ARMOR_STAND,
+                        [0, 0, 0, 5001],
+                        pos,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_armor_stand(lp, base, ColdBase::new(), stand);
                     let target = game.entity(lp, 5001).unwrap();
                     let setup = PlayerActionSetup::new(
                         None,
@@ -1351,7 +1422,7 @@ pub(crate) mod fake_action_tests {
                         target,
                         location: [0.0, 1.5, 0.0],
                     };
-                    let dropped = lp.common.lv.entities.dropped.len();
+                    let dropped = lp.common.lv.bodies.items.iter().len();
                     let result = player
                         .perform_action_scoped(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -1363,11 +1434,17 @@ pub(crate) mod fake_action_tests {
                     assert_eq!((result.held, result.other.len()), (None, 0));
                     assert_eq!(result.unrepresentable, 0, "the vetoed stack is not counted");
                     assert_eq!(
-                        lp.common.lv.entities.armor_stands.last().unwrap().equipment[0],
+                        lp.common
+                            .lv
+                            .bodies
+                            .armor_stands
+                            .get(entity_key(lp, 5001).unwrap())
+                            .unwrap()
+                            .equipment[0],
                         None
                     );
                     assert_eq!(
-                        lp.common.lv.entities.dropped.len(),
+                        lp.common.lv.bodies.items.iter().len(),
                         dropped,
                         "no item entity is left"
                     );
@@ -1437,16 +1514,21 @@ pub(crate) mod fake_action_tests {
                     held(game, 2),
                     Some(ItemStack::new("minecraft:ender_pearl", 1))
                 );
-                assert!(lp.common.lv.entities.projectiles.is_empty());
+                assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), 0);
                 assert_eq!(
                     game.player_perform_action(lp, player, interact(far)),
                     Err(ActionRefused::OutOfReach)
                 );
+                let own = player.body(&game.at_ref(lp)).unwrap().entity();
                 assert_eq!(
-                    game.player_perform_action(lp, player, interact(player.entity())),
+                    game.player_perform_action(lp, player, interact(own)),
                     Err(ActionRefused::InvalidTarget)
                 );
-                let stale = mod_api::EntityRef::new(mod_api::WorldEpoch::new(0), near.id());
+                let stale = mod_api::EntityRef::new(
+                    mod_api::WorldEpoch::new(0),
+                    near.id(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert_eq!(
                     game.player_perform_action(lp, player, interact(stale)),
                     Err(ActionRefused::InvalidTarget)
@@ -1462,7 +1544,8 @@ pub(crate) mod fake_action_tests {
                 let (player, conn, _) = fake(game, lp, None, 0);
                 let entity = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
                 let mob = game.mob(lp, entity).unwrap();
-                let target = game.living(lp, player.entity()).unwrap();
+                let me = player.body(&game.at_ref(lp)).unwrap().entity();
+                let target = game.living(lp, me).unwrap();
                 assert!(!mob.set_target(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Some(target)
@@ -1577,6 +1660,7 @@ pub(crate) mod fake_action_tests {
                             *body.yaw = -90.0;
                         }
                         let target = zombie(game, lp, 5000, [2.0, 64.0, 0.5]);
+                        let zombie_key = entity_key(lp, 5000).unwrap();
                         let stone = game
                             .pack
                             .assets
@@ -1597,7 +1681,7 @@ pub(crate) mod fake_action_tests {
                         let start = std::time::Instant::now();
                         for _ in 0..ticks {
                             // The zombie never dies, and each break has a stone to break.
-                            lp.common.lv.entities.mobs[0].health = 20.0;
+                            lp.common.lv.bodies.mobs.get_mut(zombie_key).unwrap().health = 20.0;
                             for &player in &players {
                                 if let Kind::BreakBlock = kind {
                                     lp.common.lv.world.set(1, 63, 0, stone).unwrap();
@@ -1940,14 +2024,13 @@ pub(crate) mod player_rule_tests {
 
                 // A stale handle (wrong epoch or unknown identity) returns `None`.
                 let stale_epoch = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        mod_api::WorldEpoch::new(a.entity().epoch().get().wrapping_add(1)),
-                        a.entity().id(),
-                    ),
+                    mod_api::WorldEpoch::new(a.epoch().get().wrapping_add(1)),
+                    mod_api::PlayerRecord::new(12).unwrap(),
                     a.uuid(),
                 );
                 let unknown_id = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(a.entity().epoch(), u32::MAX),
+                    a.epoch(),
+                    mod_api::PlayerRecord::new(u64::from(u32::MAX)).unwrap(),
                     999,
                 );
                 assert_eq!(

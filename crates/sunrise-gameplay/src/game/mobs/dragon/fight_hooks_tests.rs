@@ -11,6 +11,43 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+};
+
+fn admit_crystal(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    at: Vec3,
+) {
+    let crystal = Crystal::new(id, at, false, 0);
+    let kind = mod_api::__private::entity_types::END_CRYSTAL;
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    let bounds = crystal.bounds();
+    crate::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.crystals.insert(key, crystal);
+        },
+    )
+    .unwrap();
+}
 
 #[derive(Default)]
 struct Log {
@@ -108,7 +145,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                     }
                     assert_eq!(log.lock().unwrap().ticks, 20);
                     assert!(
-                        lp.common.lv.entities.dragon.is_none(),
+                        lp.common.lv.bodies.dragons.iter().next().is_none(),
                         "a canceled fight makes no dragon"
                     );
                     // `updatePlayers` every 20 ticks, then `findOrCreateDragon`.
@@ -117,7 +154,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                         game.tick_fight(lp);
                     }
                     assert!(
-                        lp.common.lv.entities.dragon.is_some(),
+                        lp.common.lv.bodies.dragons.iter().next().is_some(),
                         "the fight made its dragon"
                     );
                     let fight = level.dragon_fight(&game.at_ref(lp)).unwrap();
@@ -177,12 +214,8 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                             f64::from(origin[1] + 1),
                             f64::from(origin[2] + dz * 3) + 0.5,
                         );
-                        lp.common.lv.entities.crystals.push(Crystal::new(
-                            game.server.next_entity,
-                            at,
-                            false,
-                            0,
-                        ));
+                        let id = game.server.next_entity;
+                        admit_crystal(game, lp, id, at);
                     }
                     assert!(level.dragon_fight_try_respawn(&mut game.at(lp)));
                     assert!(
@@ -217,12 +250,7 @@ fn the_end_fight_hooks_cancel_answer_and_hear_the_fight() {
                     );
                     game.server.next_entity += 1;
                     let stray = game.server.next_entity;
-                    lp.common.lv.entities.crystals.push(Crystal::new(
-                        stray,
-                        Vec3::new(0.5, 64.0, 0.5),
-                        false,
-                        0,
-                    ));
+                    admit_crystal(game, lp, stray, Vec3::new(0.5, 64.0, 0.5));
                     game.kill_crystal(lp, stray);
                     assert_eq!(log.lock().unwrap().crystals.len(), 1);
                 })

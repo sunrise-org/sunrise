@@ -3,6 +3,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::parse_snbt;
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_sim::motion::PlayerMotion;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
@@ -82,7 +83,9 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
                 let cmd = row["cmd"].as_str().expect("witness cmd");
                 if cmd.starts_with("/summon minecraft:falling_block ") {
                     if let Some(prev) = current_id.take() {
-                        lp.common.lv.entities.falling.retain(|f| f.core.id != prev);
+                        let prev_ref = game.entity(lp, prev).unwrap();
+                        game.entity_remove(lp, prev_ref, mod_api::RemovalReason::Discarded);
+                        game.native_removals_flush(lp);
                     }
                     let (pos, nbt) = parse_summon(cmd);
                     let target = game
@@ -97,15 +100,14 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
                     let (_, field) = rest.rsplit_once(' ').expect("data get field");
                     let id = current_id.expect("summon before probe");
                     if field == "Pos" {
-                        let i = lp
+                        let key = lp
                             .common
                             .lv
-                            .entities
-                            .falling
-                            .iter()
-                            .position(|f| f.core.id == id)
+                            .store
+                            .by_id(mod_api::EntityId::new(id).unwrap())
+                            .and_then(|o| o.entity_key())
                             .expect("the block stays");
-                        game.tick_one_falling(lp, i, &[]).unwrap();
+                        game.tick_falling_body(lp, key).unwrap();
                     }
                     let text = message_text(&row);
                     let (_, snbt) = text
@@ -132,7 +134,7 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
                 } else if cmd.starts_with("/execute if entity @e[type=minecraft:item,") {
                     let expected = row["results"][0][0].as_bool().expect("item check result");
                     assert_eq!(
-                        !lp.common.lv.entities.dropped.is_empty(),
+                        lp.common.lv.bodies.items.iter().len() != 0,
                         expected,
                         "record {index}: {cmd}"
                     );

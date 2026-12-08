@@ -296,9 +296,9 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         empty_template_ran = true;
                         let player = self.use_context(lp);
-                        let actor = self.interacting_loot_entity(lp);
+                        let actor = self.acting_loot_facts(lp);
                         self.with_block_use_level(lp, |b, level, ticks| {
-                            level.interacting = Some(actor.clone());
+                            level.interacting = actor.clone();
                             b.use_without_item(level, ticks, state, block_hit, player)
                         })
                     };
@@ -706,7 +706,7 @@ impl crate::game::ServerGame<'_> {
         consumed: &sunrise_items::items::ItemStack,
         effect: &sunrise_items::items::ConsumeEffect,
         mob: Option<mod_api::LivingRef>,
-        user: mod_api::EntityRef,
+        user: Option<mod_api::EntityRef>,
     ) -> Option<bool> {
         use sunrise_items::items::ConsumeEffect;
         Some(match effect {
@@ -722,14 +722,8 @@ impl crate::game::ServerGame<'_> {
                         else {
                             return None;
                         };
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == id)?
-                            .random
-                            .next_float()
+                        let (mob, _) = crate::game::native_mob_refs::mob_row_mut(lp, id)?;
+                        mob.random.next_float()
                     }
                     None => lp.common.pl.player.as_mut()?.random.next_float(),
                 };
@@ -804,13 +798,8 @@ impl crate::game::ServerGame<'_> {
                         else {
                             return None;
                         };
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == id)
-                            .map(|m| m.core.position)?
+                        let (_, base) = crate::game::native_mob_refs::mob_row(lp, id)?;
+                        base.position()
                     }
                     None => lp.common.pl.player.as_ref()?.position,
                 };
@@ -821,7 +810,9 @@ impl crate::game::ServerGame<'_> {
                 self.queue_consume_sound(lp, sound, BlockPos::containing(at), source)?;
                 true
             }
-            ConsumeEffect::Native(effect) => self.native_consume_effect(lp, effect, consumed, user),
+            ConsumeEffect::Native(effect) => {
+                user.is_none_or(|user| self.native_consume_effect(lp, effect, consumed, user))
+            }
         })
     }
 
@@ -952,7 +943,11 @@ impl crate::game::ServerGame<'_> {
             // Flame: the arrow is spawned burning (EnchantmentHelper.onProjectileSpawned).
 
             // BowItem.shootProjectile: shootFromRotation(power * 3, inaccuracy 1).
+            let mut random = sunrise_level::random_source::fresh_entity_random();
+            let mut shot_velocity = Vec3::ZERO;
             arrow.shoot_from_rotation(
+                &mut shot_velocity,
+                &mut random,
                 lp.common.pl.pitch,
                 lp.common.pl.yaw + angle,
                 0.0,
@@ -961,7 +956,7 @@ impl crate::game::ServerGame<'_> {
                 velocity,
                 on_ground,
             );
-            self.spawn_projectile(lp, arrow, ammo);
+            self.spawn_projectile(lp, arrow, shot_velocity, random, ammo);
             // ProjectileWeaponItem.shoot: one point of wear per arrow, and a
             // bow that breaks mid-volley shoots no more.
             let held = self.common.held(&lp.common).is_some();
@@ -971,7 +966,8 @@ impl crate::game::ServerGame<'_> {
             }
         }
         // ArrowState posts projectile_shoot on the arrow's first tick.
-        let pitch = 1.0 / (lp.common.lv.world.random.next_float() * 0.4 + 1.2) + power * 0.5;
+        let pitch =
+            1.0 / (lp.common.lv.world.random.get_mut().next_float() * 0.4 + 1.2) + power * 0.5;
         // BowItem.releaseUsing: `playSound(null, getX(), getY(), getZ(), ...)`, at
         // the feet: an eye-height source a few cm from the listener pans hard.
         let feet = lp

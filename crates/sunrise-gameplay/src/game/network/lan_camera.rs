@@ -11,6 +11,15 @@ pub(in crate::game) use sunrise_gameplay::lan::guest_rules::{
 };
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
+use sunrise_sim::store::key::EntityKey;
+
+fn live_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.isAlive` of the camera, with where it is and how it
@@ -38,13 +47,9 @@ impl crate::game::ServerGame<'_> {
         }
         let t = self.level_entity(lp, id)?;
         if let Target::Mob(m) = t
-            && !lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|x| x.core.id == m && x.alive())
+            && !live_key(lp, m)
+                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+                .is_some_and(|x| x.alive())
         {
             return None;
         }
@@ -62,39 +67,30 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<CameraExtra> {
         let id = u32::try_from(id).ok().filter(|&id| id != 0)?;
         let at = |v: Vec3| [v.x, v.y, v.z];
-        if let Some(t) = lp.common.lv.entities.tnts.iter().find(|t| t.core.id == id) {
-            return Some(CameraExtra {
-                position: at(t.core.position),
-                rotation: [0.0; 2],
-                bounds: t.bounds(),
-            });
-        }
-        if let Some(f) = lp
-            .common
-            .lv
-            .entities
-            .falling
-            .iter()
-            .find(|f| f.core.id == id)
-        {
-            // EntityType.FALLING_BLOCK: 0.98 x 0.98.
-            let h = 0.49;
-            return Some(CameraExtra {
-                position: at(f.core.position),
-                rotation: [0.0; 2],
-                bounds: Aabb::new(
-                    Vec3::new(
-                        f.core.position.x - h,
-                        f.core.position.y,
-                        f.core.position.z - h,
+        let key = live_key(lp, id);
+        let position = key
+            .and_then(|key| lp.common.lv.store.base(key))
+            .map(|b| b.position());
+        if let (Some(key), Some(p)) = (key, position) {
+            if let Some(t) = lp.common.lv.bodies.tnts.get(key) {
+                return Some(CameraExtra {
+                    position: at(p),
+                    rotation: [0.0; 2],
+                    bounds: t.bounds_at(p),
+                });
+            }
+            if lp.common.lv.bodies.falling.contains(key) {
+                // EntityType.FALLING_BLOCK: 0.98 x 0.98.
+                let h = 0.49;
+                return Some(CameraExtra {
+                    position: at(p),
+                    rotation: [0.0; 2],
+                    bounds: Aabb::new(
+                        Vec3::new(p.x - h, p.y, p.z - h),
+                        Vec3::new(p.x + h, p.y + 0.98, p.z + h),
                     ),
-                    Vec3::new(
-                        f.core.position.x + h,
-                        f.core.position.y + 0.98,
-                        f.core.position.z + h,
-                    ),
-                ),
-            });
+                });
+            }
         }
         let (position, bounds) = self.dragon_part(lp, id)?;
         Some(CameraExtra {
@@ -121,32 +117,18 @@ impl crate::game::ServerGame<'_> {
         match self.level_entity(lp, id) {
             // Projectile.isPickable: the bound `#redirectable_projectile`
             // (ShulkerBullet's is `true`, AbstractArrow's adds not in the ground).
-            Some(Target::Projectile(id)) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == id)
+            Some(Target::Projectile(id)) => live_key(lp, id)
+                .and_then(|key| lp.common.lv.bodies.projectiles.get(key))
                 .is_some_and(|p| self.projectile_is_pickable(p)),
-            Some(Target::Trident(id)) => lp
-                .common
-                .lv
-                .entities
-                .tridents
-                .iter()
-                .find(|t| t.core.id == id)
+            Some(Target::Trident(id)) => live_key(lp, id)
+                .and_then(|key| lp.common.lv.bodies.tridents.get(key))
                 .is_some_and(|t| self.trident_is_pickable(t)),
             Some(Target::Rocket(_)) => self.rocket_is_pickable(),
             // LivingEntity: not removed. ArmorStand: not a marker.
             Some(Target::Mob(_)) => self.camera_state(lp, id).is_some(),
-            Some(Target::Stand(s)) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .any(|a| a.core.id == s && !a.marker),
+            Some(Target::Stand(s)) => live_key(lp, s)
+                .and_then(|key| lp.common.lv.bodies.armor_stands.get(key))
+                .is_some_and(|a| !a.marker),
             // BlockAttachedEntity, minecarts, boats, end crystals.
             Some(Target::Frame(_) | Target::Painting(_) | Target::Boat(_) | Target::Cart(_))
             | Some(Target::Crystal(_)) => true,

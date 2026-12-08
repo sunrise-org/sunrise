@@ -1,6 +1,7 @@
 use serde_json::json;
 use std::sync::Arc;
 use sunrise_gameplay_common::game::blockctl::BlockctlGameExt1;
+use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use sunrise_gameplay_common::game::{
     lan_common::LanSettings,
     owner_link::{ControlRequest, OwnerRequest, Snapshot},
@@ -234,7 +235,11 @@ impl crate::game::ServerGame<'_> {
             }
             ControlRequest::StatusExtras(reply) => {
                 let out = self.in_owner_guest_turn(lp, |g, lp| {
-                    (g.hook_status(&lp.common), g.dragon_status(lp))
+                    (
+                        g.own_profile_uuid(lp)
+                            .and_then(|owner| g.hook_status(&lp.common, owner)),
+                        g.dragon_status(lp),
+                    )
                 });
                 let _ = reply.send(out);
             }

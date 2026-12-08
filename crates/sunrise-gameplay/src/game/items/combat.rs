@@ -4,6 +4,8 @@ use super::commands_common::Target;
 use sunrise_gameplay_common::game::combat_common::{DROWN_EVENT, PlayerCredit};
 use sunrise_gameplay_common::game::creatures::KnownCause;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
+use sunrise_sim::store::occupant::ServerOccupant;
 use {
     sunrise_game_data::text::Text, sunrise_level::particle_options::ParticleType,
     sunrise_sim::health::Attack, sunrise_sim::health::HealthEvent, sunrise_sim::mobs::Damage,
@@ -330,15 +332,9 @@ impl crate::game::ServerGame<'_> {
         at: [f64; 3],
         bubbles: i32,
     ) {
-        let v = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == mob)
-            .map_or([0.0; 3], |m| {
-                [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z]
+        let v = crate::game::server_side::trading::mob_ref(lp, mob)
+            .map_or([0.0; 3], |(_, base)| {
+                [base.velocity.x, base.velocity.y, base.velocity.z]
             });
         if self.drown_bubbles(lp, at, v, bubbles) {
             self.lan_entity_event(lp, mob as i32, DROWN_EVENT, at);
@@ -350,13 +346,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<Text> {
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)?;
+        let (m, _) = crate::game::server_side::trading::mob_ref(lp, id)?;
         Some(match &m.custom_name {
             Some(name) => Text::literal(name.clone()),
             None => Text::translate(&format!("entity.{}", m.kind.id.replace(':', ".")), &[]),
@@ -384,8 +374,7 @@ impl crate::game::ServerGame<'_> {
             self.note_named_attacker(lp, damage_type, mob, name);
         }
     }
-    /// `note_attacker` for an entity that is not one of `self.entities.mobs` (the
-    /// ender dragon).
+    /// `note_attacker` for an entity that is not a mob of the level (the ender dragon).
     pub(in crate::game) fn note_named_attacker(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -461,7 +450,9 @@ impl crate::game::ServerGame<'_> {
         captured_player: Option<[i32; 4]>,
     ) {
         let now = self.level_data.game_time;
-        match lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+        let tame_wolf = crate::game::server_side::trading::mob_ref(lp, id)
+            .map(|(m, _)| (m.extra.tame && m.species() == Species::Wolf, m.extra.owner));
+        match tame_wolf {
             None => {
                 let uuid = captured_player
                     .map(sunrise_sim::lan::playerdata::ints_uuid)
@@ -479,13 +470,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             // `instanceof Wolf`: a content mod's type copying the wolf is one.
-            Some(m) if m.extra.tame && m.species() == Species::Wolf => {
-                lp.pl.combat.0.last_hurt_by_player = m.extra.owner.map(|o| {
+            Some((true, owner)) => {
+                lp.pl.combat.0.last_hurt_by_player = owner.map(|o| {
                     let owner = sunrise_sim::lan::playerdata::ints_uuid(o);
                     (PlayerCredit(owner), now)
                 });
             }
-            Some(_) => {}
+            Some((false, _)) => {}
         }
     }
     /// Commit accepted hurt memories while its source is still in the pending queue.
@@ -728,13 +719,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<Text> {
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)?;
+        let (m, _) = crate::game::server_side::trading::mob_ref(lp, id)?;
         let mut stack = m.extra.main_hand_stack()?.clone();
         if !has_custom_name(&stack) {
             return None;
@@ -884,6 +869,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
+        id: u32,
         killer: Option<Option<u32>>,
     ) {
         let tamable = matches!(
@@ -920,7 +906,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut built = Some(self.mob_death_message(lp, m, killer));
         let kind = sunrise_gameplay_common::game::native_hooks::mob_kind(m);
-        self.native_living_death_message(lp, m.core.id, &kind, &mut built);
+        self.native_living_death_message(lp, id, &kind, &mut built);
         // A native mod may have changed the message, or set it to None to tell the owner nothing.
         let Some(message) = built else {
             return;
@@ -1105,21 +1091,26 @@ pub(in crate::game) mod fall_location_tests {
     }
 }
 
-/// `Entity.isAlive` for the mob, stand or dragon `target` resolved to `join` in `lv`; any other target is not alive here.
+/// `Entity.isAlive` for the mob, stand or dragon `target` held by `occupant` in `lv`; any other target is not alive here.
 pub(in crate::game) fn living_alive_in(
     lv: &sunrise_gameplay_common::game::CommonLevel,
     target: Target,
-    join: sunrise_sim::join_seq::JoinSeq,
+    occupant: ServerOccupant,
 ) -> bool {
+    let Some(key) = occupant.entity_key() else {
+        return false;
+    };
+    if !lv.store.base(key).is_some_and(|base| !base.is_removed()) {
+        return false;
+    }
     match target {
-        Target::Mob(_) => {
-            (lv.entities.mobs.locate(join)).is_some_and(|i| lv.entities.mobs[i].alive())
-        }
-        Target::Stand(_) => (lv.entities.armor_stands.locate(join))
-            .is_some_and(|i| lv.entities.armor_stands[i].health > 0.0),
-        Target::Dragon(id) => {
-            (lv.entities.dragon.as_ref()).is_some_and(|d| d.id == id && d.health > 0.0)
-        }
+        Target::Mob(_) => lv.bodies.mobs.get(key).is_some_and(|m| m.alive()),
+        Target::Stand(_) => lv
+            .bodies
+            .armor_stands
+            .get(key)
+            .is_some_and(|s| s.health > 0.0),
+        Target::Dragon(_) => lv.bodies.dragons.get(key).is_some_and(|d| d.health > 0.0),
         _ => false,
     }
 }
@@ -1143,28 +1134,26 @@ impl crate::game::ServerGame<'_> {
         mob: u32,
         target: Option<u32>,
     ) {
-        if let Some(i) = self.common.mob_index.find(&lp.common.lv.entities.mobs, mob) {
-            let m = &mut lp.common.lv.entities.mobs[i];
+        if let Some(m) = crate::game::server_side::trading::mob_key(lp, mob)
+            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
+        {
             m.last_hurt_mob = target.map(|id| (id, m.age as i32));
         }
     }
 
-    /// A living resident's identity, excluding dragon parts and other nonliving rows.
+    /// A living resident's identity and occupant, excluding dragon parts and other nonliving rows.
     pub(in crate::game) fn last_hurt_living_target(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
-    ) -> Option<(Target, sunrise_sim::join_seq::JoinSeq)> {
-        use sunrise_sim::join_seq::residency::table::EntityLookup;
-        let EntityLookup::Found { value, location } = self.server_resident_entity(lp, id) else {
-            return None;
-        };
-        match value {
-            Target::Player | Target::Guest(_) => Some((value, location.join)),
+    ) -> Option<(Target, ServerOccupant)> {
+        let resident = self.side_server_resident_entity(lp, id)?;
+        match resident.target {
+            Target::Player | Target::Guest(_) => Some((resident.target, resident.occupant)),
             Target::Mob(_) | Target::Stand(_) | Target::Dragon(_)
-                if location.owner.dimension == lp.common.lv.dim().key() =>
+                if resident.level == lp.common.lv.store.lifetime().instance =>
             {
-                Some((value, location.join))
+                Some((resident.target, resident.occupant))
             }
             _ => None,
         }
@@ -1208,11 +1197,27 @@ impl crate::game::ServerGame<'_> {
             };
         }
         match self.last_hurt_living_target(lp, id) {
-            Some((target @ (Target::Mob(_) | Target::Stand(_) | Target::Dragon(_)), join)) => {
-                living_alive_in(&lp.common.lv, target, join)
+            Some((target @ (Target::Mob(_) | Target::Stand(_) | Target::Dragon(_)), occupant)) => {
+                living_alive_in(&lp.common.lv, target, occupant)
             }
             _ => self.parked_living_alive(lp, id),
         }
+    }
+
+    /// `living_alive_in` for the resident `id` in whichever parked level holds it.
+    fn parked_living_alive(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+        let Some(resident) = self.side_server_resident_entity(lp, id) else {
+            return false;
+        };
+        let Some((common, _)) = self
+            .server
+            .levels
+            .0
+            .parked_level_by_instance(resident.level)
+        else {
+            return false;
+        };
+        living_alive_in(common, resident.target, resident.occupant)
     }
 
     /// The player's `LivingEntity.baseTick` clears the remembered target before effects.
@@ -1285,14 +1290,10 @@ impl crate::game::ServerGame<'_> {
         };
         lp.pl.combat.0.hit_landed = landed;
         if !landed {
-            if let Some(b) = mob.and_then(|id| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-            }) {
+            if let Some(b) = mob
+                .and_then(|id| crate::game::server_side::trading::mob_key(lp, id))
+                .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
+            {
                 sunrise_sim::mobs::bee::sting_refused(b);
             }
             return;
@@ -1318,13 +1319,8 @@ impl crate::game::ServerGame<'_> {
         let Some(mob) = mob else {
             return;
         };
-        if let Some(b) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == mob)
+        if let Some(b) = crate::game::server_side::trading::mob_key(lp, mob)
+            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
             && sunrise_sim::mobs::bee::sting_landed(b)
         {
             self.server_play_sound("minecraft:entity.bee.sting", from, 1.0, 1.0);
@@ -1354,15 +1350,10 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        // The mobs added during the tick come first in `self.entities.mobs`; the
-        // ticked ones keep their tick order after them.
+        let list = lp.common.lv.store.tick_list();
         let at = |id: u32| {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == id)
+            let key = crate::game::server_side::trading::mob_key(lp, id)?;
+            list.index_of(ServerOccupant::Entity(key))
         };
         matches!((at(attacker), at(target)), (Some(a), Some(t)) if a < t)
     }

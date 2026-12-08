@@ -268,7 +268,7 @@ impl crate::game::ClientGame<'_> {
             if spectator {
                 // MultiPlayerGameMode.interact sends for either hand before returning PASS.
                 let location = std::array::from_fn(|i| point[i] - origin[i]);
-                self.send(lp, interact_packet(entity.id() as i32, location));
+                self.send(lp, interact_packet(entity.id().wire(), location));
                 return false;
             }
         }
@@ -285,60 +285,32 @@ impl crate::game::ClientGame<'_> {
             // Objects whose interact passes (paintings, empty or fixed item frames,
             // boats sneaked at or out of control, carts that pass) leave each hand's
             // turn to its item: a crossbow aimed at it shoots.
-            let is_painting = lp
-                .common
-                .lv
-                .entities
-                .paintings
-                .iter()
-                .any(|p| p.id as i32 == hit.id);
             let held = self.with_hand(lp, hand, |g, lp| g.held(&lp.common).cloned());
-            let frame_passes = lp
-                .common
-                .lv
-                .entities
-                .item_frames
-                .iter()
-                .find(|f| f.id as i32 == hit.id)
+            let object = self.client.replicas.key_by_wire_i32(hit.id);
+            let bodies = &lp.common.lv.bodies;
+            let is_painting = object.is_some_and(|key| bodies.paintings.contains(key));
+            let frame_passes = object
+                .and_then(|key| bodies.item_frames.get(key))
                 .is_some_and(|f| {
                     item_frame_interact_passes(f.fixed, f.item.is_some(), held.is_some())
                 });
-            let boat_passes = lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .enumerate()
-                .find(|(_, b)| b.core.id as i32 == hit.id)
-                .is_some_and(|(i, b)| {
+            let boat_passes = object
+                .and_then(|key| Some((key, bodies.boats.get(key)?)))
+                .is_some_and(|(key, b)| {
                     boat_interact_passes(
                         b.chest,
                         sneaking,
                         b.out_of_control >= 60.0,
-                        self.boat_has_room(lp, i),
+                        self.boat_has_room(lp, key),
                     )
                 });
-            let (cart_passes, is_rideable_cart) = lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id as i32 == hit.id)
-                .map(|c| {
-                    let ridden = lp.common.pl.riding == Some(c.core.id)
-                        || lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .any(|m| m.extra.mount == Some(c.core.id));
+            let (cart_passes, is_rideable_cart) = object
+                .and_then(|key| Some((key, bodies.carts.get(key)?)))
+                .map(|(key, c)| {
                     (
                         c.kind.interact_passes(
                             sneaking,
-                            ridden,
+                            self.client.riding.has_passengers(key),
                             self.common.can_use_game_master_blocks(&lp.common),
                         ),
                         c.kind == sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
@@ -347,50 +319,25 @@ impl crate::game::ClientGame<'_> {
                 .unwrap_or((false, false));
             // Cushion.interact on a client: PASS when sneaked at or when
             // something already sits on it, CONSUME (no swing) otherwise.
-            let is_cushion = lp
-                .common
-                .lv
-                .entities
-                .cushions
-                .iter()
-                .any(|c| c.id as i32 == hit.id);
+            let is_cushion = object.is_some_and(|key| bodies.cushions.contains(key));
             let cushion_passes = is_cushion
-                && (sneaking
-                    || lp.common.pl.riding.is_some_and(|r| r as i32 == hit.id)
-                    || self
-                        .client
-                        .remote
-                        .as_ref()
-                        .is_some_and(|r| r.has_passengers(hit.id as u32)));
+                && (sneaking || object.is_some_and(|key| self.client.riding.has_passengers(key)));
             // EndCrystal, EnderDragonPart, PrimedTnt, and FallingBlock keep Entity.interact's PASS.
-            let crystal_passes = lp
-                .common
-                .lv
-                .entities
-                .crystals
-                .iter()
-                .any(|c| c.id as i32 == hit.id)
-                || lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
-                    sunrise_gameplay_common::game::dragon_common::dragon_part_index(
-                        d.id,
-                        hit.id as u32,
-                    )
-                    .is_some()
+            let crystal_passes = object.is_some_and(|key| bodies.crystals.contains(key))
+                || bodies.dragons.iter().any(|(dragon, _)| {
+                    self.client
+                        .replicas
+                        .wire_of_key(dragon)
+                        .is_some_and(|wire| {
+                            sunrise_gameplay_common::game::dragon_common::dragon_part_index(
+                                wire.wire() as u32,
+                                hit.id as u32,
+                            )
+                            .is_some()
+                        })
                 });
-            let tnt_or_falling_passes = lp
-                .common
-                .lv
-                .entities
-                .tnts
-                .iter()
-                .any(|t| t.core.id as i32 == hit.id)
-                || lp
-                    .common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .any(|f| f.core.id as i32 == hit.id);
+            let tnt_or_falling_passes =
+                object.is_some_and(|key| bodies.tnts.contains(key) || bodies.falling.contains(key));
             let passes = self
                 .client
                 .remote
@@ -417,21 +364,19 @@ impl crate::game::ClientGame<'_> {
             // Minecart.interact resets the passenger's easing baseline on
             // a successful boarding click, not on SetPassengers (commands
             // can mount a player without this interaction).
-            if let Some(i) = lp.common.lv.entities.carts.iter().position(|c| {
-                c.core.id as i32 == hit.id
-                    && c.kind == sunrise_gameplay_common::game::minecarts::CartKind::Rideable
-            }) {
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .update(i, |c| c.player_rotation_offset = c.rotation_offset);
+            if let Some(cart) = object
+                .and_then(|key| lp.common.lv.bodies.carts.get_mut(key))
+                .filter(|c| c.kind == sunrise_gameplay_common::game::minecarts::CartKind::Rideable)
+            {
+                cart.player_rotation_offset = cart.rotation_offset;
             }
             // MinecartCommandBlock.interact on the client: the editor opens.
-            if lp.common.lv.entities.carts.iter().any(|c| {
-                c.core.id as i32 == hit.id
-                    && c.kind == sunrise_gameplay_common::game::minecarts::CartKind::CommandBlock
-            }) {
+            if object
+                .and_then(|key| lp.common.lv.bodies.carts.get(key))
+                .is_some_and(|c| {
+                    c.kind == sunrise_gameplay_common::game::minecarts::CartKind::CommandBlock
+                })
+            {
                 self.open_cart_command_block(lp, hit.id as u32);
             }
             // Minecart.interact boards the cart and answers CONSUME on the client,
@@ -443,17 +388,21 @@ impl crate::game::ClientGame<'_> {
             }
             return true;
         }
-        if let Some((i, distance, location)) = self.mob_hit(lp)
+        if let Some((key, distance, location)) = self.mob_hit(lp)
             && self.before_block(lp, distance)
+            && let Some(id) = self
+                .client
+                .replicas
+                .wire_of_key(key)
+                .map(mod_api::EntityId::wire)
         {
-            let id = lp.common.lv.entities.mobs[i].core.id as i32;
             self.send(lp, interact_packet(id, location));
             if let Some(done) = self.entity_interaction(lp, hand, id) {
                 return done;
             }
             // ShearsItem.interactLivingEntity runs on this side too: a part that makes the mob
             // shearable shears this copy, and the server decides the rest.
-            if self.predict_part_shear(lp, i, hand) {
+            if self.predict_part_shear(lp, key, hand) {
                 return true;
             }
             // Player.interactOn: another player passes, and so does a mob
@@ -463,11 +412,11 @@ impl crate::game::ClientGame<'_> {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.level_players.contains_key(&id));
-            if !player && self.remote_mob_takes(lp, i, hand) {
-                self.remote_feed_particles(lp, i, hand);
+            if !player && self.remote_mob_takes(lp, key, hand) {
+                self.remote_feed_particles(lp, key, hand);
                 // As for the objects above, only SUCCESS swings the hand: a
                 // CONSUME ends the click without one.
-                if self.remote_mob_swings(lp, i, hand) {
+                if self.remote_mob_swings(lp, key, hand) {
                     self.with_hand(lp, hand, PresentationSideGameExt::swing_arm);
                 }
                 return true;
@@ -1020,16 +969,11 @@ impl crate::game::ClientGame<'_> {
         let knot_block = self
             .client
             .remote_knots
-            .get(&entity.id())
+            .get(&entity.id().get())
             .copied()
             .or_else(|| {
-                lp.common
-                    .lv
-                    .entities
-                    .knots
-                    .iter()
-                    .find(|k| k.id == entity.id())
-                    .map(|k| k.fence)
+                let key = self.client.replicas.key_by_wire(entity.id())?;
+                lp.common.lv.bodies.knots.get(key).map(|k| k.fence)
             });
         if let Some(block) = knot_block {
             let bounds = crate::game::pick_entity::knot_bounds(block);

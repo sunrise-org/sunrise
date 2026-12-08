@@ -1,30 +1,20 @@
 //! Direct, owner-scoped adapters for the two loot map-codec registries.
-use super::api_values::loot_values::{loot_params, loot_stack_editor};
+use super::api_values::loot_values::{LootParamRows, loot_params, loot_stack_editor};
 #[cfg(test)]
 #[path = "loot_types/tests.rs"]
 mod tests;
-use mod_api::__private::{
-    LootBlockProperties, LootDamageAccess, LootEntityAccess, LootLevelAccess, LootParamsParts,
-    LootStackAccess,
-};
 use mod_api::{
     BlockKey, DamageTypeKey, FluidKey, Identifier, ItemKey, ModLootCondition,
     ModLootConditionCodec, ModLootFunction, ModLootFunctionCodec, TagKey, TagMembers, Tags,
 };
 use std::{collections::HashMap, sync::Arc};
-use sunrise_core::{equipment_slot::EquipmentSlot, nbt::Tag};
 use sunrise_world::loot::{
     self,
     access::{
-        BlockFacts, DamageFacts, EntityKindFacts, LootEntityFacts, LootError, LootFacts,
-        LootLevelReads, LootParam, LootRegisteredCondition, LootRegisteredFunction, LootRegistries,
-        RegisteredCall, WeatherFacts,
+        LootError, LootParam, LootRegisteredCondition, LootRegisteredFunction, RegisteredCall,
     },
     bind::{DecodedRule, LootRegistry},
-    types::{
-        BoundCondition, BoundFunction, DecodedCondition, DecodedFunction, InvalidBound, Registry,
-        RollRandom, Types,
-    },
+    types::{InvalidBound, RollRandom},
 };
 use sunrise_world::rows::{RegistryRows, RowRegistry};
 
@@ -33,17 +23,19 @@ fn codecs() -> Codecs {
     Codecs {
         functions: functions
             .into_iter()
-            .filter(|(id, _)| !sunrise_world::loot::types::is_builtin(id, true))
+            .filter(|(id, _)| !loot::types::is_vanilla_function(id))
             .collect(),
         conditions: conditions
             .into_iter()
-            .filter(|(id, _)| !sunrise_world::loot::types::is_builtin(id, false))
+            .filter(|(id, _)| {
+                !loot::types::is_vanilla_condition(id)
+                    && !matches!(
+                        id.as_str(),
+                        "neoforge:loot_table_id" | "neoforge:can_item_perform_ability"
+                    )
+            })
             .collect(),
     }
-}
-
-pub fn capture() -> Types {
-    Types::new(Arc::new(codecs()))
 }
 
 /// The same codec table for a K-P1 `LootGeneration::bind`, whose rules run over loot facts and the selected stream.
@@ -89,38 +81,6 @@ impl Codecs {
             .get(kind)
             .ok_or_else(|| format!("unknown loot condition type {kind}"))?;
         codec.decode(data)
-    }
-}
-impl Registry for Codecs {
-    fn contains(&self, kind: &str, function: bool) -> bool {
-        Codecs::contains(self, kind, function)
-    }
-    fn conditional(&self, kind: &str) -> bool {
-        Codecs::conditional(self, kind)
-    }
-    fn decode_function(
-        &self,
-        kind: &str,
-        data: &serde_json::Value,
-    ) -> Result<DecodedFunction, String> {
-        let rule = self.function(kind, data)?;
-        let referenced_params = referenced(&rule.referenced_context_params());
-        Ok(DecodedFunction {
-            rule: Arc::new(BoundFunctionAdapter(rule)),
-            referenced_params,
-        })
-    }
-    fn decode_condition(
-        &self,
-        kind: &str,
-        data: &serde_json::Value,
-    ) -> Result<DecodedCondition, String> {
-        let rule = self.condition(kind, data)?;
-        let referenced_params = referenced(&rule.referenced_context_params());
-        Ok(DecodedCondition {
-            rule: Arc::new(BoundConditionAdapter(rule)),
-            referenced_params,
-        })
     }
 }
 impl LootRegistry for Codecs {
@@ -173,103 +133,6 @@ fn known_params(params: &[Identifier]) -> Result<(), String> {
     }
 }
 
-struct BoundFunctionAdapter(Arc<dyn ModLootFunction>);
-impl BoundFunction for BoundFunctionAdapter {
-    fn apply(
-        &self,
-        ctx: &loot::LootContext<'_>,
-        random: &mut dyn RollRandom,
-        tags: &dyn loot::LootTags,
-        stack: &mut dyn loot::LootStackEditAccess,
-    ) -> Result<(), String> {
-        let mut editor = loot_stack_editor(stack);
-        let mut context = Context::new(ctx, random, tags);
-        let result = self.0.apply(&mut editor, &mut context);
-        context.finish(result)
-    }
-}
-
-struct BoundConditionAdapter(Arc<dyn ModLootCondition>);
-impl BoundCondition for BoundConditionAdapter {
-    fn test(
-        &self,
-        ctx: &loot::LootContext<'_>,
-        random: &mut dyn RollRandom,
-        tags: &dyn loot::LootTags,
-    ) -> Result<bool, String> {
-        let mut context = Context::new(ctx, random, tags);
-        let result = self.0.test(&mut context);
-        context.finish(result)
-    }
-}
-
-struct Context<'a> {
-    facts: &'a loot::LootContext<'a>,
-    random: &'a mut dyn RollRandom,
-    tags: crate::game::loot_tags::LootTags<'a>,
-    invalid: Option<InvalidBound>,
-}
-impl<'a> Context<'a> {
-    fn new(
-        facts: &'a loot::LootContext<'a>,
-        random: &'a mut dyn RollRandom,
-        tags: &'a dyn loot::LootTags,
-    ) -> Self {
-        Self {
-            facts,
-            random,
-            tags: crate::game::loot_tags::LootTags(tags),
-            invalid: None,
-        }
-    }
-    /// A callback that drew with a bound vanilla's `nextInt` rejects fails its call, whatever it returned.
-    fn finish<T>(self, result: Result<T, String>) -> Result<T, String> {
-        match self.invalid {
-            Some(error) => Err(format!(
-                "RandomSource::next_int_bound requires a positive bound: {error}"
-            )),
-            None => result,
-        }
-    }
-}
-impl mod_api::LootTypeContext for Context<'_> {
-    fn params(&self) -> mod_api::LootParamsView<'_> {
-        loot_params(*self.facts)
-    }
-    fn tags(&self) -> &dyn mod_api::Tags {
-        &self.tags
-    }
-    fn random(&mut self) -> &mut dyn mod_api::RandomSource {
-        self
-    }
-}
-impl mod_api::RandomSource for Context<'_> {
-    fn next_int(&mut self) -> i32 {
-        self.random.next_int()
-    }
-    fn next_int_bound(&mut self, bound: i32) -> i32 {
-        self.random.next_int_bound(bound).unwrap_or_else(|error| {
-            self.invalid.get_or_insert(error);
-            0
-        })
-    }
-    fn next_long(&mut self) -> i64 {
-        self.random.next_long()
-    }
-    fn next_float(&mut self) -> f32 {
-        self.random.next_float()
-    }
-    fn next_double(&mut self) -> f64 {
-        self.random.next_double()
-    }
-    fn next_boolean(&mut self) -> bool {
-        self.random.next_boolean()
-    }
-    fn next_gaussian(&mut self) -> f64 {
-        self.random.next_gaussian()
-    }
-}
-
 /// A registered function run over K-P1 facts.
 struct FactsFunction {
     rule: Arc<dyn ModLootFunction>,
@@ -280,7 +143,7 @@ impl LootRegisteredFunction for FactsFunction {
         call: RegisteredCall<'_>,
         stack: &mut dyn loot::LootStackEditAccess,
     ) -> Result<(), LootError> {
-        let parts = FactsParts::new(call.facts, call.rows, call.reads)?;
+        let parts = LootParamRows::new(call.facts, call.rows, call.reads)?;
         let mut editor = loot_stack_editor(stack);
         let mut context = FactsContext::new(&parts, call.rows, call.stream);
         let result = self.rule.apply(&mut editor, &mut context);
@@ -294,262 +157,22 @@ struct FactsCondition {
 }
 impl LootRegisteredCondition for FactsCondition {
     fn test(&self, call: RegisteredCall<'_>) -> Result<bool, LootError> {
-        let parts = FactsParts::new(call.facts, call.rows, call.reads)?;
+        let parts = LootParamRows::new(call.facts, call.rows, call.reads)?;
         let mut context = FactsContext::new(&parts, call.rows, call.stream);
         let result = self.rule.test(&mut context);
         context.finish(result)
     }
 }
 
-/// The id `row` names in `registry`; a row with no id is a producer fault that refuses the call.
-fn id_of(rows: &dyn LootRegistries, registry: RowRegistry, row: u32) -> Result<&str, LootError> {
-    rows.id_of(registry, row)
-        .map(|id| id.as_str())
-        .ok_or_else(|| {
-            LootError::Registered(format!(
-                "registry {} row {row} has no id in this generation",
-                registry.0
-            ))
-        })
-}
-
-fn lend<'a>(row: &'a Option<EntityRow<'_>>) -> Option<&'a dyn LootEntityAccess> {
-    row.as_ref().map(|row| row as &dyn LootEntityAccess)
-}
-
-/// One entity operand as the mod view reads it: its facts, its type id and its vehicle chain, resolved once per call.
-struct EntityRow<'c> {
-    kind: &'c str,
-    facts: LootEntityFacts<'c>,
-    vehicle: Option<Box<EntityRow<'c>>>,
-}
-impl<'c> EntityRow<'c> {
-    fn new(facts: LootEntityFacts<'c>, rows: &'c dyn LootRegistries) -> Result<Self, LootError> {
-        let vehicle = match facts.lazy.vehicle() {
-            Some(vehicle) => Some(Box::new(Self::new(vehicle, rows)?)),
-            None => None,
-        };
-        Ok(Self {
-            kind: id_of(rows, RowRegistry::ENTITY_TYPE, facts.row.0)?,
-            facts,
-            vehicle,
-        })
-    }
-
-    fn kind_facts(&self) -> EntityKindFacts<'c> {
-        self.facts.lazy.kind_facts()
-    }
-}
-impl LootEntityAccess for EntityRow<'_> {
-    fn kind(&self) -> &str {
-        self.kind
-    }
-    fn living(&self) -> bool {
-        self.kind_facts().living
-    }
-    fn on_fire(&self) -> bool {
-        self.facts.flags.on_fire
-    }
-    fn baby(&self) -> bool {
-        self.facts.flags.baby
-    }
-    fn vehicle(&self) -> Option<&dyn LootEntityAccess> {
-        self.vehicle
-            .as_deref()
-            .map(|vehicle| vehicle as &dyn LootEntityAccess)
-    }
-    fn cube_size(&self) -> Option<i32> {
-        self.kind_facts().cube_size
-    }
-    fn sheep(&self) -> Option<(&str, bool)> {
-        self.kind_facts().sheep
-    }
-    fn captain(&self) -> Option<bool> {
-        self.kind_facts().captain
-    }
-    fn frog_variant(&self) -> Option<&str> {
-        self.kind_facts().frog_variant
-    }
-    fn chicken_variant(&self) -> Option<&str> {
-        self.kind_facts().chicken_variant
-    }
-    fn powered(&self) -> bool {
-        self.kind_facts().powered
-    }
-    fn equipment(&self, slot: &str) -> Option<&dyn LootStackAccess> {
-        let at = loot::EQUIPMENT_SLOTS
-            .iter()
-            .position(|name| *name == slot)?;
-        self.facts.lazy.equipment(EquipmentSlot::ALL[at])
-    }
-    fn equipment_at(&self, index: usize) -> Option<(&str, &dyn LootStackAccess)> {
-        loot::EQUIPMENT_SLOTS
-            .iter()
-            .zip(EquipmentSlot::ALL)
-            .filter_map(|(name, slot)| Some((*name, self.facts.lazy.equipment(slot)?)))
-            .nth(index)
-    }
-}
-
-/// The damage operand: its type id and the entities it names.
-struct DamageRow<'c> {
-    kind: &'c str,
-    source: Option<EntityRow<'c>>,
-    direct: Option<EntityRow<'c>>,
-}
-impl<'c> DamageRow<'c> {
-    fn new(facts: DamageFacts<'c>, rows: &'c dyn LootRegistries) -> Result<Self, LootError> {
-        Ok(Self {
-            kind: id_of(rows, RowRegistry::DAMAGE_TYPE, facts.row.0)?,
-            source: facts
-                .causing
-                .map(|entity| EntityRow::new(entity, rows))
-                .transpose()?,
-            direct: facts
-                .direct
-                .map(|entity| EntityRow::new(entity, rows))
-                .transpose()?,
-        })
-    }
-}
-impl LootDamageAccess for DamageRow<'_> {
-    fn kind(&self) -> &str {
-        self.kind
-    }
-    fn source(&self) -> Option<&dyn LootEntityAccess> {
-        self.source
-            .as_ref()
-            .map(|entity| entity as &dyn LootEntityAccess)
-    }
-    fn direct(&self) -> Option<&dyn LootEntityAccess> {
-        self.direct
-            .as_ref()
-            .map(|entity| entity as &dyn LootEntityAccess)
-    }
-}
-
-/// The level operand: the reads' dimension, times and weather.
-struct LevelRow<'c> {
-    dimension: &'c str,
-    game_time: i64,
-    day_time: i64,
-    weather: WeatherFacts,
-}
-impl<'c> LevelRow<'c> {
-    fn new(reads: &'c dyn LootLevelReads) -> Self {
-        let level = reads.level();
-        Self {
-            dimension: level.id.as_str(),
-            game_time: level.game_time,
-            day_time: level.day_time,
-            weather: reads.weather(),
-        }
-    }
-}
-impl LootLevelAccess for LevelRow<'_> {
-    fn dimension(&self) -> &str {
-        self.dimension
-    }
-    fn game_time(&self) -> i64 {
-        self.game_time
-    }
-    fn day_time(&self) -> i64 {
-        self.day_time
-    }
-    fn raining(&self) -> bool {
-        self.weather.raining
-    }
-    fn thundering(&self) -> bool {
-        self.weather.thundering
-    }
-}
-
-/// What the mod view reads of K-P1 facts: the entities, the damage, the level, the tool, the block, the origin and luck.
-struct FactsParts<'c> {
-    facts: &'c LootFacts<'c>,
-    this: Option<EntityRow<'c>>,
-    last_damage_player: Option<EntityRow<'c>>,
-    interacting: Option<EntityRow<'c>>,
-    damage: Option<DamageRow<'c>>,
-    level: LevelRow<'c>,
-    block: Option<(BlockFacts<'c>, StateValues<'c>)>,
-    block_entity: Option<Tag>,
-}
-impl<'c> FactsParts<'c> {
-    /// Resolves every supplied operand against the generation's rows; a row with no id refuses the call before it runs.
-    fn new(
-        facts: &'c LootFacts<'c>,
-        rows: &'c dyn LootRegistries,
-        reads: &'c dyn LootLevelReads,
-    ) -> Result<Self, LootError> {
-        let entity = |facts: Option<LootEntityFacts<'c>>| {
-            facts.map(|facts| EntityRow::new(facts, rows)).transpose()
-        };
-        Ok(Self {
-            facts,
-            this: entity(facts.this)?,
-            last_damage_player: entity(facts.last_damage_player)?,
-            interacting: entity(facts.interacting)?,
-            damage: facts
-                .damage
-                .map(|damage| DamageRow::new(damage, rows))
-                .transpose()?,
-            level: LevelRow::new(reads),
-            block: facts
-                .block
-                .map(|block| (block, StateValues(block.properties))),
-            block_entity: facts
-                .block
-                .and_then(|block| block.entity)
-                .map(|entity| Tag::Compound(entity.compound().clone())),
-        })
-    }
-
-    fn view(&self) -> LootParamsParts<'_> {
-        LootParamsParts {
-            entity: lend(&self.this),
-            last_damage_player: lend(&self.last_damage_player),
-            interacting_entity: lend(&self.interacting),
-            damage: self
-                .damage
-                .as_ref()
-                .map(|damage| damage as &dyn LootDamageAccess),
-            tool: self.facts.tool,
-            block: self.block.as_ref().map(|(block, values)| {
-                mod_api::LootBlockView::new(block.definition.id().as_str(), values)
-            }),
-            origin: self
-                .facts
-                .origin
-                .map(|origin| [origin.x, origin.y, origin.z]),
-            block_entity: self.block_entity.as_ref(),
-            level: Some(&self.level),
-            luck: self.facts.luck,
-            ..LootParamsParts::default()
-        }
-    }
-}
-
-/// The block state's serialized values, as `LootBlockView` reads them.
-struct StateValues<'c>(&'c [(&'c str, &'c str)]);
-impl LootBlockProperties for StateValues<'_> {
-    fn property(&self, name: &str) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|(property, _)| *property == name)
-            .map(|&(_, value)| value)
-    }
-}
-
 struct FactsContext<'c> {
-    parts: &'c FactsParts<'c>,
+    parts: &'c LootParamRows<'c>,
     random: &'c mut dyn RollRandom,
     tags: RowTags<'c>,
     invalid: Option<InvalidBound>,
 }
 impl<'c> FactsContext<'c> {
     fn new(
-        parts: &'c FactsParts<'c>,
+        parts: &'c LootParamRows<'c>,
         rows: &'c dyn RegistryRows,
         random: &'c mut dyn RollRandom,
     ) -> Self {
@@ -570,7 +193,7 @@ impl<'c> FactsContext<'c> {
 }
 impl mod_api::LootTypeContext for FactsContext<'_> {
     fn params(&self) -> mod_api::LootParamsView<'_> {
-        mod_api::LootParamsView::new(self.parts.view(), sunrise_sim::api_text::captured_text)
+        loot_params(self.parts)
     }
     fn tags(&self) -> &dyn mod_api::Tags {
         &self.tags
@@ -671,6 +294,7 @@ mod registered_facts_tests {
     use sunrise_core::{
         equipment_slot::EquipmentSlot,
         geometry::Vec3,
+        nbt::Tag,
         position::BlockPos,
         random::{LegacyRandom, RandomSource},
     };
@@ -680,7 +304,7 @@ mod registered_facts_tests {
         loot_caps::{ItemCaps, ItemRegistries},
     };
     use sunrise_world::loot::{
-        LootStack, LootStackAccess,
+        LootExplorationView, LootStackAccess, LootToolAccess,
         access::{
             BlockFacts, BlockPropertyKind, ClockLayout, ClockValues, DamageFacts, EffectFacts,
             EntityFlagFacts, EntityKindFacts, EnvAttr, EnvValue, HolderSetRef, LevelFacts,
@@ -766,19 +390,55 @@ mod registered_facts_tests {
         }
     }
 
-    fn stack(item: &str, count: i32) -> LootStack {
-        LootStack {
+    struct TestStack {
+        item: String,
+        count: i32,
+    }
+    impl LootToolAccess for TestStack {
+        fn item_id(&self) -> &str {
+            &self.item
+        }
+        fn enchantment_at(&self, _index: usize) -> Option<(&str, i32)> {
+            None
+        }
+    }
+    impl LootStackAccess for TestStack {
+        fn count(&self) -> i32 {
+            self.count
+        }
+        fn damage(&self) -> i32 {
+            0
+        }
+        fn map(&self) -> bool {
+            false
+        }
+        fn components(&self) -> &[(String, Option<Tag>)] {
+            &[]
+        }
+        fn enchantments(&self) -> &[(String, i32)] {
+            &[]
+        }
+        fn potion(&self) -> Option<&str> {
+            None
+        }
+        fn stew_effects(&self) -> &[(String, i32)] {
+            &[]
+        }
+        fn ominous_amplifier(&self) -> Option<i32> {
+            None
+        }
+        fn exploration(&self) -> Option<LootExplorationView<'_>> {
+            None
+        }
+        fn names(&self) -> &[(String, serde_json::Value)] {
+            &[]
+        }
+    }
+
+    fn stack(item: &str, count: i32) -> TestStack {
+        TestStack {
             item: item.to_owned(),
             count,
-            damage: 0,
-            enchantments: Vec::new(),
-            potion: None,
-            map: false,
-            exploration: None,
-            ominous_amplifier: None,
-            stew_effects: Vec::new(),
-            names: Vec::new(),
-            components: Vec::new(),
         }
     }
 
@@ -880,7 +540,7 @@ mod registered_facts_tests {
         row: EntityTypeRow,
         flags: EntityFlagFacts,
         kind: EntityKindFacts<'static>,
-        mainhand: Option<LootStack>,
+        mainhand: Option<TestStack>,
         mount: Option<Box<Beast>>,
     }
     impl Beast {

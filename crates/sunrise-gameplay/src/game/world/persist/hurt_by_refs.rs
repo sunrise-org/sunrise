@@ -3,7 +3,10 @@
 //! back resolves, and the same for the player in `lastHurtByPlayer`.
 use crate::game::ServerGame;
 use sunrise_core::nbt::{JavaString, Tag};
-use sunrise_sim::mobs::{Mob, Who};
+use sunrise_sim::{
+    mobs::{Mob, Who},
+    store::{base::uuid_to_u128, key::EntityKey},
+};
 
 impl ServerGame<'_> {
     /// `LivingEntity.addAdditionalSaveData`'s `last_hurt_by_mob` and
@@ -60,26 +63,21 @@ impl ServerGame<'_> {
     ) -> Option<[i32; 4]> {
         let mut id = attacker;
         loop {
-            if lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|a| a.core.id == id && a.alive())
+            let entity = mod_api::EntityId::new(id)?;
+            let store = &lp.common.lv.store;
+            if let Some(key) = store.by_id(entity).and_then(|o| o.entity_key())
+                && lp.common.lv.bodies.mobs.get(key).is_some_and(Mob::alive)
             {
-                return lp.common.lv.persist.uuid_of(id);
+                return store.base(key).map(|base| base.uuid);
             }
             if let Some((_, mob)) = self.mob_in_other_level(lp, id) {
                 if !mob.alive() {
                     return None;
                 }
-                return self
-                    .common
-                    .resident_entities
-                    .table
-                    .borrow_mut()
-                    .resident_uuid(id);
+                return self.server.levels.0.parked_stores().find_map(|store| {
+                    let key = store.by_id(entity)?.entity_key()?;
+                    store.base(key).map(|base| base.uuid)
+                });
             }
             id = self.server.levels.0.travelled(id)?;
         }
@@ -92,25 +90,25 @@ impl ServerGame<'_> {
     /// the mob itself resolves like any other (`getEntity` looks up the UUID
     /// and does not exclude the holder).
     pub fn resolve_last_hurt_by_refs(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let resolved: Vec<(usize, Who)> = lp
+        let resolved: Vec<(EntityKey, Who)> = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .enumerate()
-            .filter_map(|(i, m)| {
+            .filter_map(|(key, m)| {
                 let uuid = m.ai.last_hurt_by_ref?;
                 let who = self
-                    .who_by_uuid(lp, uuid)
+                    .resolve_who_by_uuid(lp, uuid)
                     .or_else(|| self.mob_by_uuid_elsewhere(lp, uuid).map(Who::Mob))?;
-                Some((i, who))
+                Some((key, who))
             })
             .collect();
-        for (i, who) in resolved {
-            let ai = &mut lp.common.lv.entities.mobs[i].ai;
-            ai.last_hurt_by = Some(who);
-            ai.last_hurt_by_ref = None;
+        for (key, who) in resolved {
+            if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
+                mob.ai.last_hurt_by = Some(who);
+                mob.ai.last_hurt_by_ref = None;
+            }
         }
     }
     /// The mob resident under `uuid` in a loaded level other than the one in
@@ -120,23 +118,11 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         uuid: [i32; 4],
     ) -> Option<u32> {
-        for dim in self.server.levels.0.iter_home().map(|(d, _)| d) {
-            let mut after = None;
-            loop {
-                let next = self
-                    .common
-                    .resident_entities
-                    .table
-                    .borrow_mut()
-                    .level_uuid_candidate(dim.key(), uuid, after);
-                let Some(candidate) = next else { break };
-                if self.mob_in_other_level(lp, candidate.get()).is_some() {
-                    return Some(candidate.get());
-                }
-                after = Some(candidate);
-            }
-        }
-        None
+        self.server.levels.0.parked_stores().find_map(|store| {
+            let key = store.by_uuid(uuid_to_u128(uuid))?.entity_key()?;
+            let id = store.base(key)?.id.get();
+            self.mob_in_other_level(lp, id).is_some().then_some(id)
+        })
     }
 }
 

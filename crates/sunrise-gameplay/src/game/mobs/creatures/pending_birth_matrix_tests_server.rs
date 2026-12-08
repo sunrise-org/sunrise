@@ -1,5 +1,45 @@
 use super::*;
 use sunrise_core::random::LegacyRandom;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+    cold::ColdBase,
+    key::EntityKey,
+};
+
+fn admit_mob(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+    at: Vec3,
+) -> EntityKey {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+
+fn clear_mobs(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) {
+    let keys: Vec<EntityKey> = lp
+        .common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in keys {
+        game.edit_server(lp).remove(key, RemovalReason::Discarded);
+        lp.common.lv.bodies.mobs.remove(key);
+    }
+}
 
 pub const SEED: i64 = 2;
 pub const AT: [f64; 3] = [10.0, 64.0, 20.0];
@@ -23,29 +63,25 @@ pub fn breed_pair_credited(
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let base = game.server.next_entity;
     game.server.next_entity += 2;
-    lp.common.lv.entities.mobs.push(Mob::new(
+    let parent_key = admit_mob(
+        game,
+        lp,
         base + 1,
-        kind.clone(),
+        Mob::new(kind.clone(), 0.0),
         Vec3::new(0.0, 64.0, 0.0),
-        0.0,
-    ));
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(Mob::new(base + 2, kind, Vec3::new(1.0, 64.0, 0.0), 0.0));
+    );
+    let partner_key = admit_mob(
+        game,
+        lp,
+        base + 2,
+        Mob::new(kind, 0.0),
+        Vec3::new(1.0, 64.0, 0.0),
+    );
     game.native_joins_skip(lp);
     if credited {
         game.server.love_cause.insert(base + 1, None);
     }
-    let parent = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == base + 1)
-        .unwrap();
+    let parent = lp.common.lv.bodies.mobs.get_mut(parent_key).unwrap();
     parent.random = LegacyRandom::new(0);
     let live_baby = !matches!(
         parent.species(),
@@ -58,14 +94,7 @@ pub fn breed_pair_credited(
     } else {
         parent.extra.age = 6000;
     }
-    let partner = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == base + 2)
-        .unwrap();
+    let partner = lp.common.lv.bodies.mobs.get_mut(partner_key).unwrap();
     partner.extra.in_love = 600;
     let child = game.breed(
         lp,
@@ -84,12 +113,7 @@ pub fn breed_pair_credited(
 pub fn cube(game: &mut crate::game::ServerGame<'_>, kind: &str, size: i32, seed: i64) -> Mob {
     game.server.next_entity += 1;
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let mut mob = Mob::new(
-        game.server.next_entity,
-        kind,
-        Vec3::new(AT[0], AT[1], AT[2]),
-        0.0,
-    );
+    let mut mob = Mob::new(kind, 0.0);
     if mob.species() == Species::SulfurCube {
         sunrise_sim::mobs::sulfur_cube::set_size(&mut mob, size, true);
     } else {
@@ -105,7 +129,7 @@ pub fn breed(
     lp: &mut crate::game::server_side::ServerTurn,
     mode: u32,
 ) -> (u32, u32, Option<u32>) {
-    lp.common.lv.entities.mobs.clear();
+    clear_mobs(game, lp);
     game.server.next_entity = next_parent_id(game, mode) - 1;
     breed_pair(game, lp, "minecraft:cow")
 }
@@ -124,10 +148,25 @@ pub fn split(
     lp: &mut crate::game::server_side::ServerTurn,
     mode: u32,
 ) -> Vec<Mob> {
-    lp.common.lv.entities.mobs.clear();
+    clear_mobs(game, lp);
     let mut dying = cube(game, "minecraft:slime", 4, SEED);
     game.server.next_entity = next_parent_id(game, mode);
-    dying.core.id = game.server.next_entity;
-    game.split_cube_children(lp, &mut dying);
-    lp.common.lv.entities.mobs.to_vec()
+    let dying_id = game.server.next_entity;
+    let dying_key = admit_mob(
+        game,
+        lp,
+        dying_id,
+        dying.clone(),
+        Vec3::new(AT[0], AT[1], AT[2]),
+    );
+    let base = *lp.common.lv.store.base(dying_key).unwrap();
+    game.split_cube_children(lp, &mut dying, &base);
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .filter(|(key, _)| *key != dying_key)
+        .map(|(_, mob)| mob.clone())
+        .collect()
 }

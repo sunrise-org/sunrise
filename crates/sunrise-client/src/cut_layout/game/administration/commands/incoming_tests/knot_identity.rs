@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::{mobs::leash::Holder, motion::PlayerMotion};
+use sunrise_sim::{mobs::leash::Holder, motion::PlayerMotion, store::key::EntityKey};
 use {
     crate::game::*,
     sunrise_gameplay_common::game::{Dim, Options, Progress, Vec3},
@@ -107,16 +107,12 @@ pub(crate) fn mob(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     uuid: &str,
-) -> usize {
+) -> EntityKey {
     match game.target_with_uuid(lp, sunrise_sim::save::uuid_from_text(uuid).unwrap()) {
-        Some(super::Target::Mob(id)) => lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-            .unwrap(),
+        Some(super::Target::Mob(id)) => {
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+                .unwrap()
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -165,7 +161,7 @@ fn two_leads_on_one_fence_share_one_knot() {
         for uuid in [PIG, OTHER_PIG] {
             let i = mob(game, lp, uuid);
             assert_eq!(
-                lp.common.lv.entities.mobs[i].extra.leash,
+                lp.common.lv.bodies.mobs.get(i).unwrap().extra.leash,
                 Some(Holder::Knot([8, 201, 0]))
             );
         }
@@ -175,7 +171,7 @@ fn two_leads_on_one_fence_share_one_knot() {
         let id = knots(game, lp)[0];
         let uuid = knot_uuid(game, lp);
         let other = mob(game, lp, OTHER_PIG);
-        let other = lp.common.lv.entities.mobs[other].core.id;
+        let other = lp.common.lv.store.base(other).unwrap().id.get();
         game.break_leash(lp, other, false, false);
         assert_eq!(knots(game, lp), [id]);
         assert_eq!(knot_uuid(game, lp), uuid);
@@ -193,7 +189,7 @@ fn a_knot_tied_again_after_its_last_lead_is_a_new_entity() {
         let first = knots(game, lp)[0];
         let first_uuid = knot_uuid(game, lp);
         let pig = mob(game, lp, PIG);
-        let pig = lp.common.lv.entities.mobs[pig].core.id;
+        let pig = lp.common.lv.store.base(pig).unwrap().id.get();
         game.break_leash(lp, pig, false, false);
         assert!(knots(game, lp).is_empty(), "no lead holds it: gone");
         assert!(!game.run_command(lp, &format!("execute if entity {AT_FENCE}")));
@@ -204,7 +200,7 @@ fn a_knot_tied_again_after_its_last_lead_is_a_new_entity() {
         assert!(game.use_knot(lp, [8, 201, 0], false));
         let i = mob(game, lp, PIG);
         assert_eq!(
-            lp.common.lv.entities.mobs[i].extra.leash,
+            lp.common.lv.bodies.mobs.get(i).unwrap().extra.leash,
             Some(Holder::Knot([8, 201, 0]))
         );
         let [second] = knots(game, lp)[..] else {
@@ -305,7 +301,7 @@ fn commands_that_would_move_or_remove_a_natural_knot_fail() {
         assert_eq!(knots(game, lp), [id], "the knot is still there");
         let i = mob(game, lp, PIG);
         assert_eq!(
-            lp.common.lv.entities.mobs[i].extra.leash,
+            lp.common.lv.bodies.mobs.get(i).unwrap().extra.leash,
             Some(Holder::Knot([8, 201, 0]))
         );
         let at = sunrise_sim::mobs::leash::knot_state([8, 201, 0]).position;

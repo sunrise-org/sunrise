@@ -206,12 +206,16 @@ impl crate::game::ServerGame<'_> {
                     })
                     .or_else(|| {
                         source.cart.and_then(|id| {
+                            let key =
+                                sunrise_gameplay_common::game::commands_common::entity_key_of(
+                                    &lp.common.lv.store,
+                                    id,
+                                )?;
                             lp.common
                                 .lv
-                                .entities
+                                .bodies
                                 .carts
-                                .iter()
-                                .find(|cart| cart.core.id == id)
+                                .get(key)
                                 .map(|cart| cart.command.name())
                         })
                     })

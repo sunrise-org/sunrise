@@ -1,5 +1,4 @@
 use crate::game::ClientGame;
-use mod_api::EntityRef;
 
 impl ClientGame<'_> {
     pub(in crate::game) fn client_pick_section_move(&mut self, id: u32, to: [f64; 3]) {
@@ -30,11 +29,15 @@ impl ClientGame<'_> {
         };
         let own = self.own_entity_id(lp);
         let mut sections = std::mem::take(&mut self.common.native_lifecycle.entity_sections);
-        if let Some(r) = self.client.remote.as_ref() {
-            for &id in r.entities.keys().filter(|&&id| id != own && id > 0) {
-                if let Some(at) = self.entity_position(lp, EntityRef::new(scope.epoch, id as u32)) {
-                    sections.moved(scope, id as u32, None, at);
-                }
+        for key in self.client.replica_store.iter_live_keys() {
+            let Some(entity) = self.client_entity_ref(key) else {
+                continue;
+            };
+            if entity.wire_id() == own || entity.wire_id() <= 0 {
+                continue;
+            }
+            if let Some(at) = self.entity_position(lp, entity) {
+                sections.moved(scope, entity.id().get(), None, at);
             }
         }
         if let Some(player) = lp.common.pl.player.as_ref()

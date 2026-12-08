@@ -43,13 +43,17 @@ impl crate::game::ServerGame<'_> {
         let Some(chance) = self.server.trader.due() else {
             return;
         };
-        if roll(
+        let mut random = self.server.trader.take_random();
+        let appeared = roll(
             &mut crate::game::server_side::ServerAt {
                 g: &mut *self,
                 lp: &mut *lp,
             },
+            &mut random,
             chance,
-        ) {
+        );
+        self.server.trader.restore_random(random);
+        if appeared {
             self.server.trader.spawned();
         }
     }

@@ -410,7 +410,7 @@ pub(crate) mod part_front_tests {
                     c.items[3] = Some(stack("minecraft:oak_planks", 1));
                     c.items[6] = Some(stack("minecraft:oak_planks", 1));
                 }
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 game.dispense_from(lp, BlockPos::new(2, 64, 8), crafter)
                     .unwrap();
                 let held = match lp.common.lv.world.block_entities.get(&(2, 64, 8)) {
@@ -423,7 +423,7 @@ pub(crate) mod part_front_tests {
                     _ => panic!("no crafter"),
                 };
                 assert_eq!(
-                    (held, lp.common.lv.entities.dropped.len() - dropped),
+                    (held, lp.common.lv.bodies.items.iter().len() - dropped),
                     (vec![("minecraft:stick".into(), 4)], 0),
                     "a pipe routing output back into the grid must conserve four crafted sticks"
                 );
@@ -480,7 +480,7 @@ pub(crate) mod part_front_tests {
                 {
                     items[0] = Some(stack("minecraft:stick", 2));
                 }
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 game.dispense_from(lp, BlockPos::new(2, 64, 8), dropper)
                     .unwrap();
                 let held = match lp.common.lv.world.block_entities.get(&(2, 64, 8)) {
@@ -490,7 +490,7 @@ pub(crate) mod part_front_tests {
                     _ => panic!("no dropper"),
                 };
                 assert_eq!(
-                    (held, lp.common.lv.entities.dropped.len() - dropped),
+                    (held, lp.common.lv.bodies.items.iter().len() - dropped),
                     (2, 0),
                     "a pipe routing back into the source must conserve its items"
                 );
@@ -599,10 +599,10 @@ pub(crate) mod part_front_tests {
                         c.items[0] = Some(stack("minecraft:oak_planks", 1));
                         c.items[3] = Some(stack("minecraft:oak_planks", 1));
                     }
-                    let items = lp.common.lv.entities.dropped.len();
+                    let items = lp.common.lv.bodies.items.iter().len();
                     game.dispense_from(lp, BlockPos::new(0, 64, z), crafter)
                         .unwrap();
-                    let spawned = lp.common.lv.entities.dropped.len() - items;
+                    let spawned = lp.common.lv.bodies.items.iter().len() - items;
                     assert_eq!(
                         (chest_items(&*lp, z), spawned),
                         if taken { (4, 0) } else { (0, 1) },
@@ -623,13 +623,35 @@ pub(crate) mod hopper_cart_transfer_tests {
     use super::super::native_entity_refs::tests::with_game;
     use sunrise_gameplay_common::game::{
         boats_common::Boat,
-        minecarts::{CartKind, Minecart},
+        minecarts::{CartKind, Minecart, cart_key},
+    };
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
     };
 
     use sunrise_core::geometry::Vec3;
     use sunrise_core::nbt::Tag;
     use sunrise_items::items::ItemStack;
     use sunrise_level::containers::BlockEntity;
+
+    fn admit_boat(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        at: Vec3,
+        boat: Boat,
+    ) -> EntityKey {
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            boat.kind(),
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_boat(lp, base, ColdBase::new(), boat)
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -645,22 +667,51 @@ pub(crate) mod hopper_cart_transfer_tests {
             "advancement/parity:boat_loot".into(),
             vec![br#"{"criteria":{"loot":{"trigger":"minecraft:player_generates_container_loot","conditions":{"loot_tables":"minecraft:chests/spawn_bonus_chest"}}}}"#.to_vec()],
         )];
+            struct NoSources;
+            impl sunrise_world::rows::RegistryRows for NoSources {
+                fn row(&self, _: sunrise_world::rows::RowRegistry, _: &sunrise_core::identifier::Identifier) -> Option<u32> {
+                    None
+                }
+                fn has_tag(&self, _: sunrise_world::rows::RowRegistry, _: &sunrise_core::identifier::Identifier, _: u32) -> bool {
+                    false
+                }
+            }
+            impl sunrise_world::loot::bind::GenerationSources for NoSources {
+                fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+                    self
+                }
+                fn has_entry(&self, _: sunrise_world::loot::kinds::RegistryKind, _: &sunrise_core::identifier::Identifier) -> bool {
+                    false
+                }
+                fn has_tag(&self, _: sunrise_world::loot::kinds::RegistryKind, _: &sunrise_core::identifier::Identifier) -> bool {
+                    false
+                }
+                fn has_row_tag(&self, _: sunrise_world::rows::RowRegistry, _: &sunrise_core::identifier::Identifier) -> bool {
+                    false
+                }
+                fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+                    false
+                }
+                fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+                    None
+                }
+            }
             game.adv.tree = Arc::new(Tree::load_with(
                 &game.options.resources.join("data"),
                 &PackOverlay {
                     files: &files,
                     ..PackOverlay::default()
                 },
+                sunrise_world::loot::default_generation(),
+                &NoSources,
             ));
             lp.common.pl.adv_loaded = true;
             let ai = game.adv.tree.by_id["parity:boat_loot"];
             for player in [false, true] {
                 game.server.next_entity += 1;
                 let id = game.server.next_entity;
-                lp.common.lv
-                    .entities
-                    .boats
-                    .push(Boat::new(id, "oak".into(), Vec3::new(8.5, 65.0, 8.5), 0.0).with_chest());
+                let at = Vec3::new(8.5, 65.0, 8.5);
+                let boat_key = admit_boat(game, lp, id, at, Boat::new("oak".into(), at, 0.0).with_chest());
                 lp.common.lv.persist.raw.insert(
                     id,
                     Tag::compound([
@@ -671,12 +722,11 @@ pub(crate) mod hopper_cart_transfer_tests {
                         ("LootTableSeed", Tag::Long(73)),
                     ]),
                 );
-                let i = lp.common.lv.entities.boats.len() - 1;
                 game.as_player(lp, 12, |game, lp| {
-                    game.unpack_boat_loot(lp, i, player);
+                    game.unpack_boat_loot(lp, boat_key, player);
                     assert_eq!(lp.common.pl.adv_progress.done(&game.adv.tree.list[ai]), player);
                     // Opening a container automation already unpacked awards nothing.
-                    game.unpack_boat_loot(lp, i, true);
+                    game.unpack_boat_loot(lp, boat_key, true);
                     assert_eq!(lp.common.pl.adv_progress.done(&game.adv.tree.list[ai]), player);
                 })
                 .unwrap();
@@ -695,8 +745,8 @@ pub(crate) mod hopper_cart_transfer_tests {
                     for occupied in [1, 24, 27] {
                         game.server.next_entity += 1;
                         let id = game.server.next_entity;
-                        let mut boat = Boat::new(id, "oak".into(), Vec3::new(8.5, 65.0, 8.5), 0.0)
-                            .with_chest();
+                        let at = Vec3::new(8.5, 65.0, 8.5);
+                        let mut boat = Boat::new("oak".into(), at, 0.0).with_chest();
                         if occupied > 1 {
                             boat.items.fill(sentinel.clone());
                             if occupied == 24 {
@@ -721,7 +771,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                             // The menu copy is authoritative, even if the entity is stale.
                             boat.items.fill(None);
                         }
-                        lp.common.lv.entities.boats.push(boat);
+                        let boat_key = admit_boat(game, lp, id, at, boat);
                         lp.common.lv.persist.raw.insert(
                             id,
                             Tag::compound([
@@ -755,7 +805,10 @@ pub(crate) mod hopper_cart_transfer_tests {
                         );
                         assert!(lp.common.lv.persist.raw[&id].get("LootTable").is_none());
                         assert!(lp.common.lv.persist.raw[&id].get("LootTableSeed").is_none());
-                        assert_eq!(lp.common.lv.entities.boats.last().unwrap().items, items);
+                        assert_eq!(
+                            lp.common.lv.bodies.boats.get(boat_key).unwrap().items,
+                            items
+                        );
                         game.with_entity_container(lp, id, |_g, lp, _| {
                             if let Some(BlockEntity::Chest(items)) =
                                 lp.common.lv.world.block_entities.get_mut(&key)
@@ -824,9 +877,17 @@ pub(crate) mod hopper_cart_transfer_tests {
                 );
                 game.server.next_entity += 1;
                 let id = game.server.next_entity;
-                let mut cart = Minecart::new(id, CartKind::Hopper, Vec3::new(8.5, 64.0625, 8.5));
+                let at = Vec3::new(8.5, 64.0625, 8.5);
+                let mut cart = Minecart::new(CartKind::Hopper, at);
                 cart.enabled = true;
-                lp.common.lv.entities.carts.push(cart);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    cart_key(CartKind::Hopper),
+                    [0, 0, 0, id as i32],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                let cart_key_entity = game.admit_new_cart(lp, base, ColdBase::new(), cart);
                 let count =
                     |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
@@ -840,10 +901,9 @@ pub(crate) mod hopper_cart_transfer_tests {
                         let in_cart: u32 = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .carts
-                            .iter()
-                            .find(|c| c.core.id == id)
+                            .get(cart_key_entity)
                             .unwrap()
                             .items
                             .iter()
@@ -854,7 +914,7 @@ pub(crate) mod hopper_cart_transfer_tests {
                     };
                 let (before_chest, before_cart) = count(game, lp);
                 for _ in 0..20 {
-                    game.tick_carts(lp);
+                    game.tick_entities_walk(lp, true).unwrap();
                 }
                 let (after_chest, after_cart) = count(game, lp);
                 assert_eq!(before_chest, 27 * 64);

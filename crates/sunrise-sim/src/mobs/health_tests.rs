@@ -3,10 +3,10 @@
 use crate::health::*;
 #[test]
 fn a_hook_can_refuse_one_damage_type_and_allow_another() {
-    use crate::mobs::{Damage, DamageKind, Mob};
+    use crate::mobs::{Damage, DamageKind, TestMob};
     fn immune_to_generic(_: DamageLevel<'_>, hurting: Hurting<'_>, vanilla: bool) -> bool {
         match hurting {
-            Hurting::Mob(_, hit) if matches!(hit.kind, DamageKind::Generic) => true,
+            Hurting::Mob(_, _, hit) if matches!(hit.kind, DamageKind::Generic) => true,
             _ => vanilla,
         }
     }
@@ -16,7 +16,7 @@ fn a_hook_can_refuse_one_damage_type_and_allow_another() {
     };
     let mut test_level = TestLevel::with_hooks(0, hooks);
     let level = &mut test_level.level();
-    let mut mob = Mob::new(
+    let mut mob = TestMob::new(
         9201,
         crate::mobs::sensor_scan_tests::kind(),
         Default::default(),
@@ -128,7 +128,7 @@ fn set_hook() -> (crate::health::DamageHooks, fn(i32) -> Vec<(String, f32)>) {
             | Hurting::Dragon(e, s)
             | Hurting::ArmorStand(e, s)
             | Hurting::Entity(e, _, s) => (e, format!("{} {}", s.damage_type, s.causing)),
-            Hurting::Mob(mob, source) => (mob.core.id as i32, format!("{:?}", source.kind)),
+            Hurting::Mob(_, base, source) => (base.id.get() as i32, format!("{:?}", source.kind)),
         };
         if !matches!(entity, 9001..=9005 | 9011..=9013) {
             return false;
@@ -172,9 +172,9 @@ fn the_native_damage_hook_changes_or_cancels_a_mobs_hit() {
     let (hooks, seen) = set_hook();
     let mut test_level = crate::health::TestLevel::with_hooks(0, hooks);
     let level = &mut test_level.level();
-    use crate::mobs::{Damage, DamageKind, Mob};
+    use crate::mobs::{Damage, DamageKind, TestMob};
     let mob = |id| {
-        Mob::new(
+        TestMob::new(
             id,
             crate::mobs::sensor_scan_tests::kind(),
             Default::default(),
@@ -196,7 +196,7 @@ fn the_native_damage_hook_changes_or_cancels_a_mobs_hit() {
         (kept.health, kept.invulnerable, kept.hurt_time),
         (10.0, 0, 0)
     );
-    assert!(kept.outbox.is_empty() && kept.core.velocity == Default::default());
+    assert!(kept.outbox.is_empty() && kept.base.velocity == Default::default());
     assert_eq!(seen(9001), [("PlayerAttack".to_owned(), 2.0)]);
     let mut doubled = mob(9002);
     assert!(doubled.damage(level, 2.0, hit));
@@ -231,10 +231,10 @@ fn set_knockback_hook() -> (
 ) {
     use crate::health::{DamageLevel, Hurting, Knock};
     fn hook(_: DamageLevel<'_>, pushed: Hurting<'_>, knock: &mut Knock) -> bool {
-        let Hurting::Mob(mob, source) = pushed else {
+        let Hurting::Mob(_, base, source) = pushed else {
             return false;
         };
-        let entity = mob.core.id as i32;
+        let entity = base.id.get() as i32;
         if !(9101..=9106).contains(&entity) {
             return false;
         }
@@ -272,12 +272,12 @@ fn set_knockback_hook() -> (
 /// gear's modifiers, which the game hands the mob as `gear_knockback`.
 #[test]
 fn a_mobs_gear_resists_knockback() {
-    use crate::mobs::{Damage, Mob};
+    use crate::mobs::{Damage, TestMob};
     let mut test_level = crate::health::TestLevel::new(0);
     let level = &mut test_level.level();
     let hit = Damage::player([3.0, 0.0, 0.0]);
     let mut pushed = |gear: Option<f64>, own: f64| {
-        let mut m = Mob::new(
+        let mut m = TestMob::new(
             9200,
             crate::mobs::sensor_scan_tests::kind(),
             Default::default(),
@@ -291,8 +291,9 @@ fn a_mobs_gear_resists_knockback() {
                 modifiers: vec![(amount, crate::mobs::finalize::Op::AddValue)],
             })
         });
-        m.knockback(level, 0.4, 3.0, 0.0, &hit, 0.0);
-        m.core.velocity.x
+        m.mob
+            .knockback(&mut m.base, level, 0.4, 3.0, 0.0, &hit, 0.0);
+        m.base.velocity.x
     };
     assert_eq!(pushed(None, 0.0), -0.4);
     assert_eq!(pushed(None, 0.5), -0.2);
@@ -311,9 +312,9 @@ fn the_native_knockback_hook_changes_or_cancels_a_mobs_push() {
     let mut test_level = crate::health::TestLevel::with_hooks(0, hooks);
     let level = &mut test_level.level();
     use crate::health::Knock;
-    use crate::mobs::{Damage, Mob};
+    use crate::mobs::{Damage, TestMob};
     let mob = |id, resistance| {
-        let mut m = Mob::new(
+        let mut m = TestMob::new(
             id,
             crate::mobs::sensor_scan_tests::kind(),
             Default::default(),
@@ -323,11 +324,12 @@ fn the_native_knockback_hook_changes_or_cancels_a_mobs_push() {
         m.attrs.knockback_resistance = resistance;
         m
     };
-    let velocity = |m: &Mob| (m.core.velocity.x, m.core.velocity.y, m.core.velocity.z);
+    let velocity = |m: &TestMob| (m.base.velocity.x, m.base.velocity.y, m.base.velocity.z);
     let hit = Damage::player([3.0, 0.0, 0.0]);
     let mut push = |id, resistance| {
         let mut m = mob(id, resistance);
-        m.knockback(level, 0.4, 3.0, 0.0, &hit, 0.0);
+        m.mob
+            .knockback(&mut m.base, level, 0.4, 3.0, 0.0, &hit, 0.0);
         m
     };
     // No mod in the way (the hook leaves 9100 alone): vanilla's push, away from x = 3.

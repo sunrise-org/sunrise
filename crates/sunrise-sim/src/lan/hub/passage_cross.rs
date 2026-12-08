@@ -260,8 +260,6 @@ impl Hub {
             g.load_timeout = super::super::guest::CLIENT_LOADED_TIMEOUT;
             g.loading = true;
             g.sent_health = None;
-            g.sent_health_data = false;
-            g.sent_pose = crate::pose::Pose::Standing;
             // ServerPlayer.restoreFrom: the game mode again (onUpdateAbilities).
             g.send(&abilities);
             // The new player faces the level's respawn direction (snapTo), or
@@ -275,7 +273,6 @@ impl Hub {
                 spawn: info,
                 keep: i8::from(keep_attributes),
             }));
-            g.sent_score = 0; // The replacement LocalPlayer starts with default entity data.
             // The client's new body needs the full replacement effect state.
             g.sent_effects.clear();
             g.center = None;
@@ -486,18 +483,9 @@ impl Hub {
             // ServerPlayer.sendPostEffects.
             g.post_effects_dirty = false;
             g.send(&C::PostEffects(play::PostEffects { effects: list }));
-            // lastSentExp, lastSentHealth and lastSentFood; the client's new
-            // player starts with the default air and no absorption.
+            // lastSentExp, lastSentHealth and lastSentFood.
             g.sent_health = None;
-            g.sent_health_data = false;
             g.sent_xp = None;
-            g.sent_air = (300, 0.0);
-            g.sent_frozen = 0;
-            // Respawn KEEP_ALL_DATA copies the old player's tracked values,
-            // including shared flags. Preserve the publication baseline so a
-            // flag cleared after the level change is still sent to that client.
-            g.sent_shoulders = [None; 2];
-            g.sent_stuck = (0, 0);
             let (cx, cz) = g.chunk(body);
             g.send(&C::SetChunkCacheCenter(play::SetChunkCacheCenter {
                 x: cx,

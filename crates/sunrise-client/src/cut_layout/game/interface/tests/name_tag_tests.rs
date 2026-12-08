@@ -11,6 +11,7 @@
 //! count straight back -- and `EntityAttachment.NAME_TAG` says where the tag
 //! hangs, which `EntityTypes.SNIFFER` moves to 2.05 above the feet.
 use crate::game::load_resources;
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_client::audio::Audio;
 use sunrise_client::hud::HudBatch;
@@ -36,28 +37,31 @@ use sunrise_sim::entities::ArmorStand;
 use sunrise_sim::mobs::{Mob, Species, Who};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::save::uuid_text;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 
 /// `EntityTypes.SNIFFER`: `.sized(1.9F, 1.75F).nameTagOffset(2.05F)`. The tag
 /// hangs 2.05 above the feet where every other type hangs it at its box
 /// height, and `SubmitNodeCollector.submitNameTag` lifts both 0.5 more.
 #[test]
 fn a_sniffers_tag_hangs_from_its_name_tag_attachment() {
-    let tag_height = |m: &Mob| name_tag_at(m, 1.0).y - m.core.position.y;
-    let sniffer = mob(1, "minecraft:sniffer", Species::Sniffer, 1.9, 1.75);
+    let tag_height = |m: &Mob| name_tag_at(m, Vec3::ZERO, Vec3::ZERO, 1.0).y;
+    let sniffer = mob("minecraft:sniffer", Species::Sniffer, 1.9, 1.75);
     assert!(
         (tag_height(&sniffer) - 2.55).abs() < 1e-6,
         "2.05 + 0.5, got {}",
         tag_height(&sniffer)
     );
     // A cow attaches nothing of its own: `Fallback.AT_HEIGHT`, 1.4 + 0.5.
-    let cow = mob(2, "minecraft:cow", Species::Cow, 0.9, 1.4);
+    let cow = mob("minecraft:cow", Species::Cow, 0.9, 1.4);
     assert!(
         (tag_height(&cow) - 1.9).abs() < 1e-6,
         "got {}",
         tag_height(&cow)
     );
     // `EntityDimensions.scale`: a baby's attachment shrinks with its box.
-    let mut baby = mob(3, "minecraft:sniffer", Species::Sniffer, 1.9, 1.75);
+    let mut baby = mob("minecraft:sniffer", Species::Sniffer, 1.9, 1.75);
     baby.extra.age = -1;
     assert!(
         (tag_height(&baby) - 1.525).abs() < 1e-6,
@@ -66,7 +70,7 @@ fn a_sniffers_tag_hangs_from_its_name_tag_attachment() {
     );
     // `Sniffer.DIGGING_DIMENSIONS` is built without the attachment, so a
     // digging sniffer's tag falls back to its lower box: 1.35 + 0.5.
-    let mut digging = mob(4, "minecraft:sniffer", Species::Sniffer, 1.9, 1.75);
+    let mut digging = mob("minecraft:sniffer", Species::Sniffer, 1.9, 1.75);
     digging.extra.variant = sunrise_sim::mobs::sniffer::DIGGING;
     assert!(
         (tag_height(&digging) - 1.85).abs() < 1e-6,
@@ -192,18 +196,40 @@ fn client_game<'a>(
 }
 
 fn spawn(
-    res: &sunrise_gameplay_common::game::Resources,
-    lp: &mut sunrise_gameplay_common::game::CommonTurn,
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     kind: &str,
     id: u32,
     at: [f64; 3],
-) -> usize {
-    let kind = res.mob_types().get(kind).unwrap().clone();
-    lp.lv
-        .entities
-        .mobs
-        .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
-    lp.lv.entities.mobs.len() - 1
+) -> EntityKey {
+    let kind = game.res.mob_types().get(kind).unwrap().clone();
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(at[0], at[1], at[2]),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+
+fn spawn_stand(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    at: [f64; 3],
+) -> EntityKey {
+    let at = Vec3::new(at[0], at[1], at[2]);
+    let kind = mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap();
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_armor_stand(lp, base, ColdBase::new(), ArmorStand::new(at, 0.0))
 }
 
 fn target(id: u32) -> Option<InteractTarget> {
@@ -242,19 +268,20 @@ fn naming_posts_entity_interact_at_the_named_entity() {
     // from the player who used the tag.
     game.with_turn(|game, lp| {
         lp.common.pl.inventory[0] = Some(named_tag("Bessie"));
-        let cow = spawn(
-            &game.res,
-            &mut lp.common,
-            "minecraft:cow",
-            7,
-            [2.5, 64.0, 2.5],
-        );
+        let cow = spawn(game, lp, "minecraft:cow", 7, [2.5, 64.0, 2.5]);
         assert!(
             game.interact_mob(lp, target(7)).unwrap(),
             "the tag names the cow"
         );
         assert_eq!(
-            lp.common.lv.entities.mobs[cow].custom_name.as_deref(),
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get(cow)
+                .unwrap()
+                .custom_name
+                .as_deref(),
             Some("Bessie")
         );
         assert_eq!(
@@ -268,17 +295,18 @@ fn naming_posts_entity_interact_at_the_named_entity() {
         // An armour stand is no mob: `Player.interactOn` posts the same event for
         // any item that named a living entity.
         lp.common.pl.inventory[0] = Some(named_tag("Holo"));
-        lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-            21,
-            Vec3::new(3.0, 64.0, 4.0),
-            0.0,
-        ));
+        let stand = spawn_stand(game, lp, 21, [3.0, 64.0, 4.0]);
         assert!(
             game.interact_armor_stand(lp, target(21)),
             "the tag names it"
         );
         assert_eq!(
-            lp.common.lv.entities.armor_stands[0]
+            lp.common
+                .lv
+                .bodies
+                .armor_stands
+                .get(stand)
+                .unwrap()
                 .custom_name
                 .as_ref()
                 .map(Text::plain),
@@ -301,11 +329,21 @@ fn naming_posts_entity_interact_at_the_named_entity() {
 fn an_armour_stands_name_ignores_f1_and_team_visibility() {
     let mut resources = None;
     let mut game = client_game(&mut resources);
-    let mut stand = ArmorStand::new(42, Vec3::new(0.0, 64.0, 4.0), 0.0);
-    stand.custom_name = Some(Text::literal("Holo"));
-    stand.name_visible = true;
     game.with_here(|game, lp| {
-        lp.common.lv.entities.armor_stands.push(stand);
+        let stand_uuid = [0, 0, 0, 42];
+        lp.common.lv.persist.uuids.insert(42, stand_uuid);
+        assert!(game.spawn_remote_object(
+            lp,
+            42,
+            "minecraft:armor_stand",
+            [0.0, 64.0, 4.0],
+            [0.0; 3],
+            0
+        ));
+        let stand = game.client.replicas.key_by_wire_i32(42).unwrap();
+        let body = lp.common.lv.bodies.armor_stands.get_mut(stand).unwrap();
+        body.custom_name = Some(Text::literal("Holo"));
+        body.name_visible = true;
         let camera = glam::DVec3::new(0.5, 65.0, 0.5);
         assert_eq!(game.shown_name_tags(lp, camera), vec!["Holo".to_owned()]);
         // F1 hides the HUD: `ArmorStandRenderer.shouldShowName` never asks.
@@ -316,8 +354,6 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
             "F1 keeps the stand's name"
         );
         // Nor does a team the stand is on, whose name tags it hides from everyone.
-        let stand_uuid = [0, 0, 0, 42];
-        lp.common.lv.persist.uuids.insert(42, stand_uuid);
         game.score.board.add_team("hidden").nametag_visibility = sb::Visibility::Never;
         assert!(
             game.score
@@ -325,17 +361,13 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
                 .add_to_team(&uuid_text(stand_uuid), "hidden")
         );
         // A mob's name still follows `LivingEntityRenderer`: the same team hides it.
-        let cow = spawn(
-            &game.common.res,
-            &mut lp.common,
-            "minecraft:cow",
-            9,
-            [1.0, 64.0, 4.0],
-        );
-        lp.common.lv.entities.mobs[cow].custom_name = Some("Moo".into());
-        lp.common.lv.entities.mobs[cow].name_visible = true;
         let cow_uuid = [0, 0, 0, 9];
         lp.common.lv.persist.uuids.insert(9, cow_uuid);
+        game.spawn_entity(lp, 9, "minecraft:cow", [1.0, 64.0, 4.0], [0.0; 3]);
+        let cow = game.client.replicas.key_by_wire_i32(9).unwrap();
+        let cow_body = lp.common.lv.bodies.mobs.get_mut(cow).unwrap();
+        cow_body.custom_name = Some("Moo".into());
+        cow_body.name_visible = true;
         assert!(game.score.board.add_to_team(&uuid_text(cow_uuid), "hidden"));
         assert_eq!(
             game.shown_name_tags(lp, camera),
@@ -343,7 +375,13 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
             "the team hides the cow's name, not the armour stand's"
         );
         // The same stand with its name hidden (`CustomNameVisible` off) shows none.
-        lp.common.lv.entities.armor_stands[0].name_visible = false;
+        lp.common
+            .lv
+            .bodies
+            .armor_stands
+            .get_mut(stand)
+            .unwrap()
+            .name_visible = false;
         assert!(game.shown_name_tags(lp, camera).is_empty());
     });
 }
@@ -394,11 +432,7 @@ fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
     let mut resources = None;
     let mut game = game(&mut resources);
     game.with_turn(|game, lp| {
-        lp.common
-            .lv
-            .entities
-            .armor_stands
-            .push(ArmorStand::new(9, Vec3::new(0.5, 64.0, 0.5), 0.0));
+        let stand = spawn_stand(game, lp, 9, [0.5, 64.0, 0.5]);
         let mut tag = ItemStack::new("minecraft:name_tag", 2);
         tag.data_mut().custom_name = Some(Tag::compound([("text", Tag::String("Bob".into()))]));
         lp.common.pl.inventory[0] = Some(tag);
@@ -415,7 +449,13 @@ fn a_creative_player_keeps_the_tag_it_names_a_stand_with() {
             Some(2),
             "a creative player keeps the tag"
         );
-        let named = lp.common.lv.entities.armor_stands[0]
+        let named = lp
+            .common
+            .lv
+            .bodies
+            .armor_stands
+            .get(stand)
+            .unwrap()
             .custom_name
             .as_ref()
             .map(sunrise_game_data::text::Text::plain);

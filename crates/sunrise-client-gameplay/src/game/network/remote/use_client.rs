@@ -301,7 +301,7 @@ impl crate::game::ClientGame<'_> {
         let options = self.item_particle(lp, &ItemStack::new(item, 1));
         let mut spawned = Vec::new();
         sunrise_level::particle_options::item_use_particles(
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
             pitch,
             yaw,
             at,

@@ -1745,16 +1745,20 @@ impl crate::game::ClientGame<'_> {
             "day_time": self.common.day_time(&lp.common.lv),
             "music": self.client.music.current(&self.client.audio.0.engine),
             "sounds": self.client.audio.0.census(),
-            "tridents": lp.common.lv.entities.tridents.len(),
-            "rockets": lp.common.lv.entities.rockets.len(),
+            "tridents": lp.common.lv.bodies.tridents.len(),
+            "rockets": lp.common.lv.bodies.rockets.len(),
             // A client of a server (single player's server thread) knows the
             // carts it was sent.
-            "carts": self.remote_carts().unwrap_or_else(|| lp.common.lv.entities.carts.iter().map(|c| serde_json::json!({"kind": c.kind.id(), "position": [c.core.position.x, c.core.position.y, c.core.position.z], "velocity": [c.core.velocity.x, c.core.velocity.y, c.core.velocity.z]})).collect::<Vec<_>>()),
+            "carts": self.remote_carts().unwrap_or_else(|| lp.common.lv.bodies.carts.iter().filter_map(|(k, c)| {
+                let b = self.client.replica_store.base(k)?;
+                let (p, v) = (b.position(), b.velocity);
+                Some(serde_json::json!({"kind": c.kind.id(), "position": [p.x, p.y, p.z], "velocity": [v.x, v.y, v.z]}))
+            }).collect::<Vec<_>>()),
             "riding": lp.common.pl.riding,
             "using": lp.common.pl.using,
             "render_distance": self.client.streaming.radius,
             "chunks": lp.common.lv.world.chunks.len(),
-            "mobs": lp.common.lv.entities.mobs.len(),
+            "mobs": lp.common.lv.bodies.mobs.len(),
             "block_entities": lp.common.lv.world.block_entities.len(),
             "pending_chunks": self.client.streaming.pending() + self.client.pending_uploads.0.len() + self.remote_backlog(),
             "generated_chunks": self.client.streaming.generated_total,
@@ -1785,9 +1789,10 @@ impl crate::game::ClientGame<'_> {
             .and_then(std::result::Result::ok)
             .unwrap_or_else(|| {
                 (
-                    self.common.hook_status(&lp.common),
+                    self.client_own_profile_uuid()
+                        .and_then(|owner| self.common.hook_status(&lp.common, owner)),
                     json!({
-                        "dragon": lp.common.lv.entities.dragon.as_ref().map(|d| json!({
+                        "dragon": lp.common.lv.bodies.dragons.iter().next().map(|(_, d)| json!({
                             "id": d.id,
                             "position": [d.position.x, d.position.y, d.position.z],
                             "health": d.health,
@@ -1796,12 +1801,12 @@ impl crate::game::ClientGame<'_> {
                             "strafing": Value::Null,
                         })),
                         "players": 0,
-                        "crystals": lp.common.lv.entities.crystals.len(),
-                        "crystal_list": lp.common.lv.entities.crystals.iter().map(|c| json!({
+                        "crystals": lp.common.lv.bodies.crystals.len(),
+                        "crystal_list": lp.common.lv.bodies.crystals.iter().map(|(_, c)| json!({
                             "id": c.id,
                             "position": [c.position.x, c.position.y, c.position.z],
                         })).collect::<Vec<_>>(),
-                        "alive_crystals": lp.common.lv.entities.crystals.len(),
+                        "alive_crystals": lp.common.lv.bodies.crystals.len(),
                         "killed": false,
                         "exit_portal": Value::Null,
                         "respawn": Value::Null,
@@ -1820,7 +1825,7 @@ impl crate::game::ClientGame<'_> {
         status["stopped_sounds"] = json!(self.client.audio.0.stopped);
         // Boats, minecarts, armor stands, item frames and paintings.
         status["objects"] = json!(self.objects_status(lp));
-        status["lightning"] = json!({"bolts": lp.common.lv.entities.bolts.len(), "struck": self.client.lightning_seen[0],
+        status["lightning"] = json!({"bolts": lp.common.lv.bodies.bolts.len(), "struck": self.client.lightning_seen[0],
             "flashes": self.client.lightning_seen[1], "flash": self.flash});
         // Primed TNT, falling blocks, projectiles, tridents and end crystals.
         status["projectiles"] = json!(self.client_projectiles_status(lp));

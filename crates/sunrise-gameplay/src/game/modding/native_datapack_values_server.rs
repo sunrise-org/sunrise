@@ -129,7 +129,7 @@ impl ServerGame<'_> {
                 level,
                 cell,
                 obstructs,
-                |_| false,
+                |_, _| false,
             )?;
             return verdict(!clear);
         }

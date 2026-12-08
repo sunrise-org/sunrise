@@ -5,7 +5,13 @@ use sunrise_gameplay_common::game::remote::minecarts::CartStep;
 pub(in crate::game) trait CartLerpClientExt: Sized {
     fn at(&self, partial: f32) -> (Vec3, Vec3, f32, f32);
     fn new() -> Self;
-    fn tick(&mut self, c: &mut super::super::minecarts::Minecart) -> bool;
+    fn tick_pose(
+        &mut self,
+        pos: Vec3,
+        vel: Vec3,
+        yaw: f32,
+        pitch: f32,
+    ) -> Option<(Vec3, Vec3, f32, f32)>;
 }
 impl CartLerpClientExt for CartLerp {
     /// `NewMinecartBehavior.getCartLerpPosition`, `getCartLerpMovements` and
@@ -66,18 +72,21 @@ impl CartLerpClientExt for CartLerp {
             },
         }
     }
-    /// `NewMinecartBehavior.lerpClientPositionAndRotation`: once the steps
-    /// being played are used up, the queued ones become the current ones;
-    /// the cart then sits where the steps put it at the end of this tick.
-    /// False when it has no steps to play.
-    fn tick(&mut self, c: &mut super::super::minecarts::Minecart) -> bool {
+    /// `NewMinecartBehavior.lerpClientPositionAndRotation` from the cart's pose: queued steps replace the used-up ones, and the pose at the end of this tick is returned, or `None` with no steps to play.
+    fn tick_pose(
+        &mut self,
+        pos: Vec3,
+        vel: Vec3,
+        yaw: f32,
+        pitch: f32,
+    ) -> Option<(Vec3, Vec3, f32, f32)> {
         self.delay -= 1;
         if self.delay <= 0 {
             self.old = CartStep {
-                position: c.core.position,
-                movement: c.core.velocity,
-                yaw: c.yaw,
-                pitch: c.pitch,
+                position: pos,
+                movement: vel,
+                yaw,
+                pitch,
                 weight: 0.0,
             };
             self.current.clear();
@@ -88,14 +97,9 @@ impl CartLerpClientExt for CartLerp {
             }
         }
         if self.current.is_empty() {
-            return false;
+            return None;
         }
-        let (position, movement, yaw, pitch) = self.at(1.0);
-        c.core.position = position;
-        c.core.velocity = movement;
-        c.yaw = yaw;
-        c.pitch = pitch;
-        true
+        Some(self.at(1.0))
     }
 }
 
@@ -109,13 +113,11 @@ impl crate::game::ClientGame<'_> {
         p: play::MoveMinecartAlongTrack,
     ) {
         if !self.minecart_improvements()
-            || !lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .any(|c| c.core.id == p.id as u32)
+            || !self
+                .client
+                .replicas
+                .key_by_wire_i32(p.id)
+                .is_some_and(|key| lp.common.lv.bodies.carts.contains(key))
         {
             return;
         }
@@ -150,9 +152,12 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
     use sunrise_gameplay_common::game::Screen;
-    use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart, player_cart_seat};
+    use sunrise_gameplay_common::game::minecarts::{
+        CartKind, Minecart, cart_key, player_cart_seat,
+    };
     use sunrise_protocol::connection::Pipe;
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::occupant::ClientOccupant;
 
     struct CameraCalls {
         angles: Arc<AtomicUsize>,
@@ -211,8 +216,17 @@ mod tests {
                     game.client.view.eye_height_old = 1.0;
 
                     let id = 31;
-                    let mut cart =
-                        Minecart::new(id, CartKind::Rideable, Vec3::new(16.0, 64.0, 24.0));
+                    let start = Vec3::new(16.0, 64.0, 24.0);
+                    let cart = Minecart::new(CartKind::Rideable, start);
+                    let key = game.admit_object_replica(
+                        lp,
+                        id,
+                        cart_key(CartKind::Rideable),
+                        start,
+                        [0.0; 2],
+                        cart.bounds_at(start),
+                    );
+                    lp.common.lv.bodies.carts.insert(key, cart);
                     let mut lerp = CartLerp::new();
                     lerp.pending.push(CartStep {
                         position: Vec3::new(24.0, 68.0, 40.0),
@@ -221,8 +235,16 @@ mod tests {
                         pitch: 0.0,
                         weight: 1.0,
                     });
-                    assert!(lerp.tick(&mut cart));
-                    lp.common.lv.entities.carts.push(cart);
+                    let (pos, vel, yaw, pitch) = lerp
+                        .tick_pose(start, Vec3::ZERO, 0.0, 0.0)
+                        .expect("a queued step plays");
+                    let mut edit = game.client.replica_store.edit();
+                    edit.set_position(ClientOccupant(key), pos);
+                    if let Some((mut live, _)) = edit.turn_view(key) {
+                        live.set_velocity(vel);
+                        live.set_rotation(yaw, pitch);
+                    }
+                    drop(edit);
                     game.client
                         .remote
                         .as_mut()

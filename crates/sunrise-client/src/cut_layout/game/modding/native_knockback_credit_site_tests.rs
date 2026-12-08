@@ -22,7 +22,14 @@ fn credited_push(hit: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) 
         });
         hit(game);
         game.with_turn(|_, lp| {
-            pushed = lp.common.lv.entities.mobs[0].core.velocity;
+            let pig = lp
+                .common
+                .lv
+                .store
+                .by_id(mod_api::EntityId::new(100).unwrap())
+                .and_then(|occupant| occupant.entity_key())
+                .unwrap();
+            pushed = lp.common.lv.store.base(pig).unwrap().velocity;
         });
     });
     assert_sword_credit_reached_the_push(&heard, pushed);
@@ -34,8 +41,8 @@ fn owned_fangs_credit_their_evoker_and_its_sword() {
     credited_push(|game| {
         game.with_turn(|game, lp| {
             // Bites on this tick, at the pig's feet.
-            game.insert_fangs(&mut lp.common, 900, [0.0, 0.0, 0.0], 0.0, -7, 50);
-            game.tick_fangs(lp);
+            game.add_fangs(lp, [0.0, 0.0, 0.0], 0.0, -7, 50);
+            game.tick_fangs_now(lp).unwrap();
         });
     });
 }

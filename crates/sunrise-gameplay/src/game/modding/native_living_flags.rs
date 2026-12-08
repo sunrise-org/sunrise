@@ -11,11 +11,31 @@
 //! stale handle, and for a kind Sunrise keeps no such state for (each doc
 //! says which).
 use super::commands::Target;
+use super::native_mob_refs::{mob_body_mut, mob_key, mob_row};
 use mod_api::LivingRef;
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::native_living_body::FlagClimbing;
-use sunrise_sim::mobs::villager;
+use sunrise_sim::mobs::{Mob, MobRows as _, villager};
 use sunrise_world::climbing;
+
+/// The mob body of wire id `id` that is not removed.
+pub(in crate::game) fn live_mob(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<&Mob> {
+    mob_row(lp, id)
+        .filter(|(_, base)| !base.is_removed())
+        .map(|(mob, _)| mob)
+}
+
+/// Mutable form of [`live_mob`].
+pub(in crate::game) fn live_mob_mut(
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<&mut Mob> {
+    live_mob(lp, id)?;
+    mob_body_mut(lp, id)
+}
 
 impl crate::game::ServerGame<'_> {
     /// Run a player sleep write in the authoritative body. An acting player's
@@ -94,14 +114,7 @@ impl crate::game::ServerGame<'_> {
             }
             Some(Target::Guest(conn)) => self.set_guest_fall_flying(lp, conn, true),
             Some(Target::Mob(id)) => {
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id && !m.removed)
-                else {
+                let Some(m) = live_mob_mut(lp, id) else {
                     return false;
                 };
                 m.extra.fall_flying = true;
@@ -131,14 +144,7 @@ impl crate::game::ServerGame<'_> {
             }
             Some(Target::Guest(conn)) => self.set_guest_fall_flying(lp, conn, false),
             Some(Target::Mob(id)) => {
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id && !m.removed)
-                else {
+                let Some(m) = live_mob_mut(lp, id) else {
                     return false;
                 };
                 m.extra.fall_flying = false;
@@ -167,14 +173,10 @@ impl crate::game::ServerGame<'_> {
                 self.native_player_sleep_write(lp, target, |game, lp| game.lie_in_bed(lp, pos))
             }
             Some(Target::Mob(id)) => {
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)
-                else {
+                let Some(key) = mob_key(lp, id) else {
+                    return false;
+                };
+                let Some(m) = live_mob(lp, id) else {
                     return false;
                 };
                 if !matches!(
@@ -189,30 +191,22 @@ impl crate::game::ServerGame<'_> {
                 let Some(at) = self.sleeping_position(lp, pos) else {
                     return false;
                 };
-                let (slept, events) = self.with_lifted_mobs(
-                    lp,
-                    sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-                    |game, lp, mobs| {
-                        #[cfg(any(test, feature = "test-support"))]
-                        crate::game::server_side::entity_server::taken_pass_tests::after_take(
-                            game, lp,
-                        );
-                        let mob_at = crate::game::server_side::ServerAtRef {
-                            g: &*game,
-                            lp: &*lp,
-                        };
-                        let w = mob_at.mob_world_base(&[]);
-                        let mut events = Vec::new();
-                        let slept = mobs.iter_mut().find(|m| m.core.id == id).is_some_and(|m| {
-                            let slept = villager::start_sleeping(m, pos, &w, &mut events);
-                            if slept {
-                                sunrise_sim::mobs::living::teleports::set_pos(m, at);
-                            }
-                            slept
-                        });
-                        (slept, events)
-                    },
-                );
+                let Some((slept, events)) = self.with_lent_mobs(lp, |game, lp, mobs| {
+                    let (m, base) = mobs.row_mut(key)?;
+                    let mob_at = crate::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    };
+                    let w = mob_at.mob_world_base(&[]);
+                    let mut events = Vec::new();
+                    let slept = villager::start_sleeping(m, base, pos, &w, &mut events);
+                    if slept {
+                        sunrise_sim::mobs::living::teleports::set_pos(m, base, at);
+                    }
+                    Some((slept, events))
+                }) else {
+                    return false;
+                };
                 let _ = self.handle_mob_events(lp, events);
                 slept
             }
@@ -240,39 +234,28 @@ impl crate::game::ServerGame<'_> {
                 })
             }
             Some(Target::Mob(id)) => {
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)
-                else {
+                let Some(key) = mob_key(lp, id) else {
+                    return false;
+                };
+                let Some(m) = live_mob(lp, id) else {
                     return false;
                 };
                 if !villager::sleeping(m) {
                     return false;
                 }
-                let events = self.with_lifted_mobs(
-                    lp,
-                    sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-                    |game, lp, mobs| {
-                        #[cfg(any(test, feature = "test-support"))]
-                        crate::game::server_side::entity_server::taken_pass_tests::after_take(
-                            game, lp,
-                        );
-                        let mob_at = crate::game::server_side::ServerAtRef {
-                            g: &*game,
-                            lp: &*lp,
-                        };
-                        let w = mob_at.mob_world_base(&[]);
-                        let mut events = Vec::new();
-                        if let Some(m) = mobs.iter_mut().find(|m| m.core.id == id) {
-                            villager::stop_sleeping(m, &w, &mut events);
-                        }
-                        events
-                    },
-                );
+                let Some(events) = self.with_lent_mobs(lp, |game, lp, mobs| {
+                    let (m, base) = mobs.row_mut(key)?;
+                    let mob_at = crate::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    };
+                    let w = mob_at.mob_world_base(&[]);
+                    let mut events = Vec::new();
+                    villager::stop_sleeping(m, base, &w, &mut events);
+                    Some(events)
+                }) else {
+                    return false;
+                };
                 let _ = self.handle_mob_events(lp, events);
                 true
             }
@@ -352,12 +335,13 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         mob: &sunrise_sim::mobs::Mob,
+        base: &sunrise_sim::store::base::EntityBase,
     ) -> bool {
         let mut world = FlagClimbing {
             world: &lp.common.lv.world,
             context: &self.common.loop_context,
-            entity: mob.core.id,
-            position: BlockPos::containing(mob.core.position),
+            entity: base.id.get(),
+            position: BlockPos::containing(base.position()),
             spectator: false,
             gliding: mob.extra.fall_flying,
         };

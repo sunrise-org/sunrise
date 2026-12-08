@@ -10,29 +10,29 @@ pub struct ItemCells {
     near: Vec<u32>,
 }
 impl ItemCells {
-    pub fn new(items: &[ItemEntity]) -> Self {
+    pub fn new(positions: &[Vec3]) -> Self {
         let mut cells = Self::default();
-        cells.rebuild(items);
+        cells.rebuild(positions);
         cells
     }
-    /// Refill the grid from `items`, keeping occupied cell buffers and pooling vacated ones.
-    pub fn rebuild(&mut self, items: &[ItemEntity]) {
+    /// Refill the grid from `positions`, keeping occupied cell buffers and pooling vacated ones.
+    pub fn rebuild(&mut self, positions: &[Vec3]) {
         for list in self.cells.values_mut() {
             list.clear();
         }
-        for (i, item) in items.iter().enumerate() {
-            self.add(i, item.core.position);
+        for (i, &at) in positions.iter().enumerate() {
+            self.add(i, at);
         }
         self.recycle_empty();
     }
-    /// Refill the grid from live (non-`removed`) entries of `items`, pooling vacated buffers.
-    pub fn rebuild_live(&mut self, items: &[ItemEntity], removed: &[bool]) {
+    /// Refill the grid from live (non-`removed`) entries of `positions`, pooling vacated buffers.
+    pub fn rebuild_live(&mut self, positions: &[Vec3], removed: &[bool]) {
         for list in self.cells.values_mut() {
             list.clear();
         }
-        for (i, item) in items.iter().enumerate() {
+        for (i, &at) in positions.iter().enumerate() {
             if !removed[i] {
-                self.add(i, item.core.position);
+                self.add(i, at);
             }
         }
         self.recycle_empty();
@@ -103,6 +103,7 @@ impl ItemCells {
 /// marked in `removed`. Whether any two stacks merged.
 pub fn merge_with_neighbours<I>(
     items: &mut I,
+    positions: &[Vec3],
     removed: &mut [bool],
     cells: &mut ItemCells,
     i: usize,
@@ -114,6 +115,7 @@ where
 {
     merge_with_neighbours_recording(
         items,
+        positions,
         removed,
         cells,
         i,
@@ -123,16 +125,16 @@ where
     )
 }
 
-/// [`merge_with_neighbours`], also invoking `on_removed` with each emptied
-/// item's id so callers can record departures without scanning `removed`.
+/// [`merge_with_neighbours`], also calling `on_removed` with each emptied item's index.
 pub fn merge_with_neighbours_recording<I>(
     items: &mut I,
+    positions: &[Vec3],
     removed: &mut [bool],
     cells: &mut ItemCells,
     i: usize,
     age_is_ticked: bool,
     max_stack: &dyn Fn(&ItemStack) -> u32,
-    on_removed: &mut dyn FnMut(u32),
+    on_removed: &mut dyn FnMut(usize),
 ) -> bool
 where
     I: AsRef<[ItemEntity]> + std::ops::IndexMut<usize, Output = ItemEntity> + ?Sized,
@@ -148,14 +150,16 @@ where
         return false;
     }
     let mut merged = false;
-    let area = items[i].bounds().inflate(Vec3::new(0.5, 0.0, 0.5));
+    let area = items[i]
+        .bounds_at(positions[i])
+        .inflate(Vec3::new(0.5, 0.0, 0.5));
     let mut near = std::mem::take(&mut cells.near);
     cells.near(area, &mut near);
     for &j in &near {
         let j = j as usize;
         if j == i
             || removed[j]
-            || !items[j].bounds().intersects(area)
+            || !items[j].bounds_at(positions[j]).intersects(area)
             || !items[j].mergeable(age(items.as_ref(), j), max_stack(&items[j].stack))
         {
             continue;
@@ -195,8 +199,8 @@ where
             .wrapping_add(i32::from(age_is_ticked && to == i));
         if items[from].stack.count == 0 {
             removed[from] = true;
-            cells.remove(from, items[from].core.position);
-            on_removed(items[from].core.id);
+            cells.remove(from, positions[from]);
+            on_removed(from);
         }
         if removed[i] {
             break;
@@ -210,43 +214,14 @@ where
 mod tests {
     use super::*;
 
-    fn item_at(id: u32, x: f64, y: f64, z: f64, count: u32) -> ItemEntity {
-        let p = Vec3::new(x, y, z);
-        ItemEntity {
-            size_answer: None,
-            attachment_lifetime: Default::default(),
-            fall_distance: 0.0,
-            random: sunrise_core::random::LegacyRandom::new(0),
-            rotation: [0.0, 0.0],
-            core: crate::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::ITEM,
-                id,
-                p,
-                Vec3::ZERO,
-            ),
-            health: 5,
-            fire_ticks: 0,
-            stack: ItemStack::new("minecraft:cobblestone", count),
-            thrower: None,
-            target: None,
-            previous: p,
-            ground: sunrise_world::ground_support::GroundState {
-                on_ground: true,
-                ..Default::default()
-            },
-            age: 0,
-            synced_fire: false,
-            stack_revision: 0,
-            lifespan: ItemEntity::LIFETIME,
-            pickup_delay: 0,
-            bob_offset: 0.0,
-            ticks: 0,
-            needs_sync: false,
-            stuck: Vec3::ZERO,
-            was_touching_water: false,
-            no_gravity: false,
-            vertical_collision: false,
-        }
+    fn item(count: u32) -> ItemEntity {
+        let mut item = ItemEntity::new(
+            ItemStack::new("minecraft:cobblestone", count),
+            Vec3::ZERO,
+            0.0,
+        );
+        item.ground.on_ground = true;
+        item
     }
 
     fn assert_same_cells(got: &ItemCells, expected: &ItemCells) {
@@ -266,37 +241,45 @@ mod tests {
             let unit = (seed >> 11) as f64 / (1u64 << 53) as f64;
             lo + unit * (hi - lo)
         };
-        let mut items: Vec<ItemEntity> = (0..64)
-            .map(|i| {
-                item_at(
-                    i + 1,
-                    next(-10.0, 10.0),
-                    next(62.0, 66.0),
-                    next(-10.0, 10.0),
-                    1,
-                )
-            })
+        let items: Vec<ItemEntity> = (0..64).map(|_| item(1)).collect();
+        let mut positions: Vec<Vec3> = (0..64)
+            .map(|_| Vec3::new(next(-10.0, 10.0), next(62.0, 66.0), next(-10.0, 10.0)))
             .collect();
         let mut pooled = ItemCells::default();
         for round in 0..30 {
-            for item in items.iter_mut().step_by(3) {
-                item.core.position =
-                    Vec3::new(next(-10.0, 10.0), next(62.0, 66.0), next(-10.0, 10.0));
+            for at in positions.iter_mut().step_by(3) {
+                *at = Vec3::new(next(-10.0, 10.0), next(62.0, 66.0), next(-10.0, 10.0));
             }
-            pooled.rebuild(&items);
-            let fresh = ItemCells::new(&items);
+            pooled.rebuild(&positions);
+            let fresh = ItemCells::new(&positions);
             assert_same_cells(&pooled, &fresh);
 
             let mut a = items.clone();
             let mut b = items.clone();
             let mut rem_a = vec![false; a.len()];
             let mut rem_b = vec![false; b.len()];
-            let mut fresh_merge = ItemCells::new(&b);
+            let mut fresh_merge = ItemCells::new(&positions);
             let max_stack = |_: &ItemStack| 64;
             let idx = round % items.len();
             assert_eq!(
-                merge_with_neighbours(&mut a, &mut rem_a, &mut pooled, idx, false, &max_stack),
-                merge_with_neighbours(&mut b, &mut rem_b, &mut fresh_merge, idx, false, &max_stack),
+                merge_with_neighbours(
+                    &mut a,
+                    &positions,
+                    &mut rem_a,
+                    &mut pooled,
+                    idx,
+                    false,
+                    &max_stack
+                ),
+                merge_with_neighbours(
+                    &mut b,
+                    &positions,
+                    &mut rem_b,
+                    &mut fresh_merge,
+                    idx,
+                    false,
+                    &max_stack
+                ),
                 "round {round}"
             );
             assert_eq!(rem_a, rem_b);
@@ -308,36 +291,34 @@ mod tests {
 
     #[test]
     fn warmed_rebuild_and_rebuild_live_do_not_allocate_with_unequal_cells() {
-        let mut items: Vec<ItemEntity> = (0..200)
-            .map(|i| item_at(i + 1, 1.5, 64.0, 1.5, 1))
-            .collect();
-        items.push(item_at(201, 20.5, 64.0, 20.5, 1));
-        let mut removed = vec![false; items.len()];
+        let mut positions: Vec<Vec3> = (0..200).map(|_| Vec3::new(1.5, 64.0, 1.5)).collect();
+        positions.push(Vec3::new(20.5, 64.0, 20.5));
+        let mut removed = vec![false; positions.len()];
         let mut cells = ItemCells::default();
 
         // Warm up occupied-cell capacity, free_lists, and vacated scratch.
-        cells.rebuild(&items);
-        items[200].core.position = Vec3::new(40.5, 64.0, 40.5);
-        cells.rebuild(&items);
-        items[200].core.position = Vec3::new(20.5, 64.0, 20.5);
-        cells.rebuild(&items);
+        cells.rebuild(&positions);
+        positions[200] = Vec3::new(40.5, 64.0, 40.5);
+        cells.rebuild(&positions);
+        positions[200] = Vec3::new(20.5, 64.0, 20.5);
+        cells.rebuild(&positions);
         let pile_cap = cells.cells.get(&(1, 64, 1)).unwrap().capacity();
         assert!(pile_cap >= 200);
 
-        items[200].core.position = Vec3::new(40.5, 64.0, 40.5);
+        positions[200] = Vec3::new(40.5, 64.0, 40.5);
         let ((), rebuild_counts) = sunrise_threads::allocation_probe::measure(|| {
-            cells.rebuild(&items);
+            cells.rebuild(&positions);
         });
         assert_eq!(
             rebuild_counts.calls, 0,
             "steady-state ItemCells::rebuild allocated: {rebuild_counts:?}"
         );
         assert_eq!(cells.cells.get(&(1, 64, 1)).unwrap().capacity(), pile_cap);
-        assert_same_cells(&cells, &ItemCells::new(&items));
+        assert_same_cells(&cells, &ItemCells::new(&positions));
 
         removed[200] = true;
         let ((), live_counts) = sunrise_threads::allocation_probe::measure(|| {
-            cells.rebuild_live(&items, &removed);
+            cells.rebuild_live(&positions, &removed);
         });
         assert_eq!(
             live_counts.calls, 0,

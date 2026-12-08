@@ -1,7 +1,7 @@
 //! Mounting for native mods (`native_entity_mount`: NeoForge's `EntityMountEvent`). Each place
 //! the acting player or a mob gets on or off a vehicle asks `native_may_board` or
 //! `native_may_leave` first, and does nothing when a mod says no.
-use super::commands::Target;
+use super::commands::{Target, entity_key_of};
 use crate::game::native_hooks::mob_kind;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 
@@ -13,26 +13,12 @@ impl crate::game::ServerGame<'_> {
     ) {
         match target {
             Target::Boat(id) => {
-                if let Some(boat) = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|boat| boat.core.id == id)
-                {
+                if let Some(boat) = self.boat_object(lp, id) {
                     boat.attachment_lifetime.retire();
                 }
             }
             Target::Cart(id) => {
-                if let Some(cart) = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|cart| cart.core.id == id)
-                {
+                if let Some(cart) = self.cart_object(lp, id) {
                     cart.attachment_lifetime.retire();
                 }
             }
@@ -136,35 +122,38 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// The type of the mob or general row with entity id `id`.
+    fn native_body_kind(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<String> {
+        let key = entity_key_of(&lp.common.lv.store, id)?;
+        let bodies = &lp.common.lv.bodies;
+        if let Some(mob) = bodies.mobs.get(key) {
+            return Some(mob_kind(mob));
+        }
+        bodies.general.get(key).map(|row| {
+            super::general::general_type_catalog()
+                .key(row.type_slot)
+                .to_owned()
+        })
+    }
+
     /// The type of the vehicle with entity id `id`.
     fn native_vehicle_kind(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> String {
+        let key = entity_key_of(&lp.common.lv.store, id);
+        let bodies = &lp.common.lv.bodies;
         if let Some(b) = self.boat_object(lp, id) {
             b.entity_type()
         } else if let Some(c) = self.cart_object(lp, id) {
             c.kind.id().into()
-        } else if let Some(vehicle) = lp.common.lv.persist.removed_vehicles.get(&id) {
-            vehicle.kind()
-        } else if lp.common.lv.entities.cushions.iter().any(|c| c.id == id) {
+        } else if key.is_some_and(|key| bodies.cushions.contains(key)) {
             "minecraft:cushion".into()
-        } else if let Some(m) = self.common.mob_object(&lp.common, id) {
-            mob_kind(m)
-        } else if lp.common.lv.entities.tnts.iter().any(|t| t.core.id == id) {
+        } else if let Some(kind) = Self::native_body_kind(lp, id) {
+            kind
+        } else if key.is_some_and(|key| bodies.tnts.contains(key)) {
             "minecraft:tnt".into()
-        } else if lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .any(|a| a.core.id == id)
-        {
+        } else if key.is_some_and(|key| bodies.armor_stands.contains(key)) {
             self.target_type(lp, Target::Stand(id))
-        } else if lp.lv.others.0.iter().any(|o| o.id == id) {
+        } else if key.is_some_and(|key| bodies.others.contains(key)) {
             self.target_type(lp, Target::Other(id))
-        } else if let Some(row) = self.common.general_object(&lp.common, id) {
-            super::general::general_type_catalog()
-                .key(row.type_slot)
-                .to_owned()
         } else if self.player_vehicle(lp, id).is_some() {
             "minecraft:player".into()
         } else {
@@ -200,18 +189,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let kind = match rider {
-            Some(id) => self.common.mob_object(&lp.common, id).map_or_else(
-                || {
-                    self.common
-                        .general_object(&lp.common, id)
-                        .map_or_else(String::new, |row| {
-                            super::general::general_type_catalog()
-                                .key(row.type_slot)
-                                .to_owned()
-                        })
-                },
-                mob_kind,
-            ),
+            Some(id) => Self::native_body_kind(lp, id).unwrap_or_default(),
             None => "minecraft:player".into(),
         };
         let vehicle_kind = self.native_vehicle_kind(lp, vehicle);

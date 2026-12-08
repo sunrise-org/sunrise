@@ -1,6 +1,7 @@
 //! Server-side absorption read and write for native mods (`LivingEntity.getAbsorptionAmount`
 //! and `setAbsorptionAmount`).
 use super::commands::Target;
+use super::native_mob_refs::mob_row_mut;
 use crate::game::ServerGame;
 use mod_api::LivingRef;
 
@@ -40,14 +41,7 @@ impl ServerGame<'_> {
                 .is_some(),
             Some(Target::Mob(id)) => {
                 self.journal_mob_health(lp, id);
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id && !m.removed)
-                else {
+                let Some((m, _)) = mob_row_mut(lp, id).filter(|(m, _)| !m.removed) else {
                     return false;
                 };
                 let max = sunrise_sim::mobs::armor::max_absorption(m);

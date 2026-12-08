@@ -1,15 +1,25 @@
 pub(crate) use crate::game::creatures::death_weapon::tests::WeaponProbe;
 pub(crate) use crate::game::creatures::death_weapon::tests::isolated;
+use mod_api::EntityId;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
+use sunrise_core::identifier::Identifier;
+use sunrise_core::random::{EntityRandom, LegacyRandom};
 use sunrise_gameplay_common::game::TryIntoApi;
-use sunrise_items::items::ItemStack;
+use sunrise_items::items::{ItemStack, Items};
 use sunrise_sim::mobs::Damage;
 use sunrise_sim::mobs::DamageKind;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::projectiles::ProjectileKind;
+use sunrise_sim::store::base::DEFAULT_MAX_AIR;
+use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_world::loot::bind::{GenerationSources, LootRegistry};
+use sunrise_world::loot::kinds::RegistryKind;
+use sunrise_world::rows::{RegistryRows, RowRegistry};
 
 #[test]
 #[ignore = "daily"]
@@ -22,37 +32,32 @@ fn a_player_credited_death_drops_experience_without_a_loot_snapshot() {
             game.build_registries();
             game.server.next_entity = 1000;
             game.server.server_loot.0.set(None);
-            lp.common.lv.entities.orbs.clear();
+            lp.common.lv.bodies.orbs = Default::default();
             let pos = [2.0, 64.0, 0.0];
-            let mut mob = Mob::new(
-                70,
-                game.res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone(),
-                Vec3::new(pos[0], pos[1], pos[2]),
-                0.0,
-            );
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:zombie")
+                .unwrap()
+                .clone();
+            let mut mob = Mob::new(kind, 0.0);
             mob.health = 0.0;
-            lp.common.lv.entities.mobs.push(mob.clone());
-            game.drop_death_loot(
-                lp,
-                &mut mob,
-                None,
-                true,
-                sunrise_world::loot::LootEntity::new("minecraft:player"),
-                false,
-                pos,
-                None,
+            let base = EntityBase::new(
+                EntityId::new(70).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 70],
+                Vec3::new(pos[0], pos[1], pos[2]),
+                DEFAULT_MAX_AIR,
             );
+            let key = game.admit_new_mob(lp, base, ColdBase::new(), mob.clone());
+            game.drop_death_loot(lp, key, &mut mob, None, true, None, false, pos, None);
             let total: i64 = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .orbs
                 .iter()
-                .map(|orb| i64::from(orb.value) * i64::from(orb.count))
+                .map(|(_, orb)| i64::from(orb.value) * i64::from(orb.count))
                 .sum();
             assert_eq!(total, 5, "an adult unequipped zombie's experience");
         });
@@ -77,10 +82,13 @@ fn death_weapon_e_fall_has_no_weapon() {
                 Some(Default::default()),
             ));
             game.build_registries();
+            let sources = LootSources::of(game.res.items());
             let loot = sunrise_world::loot::LootData::load(
                 &game.options.resources,
                 &Default::default(),
                 game.res.item_defaults(),
+                |_| {},
+                &sources,
             )
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));
@@ -102,10 +110,17 @@ fn death_weapon_e_fall_has_no_weapon() {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut victim = Mob::new(70, ty, Vec3::ZERO, 0.0);
+                let mut victim = Mob::new(ty, 0.0);
                 victim.health = 0.0;
                 victim.last_damage = Some((Damage::fall(), 0));
-                game.mob_die(lp, &victim);
+                let base = EntityBase::new(
+                    EntityId::new(70).unwrap(),
+                    victim.kind.type_key,
+                    [0, 0, 0, 70],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.mob_die(lp, &victim, &base);
             });
             assert_eq!(*seen.lock().unwrap(), 1);
         });
@@ -129,10 +144,13 @@ pub(crate) fn weapon_case(item: &str, enchantment: &str, level: u32, projectile:
             ));
             game.build_registries();
             game.server.next_entity = 1000;
+            let sources = LootSources::of(game.res.items());
             let loot = sunrise_world::loot::LootData::load(
                 &game.options.resources,
                 &Default::default(),
                 game.res.item_defaults(),
+                |_| {},
+                &sources,
             )
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));
@@ -190,10 +208,24 @@ pub(crate) fn weapon_case(item: &str, enchantment: &str, level: u32, projectile:
                     _ => "minecraft:zombie",
                 };
                 let attacker_type = game.res.mob_types().get(attacker_kind).unwrap().clone();
-                let mut attacker = Mob::new(41, attacker_type, Vec3::ZERO, 0.0);
+                let mut attacker = Mob::new(attacker_type, 0.0);
                 attacker.extra.set_main_hand_stack(Some(weapon.clone()));
-                lp.common.lv.entities.mobs.push(attacker);
-                let mut victim = Mob::new(70, ty, Vec3::new(2.0, 64.0, 0.0), 0.0);
+                let attacker_base = EntityBase::new(
+                    EntityId::new(41).unwrap(),
+                    attacker.kind.type_key,
+                    [0, 0, 0, 41],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let attacker_key = game.admit_new_mob(lp, attacker_base, ColdBase::new(), attacker);
+                let mut victim = Mob::new(ty, 0.0);
+                let victim_base = EntityBase::new(
+                    EntityId::new(70).unwrap(),
+                    victim.kind.type_key,
+                    [0, 0, 0, 70],
+                    Vec3::new(2.0, 64.0, 0.0),
+                    DEFAULT_MAX_AIR,
+                );
                 let mut damage = Damage::of(if projectile {
                     DamageKind::Arrow
                 } else {
@@ -204,45 +236,137 @@ pub(crate) fn weapon_case(item: &str, enchantment: &str, level: u32, projectile:
                 victim.last_damage = Some((damage, 0));
                 if projectile {
                     let trident = item == "minecraft:trident";
-                    let kind = if trident {
-                        ProjectileKind::Trident
-                    } else {
-                        ProjectileKind::Arrow {
-                            base_damage: 2.0,
-                            critical: false,
-                            effect: None,
-                        }
-                    };
-                    let mut shot = Projectile::new(kind, Vec3::ZERO, Some(Who::Mob(41)));
-                    shot.core.id = 912;
-                    let arrow = shot.arrow.as_mut().unwrap();
-                    if trident {
-                        arrow.pickup_item = weapon;
-                    } else {
-                        arrow.fired_from_weapon = Some(weapon);
-                    }
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == 41)
+                        .get_mut(attacker_key)
                         .unwrap()
                         .extra
                         .set_main_hand_stack(Some(ItemStack::new("minecraft:stick", 1)));
                     // Commit through the same accepted-damage path as real projectile impacts.
-                    victim.health = 20.0;
+                    victim.health = if trident { 1.0 } else { 20.0 };
+                    victim.no_ai = trident;
+                    victim.persistent = trident;
                     victim.last_damage = None;
-                    lp.common.lv.entities.mobs.push(victim);
-                    damage.kind = game.projectile_damage_kind(&shot);
-                    assert!(game.damage_projectile_with_weapon(lp, &shot, 70, 100.0, damage, None));
+                    game.admit_new_mob(lp, victim_base, ColdBase::new(), victim.clone());
+                    if trident {
+                        let at = Vec3::new(0.5, 64.5, 0.0);
+                        let mut own = EntityRandom::own(LegacyRandom::new(0));
+                        let (mut base, mut thrown) = game.new_trident(lp, at, weapon, &mut own);
+                        thrown.set_owner_uuid(Some([0, 0, 0, 41]));
+                        thrown.previous = at;
+                        base.velocity = Vec3::new(4.0, 0.0, 0.0);
+                        let key = game.spawn_trident(lp, base, thrown, own).unwrap();
+                        game.tick_trident_body(lp, key).unwrap();
+                        game.tick_creature_entities(lp).unwrap();
+                    } else {
+                        let mut shot = Projectile::new(
+                            ProjectileKind::Arrow {
+                                base_damage: 2.0,
+                                critical: false,
+                                effect: None,
+                            },
+                            Vec3::ZERO,
+                            Some(Who::Mob(41)),
+                        );
+                        shot.arrow.as_mut().unwrap().fired_from_weapon = Some(weapon);
+                        let (_, shot_id) = game
+                            .add_projectile(
+                                lp,
+                                shot.clone(),
+                                Vec3::ZERO,
+                                EntityRandom::own(LegacyRandom::new(0)),
+                            )
+                            .unwrap();
+                        damage.kind = game.projectile_damage_kind(&shot);
+                        assert!(game.damage_projectile_with_weapon(
+                            lp, shot_id, &shot, 70, 100.0, damage, None
+                        ));
+                    }
                 } else {
-                    game.mob_die(lp, &victim);
+                    game.mob_die(lp, &victim, &victim_base);
                 }
             });
             assert_eq!(*seen.lock().unwrap(), 1);
         });
     });
+}
+
+/// The catalog's rows and permissive entries, as `CatalogSources` in sunrise-items binds vanilla tables.
+struct LootSources {
+    rows: [HashMap<String, u32>; 4],
+    block_tags: HashSet<String>,
+}
+
+impl LootSources {
+    fn of(items: &Items) -> Self {
+        let ordered = |ids: Vec<&str>| {
+            ids.into_iter()
+                .enumerate()
+                .map(|(row, id)| (id.to_owned(), row as u32))
+                .collect::<HashMap<_, _>>()
+        };
+        let mut blocks: Vec<&str> = items.block_items.keys().map(String::as_str).collect();
+        blocks.sort_unstable();
+        let mut damage: Vec<&str> = items
+            .damage_type_tag_order
+            .values()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        damage.sort_unstable();
+        damage.dedup();
+        let entities = items.entity_type_tags.registry_source();
+        Self {
+            rows: [
+                ordered(entities.ids.iter().map(Identifier::as_str).collect()),
+                ordered(damage),
+                ordered(blocks),
+                ordered(items.registry_order.iter().map(|id| &**id).collect()),
+            ],
+            block_tags: items.block_tags.keys().cloned().collect(),
+        }
+    }
+}
+
+impl RegistryRows for LootSources {
+    fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
+        self.rows
+            .get(usize::from(registry.0))?
+            .get(id.as_str())
+            .copied()
+    }
+
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+impl GenerationSources for LootSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        true
+    }
+
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        true
+    }
+
+    fn has_row_tag(&self, registry: RowRegistry, tag: &Identifier) -> bool {
+        registry == RowRegistry::BLOCK && self.block_tags.contains(tag.as_str())
+    }
+
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

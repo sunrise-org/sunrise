@@ -2,19 +2,21 @@
 fn mob_from_nbt_at(
     tag: &Tag,
     kind: Arc<MobType>,
-    id: u32,
+    base: &mut EntityBase,
     registry: Option<&BlockRegistry>,
     random: sunrise_core::random::LegacyRandom,
-    position: Vec3,
     authoritative: bool,
 ) -> Mob {
     let [yaw, pitch] = rotation(tag);
     let mut m = if authoritative {
-        Mob::with_random(id, kind, position, yaw, random)
+        Mob::with_random(kind, yaw, random)
     } else {
-        Mob::remote_with_random(id, kind, position, yaw, random)
+        Mob::remote_with_random(kind, yaw, random)
     };
-    m.core.velocity = motion(tag);
+    m.previous = base.position();
+    base.velocity = motion(tag);
+    base.yaw = yaw;
+    base.pitch = pitch;
     m.head_pitch = pitch;
     // LivingEntity.readAdditionalSaveData: `setSharedFlag(7, getBooleanOr(FallFlying, false))`.
     m.extra.fall_flying = flag(tag, "FallFlying");
@@ -522,7 +524,7 @@ fn mob_from_nbt_at(
         if xp != 0 {
             m.extra.trade.get_or_insert_with(Default::default).xp = xp;
         }
-        crate::mobs::zombie_villager::read_nbt(&mut m, tag);
+        crate::mobs::zombie_villager::read_nbt(&mut m, base, tag);
     }
     if m.species() == crate::mobs::Species::Dolphin {
         // Dolphin.readAdditionalSaveData: a save that names neither field is an
@@ -531,7 +533,7 @@ fn mob_from_nbt_at(
         m.extra.counter = number(tag.get("Moistness")).unwrap_or(2400) as i32;
     }
     if m.species() == crate::mobs::Species::Axolotl {
-        restore_axolotl_memories(&mut m, tag);
+        restore_axolotl_memories(&mut m, base, tag);
     }
     read_variant(&mut m, tag);
     m.fire_ticks = i32::from(number(tag.get("Fire")).unwrap_or(0) as i16);
@@ -638,9 +640,9 @@ fn mob_from_nbt_at(
         m.extra.home = Some(match tag.get("home_pos") {
             Some(Tag::IntArray(home)) if home.len() == 3 => [home[0], home[1], home[2]],
             _ => [
-                m.core.position.x.floor() as i32,
-                m.core.position.y.floor() as i32,
-                m.core.position.z.floor() as i32,
+                base.position().x.floor() as i32,
+                base.position().y.floor() as i32,
+                base.position().z.floor() as i32,
             ],
         });
     }
@@ -668,7 +670,7 @@ fn mob_from_nbt_at(
     m.extra.leash_pending = crate::mobs::leash::pending_from_nbt(tag.get("leash"));
     if m.species() == crate::mobs::Species::Warden {
         // The brain starts afresh: a minute before it digs back down.
-        crate::mobs::warden::finalize(&mut m, false, &mut Vec::new());
+        crate::mobs::warden::finalize(&mut m, base, false, &mut Vec::new());
         if let Some(st) = m.extra.warden.as_mut() {
             if let Some(listener) = tag.get("listener") {
                 st.vibration = crate::sculk::Data::from_nbt(listener);
@@ -753,19 +755,19 @@ fn mob_from_nbt_at(
     }
     if m.species() == crate::mobs::Species::Shulker {
         // `Shulker.setDeltaMovement` ignores the loaded `Motion`.
-        m.core.velocity = Vec3::ZERO;
+        base.velocity = Vec3::ZERO;
         m.extra.variant3 = (number(tag.get("AttachFace")).unwrap_or(0) as i8 % 6).unsigned_abs();
         m.extra.counter = number(tag.get("Peek")).map_or(0, |v| v as i8 as i32);
         m.extra.color = number(tag.get("Color")).map_or(16, |v| v as i8 as u8);
         m.anim.v[0] = m.extra.counter as f32 * 0.01;
         m.anim.vo[0] = m.anim.v[0];
         // Shulker.setPos: square on its block.
-        m.core.position = sunrise_core::geometry::Vec3::new(
-            m.core.position.x.floor() + 0.5,
-            (m.core.position.y + 0.5).floor(),
-            m.core.position.z.floor() + 0.5,
+        let at = base.position();
+        crate::mobs::set_base_position(
+            base,
+            Vec3::new(at.x.floor() + 0.5, (at.y + 0.5).floor(), at.z.floor() + 0.5),
         );
-        m.previous = m.core.position;
+        m.previous = base.position();
     }
     if matches!(
         m.species(),
@@ -783,7 +785,7 @@ fn mob_from_nbt_at(
     // Zombie, Piglin and Zoglin.readAdditionalSaveData: IsBaby (the baby
     // zombies of trial spawners).
     if !crate::mobs::finalize::ageable(m.species()) {
-        crate::mobs::finalize::set_baby(&mut m, flag(tag, "IsBaby"));
+        crate::mobs::finalize::set_baby(&mut m, base, flag(tag, "IsBaby"));
     }
     // Zombie.readAdditionalSaveData: setCanBreakDoors.
     if crate::mobs::doors::is_zombie(m.species()) {

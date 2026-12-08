@@ -1,8 +1,8 @@
 //! Real LAN merchant result takes, with native listeners and the production coordinator.
 use super::native_guest_turn_tests::with_guests;
 use mod_api::{
-    Flow, Hooks, HostSide, HostTransaction, ItemPlace, ItemResource, ItemStackedOnOtherEvent,
-    ModEntry, Mods, ServerHost, TradeWithVillagerEvent,
+    EntityId, Flow, Hooks, HostSide, HostTransaction, ItemPlace, ItemResource,
+    ItemStackedOnOtherEvent, ModEntry, Mods, ServerHost, TradeWithVillagerEvent,
 };
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, mpsc};
@@ -11,7 +11,11 @@ use sunrise_protocol::packets::play::{Clientbound, ContainerClick};
 use sunrise_sim::lan::{Out, PlayerSender};
 use sunrise_sim::{
     merchant::{Session, Trader},
-    mobs::finalize::{self, Attr, Op},
+    mobs::{
+        Mob,
+        finalize::{self, Attr, Op},
+    },
+    store::key::EntityKey,
 };
 
 #[derive(Clone, Copy)]
@@ -60,6 +64,22 @@ fn script(value: Script) {
     USES.with(|uses| uses.borrow_mut().clear());
     IN_ACTION.with(|a| a.borrow_mut().clear());
     sunrise_gameplay::game::server_side::decided_action::DECIDED.set(0);
+}
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> EntityKey {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id).unwrap())
+        .unwrap()
+        .entity_key()
+        .unwrap()
+}
+fn mob_at(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+    lp.common.lv.bodies.mobs.get(entity_key(lp, id)).unwrap()
+}
+fn mob_at_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key(lp, id);
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
 }
 pub(crate) struct Mod;
 #[mod_api::__subscriptions]
@@ -247,7 +267,7 @@ pub(crate) fn open(
         sunrise_gameplay_common::game::trading_common::MerchantState,
     };
     spawn(game, lp, 40, "minecraft:villager");
-    lp.common.lv.entities.mobs[0].extra.profession =
+    mob_at_mut(lp, 40).extra.profession =
         sunrise_sim::mobs::villager::ProfessionState::from_index(5);
     let mut offer = offer("minecraft:wheat", "minecraft:emerald");
     offer.base_cost_a.stack.count = 1;
@@ -256,11 +276,11 @@ pub(crate) fn open(
     offer.demand = 0;
     offer.special_price_diff = 0;
     offer.price_multiplier = 0.0;
-    lp.common.lv.entities.mobs[0].extra.trade = Some(Box::new(Trader {
+    mob_at_mut(lp, 40).extra.trade = Some(Box::new(Trader {
         offers: vec![offer.clone()],
         ..Trader::default()
     }));
-    lp.common.lv.entities.mobs[0].extra.flag2 = true;
+    mob_at_mut(lp, 40).extra.flag2 = true;
     let mut session = Session::new(vec![offer], true);
     // Avoid a level-up changing the one-offer test while still awarding real trade XP.
     session.level = 5;
@@ -332,10 +352,12 @@ pub(crate) fn prepare_work(
         .unwrap();
     game.level_data.game_time = WORK_TICK;
     game.set_day_time(&lp.common.lv, WORK_TICK);
-    *lp.common.lv.world.random = LegacyRandom::new(4096);
-    let mob = &mut lp.common.lv.entities.mobs[0];
-    mob.core.position = Vec3::new(1.5, 80.0, 0.5);
-    mob.previous = mob.core.position;
+    **lp.common.lv.world.random.get_mut() = LegacyRandom::new(4096);
+    let at = Vec3::new(1.5, 80.0, 0.5);
+    let handle = game.entity(lp, 40).unwrap();
+    game.entity_set_pos(lp, handle, [at.x, at.y, at.z]).unwrap();
+    let mob = mob_at_mut(lp, 40);
+    mob.previous = at;
     mob.no_gravity = true;
     mob.extra.home = Some(site);
     villager_brain::init(mob, WORK_TICK, WORK_TICK, 40);
@@ -347,7 +369,7 @@ pub(crate) fn tick_work(
 ) {
     let worked_at = |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-        sunrise_sim::mobs::villager::ext(game.mob_object(&lp.common, 40).unwrap())
+        sunrise_sim::mobs::villager::ext(game.mob_object(lp, 40).unwrap())
             .unwrap()
             .brain
             .as_ref()
@@ -384,8 +406,8 @@ pub(crate) fn reloaded_trader(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Box<Trader> {
     let saved = sunrise_sim::entity_nbt::mob_to_nbt(
-        game.mob_object(&lp.common, 40).unwrap(),
-        [1, 2, 3, 4],
+        game.mob_object(lp, 40).unwrap(),
+        lp.common.lv.store.base(entity_key(lp, 40)).unwrap(),
         None,
         Some(game.pack.assets.registry),
         |_| None,
@@ -398,6 +420,7 @@ pub(crate) fn reloaded_trader(
         Some(game.pack.assets.registry),
     )
     .unwrap()
+    .1
     .extra
     .trade
     .unwrap()
@@ -416,7 +439,7 @@ fn a_restock_while_a_guest_trades_reaches_the_screen_the_save_and_the_mob() {
                     open(game, lp, 2);
                     prepare_work(game, lp, save.path());
                     work_screen_mut(game, lp).merchant.session.offers[0].uses = 10;
-                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
+                    let trader = mob_at_mut(lp, 40).extra.trade.as_mut().unwrap();
                     trader.offers[0].uses = 10;
                     trader.last_restock = -13_000;
                     trader.restocks_today = 2;
@@ -449,7 +472,7 @@ fn a_restock_while_a_guest_trades_reaches_the_screen_the_save_and_the_mob() {
                     );
 
                     game.guest_close_all(lp, 12);
-                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
+                    let trader = mob_at(lp, 40).extra.trade.as_ref().unwrap();
                     assert_eq!(
                         (
                             trader.offers[0].uses,
@@ -546,13 +569,13 @@ fn restock_after_hero_change(test: &str, before_work: bool) {
                     screen.slots = [Some(ItemStack::new("minecraft:wheat", 4)), None, None];
                     let offer = &mut screen.merchant.session.offers[0];
                     (offer.base_cost_a.stack.count, offer.uses) = (5, 10);
-                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
+                    let trader = mob_at_mut(lp, 40).extra.trade.as_mut().unwrap();
                     (
                         trader.offers[0].base_cost_a.stack.count,
                         trader.offers[0].uses,
                     ) = (5, 10);
                     // The voice from opening the screen has finished its cooldown by work time.
-                    lp.common.lv.entities.mobs[0].ambient_timer = 0;
+                    mob_at_mut(lp, 40).ambient_timer = 0;
                     game.start_audio_capture();
 
                     tick_work(game, lp);
@@ -632,13 +655,7 @@ fn an_offer_edit_after_the_work_step_survives_the_restock() {
                         open(game, lp, 1);
                         prepare_work(game, lp, save.path());
                         work_screen_mut(game, lp).merchant.session.offers[0].uses = 10;
-                        lp.common.lv.entities.mobs[0]
-                            .extra
-                            .trade
-                            .as_mut()
-                            .unwrap()
-                            .offers[0]
-                            .uses = 10;
+                        mob_at_mut(lp, 40).extra.trade.as_mut().unwrap().offers[0].uses = 10;
 
                         tick_work(game, lp);
 
@@ -664,7 +681,7 @@ fn a_silent_trade_edit_keeps_the_mob_clock_and_rng_when_the_threshold_wraps() {
             with_guests(|game| {
                 game.with_turn(|game, lp| {
                     open(game, lp, 1);
-                    let mob = &mut lp.common.lv.entities.mobs[0];
+                    let mob = mob_at_mut(lp, 40);
                     Arc::make_mut(&mut mob.kind).ambient_interval = -i32::MAX;
                     mob.ambient_timer = 17;
                     let random = <(u64, Option<f64>)>::from(&mob.random);
@@ -676,11 +693,8 @@ fn a_silent_trade_edit_keeps_the_mob_clock_and_rng_when_the_threshold_wraps() {
 
                     let result = work_screen(game, lp).slots[2].as_ref().unwrap();
                     assert_eq!(result.item.as_ref(), "minecraft:diamond");
-                    assert_eq!(lp.common.lv.entities.mobs[0].ambient_timer, 17);
-                    assert_eq!(
-                        <(u64, Option<f64>)>::from(&lp.common.lv.entities.mobs[0].random),
-                        random
-                    );
+                    assert_eq!(mob_at(lp, 40).ambient_timer, 17);
+                    assert_eq!(<(u64, Option<f64>)>::from(&mob_at(lp, 40).random), random);
                     assert!(!packets(&rx).iter().any(|packet| matches!(
                         packet,
                         Clientbound::Sound(_) | Clientbound::SoundEntity(_)
@@ -704,7 +718,7 @@ fn an_unused_offer_stays_unchanged_when_the_villager_starts_work() {
                     prepare_work(game, lp, save.path());
                     let offer = work_screen(game, lp).merchant.session.offers[0].clone();
                     let result = work_screen(game, lp).slots[2].clone();
-                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_mut().unwrap();
+                    let trader = mob_at_mut(lp, 40).extra.trade.as_mut().unwrap();
                     // Signed int from RestocksToday: no Java subtraction on this same-day check.
                     trader.restocks_today = i32::MIN;
                     let rx = record_packets(game);
@@ -719,7 +733,7 @@ fn an_unused_offer_stays_unchanged_when_the_villager_starts_work() {
                     let screen = work_screen(game, lp);
                     assert_eq!(screen.merchant.session.offers[0], offer);
                     assert_eq!(screen.slots[2], result);
-                    let trader = lp.common.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
+                    let trader = mob_at(lp, 40).extra.trade.as_ref().unwrap();
                     assert_eq!((trader.last_restock, trader.restocks_today), (0, i32::MIN));
                 });
             })
@@ -731,7 +745,7 @@ pub(crate) struct FishBreath(pub(crate) Arc<std::sync::atomic::AtomicBool>);
 #[mod_api::__subscriptions]
 impl Hooks for FishBreath {
     fn living_breathe(&self, host: &mut dyn ServerHost, event: &mut mod_api::LivingBreatheEvent) {
-        if event.entity.entity().id() == 41 {
+        if event.entity.entity().id().get() == 41 {
             let merchant = host.merchant(host.entity(40).unwrap()).unwrap();
             assert_eq!(merchant.offers(host).unwrap()[0].uses, 0);
             self.0.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -744,7 +758,10 @@ impl Hooks for FishBreath {
 fn an_earlier_restock_does_not_skip_a_paused_mobs_first_action() {
     use std::sync::atomic::{AtomicBool, Ordering};
     use sunrise_core::geometry::Vec3;
-    use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     sunrise_gameplay_common::game::in_own_process(
         "cut_layout::game::server_side::lan_trade_decisions_tests::an_earlier_restock_does_not_skip_a_paused_mobs_first_action",
@@ -763,43 +780,39 @@ fn an_earlier_restock_does_not_skip_a_paused_mobs_first_action() {
                         open(game, lp, 1);
                         prepare_work(game, lp, save.path());
                         work_screen_mut(game, lp).merchant.session.offers[0].uses = 10;
-                        lp.common.lv.entities.mobs[0]
-                            .extra
-                            .trade
-                            .as_mut()
-                            .unwrap()
-                            .offers[0]
-                            .uses = 10;
-                        let make = |id, kind, x| {
-                            let mut mob = Mob::new(
-                                id,
-                                game.res.mob_types().get(kind).unwrap().clone(),
-                                Vec3::new(x, 80.0, 1.5),
-                                0.0,
-                            );
+                        mob_at_mut(lp, 40).extra.trade.as_mut().unwrap().offers[0].uses = 10;
+                        let make = |id: u32, kind, x| {
+                            let mut mob =
+                                Mob::new(game.res.mob_types().get(kind).unwrap().clone(), 0.0);
                             mob.no_ai = true;
                             mob.no_gravity = true;
-                            mob
+                            let base = EntityBase::new(
+                                EntityId::new(id).unwrap(),
+                                mob.kind.type_key,
+                                [0, 0, 0, id as i32],
+                                Vec3::new(x, 80.0, 1.5),
+                                DEFAULT_MAX_AIR,
+                            );
+                            (base, mob)
                         };
-                        let mut fish = make(41, "minecraft:pufferfish", 7.5);
+                        let (fish_base, mut fish) = make(41, "minecraft:pufferfish", 7.5);
                         fish.extra.size = 2;
-                        // Outside normal body collision so a push cannot precede the sting,
-                        // but inside Pufferfish.aiStep's 0.3-block inflated hitbox.
-                        let pig = make(42, "minecraft:pig", 8.45);
-                        assert!(!fish.bounds().intersects(pig.bounds()));
+                        // Outside body collision, inside Pufferfish's inflated hitbox.
+                        let (pig_base, pig) = make(42, "minecraft:pig", 8.45);
+                        assert!(!fish.bounds(&fish_base).intersects(pig.bounds(&pig_base)));
                         assert!(
-                            fish.bounds()
+                            fish.bounds(&fish_base)
                                 .inflate(Vec3::new(0.3, 0.3, 0.3))
-                                .intersects(pig.bounds())
+                                .intersects(pig.bounds(&pig_base))
                         );
                         let health = pig.health;
-                        lp.common.lv.entities.mobs.push(fish);
-                        lp.common.lv.entities.mobs.push(pig);
+                        game.admit_new_mob(lp, fish_base, ColdBase::new(), fish);
+                        game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
 
                         tick_work(game, lp);
 
                         assert!(breathed.load(Ordering::Relaxed));
-                        let pig = game.mob_object(&lp.common, 42).unwrap();
+                        let pig = game.mob_object(lp, 42).unwrap();
                         assert_eq!(pig.health, health - 3.0);
                         assert!(pig.has_effect("minecraft:poison"));
                     });
@@ -822,7 +835,7 @@ fn refusal_restores_crafted_score_and_another_merchants_offers() {
                     sunrise_gameplay_common::game::server_side::native_merchant_refs::tests::offer,
                 };
                 spawn(game, lp, 41, "minecraft:villager");
-                lp.common.lv.entities.mobs[1].extra.trade = Some(Box::new(Trader {
+                mob_at_mut(lp, 41).extra.trade = Some(Box::new(Trader {
                     offers: vec![offer("minecraft:stick", "minecraft:emerald")],
                     ..Trader::default()
                 }));
@@ -854,7 +867,7 @@ fn refusal_restores_crafted_score_and_another_merchants_offers() {
                 assert_eq!(CALLS.get(), 1);
                 assert!(game.score.board.objective("temporary").is_none());
                 assert!(game.score.board.score(&player, "crafted").is_none());
-                let other = lp.common.lv.entities.mobs[1].extra.trade.as_ref().unwrap();
+                let other = mob_at(lp, 41).extra.trade.as_ref().unwrap();
                 assert_eq!(other.offers[0].uses, 1);
             });
         })
@@ -874,7 +887,7 @@ fn an_invalid_offer_restores_another_merchants_effects_and_modifiers() {
                     41,
                     "minecraft:villager",
                 );
-                let mob = &mut lp.common.lv.entities.mobs[1];
+                let mob = mob_at_mut(lp, 41);
                 mob.add_effect("minecraft:slowness", 300, 0);
                 mob.effects_dirty = false;
                 let speed = mob.movement_speed().to_bits();
@@ -890,7 +903,7 @@ fn an_invalid_offer_restores_another_merchants_effects_and_modifiers() {
                     "effect writes must succeed before refusing the trade"
                 );
                 unchanged(game, lp, 2);
-                let other = &lp.common.lv.entities.mobs[1];
+                let other = mob_at(lp, 41);
                 assert_eq!(other.extra.effects.len(), 1);
                 assert_eq!(other.extra.effects[0].id, "minecraft:slowness");
                 assert_eq!(other.extra.effects[0].duration, 300);
@@ -908,11 +921,7 @@ pub(crate) fn speed_modifier_ids(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> [Vec<String>; 2] {
-    let attrs = lp.common.lv.entities.mobs[1]
-        .extra
-        .attributes
-        .as_deref()
-        .unwrap();
+    let attrs = mob_at(lp, 41).extra.attributes.as_deref().unwrap();
     let legacy = attrs
         .modifiers
         .iter()
@@ -949,7 +958,7 @@ fn a_refused_trade_restores_modifier_order_after_reapplying_the_same_effect() {
                     41,
                     "minecraft:villager",
                 );
-                let mob = &mut lp.common.lv.entities.mobs[1];
+                let mob = mob_at_mut(lp, 41);
                 mob.add_effect("minecraft:speed", 300, 0);
                 finalize::add_modifier(
                     mob,
@@ -1012,7 +1021,7 @@ fn a_refused_trade_restores_modifier_order_after_a_nested_effect_clear() {
                     41,
                     "minecraft:villager",
                 );
-                let mob = &mut lp.common.lv.entities.mobs[1];
+                let mob = mob_at_mut(lp, 41);
                 mob.add_effect("minecraft:speed", 300, 0);
                 mob.add_effect("minecraft:slowness", 400, 0);
                 finalize::add_modifier(
@@ -1062,7 +1071,7 @@ fn a_refused_trade_restores_a_replaced_transient_in_place() {
                     41,
                     "minecraft:villager",
                 );
-                let mob = &mut lp.common.lv.entities.mobs[1];
+                let mob = mob_at_mut(lp, 41);
                 finalize::add_transient_modifier(
                     mob,
                     Attr::MovementSpeed,
@@ -1099,7 +1108,7 @@ fn a_refused_trade_restores_a_replaced_transient_in_place() {
                 }
                 assert_eq!(
                     finalize::transient_modifier_amount(
-                        &lp.common.lv.entities.mobs[1],
+                        mob_at(lp, 41),
                         Attr::MovementSpeed,
                         "minecraft:effect.speed"
                     ),
@@ -1242,7 +1251,7 @@ pub(crate) fn unchanged(
     let session = game.lan_trade_session(lp, 12).unwrap();
     assert_eq!(session.offers[0].uses, 0);
     assert_eq!(session.xp, 0);
-    assert!(lp.common.lv.entities.orbs.is_empty());
+    assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
     let slots = &game
         .guest_menus(lp, 12)
         .unwrap()
@@ -1304,7 +1313,7 @@ fn accepted_trade_keeps_the_collect_answer() {
                 );
                 assert_eq!(offers.offers[0].uses, 6);
                 assert_eq!(content.carried.as_ref().unwrap().count, 1);
-                assert!(!lp.common.lv.entities.orbs.is_empty());
+                assert!(!lp.common.lv.bodies.orbs.iter().len() == 0);
                 assert!(game.transactions.is_empty());
             });
         })
@@ -1417,7 +1426,7 @@ fn an_outer_abort_undoes_an_accepted_trade() {
                     assert!(game.lan_merchant_click(lp, 12, &click));
                     assert_eq!((result(game), dirt(game), stat(game)), (1, 0, 1));
                     assert!(
-                        lp.common.lv.entities.orbs.is_empty(),
+                        lp.common.lv.bodies.orbs.iter().len() == 0,
                         "orb creation waits for root commit"
                     );
                     assert!(packets(&rx).is_empty());

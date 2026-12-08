@@ -4,6 +4,7 @@ use super::levels::level_parts::{LevelAt, LevelPartsMut, PartsMiss};
 use super::levels::{LevelId, NotEntered};
 use crate::game::ServerGame;
 use crate::game::server_side::ServerTurn;
+use sunrise_level::world::loan::{LoanField, RandomField, RandomLoan, SettleReason};
 
 pub(in crate::game) trait LevelLoanParts: Sized + 'static {
     const FIELD: &'static str;
@@ -16,6 +17,30 @@ pub(in crate::game) trait LevelLoanParts: Sized + 'static {
 pub(in crate::game) enum LoanError {
     Absent,
     Occupied,
+    WrongOwner,
+}
+
+impl From<SettleReason> for LoanError {
+    fn from(reason: SettleReason) -> Self {
+        match reason {
+            SettleReason::WrongOwner => Self::WrongOwner,
+            SettleReason::AlreadyOccupied => Self::Occupied,
+        }
+    }
+}
+
+/// `Level.random` lent whole: the stream itself moves out, with no placeholder left behind.
+impl LevelLoanParts for RandomLoan {
+    const FIELD: &'static str = RandomField::NAME;
+
+    fn lend(parts: &mut LevelPartsMut<'_>) -> Result<Self, LoanError> {
+        RandomLoan::lend_from(&mut parts.common.world.random).map_err(|_| LoanError::Absent)
+    }
+
+    fn restore(self, parts: &mut LevelPartsMut<'_>) -> Result<(), (LoanError, Self)> {
+        self.settle_into(&mut parts.common.world.random)
+            .map_err(|refusal| (refusal.reason.into(), refusal.loan))
+    }
 }
 
 #[derive(Clone, Debug)]

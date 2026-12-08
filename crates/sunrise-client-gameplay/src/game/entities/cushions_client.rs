@@ -16,11 +16,24 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let sprites = &self.client.gui.atlas.sprites;
-        for c in &lp.common.lv.entities.cushions {
-            if self.hides_as_camera(lp, c.id) {
+        let view = self.client.replica_store.view();
+        for (key, c) in lp.common.lv.bodies.cushions.iter() {
+            let Some(id) = self
+                .client
+                .replicas
+                .wire_of_key(key)
+                .map(mod_api::EntityId::get)
+            else {
+                continue;
+            };
+            let Some(base) = view.base(key) else {
+                continue;
+            };
+            let at = base.position();
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
-            let a = aabb(c.bounds());
+            let a = aabb(c.bounds_at(at));
             let (lo, hi) = (a.min_position(), a.max_position());
             let (lo, hi) = (
                 glam::DVec3::new(lo.x, lo.y, lo.z),
@@ -36,26 +49,26 @@ impl crate::game::ClientGame<'_> {
             else {
                 continue;
             };
-            let culling = self.entity_cull_decision(lp, c, 1.0);
+            let culling = self.entity_cull_decision(lp, key, 1.0);
             if culling.hides_entity() {
                 continue;
             }
             let entity_start = out.len();
-            let p = glam::DVec3::new(c.position.x, c.position.y, c.position.z) - camera;
-            let base = glam::Mat4::from_translation(p.as_vec3())
+            let p = glam::DVec3::new(at.x, at.y, at.z) - camera;
+            let pose = glam::Mat4::from_translation(p.as_vec3())
                 * glam::Mat4::from_rotation_y((180.0 - snap_yaw(c.yaw)).to_radians())
                 * glam::Mat4::from_rotation_x(std::f32::consts::PI)
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.25, 0.0));
             // `EntityRenderer.getPackedLightCoords` probes at the eye height.
             let l = lp.common.lv.world.light(
-                c.position.x.floor() as i32,
-                (c.position.y + 0.2125).floor() as i32,
-                c.position.z.floor() as i32,
+                at.x.floor() as i32,
+                (at.y + 0.2125).floor() as i32,
+                at.z.floor() as i32,
             );
             let packed = (u32::from(l >> 4) * 16) | ((u32::from(l & 15) * 16) << 8);
             sunrise_client::mobs::render::draw(
                 model,
-                base,
+                pose,
                 &Poses::new(model),
                 uv,
                 0xFFFF_FFFF,
@@ -63,7 +76,7 @@ impl crate::game::ClientGame<'_> {
                 0,
                 out,
             );
-            self.finish_entity_occlusion(lp, culling, c, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, key, out, entity_start);
         }
     }
     /// `BlockState.isViewBlocking(level, pos, nearPlaneBox)`: stairs and

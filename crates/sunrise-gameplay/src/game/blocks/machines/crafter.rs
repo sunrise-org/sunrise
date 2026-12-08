@@ -438,9 +438,43 @@ pub(in crate::game) mod tests {
         ));
         assert!(recipe_matches(&Value::Null, "minecraft:crafter"));
     }
-    /// `CrafterBlock.dispenseItem` ejects into the container entity in front of
-    /// it (`HopperBlockEntity.getContainerAt`'s `getEntityContainer`), not
-    /// beside it: a chest or hopper minecart, or a chest boat, is filled.
+    fn clear_vehicles(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let vehicles: Vec<_> = lp
+            .common
+            .lv
+            .store
+            .iter_live_keys()
+            .filter(|&key| is_vehicle(&lp.common.lv.bodies, key))
+            .collect();
+        for key in vehicles {
+            game.edit_server(lp)
+                .remove(key, sunrise_sim::store::base::RemovalReason::Discarded);
+        }
+    }
+    fn no_dropped_items(lp: &crate::game::server_side::ServerTurn) -> bool {
+        !lp.common
+            .lv
+            .store
+            .iter_live_keys()
+            .any(|key| is_item(&lp.common.lv.store, key))
+    }
+    fn admit_vehicle_base(
+        id: u32,
+        kind: mod_api::EntityTypeKey,
+        at: sunrise_core::geometry::Vec3,
+    ) -> sunrise_sim::store::base::EntityBase {
+        sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        )
+    }
+    /// `CrafterBlock.dispenseItem` fills the chest or hopper minecart or chest boat in front of it, not beside it.
     #[test]
     #[ignore = "daily"]
     fn a_crafter_fills_the_cart_in_front_of_it() {
@@ -448,17 +482,18 @@ pub(in crate::game) mod tests {
         use std::sync::Arc;
         use sunrise_core::geometry::Vec3;
         use sunrise_gameplay_common::game::boats_common::Boat;
-        use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
+        use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart, cart_key};
+        use sunrise_sim::store::cold::ColdBase;
         // One game for the three vehicles: loading the resources is the slow part.
         let mut resources = None;
         let mut fixture = server_game(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             let at = Vec3::new(9.5, 64.0, 8.5);
-            for kind in [CartKind::Chest, CartKind::Hopper] {
-                lp.common.lv.entities.carts.clear();
-                lp.common.lv.entities.boats.clear();
-                lp.common.lv.entities.carts.push(Minecart::new(1, kind, at));
+            for (id, kind) in (1..).zip([CartKind::Chest, CartKind::Hopper]) {
+                clear_vehicles(game, lp);
+                let base = admit_vehicle_base(id, cart_key(kind), at);
+                let key = game.admit_new_cart(lp, base, ColdBase::new(), Minecart::new(kind, at));
                 game.crafter_eject(
                     lp,
                     (8, 64, 8),
@@ -469,22 +504,17 @@ pub(in crate::game) mod tests {
                 let cart = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .carts
-                    .first()
+                    .get(key)
                     .expect("the cart is still there");
                 assert_eq!(cart.items[0].as_ref().map(|s| s.count), Some(3));
-                assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
-                    "nothing is dropped beside it"
-                );
+                assert!(no_dropped_items(lp), "nothing is dropped beside it");
             }
-            lp.common.lv.entities.carts.clear();
-            lp.common
-                .lv
-                .entities
-                .boats
-                .push(Boat::new(1, Arc::from("oak"), at, 0.0).with_chest());
+            clear_vehicles(game, lp);
+            let boat = Boat::new(Arc::from("oak"), at, 0.0).with_chest();
+            let base = admit_vehicle_base(3, boat.kind(), at);
+            let key = game.admit_new_boat(lp, base, ColdBase::new(), boat);
             game.crafter_eject(
                 lp,
                 (8, 64, 8),
@@ -495,15 +525,12 @@ pub(in crate::game) mod tests {
             let boat = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .boats
-                .first()
+                .get(key)
                 .expect("the boat is still there");
             assert_eq!(boat.items[0].as_ref().map(|s| s.count), Some(3));
-            assert!(
-                lp.common.lv.entities.dropped.is_empty(),
-                "nothing is dropped beside it"
-            );
+            assert!(no_dropped_items(lp), "nothing is dropped beside it");
         });
     }
     /// One transfer into a composter is one item, however big the stack: the
@@ -537,10 +564,10 @@ pub(in crate::game) mod tests {
             let dropped: Vec<(String, u32)> = lp
                 .common
                 .lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
-                .map(|d| (d.stack.item.to_string(), d.stack.count))
+                .map(|(_, d)| (d.stack.item.to_string(), d.stack.count))
                 .collect();
             assert_eq!(dropped, [("minecraft:pumpkin_pie".to_owned(), 8)]);
         });

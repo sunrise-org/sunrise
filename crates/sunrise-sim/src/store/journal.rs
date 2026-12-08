@@ -44,6 +44,10 @@ pub enum DerivedUndo {
     PositionCodecBase(Vec3),
     LatchFlags(u32),
     Position(Vec3),
+    DragonPartBounds {
+        part: u8,
+        aabb: Aabb,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -4,7 +4,7 @@ use crate::game::server_side::native_entity_refs::tests::with_client_game;
 use mod_api::{ClientHost, MoveCause, MoveWriteError};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay_common::game::{
-    boats_common::Boat, native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
+    SideGame, boats_common::Boat, native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
     player_identity::PlayerIdentityGameExt1 as _, tnt_common::PrimedTnt,
 };
 use sunrise_protocol::{
@@ -12,6 +12,53 @@ use sunrise_protocol::{
     item::Stack,
     packets::play::{self, Clientbound as C},
 };
+use sunrise_sim::store::{
+    key::EntityKey,
+    riding::{RideRules, RidingGraph},
+    riding_authority::Side,
+};
+
+fn entity_key(lp: &sunrise_client_gameplay::game::ClientTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+/// Riding rules that accept every seat, as a forced `startRiding` asks.
+struct SeatRules;
+
+impl RideRules<EntityKey> for SeatRules {
+    fn side(&self) -> Side {
+        Side::Client
+    }
+
+    fn is_player(&self, _rider: EntityKey) -> bool {
+        true
+    }
+
+    fn same_level(&self, _rider: EntityKey, _vehicle: EntityKey) -> bool {
+        true
+    }
+
+    fn accepts_passengers(&self, _vehicle: EntityKey) -> bool {
+        true
+    }
+
+    fn can_ride(&self, _rider: EntityKey, _vehicle: EntityKey) -> bool {
+        true
+    }
+
+    fn can_add_passenger(
+        &self,
+        _graph: &RidingGraph<EntityKey>,
+        _vehicle: EntityKey,
+        _rider: EntityKey,
+    ) -> bool {
+        true
+    }
+}
 
 /// A client of a server whose local player is loaded, in the air over an empty chunk.
 fn loaded_client(
@@ -43,7 +90,12 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
     with_client_game(|game| {
         game.with_here(|game, lp| {
             loaded_client(game, lp);
-            let local = game.local_player().unwrap().entity();
+            let local = game
+                .local_player()
+                .unwrap()
+                .body(&game.at_ref(lp))
+                .unwrap()
+                .entity();
 
             game.spawn_entity(lp, 50, "minecraft:player", [2.5, 64.0, 0.5], [0.0; 3]);
             let remote_player = game.entity(lp, 50).unwrap();
@@ -52,12 +104,11 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
             let pig = game.entity(lp, 51).unwrap();
 
             game.spawn_entity(lp, 52, "minecraft:oak_boat", [6.5, 64.0, 0.5], [0.0; 3]);
-            lp.common.lv.entities.boats.push(Boat::new(
-                52,
-                "oak".into(),
-                Vec3::new(6.5, 64.0, 0.5),
-                0.0,
-            ));
+            let boat_key = entity_key(lp, 52).unwrap();
+            lp.common.lv.bodies.boats.insert(
+                boat_key,
+                Boat::new("oak".into(), Vec3::new(6.5, 64.0, 0.5), 0.0),
+            );
             let boat = game.entity(lp, 52).unwrap();
 
             game.spawn_entity(lp, 53, "minecraft:item", [8.5, 64.0, 0.5], [0.0; 3]);
@@ -87,30 +138,28 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
 
             game.spawn_entity(lp, 54, "minecraft:tnt", [10.5, 64.0, 0.5], [0.0; 3]);
             let tnt_pos = Vec3::new(10.5, 64.0, 0.5);
-            lp.common.lv.entities.tnts.push(PrimedTnt {
-                attachment_lifetime: Default::default(),
-                rotation: [0.0; 2],
-                core: sunrise_sim::entity_core::EntityCore::new(
-                    mod_api::__private::entity_types::TNT,
-                    54,
-                    tnt_pos,
-                    Vec3::ZERO,
-                ),
-                previous: tnt_pos,
-                fuse: 80,
-                ticks: 0,
-                ground: Default::default(),
-                fall_distance: 0.0,
-                stuck: Vec3::ZERO,
-                in_water: false,
-                owner: None,
-                guest: None,
-                no_gravity: false,
-                power: 4.0,
-                used_portal: false,
-                block_state: None,
-                size_answer: None,
-            });
+            let tnt_key = entity_key(lp, 54).unwrap();
+            lp.common.lv.bodies.tnts.insert(
+                tnt_key,
+                PrimedTnt {
+                    attachment_lifetime: Default::default(),
+                    rotation: [0.0; 2],
+                    previous: tnt_pos,
+                    fuse: 80,
+                    ticks: 0,
+                    ground: Default::default(),
+                    fall_distance: 0.0,
+                    stuck: Vec3::ZERO,
+                    in_water: false,
+                    owner: None,
+                    guest: None,
+                    no_gravity: false,
+                    power: 4.0,
+                    used_portal: false,
+                    block_state: None,
+                    size_answer: None,
+                },
+            );
             let tnt = game.entity(lp, 54).unwrap();
 
             // `move_by(SelfMovement)` is refused on bodies the client does not simulate.
@@ -157,7 +206,11 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
             );
 
             lp.common.pl.riding = Some(52);
-            game.client.remote.as_mut().unwrap().first_passenger = true;
+            let local_key = game.client.replicas.local().unwrap().0;
+            game.client
+                .riding
+                .start_riding(local_key, boat_key, true, &SeatRules)
+                .unwrap();
             assert_eq!(
                 boat.move_by(
                     &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
@@ -192,22 +245,24 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
             loaded_client(game, lp);
-            let local = game.local_player().unwrap().entity();
+            let local = game
+                .local_player()
+                .unwrap()
+                .body(&game.at_ref(lp))
+                .unwrap()
+                .entity();
             game.spawn_entity(lp, 51, "minecraft:pig", [4.5, 64.0, 0.5], [0.0; 3]);
             let pig = game.entity(lp, 51).unwrap();
 
-            let pig_index = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == 51)
-                .unwrap();
+            let pig_key = entity_key(lp, 51).unwrap();
             lp.common.pl.player.as_mut().unwrap().velocity = Vec3::new(0.25, 0.5, -0.25);
-            lp.common.lv.entities.mobs[pig_index].core.velocity = Vec3::new(-0.5, 0.25, 0.5);
+            {
+                let host: &mut dyn ClientHost =
+                    &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp };
+                assert_eq!(pig.set_delta_movement(host, [-0.5, 0.25, 0.5]), Ok(()));
+            }
 
-            let world_next = lp.common.lv.world.random.clone().next_long();
+            let world_next = lp.common.lv.world.random.get().clone().next_long();
             let player_next = lp
                 .common
                 .pl
@@ -217,15 +272,21 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
                 .random
                 .clone()
                 .next_long();
-            let pig_next = lp.common.lv.entities.mobs[pig_index]
+            let pig_next = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(pig_key)
+                .unwrap()
                 .random
                 .clone()
                 .next_long();
 
             let local_pos = lp.common.pl.player.as_ref().unwrap().position;
             let local_vel = lp.common.pl.player.as_ref().unwrap().velocity;
-            let pig_pos = lp.common.lv.entities.mobs[pig_index].core.position;
-            let pig_vel = lp.common.lv.entities.mobs[pig_index].core.velocity;
+            let pig_pos = lp.common.lv.store.base(pig_key).unwrap().position();
+            let pig_vel = lp.common.lv.store.base(pig_key).unwrap().velocity;
 
             for bad in [
                 [f64::NAN, 0.0, 0.0],
@@ -254,8 +315,11 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
 
             assert_eq!(lp.common.pl.player.as_ref().unwrap().position, local_pos);
             assert_eq!(lp.common.pl.player.as_ref().unwrap().velocity, local_vel);
-            assert_eq!(lp.common.lv.entities.mobs[pig_index].core.position, pig_pos);
-            assert_eq!(lp.common.lv.entities.mobs[pig_index].core.velocity, pig_vel);
+            assert_eq!(
+                lp.common.lv.store.base(pig_key).unwrap().position(),
+                pig_pos
+            );
+            assert_eq!(lp.common.lv.store.base(pig_key).unwrap().velocity, pig_vel);
 
             // Overflowing finite `push` is also refused as `NotFinite` without modifying velocity.
             for target in [local, pig] {
@@ -272,7 +336,10 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
                 assert_eq!(target.delta_movement(host), Some([f64::MAX, 0.0, 0.0]));
             }
 
-            assert_eq!(lp.common.lv.world.random.clone().next_long(), world_next);
+            assert_eq!(
+                lp.common.lv.world.random.get().clone().next_long(),
+                world_next
+            );
             assert_eq!(
                 lp.common
                     .pl
@@ -285,7 +352,12 @@ fn client_non_finite_movement_writes_refuse_without_drawing_random() {
                 player_next
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[pig_index]
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(pig_key)
+                    .unwrap()
                     .random
                     .clone()
                     .next_long(),
@@ -302,18 +374,22 @@ fn client_piston_move_by_shares_tick_budget_and_resets_next_tick() {
         game.with_here(|game, lp| {
             loaded_client(game, lp);
             game.level_data.game_time = 10;
-            let local = game.local_player().unwrap().entity();
+            let local = game
+                .local_player()
+                .unwrap()
+                .body(&game.at_ref(lp))
+                .unwrap()
+                .entity();
 
             game.spawn_entity(lp, 51, "minecraft:pig", [4.5, 64.0, 4.5], [0.0; 3]);
             let pig = game.entity(lp, 51).unwrap();
 
             game.spawn_entity(lp, 52, "minecraft:oak_boat", [6.5, 64.0, 8.5], [0.0; 3]);
-            lp.common.lv.entities.boats.push(Boat::new(
-                52,
-                "oak".into(),
-                Vec3::new(6.5, 64.0, 8.5),
-                0.0,
-            ));
+            let boat_key = entity_key(lp, 52).unwrap();
+            lp.common.lv.bodies.boats.insert(
+                boat_key,
+                Boat::new("oak".into(), Vec3::new(6.5, 64.0, 8.5), 0.0),
+            );
             let boat = game.entity(lp, 52).unwrap();
 
             let assert_x_bits = |actual: [f64; 3], expected_x: f64| {

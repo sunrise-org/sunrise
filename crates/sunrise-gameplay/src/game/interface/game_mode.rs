@@ -86,24 +86,14 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = lp.common.pl.riding else {
             return;
         };
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .position(|b| b.core.id == id)
-        {
-            self.dismount(lp, i);
-        } else if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .position(|c| c.core.id == id)
-        {
-            self.dismount_cart(lp, i);
+        let cart = mod_api::EntityId::new(id)
+            .and_then(|wire| lp.common.lv.store.by_id(wire))
+            .and_then(|o| o.entity_key())
+            .filter(|&key| lp.common.lv.bodies.carts.contains(key));
+        if crate::game::server_side::boat_leads::boat_key_by_id(lp, id).is_some() {
+            self.dismount_boat(lp, id);
+        } else if let Some(key) = cart {
+            self.dismount_cart(lp, key);
         } else {
             lp.common.pl.riding = None;
         }

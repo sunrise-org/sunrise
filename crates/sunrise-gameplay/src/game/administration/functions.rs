@@ -342,6 +342,9 @@ impl crate::game::ServerGame<'_> {
                     return Err(ReloadStageError::DataSource(refused.to_string()));
                 }
             }
+            let staged = tables.tables.as_ref().ok_or_else(|| {
+                ReloadStageError::DataSource("world tables not staged".to_owned())
+            })?;
             let wire = super::lan::sync::prepare_world_sync_data(
                 &resources,
                 &self.common.res.core.item_data,
@@ -358,6 +361,8 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .map(|tables| tables.packed_registries.clone()),
                 tables.advancements.clone(),
+                &staged.items.loot_generation_arc(),
+                &crate::game::loot_facts::generation_sources(staged.tag_generation()),
             )
             .map_err(|error| ReloadStageError::DataSource(format!("world registries: {error}")))?;
             Some((tables, wire))
@@ -1754,16 +1759,18 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: &str,
     ) -> R<bool> {
+        use crate::game::commands::compute::{loan_failed, loot_failed};
+        use crate::game::loot_facts::level_id_for_loan;
+        use crate::game::server_side::level_loan::LevelLoanScope;
+        use sunrise_level::world::loan::RandomLoan;
+        use sunrise_world::loot::bind::InlineKind;
         self.ensure_datapacks(lp);
         // ResourceOrIdArgument retains either an inline value or a named id.
         // Both use the same evaluator and command-source context below.
         let json = if id.starts_with('{') {
             let (tag, _) = sunrise_core::nbt::parse_snbt(id)
                 .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-            let value = sunrise_game_data::scoreboard::tag_to_json(&tag);
-            sunrise_world::loot::validate_typed_loot_condition(&value)
-                .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-            value
+            sunrise_game_data::scoreboard::tag_to_json(&tag)
         } else {
             self.server
                 .fns
@@ -1784,13 +1791,69 @@ impl crate::game::ServerGame<'_> {
                     )
                 })?
         };
+        let node = self
+            .bind_command_loot(lp, InlineKind::Condition, &json, "predicate")
+            .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
         let source = self
             .server
             .command_source
             .clone()
             .unwrap_or_else(|| self.player_source(lp));
-        let view = source.entity.map(|t| self.entity_view_scored(lp, t, &json));
-        Ok(self.command_conditions_hold(lp, &json, view.as_ref(), source.pos))
+        let level = level_id_for_loan(self, lp)
+            .ok_or_else(|| loan_failed("the level is not loaded: its random cannot be lent"))?;
+        let mut scope = LevelLoanScope::<RandomLoan>::open(self, lp, level).map_err(loan_failed)?;
+        let held = scope.run(|game, lp, loan| {
+            game.predicate_holds(&*lp, &node, source.entity, source.pos, &mut loan.random)
+        });
+        scope.finish().map_err(loan_failed)?;
+        held.map_err(loan_failed)?.map_err(loot_failed)
+    }
+
+    /// `LootItemCondition.test` of a bound `/execute if predicate` condition in the `command` context: THIS_ENTITY and ORIGIN.
+    fn predicate_holds(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        node: &sunrise_world::loot::bind::InlineNode,
+        this: Option<Target>,
+        origin: [f64; 3],
+        random: &mut sunrise_core::random::LevelRandom,
+    ) -> Result<bool, String> {
+        use crate::game::commands::compute::command_facts;
+        use sunrise_world::loot::access::{LootCx, LootOps, LootParam};
+        use sunrise_world::loot::bind::InlineRoot;
+        let InlineRoot::Condition(condition) = node.root else {
+            return Err("the bound predicate is not a condition".to_owned());
+        };
+        let subject = this.and_then(|target| self.loot_subject(lp, target));
+        let mut ops = crate::game::loot_facts::loot_operands(self, lp)
+            .ok_or_else(|| "the world's loot tables are not loaded".to_owned())?;
+        let (tags, scores) = (ops.tags, ops.scores());
+        let this = subject
+            .as_ref()
+            .and_then(|subject| subject.reads(lp, tags, scores));
+        let mut facts = command_facts(origin, None, None);
+        if let Some(this) = &this {
+            facts.set = facts.set.with(LootParam::ThisEntity);
+            facts.this = Some(this.facts());
+        }
+        let (reads, _pool, mut effects, caps) = ops.split();
+        let mut cx = LootCx {
+            ops: LootOps {
+                facts: &facts,
+                reads: &reads,
+                items: &caps,
+                dynamic: None,
+                effects: &mut effects,
+            },
+            stream: random,
+        };
+        sunrise_world::loot::conditions::test_condition(
+            &node.generation,
+            condition,
+            &mut cx,
+            &mut sunrise_world::loot::visit::VisitStack::default(),
+        )
+        .map_err(|error| error.to_string())
     }
 }
 

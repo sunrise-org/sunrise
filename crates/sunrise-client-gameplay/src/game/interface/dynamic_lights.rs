@@ -77,47 +77,48 @@ impl ClientGame<'_> {
                         item,
                     )
                 });
-            let mobs = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .filter(|m| !m.removed)
-                .filter_map(move |m| {
-                    let (level, item) = brighter(
-                        lum,
-                        [m.extra.main_hand_id(), m.extra.off_hand_id()],
-                        m.is_on_fire_with_synced(self.tracked_entity_on_fire(m.core.id)),
-                    );
-                    if level == 0 {
-                        return None;
-                    }
-                    let at = m.previous.lerp(m.core.position, alpha);
-                    Some((
-                        Source {
-                            at: DVec3::new(at.x, at.y + f64::from(m.height()) * 0.6, at.z),
-                            level,
-                        },
-                        item,
-                    ))
-                });
+            let mobs = lp.common.lv.bodies.mobs.iter().filter_map(move |(key, m)| {
+                let base = self.client.replica_store.base(key)?;
+                if base.is_removed() {
+                    return None;
+                }
+                let wire = self.client.replicas.wire_of_key(key)?;
+                let (level, item) = brighter(
+                    lum,
+                    [m.extra.main_hand_id(), m.extra.off_hand_id()],
+                    m.is_on_fire_with_synced(self.tracked_entity_on_fire(wire.get())),
+                );
+                if level == 0 {
+                    return None;
+                }
+                let old = self.client.replicas.live_pose(key)?.old_pos;
+                let at = old.lerp(base.position(), alpha);
+                Some((
+                    Source {
+                        at: DVec3::new(at.x, at.y + f64::from(m.height()) * 0.6, at.z),
+                        level,
+                    },
+                    item,
+                ))
+            });
             let dropped = lp
                 .common
                 .lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
-                .filter_map(move |dropped| {
+                .filter_map(move |(key, dropped)| {
+                    let base = self.client.replica_store.base(key)?;
                     let (level, item) = brighter(
                         lum,
                         [Some(&*dropped.stack.item), None],
-                        self.dropped_item_is_on_fire(dropped),
+                        self.dropped_item_is_on_fire(key, dropped),
                     );
                     if level == 0 {
                         return None;
                     }
-                    let at = dropped.previous.lerp(dropped.core.position, alpha);
+                    let old = self.client.replicas.live_pose(key)?.old_pos;
+                    let at = old.lerp(base.position(), alpha);
                     Some((
                         Source {
                             at: DVec3::new(at.x, at.y + 0.25, at.z),

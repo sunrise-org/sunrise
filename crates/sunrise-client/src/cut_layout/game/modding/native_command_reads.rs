@@ -133,12 +133,14 @@ pub(crate) mod tests {
                 assert_eq!((offline.uuid, offline.name), (13, "guest13"));
                 assert!(offline.properties().next().is_none());
 
-                let entity = player.entity();
+                let body_id = player
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .id()
+                    .get();
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        mod_api::WorldEpoch::new(entity.epoch().get() + 1),
-                        entity.id(),
-                    ),
+                    mod_api::WorldEpoch::new(player.epoch().get() + 1),
+                    mod_api::PlayerRecord::new(u64::from(body_id)).unwrap(),
                     12,
                 );
                 assert!(

@@ -31,7 +31,15 @@ use sunrise_core::{
     geometry::{Aabb, Vec3},
     random::{LegacyRandom, RandomSource},
 };
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use sunrise_world::loot::PackOverlay;
+
+fn placed(base: &EntityBase, pos: Vec3) -> EntityBase {
+    EntityBase::new(base.id, base.kind, base.uuid, pos, DEFAULT_MAX_AIR)
+}
 
 struct Level<'a> {
     types: &'a MobTypes,
@@ -53,8 +61,8 @@ struct Level<'a> {
     /// Every entity of the case in creation order (case chickens first).
     created: usize,
     /// The level's entities that can carry a zombie: (id, bounds, ridden).
-    chickens: Vec<(u32, Aabb, bool)>,
-    rides: Vec<(u32, u32)>,
+    chickens: Vec<(mod_api::EntityId, Aabb, bool)>,
+    rides: Vec<(mod_api::EntityId, mod_api::EntityId)>,
 }
 impl FinalizeLevel for Level<'_> {
     fn biome(&self, _pos: [i32; 3]) -> String {
@@ -99,14 +107,18 @@ impl FinalizeLevel for Level<'_> {
             !(lo < f64::from(y) + 1.0 && hi > f64::from(y))
         })
     }
-    fn free_chicken(&self, bounds: Aabb) -> Option<u32> {
+    fn free_chicken(&self, bounds: Aabb) -> Option<mod_api::EntityId> {
         self.chickens
             .iter()
             .find(|(_, b, ridden)| !ridden && b.intersects(bounds))
             .map(|c| c.0)
     }
-    fn ride_chicken(&mut self, chicken: u32, rider: u32) {
-        if let Some(c) = self.chickens.iter_mut().find(|c| c.0 == chicken) {
+    fn ride_chicken(&mut self, chicken: mod_api::EntityId, rider: mod_api::EntityId) {
+        if let Some(c) = self
+            .chickens
+            .iter_mut()
+            .find(|c| c.0.get() == chicken.get())
+        {
             c.2 = true;
         }
         self.rides.push((chicken, rider));
@@ -117,7 +129,7 @@ impl FinalizeLevel for Level<'_> {
     fn halloween(&self) -> bool {
         self.halloween
     }
-    fn create(&mut self, kind: &str, _reason: Reason) -> Option<Mob> {
+    fn create(&mut self, kind: &str, _reason: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
         let t = self.types.types.get(kind)?;
         if self.peaceful && !t.allowed_in_peaceful() {
             return None;
@@ -125,9 +137,16 @@ impl FinalizeLevel for Level<'_> {
         let t = Arc::new(t.clone());
         let index = self.created;
         self.created += 1;
-        let mut m = Mob::new(index as u32 + 1, t, Vec3::ZERO, 0.0);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(index as u32 + 1)?,
+            t.type_key,
+            [0; 4],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        let mut m = Mob::new(t, 0.0);
         m.random.set_seed(self.eseed.wrapping_add(index as i64));
-        Some(m)
+        Some((base, ColdBase::default(), m))
     }
     fn spawn_data(&self) -> SpawnData<'_> {
         SpawnData {
@@ -348,14 +367,14 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
 
 fn describe(
     m: &Mob,
-    all: &[Mob],
+    all: &[(EntityBase, Mob)],
     variants: &sunrise_client::mobs::variants::VariantTables,
 ) -> String {
     let mut t = vec![m.kind.id.clone()];
     let vehicle = m
         .extra
         .mount
-        .and_then(|v| all.iter().position(|o| o.core.id == v))
+        .and_then(|v| all.iter().position(|(b, _)| b.id.get() == v))
         .map_or("-".to_owned(), |i| i.to_string());
     t.push(format!("veh={vehicle}"));
     if finalize::ageable(m.species()) {
@@ -582,15 +601,13 @@ pub fn main() -> sunrise_client::Result<()> {
             chickens: Vec::new(),
             rides: Vec::new(),
         };
-        let mut all: Vec<Mob> = Vec::new();
+        let mut all: Vec<(EntityBase, Mob)> = Vec::new();
         let chickens: usize = get("chickens", "0").parse().unwrap_or(0);
         for i in 0..chickens {
-            if let Some(mut chicken) = level.create("minecraft:chicken", Reason::Load) {
-                chicken.core.position = Vec3::new(pos.x + i as f64, pos.y, pos.z);
-                level
-                    .chickens
-                    .push((chicken.core.id, chicken.bounds(), false));
-                all.push(chicken);
+            if let Some((base, _, chicken)) = level.create("minecraft:chicken", Reason::Load) {
+                let base = placed(&base, Vec3::new(pos.x + i as f64, pos.y, pos.z));
+                level.chickens.push((base.id, chicken.bounds(&base), false));
+                all.push((base, chicken));
             }
         }
         let kind = get("type", "minecraft:pig");
@@ -599,10 +616,11 @@ pub fn main() -> sunrise_client::Result<()> {
         let mut random = LegacyRandom::new(get("seed", "0").parse().unwrap_or(0));
         let mut group = None;
         for _ in 0..pack {
-            let Some(mut mob) = level.create(&kind, reason) else {
+            let Some((base, _, mut mob)) = level.create(&kind, reason) else {
                 break;
             };
-            mob.core.position = pos;
+            let mut base = placed(&base, pos);
+            let mut cold = ColdBase::default();
             mob.previous = pos;
             let mut cx = Ctx {
                 level: &mut level,
@@ -611,20 +629,23 @@ pub fn main() -> sunrise_client::Result<()> {
                 created: Vec::new(),
                 jockey_rider: None,
             };
-            group = finalize::finalize(&mut cx, &mut mob, reason, group);
+            group = finalize::finalize(&mut cx, &mut base, &mut cold, &mut mob, reason, group);
             let created = std::mem::take(&mut cx.created);
-            all.push(mob);
-            all.extend(created);
+            all.push((base, mob));
+            all.extend(created.into_iter().map(|(b, _, m)| (b, m)));
         }
         for (chicken, rider) in std::mem::take(&mut level.rides) {
-            if let Some(c) = all.iter_mut().find(|m| m.core.id == chicken) {
+            if let Some((_, c)) = all.iter_mut().find(|(b, _)| b.id.get() == chicken.get()) {
                 c.extra.jockey = true;
-                c.extra.rider = Some(rider);
+                c.extra.rider = Some(rider.get());
             }
         }
-        all.sort_by_key(|m| m.core.id);
-        let mut parts: Vec<String> = all.iter().map(|m| describe(m, &all, &variants)).collect();
-        for m in &mut all {
+        all.sort_by_key(|(b, _)| b.id.get());
+        let mut parts: Vec<String> = all
+            .iter()
+            .map(|(_, m)| describe(m, &all, &variants))
+            .collect();
+        for (_, m) in &mut all {
             parts.push(format!("rng {}", m.random.next_long()));
         }
         parts.push(format!("next {}", random.next_long()));

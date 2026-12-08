@@ -209,7 +209,7 @@ impl ClientGame<'_> {
         }
         if data == 1 {
             let at = [pos.x, pos.y, pos.z].map(|v| f64::from(v) + 0.5);
-            let pitch = lp.common.lv.world.random.next_float() * 0.1 + 0.9;
+            let pitch = lp.common.lv.world.random.get_mut().next_float() * 0.1 + 0.9;
             self.play_audio(
                 lp,
                 "minecraft:entity.dragon_fireball.explode",

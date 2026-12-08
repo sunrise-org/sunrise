@@ -1,10 +1,43 @@
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::server_side::combat::bee_sting_tests::spawn;
 use sunrise_gameplay::game::server_side::combat::bee_sting_tests::sting;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Who, bee};
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::food::Difficulty;
+
+/// The live mob `id` names in this level.
+fn mob_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> EntityKey {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id).unwrap())
+        .and_then(|occupant| occupant.entity_key())
+        .unwrap()
+}
+
+fn discard_mobs(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let ids: Vec<u32> = lp
+        .common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .filter_map(|(key, _)| lp.common.lv.store.base(key))
+        .filter(|base| !base.is_removed())
+        .map(|base| base.id.get())
+        .collect();
+    for id in ids {
+        let entity = game.entity(lp, id).unwrap();
+        assert!(game.entity_discard(lp, entity));
+    }
+    game.native_removals_flush(lp);
+}
 
 /// A sting that lands sets the flag, calms the bee, plays the sound at its
 /// position and poisons the victim on normal and hard.
@@ -16,41 +49,21 @@ fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         for (difficulty, poison_ticks) in [(Difficulty::Normal, 200), (Difficulty::Hard, 360)] {
-            lp.common.lv.entities.mobs.clear();
+            discard_mobs(game, lp);
             game.level_data.health_rules.difficulty = difficulty;
             game.start_audio_capture();
             let bee = spawn(game, lp, 41, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
             let pig = spawn(game, lp, 42, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
-            let bee_mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == bee)
-                .unwrap();
+            let bee_key = mob_key(lp, bee);
+            let bee_mob = lp.common.lv.bodies.mobs.get_mut(bee_key).unwrap();
             let b = bee_mob.extra.bee.get_or_insert_with(Default::default);
             b.angry_at = Some(Who::Mob(pig));
             b.anger_end = 400;
             sting(game, lp, bee, Who::Mob(pig));
-            let bee_mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == bee)
-                .unwrap();
+            let bee_mob = lp.common.lv.bodies.mobs.get(bee_key).unwrap();
             assert!(bee::has_stung(bee_mob), "{difficulty:?}");
             assert_eq!(bee::get(bee_mob).unwrap().angry_at, None, "{difficulty:?}");
-            let pig_mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == pig)
-                .unwrap();
+            let pig_mob = lp.common.lv.bodies.mobs.get(mob_key(lp, pig)).unwrap();
             assert!(pig_mob.health < 10.0, "{difficulty:?}");
             let poison = pig_mob
                 .extra
@@ -85,39 +98,26 @@ fn a_refused_sting_leaves_the_bee_alone() {
         game.start_audio_capture();
         let bee = spawn(game, lp, 41, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
         let pig = spawn(game, lp, 42, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
+        let pig_key = mob_key(lp, pig);
         lp.common
             .lv
-            .entities
+            .bodies
             .mobs
-            .iter_mut()
-            .find(|m| m.core.id == pig)
+            .get_mut(pig_key)
             .unwrap()
             .invulnerable_flag = true;
-        let bee_mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == bee)
-            .unwrap();
+        let bee_key = mob_key(lp, bee);
+        let bee_mob = lp.common.lv.bodies.mobs.get_mut(bee_key).unwrap();
         let b = bee_mob.extra.bee.get_or_insert_with(Default::default);
         b.angry_at = Some(Who::Mob(pig));
         b.anger_end = 400;
         sting(game, lp, bee, Who::Mob(pig));
-        let bee_mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == bee)
-            .unwrap();
+        let bee_mob = lp.common.lv.bodies.mobs.get(bee_key).unwrap();
         assert!(!bee::has_stung(bee_mob), "invulnerable mob");
         assert_eq!(bee::get(bee_mob).unwrap().angry_at, Some(Who::Mob(pig)));
         assert!(sting_sounds(game).is_empty());
 
-        lp.common.lv.entities.mobs.clear();
+        discard_mobs(game, lp);
         game.start_audio_capture();
         lp.common.pl.creative = true;
         lp.common
@@ -127,18 +127,11 @@ fn a_refused_sting_leaves_the_bee_alone() {
         lp.common.pl.player.as_mut().unwrap().invulnerable = true;
         let bee = spawn(game, lp, 43, "minecraft:bee", Vec3::new(1.5, 64.0, 0.5));
         sting(game, lp, bee, Who::Player);
-        let bee_mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == bee)
-            .unwrap();
+        let bee_mob = lp.common.lv.bodies.mobs.get(mob_key(lp, bee)).unwrap();
         assert!(!bee::has_stung(bee_mob));
         assert!(sting_sounds(game).is_empty());
 
-        lp.common.lv.entities.mobs.clear();
+        discard_mobs(game, lp);
         game.start_audio_capture();
         lp.common.pl.creative = false;
         lp.common
@@ -151,14 +144,7 @@ fn a_refused_sting_leaves_the_bee_alone() {
         lp.common.pl.using = Some((sunrise_gameplay::game::server_side::shield::OFFHAND_SLOT, 5));
         let bee = spawn(game, lp, 44, "minecraft:bee", Vec3::new(0.5, 64.0, 2.5));
         sting(game, lp, bee, Who::Player);
-        let bee_mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == bee)
-            .unwrap();
+        let bee_mob = lp.common.lv.bodies.mobs.get(mob_key(lp, bee)).unwrap();
         assert!(!bee::has_stung(bee_mob));
         assert!(sting_sounds(game).is_empty());
     });

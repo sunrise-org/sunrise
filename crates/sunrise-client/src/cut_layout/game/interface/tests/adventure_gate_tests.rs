@@ -172,7 +172,7 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
                         "TntBlock.useItemOn's SUCCESS still ends the click"
                     );
                     assert!(
-                        lp.common.lv.entities.tnts.is_empty(),
+                        lp.common.lv.bodies.tnts.iter().len() == 0,
                         "an adventure player without can_break primes nothing"
                     );
                     assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), tnt);
@@ -187,7 +187,7 @@ fn an_adventure_click_primes_tnt_only_with_a_can_break_that_names_it() {
                         "minecraft:tnt",
                     ));
                     let events = click(game, lp, pos).1;
-                    assert_eq!(lp.common.lv.entities.tnts.len(), 1);
+                    assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
                     assert_eq!(lp.common.lv.world.block(pos[0], pos[1], pos[2]), air);
                     assert_eq!(game.held(&lp.common).map(|s| s.damage), Some(1));
                     assert_eq!(

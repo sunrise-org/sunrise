@@ -20,34 +20,45 @@ fn remote_mob_takes_only_adult_piglin_currency_with_free_offhand() {
                         sunrise_core::geometry::Vec3::new(4.5, 100.0, 4.5),
                     ));
                 let kind = g.res.mob_types().get("minecraft:piglin").unwrap().clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    7,
-                    kind,
-                    sunrise_core::geometry::Vec3::new(0.0, 100.0, 0.0),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs[0]
+                let at = sunrise_core::geometry::Vec3::new(0.0, 100.0, 0.0);
+                let mob = Mob::new(kind, 0.0);
+                let bounds = mob.bounds_at(at);
+                let key = g.admit_object_replica(lp, 7, mob.kind.type_key, at, [0.0, 0.0], bounds);
+                lp.common.lv.bodies.mobs.insert(key, mob);
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(key)
+                    .unwrap()
                     .extra
                     .set_slot_stack(sunrise_items::equipment::OFFHAND, None);
-                lp.common.lv.entities.mobs[0].extra.age = 0;
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = 0;
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:gold_ingot", 1));
-                assert!(g.remote_mob_takes(lp, 0, Hand::Main));
-                lp.common.lv.entities.mobs[0].extra.age = -24000;
-                assert!(!g.remote_mob_takes(lp, 0, Hand::Main));
-                lp.common.lv.entities.mobs[0].extra.age = 0;
+                assert!(g.remote_mob_takes(lp, key, Hand::Main));
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = -24000;
+                assert!(!g.remote_mob_takes(lp, key, Hand::Main));
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = 0;
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:golden_apple", 1));
-                assert!(!g.remote_mob_takes(lp, 0, Hand::Main));
+                assert!(!g.remote_mob_takes(lp, key, Hand::Main));
                 g.remote_use_item(lp, Hand::Main);
                 assert!(lp.common.pl.using.is_some());
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:gold_ingot", 1));
-                lp.common.lv.entities.mobs[0].extra.set_slot_stack(
-                    sunrise_items::equipment::OFFHAND,
-                    Some(ItemStack::new("minecraft:gold_ingot", 1)),
-                );
-                assert!(!g.remote_mob_takes(lp, 0, Hand::Main));
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(key)
+                    .unwrap()
+                    .extra
+                    .set_slot_stack(
+                        sunrise_items::equipment::OFFHAND,
+                        Some(ItemStack::new("minecraft:gold_ingot", 1)),
+                    );
+                assert!(!g.remote_mob_takes(lp, key, Hand::Main));
             });
         })
     });

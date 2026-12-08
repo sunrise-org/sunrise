@@ -2,7 +2,7 @@
 //! arrow's pickup, damage and critical flag. They cover the projectile list
 //! and the player-thrown tridents and firework rockets, which Sunrise keeps
 //! in lists of their own.
-use super::commands::Target;
+use super::commands::{Target, entity_key_of};
 use mod_api::{ArrowPickup, Deflection, EntityRef, PierceLevelError, ProjectileRef};
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::{
@@ -10,17 +10,26 @@ use sunrise_sim::{
     lan::playerdata::{ints_uuid, uuid_ints},
     mobs::Who,
     projectiles::{OwnerFields, Projectile, ProjectileKind, Turn},
+    store::{key::EntityKey, owner::EntityOwner},
 };
 
 /// Where a projectile handle's entity lives.
 #[derive(Clone, Copy)]
 enum Backing {
-    /// `entities.projectiles`.
-    List(usize),
-    /// `tridents`: a trident a player threw.
-    Trident(usize),
-    /// `rockets`: a firework rocket.
-    Rocket(usize),
+    /// `bodies.projectiles`.
+    List(EntityKey),
+    /// `bodies.tridents`: a trident a player threw.
+    Trident(EntityKey),
+    /// `bodies.rockets`: a firework rocket.
+    Rocket(EntityKey),
+}
+
+impl Backing {
+    fn key(self) -> EntityKey {
+        match self {
+            Self::List(key) | Self::Trident(key) | Self::Rocket(key) => key,
+        }
+    }
 }
 
 impl crate::game::ServerGame<'_> {
@@ -29,29 +38,30 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         projectile: ProjectileRef,
     ) -> Option<Backing> {
+        let lv = &lp.common.lv;
         match self.native_entity_target(lp, projectile.entity())? {
-            Target::Projectile(id) => (lp.common.lv.entities.projectiles.iter())
-                .position(|p| p.core.id == id)
+            Target::Projectile(id) => entity_key_of(&lv.store, id)
+                .filter(|&key| lv.bodies.projectiles.contains(key))
                 .map(Backing::List),
-            Target::Trident(id) => (lp.common.lv.entities.tridents.iter())
-                .position(|t| t.core.id == id)
+            Target::Trident(id) => entity_key_of(&lv.store, id)
+                .filter(|&key| lv.bodies.tridents.contains(key))
                 .map(Backing::Trident),
-            Target::Rocket(id) => (lp.common.lv.entities.rockets.iter())
-                .position(|r| r.core.id == id)
+            Target::Rocket(id) => entity_key_of(&lv.store, id)
+                .filter(|&key| lv.bodies.rockets.contains(key))
                 .map(Backing::Rocket),
             _ => None,
         }
     }
 
-    /// The index in the projectile list: None for a trident a player threw,
+    /// The key in the projectile column: None for a trident a player threw,
     /// a rocket or a stale handle, which have no arrow state, kind or acceleration.
-    fn native_projectile_index(
+    fn native_projectile_key(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         projectile: ProjectileRef,
-    ) -> Option<usize> {
+    ) -> Option<EntityKey> {
         match self.native_projectile_backing(lp, projectile)? {
-            Backing::List(i) => Some(i),
+            Backing::List(key) => Some(key),
             _ => None,
         }
     }
@@ -63,9 +73,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&'a Projectile> {
         lp.common
             .lv
-            .entities
+            .bodies
             .projectiles
-            .get(self.native_projectile_index(lp, projectile)?)
+            .get(self.native_projectile_key(lp, projectile)?)
     }
 
     /// Narrows an entity to a projectile: one in the projectile list, a trident
@@ -119,25 +129,32 @@ impl crate::game::ServerGame<'_> {
             let Target::General(id) = self.native_entity_target(lp, entity)? else {
                 return None;
             };
-            let rows = &lp.common.lv.entities.general.rows;
-            let owner = rows.iter().find(|row| row.core.id == id)?.owner?;
+            let lv = &lp.common.lv;
+            let owner = lv
+                .bodies
+                .general
+                .get(entity_key_of(&lv.store, id)?)?
+                .owner?;
             return self.native_owner_entity(lp, self.target_by_uuid(lp, ints_uuid(owner))?);
         };
+        let bodies = &lp.common.lv.bodies;
         let target = match backing {
-            Backing::List(i) => {
-                let uuid = lp.common.lv.entities.projectiles[i].owner_uuid?;
-                self.target_by_uuid(lp, ints_uuid(uuid))?
+            Backing::List(key) => {
+                let owner = bodies.projectiles.get(key)?.owner_ref?;
+                self.target_by_uuid(lp, owner.uuid())?
             }
             // A trident belongs to the guest who threw it, else the host.
-            Backing::Trident(i) => lp.common.lv.entities.tridents[i]
+            Backing::Trident(key) => bodies
+                .tridents
+                .get(key)?
                 .guest
                 .map_or(Target::Player, Target::Guest),
-            Backing::Rocket(i) => {
-                let r = &lp.common.lv.entities.rockets[i];
+            Backing::Rocket(key) => {
+                let r = bodies.rockets.get(key)?;
                 match r.owner {
                     Some(Who::Player) => r.guest.map_or(Target::Player, Target::Guest),
                     Some(Who::Mob(id)) => Target::Mob(id),
-                    None => self.target_by_uuid(lp, ints_uuid(r.owner_uuid?))?,
+                    None => self.target_by_uuid(lp, r.owner_ref?.uuid())?,
                 }
             }
         };
@@ -166,7 +183,7 @@ impl crate::game::ServerGame<'_> {
             Target::Hook(_) => return None,
             _ => (None, None),
         };
-        let uuid = uuid_ints(self.entity_uuid(lp, owner)?);
+        let uuid = EntityOwner::new(self.entity_uuid(lp, owner)?);
         Some(((who, Some(uuid), guest), vehicle))
     }
 
@@ -180,25 +197,33 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let (fields, vehicle) = owner;
         let (who, uuid, guest) = fields;
+        let bodies = &mut lp.common.lv.bodies;
         match backing {
-            Backing::List(i) => {
-                lp.common.lv.entities.projectiles.update(i, |p| {
-                    (p.owner, p.owner_uuid, p.guest) = fields;
-                    p.owner_vehicle = vehicle;
-                    // `AbstractArrow.setOwner(Entity)`: a player's arrow may be picked up.
-                    if let Some(a) = &mut p.arrow {
-                        a.set_owner(who);
-                    }
-                });
+            Backing::List(key) => {
+                let Some(p) = bodies.projectiles.get_mut(key) else {
+                    return false;
+                };
+                (p.owner, p.owner_ref, p.guest) = fields;
+                p.owner_vehicle = vehicle;
+                // `AbstractArrow.setOwner(Entity)`: a player's arrow may be picked up.
+                if let Some(a) = &mut p.arrow {
+                    a.set_owner(who);
+                }
             }
-            Backing::Trident(i) => {
+            Backing::Trident(key) => {
                 if who != Some(Who::Player) {
                     return false;
                 }
-                lp.common.lv.entities.tridents[i].guest = guest;
+                let Some(t) = bodies.tridents.get_mut(key) else {
+                    return false;
+                };
+                t.guest = guest;
             }
-            Backing::Rocket(i) => {
-                lp.common.lv.entities.rockets[i].set_owner(who, uuid, guest);
+            Backing::Rocket(key) => {
+                let Some(r) = bodies.rockets.get_mut(key) else {
+                    return false;
+                };
+                r.set_owner(who, uuid.map(|o| uuid_ints(o.uuid())), guest);
             }
         }
         true
@@ -269,39 +294,60 @@ impl crate::game::ServerGame<'_> {
             }
             _ => unreachable!("(Deflection, Option<EntityRef>): unhandled variant"),
         };
-        match backing {
+        let lv = &mut lp.common.lv;
+        let key = backing.key();
+        let Some(before) = lv.store.base(key).map(|base| base.velocity) else {
+            return false;
+        };
+        let mut velocity = before;
+        let Some(random) = lv.store.random_mut(key) else {
+            return false;
+        };
+        let applied = match backing {
             // `deflect` takes the `EntityReference` overload of `setOwner`: an
             // arrow's pickup does not change, unlike `set_owner`.
-            Backing::List(i) => lp.common.lv.entities.projectiles.update(i, |p| {
-                let applied = p.deflect(turn, power, owner, by_attack);
+            Backing::List(key) => {
+                let Some(p) = lv.bodies.projectiles.get_mut(key) else {
+                    return false;
+                };
+                let applied = p.deflect(&mut velocity, random, turn, power, owner, by_attack);
                 if applied {
                     p.owner_vehicle = vehicle;
                 }
                 applied
-            }),
-            Backing::Trident(i) => {
+            }
+            Backing::Trident(key) => {
                 if owner.0 != Some(Who::Player) {
                     return false;
                 }
-                let t = &mut lp.common.lv.entities.tridents[i];
-                if let Some((velocity, rotation)) =
-                    turn.apply(t.core.velocity, power, &mut t.random)
-                {
-                    t.core.velocity = velocity;
+                let Some(t) = lv.bodies.tridents.get_mut(key) else {
+                    return false;
+                };
+                if let Some((turned, rotation)) = turn.apply(velocity, power, random) {
+                    velocity = turned;
                     t.yaw += rotation;
                 }
                 t.guest = owner.2;
                 true
             }
-            Backing::Rocket(i) => {
-                let r = &mut lp.common.lv.entities.rockets[i];
-                if let Some((velocity, _)) = turn.apply(r.core.velocity, power, &mut r.random) {
-                    r.core.velocity = velocity;
+            Backing::Rocket(key) => {
+                let Some(r) = lv.bodies.rockets.get_mut(key) else {
+                    return false;
+                };
+                if let Some((turned, _)) = turn.apply(velocity, power, random) {
+                    velocity = turned;
                 }
-                r.set_owner(owner.0, owner.1, owner.2);
+                r.set_owner(owner.0, owner.1.map(|o| uuid_ints(o.uuid())), owner.2);
                 true
             }
+        };
+        if velocity != before {
+            let mut edit = self.edit_server(lp);
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_velocity(velocity);
+            }
         }
+        applied
     }
 
     /// `AbstractArrow.pickup`, for an arrow or a mob's trident.
@@ -332,28 +378,33 @@ impl crate::game::ServerGame<'_> {
         projectile: ProjectileRef,
         pickup: ArrowPickup,
     ) -> bool {
-        let Some(index) = self.native_projectile_index(lp, projectile) else {
+        let Some(key) = self.native_projectile_key(lp, projectile) else {
             return false;
         };
-        lp.common.lv.entities.projectiles.update(index, |p| {
-            let Some(arrow) = p.arrow.as_mut() else {
-                return false;
-            };
-            arrow.pickup = match pickup {
-                ArrowPickup::Disallowed => Pickup::Disallowed,
-                ArrowPickup::Allowed => Pickup::Allowed,
-                ArrowPickup::CreativeOnly => Pickup::CreativeOnly,
-                _ => unreachable!("ArrowPickup: unhandled variant"),
-            };
-            true
-        })
+        let Some(arrow) = lp
+            .common
+            .lv
+            .bodies
+            .projectiles
+            .get_mut(key)
+            .and_then(|p| p.arrow.as_mut())
+        else {
+            return false;
+        };
+        arrow.pickup = match pickup {
+            ArrowPickup::Disallowed => Pickup::Disallowed,
+            ArrowPickup::Allowed => Pickup::Allowed,
+            ArrowPickup::CreativeOnly => Pickup::CreativeOnly,
+            _ => unreachable!("ArrowPickup: unhandled variant"),
+        };
+        true
     }
 
-    fn native_arrow_index(
+    fn native_arrow_key(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         projectile: ProjectileRef,
-    ) -> Result<usize, PierceLevelError> {
+    ) -> Result<EntityKey, PierceLevelError> {
         if !self.common.is_logical_server() {
             return Err(PierceLevelError::WrongSide);
         }
@@ -361,8 +412,16 @@ impl crate::game::ServerGame<'_> {
             .native_projectile_backing(lp, projectile)
             .ok_or(PierceLevelError::Stale)?;
         match backing {
-            Backing::List(index) if lp.common.lv.entities.projectiles[index].arrow.is_some() => {
-                Ok(index)
+            Backing::List(key)
+                if lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .get(key)
+                    .is_some_and(|p| p.arrow.is_some()) =>
+            {
+                Ok(key)
             }
             _ => Err(PierceLevelError::NotArrow),
         }
@@ -374,8 +433,14 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         projectile: ProjectileRef,
     ) -> Result<i8, PierceLevelError> {
-        let index = self.native_arrow_index(lp, projectile)?;
-        Ok(lp.common.lv.entities.projectiles[index]
+        let key = self.native_arrow_key(lp, projectile)?;
+        Ok(lp
+            .common
+            .lv
+            .bodies
+            .projectiles
+            .get(key)
+            .unwrap()
             .arrow
             .as_ref()
             .unwrap()
@@ -389,12 +454,9 @@ impl crate::game::ServerGame<'_> {
         projectile: ProjectileRef,
         level: i8,
     ) -> Result<(), PierceLevelError> {
-        let index = self.native_arrow_index(lp, projectile)?;
-        lp.common
-            .lv
-            .entities
-            .projectiles
-            .update(index, |p| p.arrow.as_mut().unwrap().pierce = level as u8);
+        let key = self.native_arrow_key(lp, projectile)?;
+        let p = lp.common.lv.bodies.projectiles.get_mut(key).unwrap();
+        p.arrow.as_mut().unwrap().pierce = level as u8;
         Ok(())
     }
 
@@ -419,18 +481,19 @@ impl crate::game::ServerGame<'_> {
         projectile: ProjectileRef,
         damage: f64,
     ) -> bool {
-        let Some(index) = self.native_projectile_index(lp, projectile) else {
+        let Some(key) = self.native_projectile_key(lp, projectile) else {
             return false;
         };
-        lp.common.lv.entities.projectiles.update(index, |p| {
-            let (ProjectileKind::Arrow { base_damage, .. }
-            | ProjectileKind::SpectralArrow { base_damage, .. }) = &mut p.kind
-            else {
-                return false;
-            };
-            *base_damage = damage;
-            true
-        })
+        let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) else {
+            return false;
+        };
+        let (ProjectileKind::Arrow { base_damage, .. }
+        | ProjectileKind::SpectralArrow { base_damage, .. }) = &mut p.kind
+        else {
+            return false;
+        };
+        *base_damage = damage;
+        true
     }
 
     /// `AbstractArrow.isCritArrow`, for an arrow.
@@ -455,19 +518,20 @@ impl crate::game::ServerGame<'_> {
         projectile: ProjectileRef,
         critical: bool,
     ) -> bool {
-        let Some(index) = self.native_projectile_index(lp, projectile) else {
+        let Some(key) = self.native_projectile_key(lp, projectile) else {
             return false;
         };
-        lp.common.lv.entities.projectiles.update(index, |p| {
-            if !matches!(
-                p.kind,
-                ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
-            ) {
-                return false;
-            }
-            p.set_critical(critical);
-            true
-        })
+        let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) else {
+            return false;
+        };
+        if !matches!(
+            p.kind,
+            ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
+        ) {
+            return false;
+        }
+        p.set_critical(critical);
+        true
     }
 }
 

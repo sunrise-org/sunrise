@@ -7,6 +7,7 @@ pub(crate) mod player_bed_leave_tests {
     use std::sync::{Arc, Mutex};
     use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
+    use sunrise_gameplay_common::game::native_server::NativeServerGameExt1;
     use sunrise_protocol::packets::play::{PlayerCommand, Serverbound};
 
     /// What each call heard: the two flags and where the player still slept.
@@ -18,7 +19,8 @@ pub(crate) mod player_bed_leave_tests {
         fn player_bed_leave(&self, host: &mut dyn ServerHost, event: &mut PlayerBedLeaveEvent<'_>) {
             let living = host
                 .player(event.player)
-                .and_then(|player| host.living(player.entity()));
+                .and_then(|player| player.body(host))
+                .and_then(|body| host.living(body.entity()));
             let pos = living.and_then(|living| living.sleeping_pos(host));
             let flags = (event.wake_immediately, event.update_level, pos);
             self.0.lock().unwrap().push(flags);
@@ -276,9 +278,16 @@ pub(crate) mod player_bed_leave_tests {
 
                     for acting in [false, true] {
                         in_bed(game, 12);
-                        let id = game.command_guest(12).unwrap().entity_id as u32;
-                        let epoch = game.native_lifecycle.epoch().unwrap();
-                        let living = game.living(lp, mod_api::EntityRef::new(epoch, id)).unwrap();
+                        let uuid = game.command_guest(12).unwrap().uuid;
+                        let body = game
+                            .player(lp, uuid)
+                            .unwrap()
+                            .body(&sunrise_gameplay::game::server_side::ServerAtRef {
+                                g: game,
+                                lp: &*lp,
+                            })
+                            .unwrap();
+                        let living = game.living(lp, body.entity()).unwrap();
                         if acting {
                             game.as_player(lp, 12, |game, lp| {
                                 assert!(game.living_stop_sleeping(lp, living))

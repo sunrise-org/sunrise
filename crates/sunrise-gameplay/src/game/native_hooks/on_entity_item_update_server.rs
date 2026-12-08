@@ -1,10 +1,10 @@
 use super::*;
-use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::native_ticks;
+use sunrise_sim::entities::ItemEntity;
+use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::key::EntityKey;
 
-/// `IItemExtension.onEntityItemUpdate`: a dropped item entity is about to
-/// tick (`ItemEntity.tick`). Set `canceled` and its
-/// movement and merging are skipped for this tick. Server-side.
+/// `IItemExtension.onEntityItemUpdate`: a dropped item is about to tick; `canceled` skips its movement and merging this tick.
 pub(in crate::game) fn native_on_entity_item_update(
     call: mod_api::__private::OnEntityItemUpdateCall<'_>,
 ) {
@@ -14,14 +14,34 @@ pub(in crate::game) fn native_on_entity_item_update(
 pub(in crate::game) struct ResidentDroppedItem<'g, 'w> {
     pub(in crate::game) game: &'g mut crate::game::ServerGame<'w>,
     pub(in crate::game) subject: mod_api::ItemEntityRef,
-    pub(in crate::game) index: usize,
+    pub(in crate::game) key: EntityKey,
     pub lp: &'g mut crate::game::server_side::ServerTurn,
+}
+
+impl ResidentDroppedItem<'_, '_> {
+    fn base(&self) -> &EntityBase {
+        self.lp
+            .common
+            .lv
+            .store
+            .base(self.key)
+            .expect("live item entity key")
+    }
+
+    fn item(&self) -> &ItemEntity {
+        self.lp
+            .common
+            .lv
+            .bodies
+            .items
+            .get(self.key)
+            .expect("live item entity key")
+    }
 }
 
 pub struct ItemEntityTickAccess<'g, 'w> {
     pub at: crate::game::server_side::ServerAt<'g, 'w>,
     pub subject: mod_api::ItemEntityRef,
-    pub index: usize,
 }
 
 impl<'g, 'w> ItemEntityTickAccess<'g, 'w> {
@@ -29,30 +49,23 @@ impl<'g, 'w> ItemEntityTickAccess<'g, 'w> {
         lp: &'g mut crate::game::server_side::ServerTurn,
         game: &'g mut crate::game::ServerGame<'w>,
         subject: mod_api::ItemEntityRef,
-        index: usize,
     ) -> Self {
         Self {
             at: crate::game::server_side::ServerAt { g: game, lp },
             subject,
-            index,
         }
     }
 }
 
 impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
     fn with_view(&mut self, call: &mut dyn FnMut(mod_api::ItemEntitySubjectView<'_>)) {
-        let Some(index) =
-            self.at
-                .g
-                .native_item_entity_index(self.at.lp, self.subject, Some(self.index))
-        else {
+        let Some(key) = self.at.g.native_item_entity_key(self.at.lp, self.subject) else {
             return;
         };
-        self.index = index;
         let mut data = ResidentDroppedItem {
             game: &mut *self.at.g,
             subject: self.subject,
-            index,
+            key,
             lp: &mut *self.at.lp,
         };
         call(mod_api::ItemEntitySubjectView::new(self.subject, &mut data));
@@ -85,11 +98,11 @@ impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
             &'loan mod_api::TransactionContext,
         ) -> bool,
     ) -> Result<bool, mod_api::TransactionScopeError> {
-        let (subject, index) = (self.subject, self.index);
+        let subject = self.subject;
         self.at
             .g
             .scoped_storage(&mut *self.at.lp, |game, lp, tx| {
-                let mut child = ItemEntityTickAccess::new(lp, game, subject, index);
+                let mut child = ItemEntityTickAccess::new(lp, game, subject);
                 callback(&mut child, tx).then_some(())
             })
             .map(|settled| settled.is_some())
@@ -98,16 +111,16 @@ impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
 
 impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
     fn position(&self) -> [f64; 3] {
-        let p = self.lp.common.lv.entities.dropped[self.index].core.position;
+        let p = self.base().position();
         [p.x, p.y, p.z]
     }
     fn delta_movement(&self) -> [f64; 3] {
-        let v = self.lp.common.lv.entities.dropped[self.index].core.velocity;
+        let v = self.base().velocity;
         [v.x, v.y, v.z]
     }
     fn with_stack(&self, call: &mut dyn for<'a> FnMut(mod_api::ItemStackView<'a>)) {
         use sunrise_gameplay_common::game::api_values::{project_stack, stack_read_metadata};
-        let stack = &self.lp.common.lv.entities.dropped[self.index].stack;
+        let stack = &self.item().stack;
         let Ok(metadata) = stack_read_metadata(stack) else {
             return;
         };
@@ -115,13 +128,13 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
         call(mod_api::ItemStackView::resident(metadata, &project));
     }
     fn pickup_delay(&self) -> i32 {
-        self.lp.common.lv.entities.dropped[self.index].pickup_delay
+        self.item().pickup_delay
     }
     fn age(&self) -> i32 {
-        self.lp.common.lv.entities.dropped[self.index].age
+        self.item().age
     }
     fn target(&self) -> Option<u128> {
-        self.lp.common.lv.entities.dropped[self.index]
+        self.item()
             .target
             .map(sunrise_sim::lan::playerdata::ints_uuid)
     }
@@ -135,18 +148,18 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine;
         let stack = stack.try_into_engine(self.game.res.items())?;
         self.game
-            .journal_set_item_entity_at(&mut *self.lp, self.index, stack);
+            .journal_set_item_entity_at(&mut *self.lp, self.key, stack);
         Ok(true)
     }
     fn set_pickup_delay(&mut self, ticks: i32) -> bool {
         self.game
-            .journal_set_item_pickup_delay(&mut *self.lp, self.index, ticks);
+            .journal_set_item_pickup_delay(&mut *self.lp, self.key, ticks);
         true
     }
     fn set_target(&mut self, target: Option<u128>) -> bool {
         self.game.journal_set_item_target(
             &mut *self.lp,
-            self.index,
+            self.key,
             target.map(sunrise_sim::lan::playerdata::uuid_ints),
         );
         true
@@ -155,26 +168,46 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let (item, kept) = self.game.journal_item_fields(self.lp, self.index);
-        if let Some(kept) = kept {
-            kept.velocity.get_or_insert(item.core.velocity);
-        }
-        item.core.velocity = Vec3::new(velocity[0], velocity[1], velocity[2]);
+        let Ok(pin) = self
+            .game
+            .server
+            .levels
+            .0
+            .pin_lifetime(self.lp.common.lv.store.lifetime())
+        else {
+            return false;
+        };
+        let mut edit = self
+            .lp
+            .common
+            .lv
+            .store
+            .edit_server(self.game.server.levels.0.directory_mut(), pin);
+        let Some((mut actor, _)) = edit.turn_view(self.key) else {
+            return false;
+        };
+        actor.set_velocity(sunrise_core::geometry::Vec3::new(
+            velocity[0],
+            velocity[1],
+            velocity[2],
+        ));
+        drop(actor);
+        edit.commit();
         true
     }
 }
 
 /// The hook points. Each does nothing in Sunrise.
 impl crate::game::ServerGame<'_> {
-    /// Asks the parts of the item entity at `index` of `dropped` whether its tick
-    /// ends here. An item no part is attached to is told nothing: its stack is not
-    /// converted and no scope is made.
+    /// Asks the parts of the item entity `key` names whether its tick ends here; an item no part listens to is told nothing.
     pub(crate) fn item_update_halts(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
     ) -> bool {
-        let item = &lp.common.lv.entities.dropped[index];
+        let Some(item) = lp.common.lv.bodies.items.get(key) else {
+            return false;
+        };
         if !mod_api::__private::item_listens(mod_api::HookId::OnEntityItemUpdate, &item.stack.item)
         {
             return false;
@@ -182,15 +215,22 @@ impl crate::game::ServerGame<'_> {
         let Some(epoch) = self.common.native_lifecycle.epoch() else {
             return false;
         };
-        let subject = mod_api::ItemEntityRef::new(mod_api::EntityRef::new(epoch, item.core.id));
-        let Some(index) = self.native_item_entity_index(lp, subject, Some(index)) else {
+        let Some(base) = lp.common.lv.store.base(key) else {
             return false;
         };
+        let subject = mod_api::ItemEntityRef::new(mod_api::EntityRef::new(
+            epoch,
+            base.id,
+            mod_api::Incarnation::ENTITY,
+        ));
+        if self.native_item_entity_key(lp, subject) != Some(key) {
+            return false;
+        }
         // Hold the entry's routing identity across callbacks, even if a part changes the stack.
-        let item_id = lp.common.lv.entities.dropped[index].stack.item.clone();
+        let item_id = item.stack.item.clone();
         let item_key = mod_api::__private::item_key(&item_id);
         let mut canceled = false;
-        let mut access = ItemEntityTickAccess::new(lp, self, subject, index);
+        let mut access = ItemEntityTickAccess::new(lp, self, subject);
         native_on_entity_item_update(mod_api::__private::OnEntityItemUpdateCall {
             subject: mod_api::ItemEntityServerScope::with_key(&mut access, &item_id, item_key),
             canceled: &mut canceled,
@@ -206,24 +246,25 @@ impl crate::game::ServerGame<'_> {
         // One read says whether any item part listens; with none, no stack is looked at.
         let update_hook =
             merging && mod_api::__private::has_part_hook(mod_api::HookId::OnEntityItemUpdate);
-        // When entity tick hooks are subscribed, each item hears its Pre and then its part in its
-        // own turn (`tick_dropped_items`). Without tick hooks, run `on_entity_item_update` here.
+        // With entity tick hooks subscribed, `tick_dropped_items` runs each item's part in its own turn; otherwise run it here.
         if !round.told_listening() && update_hook {
             let ticking = self.entity_ticking_area(lp);
-            let mut i = 0;
-            while let Some(item) = lp.common.lv.entities.dropped.get(i) {
+            let keys: Vec<EntityKey> = lp.common.lv.bodies.items.iter().map(|(k, _)| k).collect();
+            for key in keys {
+                let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
+                    continue;
+                };
                 let (id, x, z) = (
-                    item.core.id,
-                    item.core.position.x.floor() as i32,
-                    item.core.position.z.floor() as i32,
+                    base.id.get(),
+                    base.position().x.floor() as i32,
+                    base.position().z.floor() as i32,
                 );
                 if !(merging && self.joined_during_entity_pass(id))
                     && ticking(x, z)
-                    && self.item_update_halts(lp, i)
+                    && self.item_update_halts(lp, key)
                 {
                     round.halt(id);
                 }
-                i += 1;
             }
         }
         round
@@ -244,7 +285,16 @@ pub mod on_entity_item_update_tests {
     ) -> u32 {
         game.spawn_item(lp, ItemStack::new(item, 1), [x, 64.0, z], [0.0; 3], 20);
         game.server.ticked_entities_through = game.server.next_entity;
-        lp.common.lv.entities.dropped.last().unwrap().core.id
+        let store = &lp.common.lv.store;
+        lp.common
+            .lv
+            .bodies
+            .items
+            .iter()
+            .filter_map(|(key, _)| store.base(key))
+            .map(|base| base.id.get())
+            .max()
+            .expect("the spawned item")
     }
 }
 

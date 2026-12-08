@@ -5,14 +5,53 @@
 //! and the cave-vine and sweet-berry harvests (`CaveVines.java:34`,
 //! `SweetBerryBushBlock.java:122`) all pop through it, so they drop nothing with
 //! the rule off and their usual item with it on.
+use sunrise_core::identifier::Identifier;
 use sunrise_core::position::ChunkPos;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::Hit;
 use sunrise_items::items::ItemStack;
+use sunrise_world::{
+    loot::{
+        LootData, PackOverlay,
+        bind::{GenerationSources, LootRegistry},
+        kinds::RegistryKind,
+    },
+    rows::{RegistryRows, RowRegistry},
+};
 use {
     crate::game::game_tests::tests::isolated_server_game,
     sunrise_gameplay::game::game_tests::tests::server_game,
 };
+
+struct NoSources;
+impl RegistryRows for NoSources {
+    fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+        None
+    }
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+impl GenerationSources for NoSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
 
 fn game(
     resources: &mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
@@ -58,7 +97,7 @@ fn use_block(
     pos: [i32; 3],
     stack: Option<ItemStack>,
 ) -> bool {
-    lp.common.lv.entities.dropped.clear();
+    lp.common.lv.bodies.items = Default::default();
     let hit = hit(pos);
     game.server.forced_hit = Some(hit);
     *game.held_mut(&mut lp.common) = stack;
@@ -132,10 +171,10 @@ fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
         assert!(game.run_command(lp, "gamerule block_drops false"));
         for (block, _, _, meal, off, _) in CASES {
             place(game, lp, off, block);
-            let before = lp.common.lv.world.random.clone();
+            let before = lp.common.lv.world.random.get().clone();
             assert!(use_block(game, lp, off, stack(meal)), "{block} was used");
             assert!(
-                lp.common.lv.entities.dropped.is_empty(),
+                lp.common.lv.bodies.items.iter().len() == 0,
                 "{block} drops nothing with block_drops off"
             );
             if meal {
@@ -146,7 +185,7 @@ fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
                     expected.next_double();
                 }
                 assert_eq!(
-                    lp.common.lv.world.random.next_double(),
+                    lp.common.lv.world.random.get_mut().next_double(),
                     expected.next_double(),
                     "{block}: the gated pop still draws its offsets"
                 );
@@ -168,11 +207,12 @@ fn block_drops_off_stops_the_pop_of_bone_meal_and_harvests() {
         place(game, lp, on, block);
         assert!(use_block(game, lp, on, stack(meal)));
         assert_eq!(
-            lp.common.lv.entities.dropped.len(),
+            lp.common.lv.bodies.items.iter().len(),
             1,
             "the rule on pops {item} again"
         );
-        assert_eq!(&*lp.common.lv.entities.dropped[0].stack.item, item);
+        let (_, dropped) = lp.common.lv.bodies.items.iter().next().unwrap();
+        assert_eq!(&*dropped.stack.item, item);
     });
 }
 
@@ -190,21 +230,22 @@ fn block_drops_on_keeps_the_pop() {
         );
         for (block, item, drops, meal, _, on) in CASES {
             place(game, lp, on, block);
-            let mut expected = lp.common.lv.world.random.clone();
+            let mut expected = lp.common.lv.world.random.get().clone();
             assert!(use_block(game, lp, on, stack(meal)), "{block} was used");
             assert_eq!(
-                lp.common.lv.entities.dropped.len(),
+                lp.common.lv.bodies.items.iter().len(),
                 drops,
                 "{block} pops its stacks"
             );
-            for dropped in &lp.common.lv.entities.dropped {
+            for (_, dropped) in lp.common.lv.bodies.items.iter() {
                 assert_eq!(&*dropped.stack.item, item);
             }
             if meal {
                 // `Block.popResource`'s own offsets from the level random.
                 let at =
                     sunrise_gameplay_common::game::spill_common::pop_position(&mut expected, on);
-                let p = lp.common.lv.entities.dropped[0].core.position;
+                let (key, _) = lp.common.lv.bodies.items.iter().next().unwrap();
+                let p = lp.common.lv.store.base(key).unwrap().position();
                 assert_eq!([p.x, p.y, p.z], at, "{block} pops where vanilla pops it");
             }
         }
@@ -231,21 +272,25 @@ fn harvest_game<'a>(
                 game.motion,
                 sunrise_core::geometry::Vec3::new(12.5, 100.0, 2.5),
             ));
-        game.server.server_loot.0.set(Some(std::sync::Arc::new(
-            sunrise_world::loot::LootData::load(
-                &game.options.resources,
-                &Default::default(),
-                game.res.item_defaults(),
-            )
-            .unwrap(),
-        )));
+        let files = [(
+            "loot_table/minecraft:harvest/sweet_berry_bush".to_owned(),
+            vec![table.to_string().into_bytes()],
+        )];
+        let loot = LootData::load(
+            &game.options.resources,
+            &PackOverlay::new(&files),
+            game.res.item_defaults(),
+            |_| {},
+            &NoSources,
+        )
+        .unwrap();
         let mut items = game.items().clone();
-        items.set_loot_tables(std::sync::Arc::new(
-            [("minecraft:harvest/sweet_berry_bush".to_owned(), table)]
-                .into_iter()
-                .collect(),
-        ));
+        items.set_loot_generation(loot.generation_arc());
         game.server_items = Some(std::sync::Arc::new(items));
+        game.server
+            .server_loot
+            .0
+            .set(Some(std::sync::Arc::new(loot)));
     });
     (published, game)
 }
@@ -261,10 +306,10 @@ fn harvest(
     let mut dropped: Vec<String> = lp
         .common
         .lv
-        .entities
-        .dropped
+        .bodies
+        .items
         .iter()
-        .map(|d| d.stack.item.to_string())
+        .map(|(_, d)| d.stack.item.to_string())
         .collect();
     dropped.sort();
     dropped
@@ -397,7 +442,16 @@ fn a_harvest_reads_the_vehicle_the_player_rides() {
     game.with_turn(|game, lp| {
         assert!(harvest(game, lp).is_empty(), "no vehicle, no drop");
         assert!(game.run_command(lp, "summon minecraft:pig 12.5 100 2.5 {NoAI:1b}"));
-        lp.common.pl.riding = Some(lp.common.lv.entities.mobs.last().unwrap().core.id);
+        let key = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .last()
+            .unwrap();
+        lp.common.pl.riding = Some(lp.common.lv.store.base(key).unwrap().id.get());
         assert_eq!(harvest(game, lp), ["minecraft:apple"]);
     });
 }

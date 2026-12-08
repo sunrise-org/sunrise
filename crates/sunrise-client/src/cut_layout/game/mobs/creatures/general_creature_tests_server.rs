@@ -1,5 +1,10 @@
+use mod_api::EntityId;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_sim::projectiles::ProjectileKind;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 #[test]
 #[ignore = "daily"]
@@ -19,8 +24,15 @@ fn conversion_transfers_tags_and_team() {
                 .get("minecraft:villager")
                 .unwrap()
                 .clone();
-            let from = Mob::new(100, kind, Vec3::ZERO, 0.0);
-            lp.common.lv.entities.mobs.push(from.clone());
+            let from = Mob::new(kind, 0.0);
+            let base = EntityBase::new(
+                EntityId::new(100).unwrap(),
+                from.kind.type_key,
+                [0, 0, 0, 100],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            let from_key = game.admit_new_mob(lp, base, ColdBase::new(), from.clone());
             game.server.next_entity = 100;
             game.set_entity_tags(lp, Target::Mob(100), &["tracked".into()]);
             let old = uuid_text(game.uuid_for(lp, 100));
@@ -30,6 +42,7 @@ fn conversion_transfers_tags_and_team() {
             let id = game
                 .convert_to(
                     lp,
+                    from_key,
                     &from,
                     "minecraft:zombie_villager",
                     Params {
@@ -100,8 +113,17 @@ fn ender_pearl_clears_impulse_before_next_fall() {
         let destination = Vec3::new(0.0, 80.0, 0.0);
         let mut pearl = Projectile::new(ProjectileKind::EnderPearl, destination, Some(Who::Player));
         pearl.previous = destination;
+        let (pearl_key, _) = game
+            .add_projectile(
+                lp2,
+                pearl.clone(),
+                Vec3::ZERO,
+                sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(0)),
+            )
+            .unwrap();
         game.projectile_hit(
             lp2,
+            pearl_key,
             &pearl,
             Hit::Block {
                 pos: [0, 80, 0],
@@ -202,15 +224,26 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 assert!(lp.common.lv.world.block_entities.contains_key(&(1, 0, 0)));
                 let wolf_type = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
                 let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut wolf = Mob::new(100, wolf_type, Vec3::ZERO, 0.0);
+                let mut wolf = Mob::new(wolf_type, 0.0);
                 wolf.extra.tame = true;
                 wolf.extra.owner = Some(sunrise_sim::lan::playerdata::uuid_ints(12));
-                lp.common.lv.entities.mobs.push(wolf);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(101, pig_type, Vec3::ZERO, 0.0));
+                let wolf_base = EntityBase::new(
+                    EntityId::new(100).unwrap(),
+                    wolf.kind.type_key,
+                    [0, 0, 0, 100],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let wolf_key = game.admit_new_mob(lp, wolf_base, ColdBase::new(), wolf);
+                let pig = Mob::new(pig_type, 0.0);
+                let pig_base = EntityBase::new(
+                    EntityId::new(101).unwrap(),
+                    pig.kind.type_key,
+                    [0, 0, 0, 101],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let pig_key = game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
                 {
                     let value = false;
                     game.server
@@ -235,8 +268,9 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                         .update(0, |guest| guest.placed = value);
                 }
                 assert_eq!(game.resolve_player_credit(lp, credit), Some(Some(12)));
-                let victim = lp.common.lv.entities.mobs[1].clone();
-                game.mob_die(lp, &victim);
+                let victim = lp.common.lv.bodies.mobs.get(pig_key).unwrap().clone();
+                let victim_base = lp.common.lv.store.base(pig_key).unwrap().clone();
+                game.mob_die(lp, &victim, &victim_base);
                 let stats = &game
                     .server
                     .players
@@ -257,13 +291,14 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     assert!(progress.has("test:catalyst", "kill"));
                     *progress = Default::default();
                 }
-                let mut second = victim.clone();
-                second.core.id = 102;
+                let second = victim.clone();
+                let mut second_base = victim_base.clone();
+                second_base.id = EntityId::new(102).unwrap();
                 game.server.last_hurt_by_player.insert(
                     102,
                     sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
                 );
-                game.as_player(lp, 12, |game, lp| game.mob_die(lp, &second))
+                game.as_player(lp, 12, |game, lp| game.mob_die(lp, &second, &second_base))
                     .unwrap();
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
@@ -295,12 +330,13 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                         .guests
                         .update(0, |guest| guest.dimension = value);
                 }
-                let mut third = victim.clone();
-                third.core.id = 103;
+                let third = victim.clone();
+                let mut third_base = victim_base.clone();
+                third_base.id = EntityId::new(103).unwrap();
                 game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
                 let credit = game.server.last_hurt_by_player.remove(&101).unwrap();
                 game.server.last_hurt_by_player.insert(103, credit);
-                game.mob_die(lp, &third);
+                game.mob_die(lp, &third, &third_base);
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
                     game.server
@@ -312,7 +348,14 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                         .get("custom", "minecraft:mob_kills"),
                     3
                 );
-                lp.common.lv.entities.mobs[0].extra.owner = None;
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(wolf_key)
+                    .unwrap()
+                    .extra
+                    .owner = None;
                 game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
                 assert!(!game.server.last_hurt_by_player.contains_key(&101));
             });

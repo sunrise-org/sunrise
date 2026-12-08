@@ -121,13 +121,13 @@ pub(crate) mod live_dungeon_spawner_tests {
             );
             assert!(lp.common.lv.world.chunks.contains_key(&(-1, -1)));
             assert!(lp.common.lv.world.chunks.contains_key(&(1, 1)));
-            lp.common.lv.world.random.set_seed(173);
+            lp.common.lv.world.random.get_mut().set_seed(173);
             assert!(
                 game.run_command(lp, "place feature minecraft:monster_room 8 200 8"),
                 "actual live feature admission"
             );
             assert!(game.run_command(lp, "execute if block 8 200 8 spawner"));
-            let mut after = lp.common.lv.world.random.clone();
+            let mut after = lp.common.lv.world.random.get().clone();
             let continuation: Vec<i64> = (0..4).map(|_| after.next_long()).collect();
             println!(
                 "h173-continuation {}",
@@ -192,7 +192,7 @@ pub(crate) mod live_dungeon_spawner_tests {
                 Some(&Tag::IntArray(vec![173, 4, 5, 6]))
             );
             let model = format!("{:?}", lp.common.lv.world.block_entities.get(&(24, 200, 24)));
-            let random = lp.common.lv.world.random.clone().next_long();
+            let random = lp.common.lv.world.random.get().clone().next_long();
             game.with_level(lp, |_, level, _| {
                 level.create_feature_spawner(BlockPos::new(24, 200, 24), request.clone())
             });
@@ -201,7 +201,7 @@ pub(crate) mod live_dungeon_spawner_tests {
                 format!("{:?}", lp.common.lv.world.block_entities.get(&(24, 200, 24))),
                 model
             );
-            assert_eq!(lp.common.lv.world.random.clone().next_long(), random);
+            assert_eq!(lp.common.lv.world.random.get().clone().next_long(), random);
             assert!(game.run_command(lp, "setblock 26 200 24 spawner strict"));
             let mut wrong = BlockEntity::for_block("minecraft:chest").unwrap();
             wrong.slots_mut()[0] =

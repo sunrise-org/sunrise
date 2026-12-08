@@ -77,12 +77,17 @@ fn all_scoped_variants_write_and_remove_the_exact_storage_target() {
     let level = LevelRef::new(epoch, DimensionKey::NETHER);
     let cases = [
         (
-            AttachmentHolder::Entity(EntityRef::new(epoch, 41)),
+            AttachmentHolder::Entity(EntityRef::new(
+                epoch,
+                EntityId::new(41).unwrap(),
+                Incarnation::ENTITY,
+            )),
             Holder::Entity(41),
         ),
         (
             AttachmentHolder::Player(crate::__private::game::player_ref(
-                EntityRef::new(epoch, 83),
+                epoch,
+                PlayerRecord::new(83).unwrap(),
                 123,
             )),
             Holder::Player(123),

@@ -279,16 +279,10 @@ pub(crate) mod tests {
                     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, client, "avatar-tick-client")
                         .unwrap();
-                    let remote = game.client.remote.as_mut().unwrap();
-                    let kind = remote.player_type.as_ref().unwrap().clone();
                     for id in [66, 67] {
+                        let remote = game.client.remote.as_mut().unwrap();
                         remote.level_players.insert(id, id as u128);
-                        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                            id as u32,
-                            kind.clone(),
-                            sunrise_core::geometry::Vec3::ZERO,
-                            0.0,
-                        ));
+                        game.spawn_entity(lp, id, "minecraft:player", [0.0; 3], [0.0; 3]);
                     }
                     game.tick_remote_entities(lp, false);
                 });

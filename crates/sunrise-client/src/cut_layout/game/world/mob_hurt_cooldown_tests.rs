@@ -70,13 +70,19 @@ fn pig(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     n: i32,
 ) -> (f32, i32, f32) {
-    let m = lp
+    let (_, m) = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([0, 248, 0, n]))
+        .find(|(key, _)| {
+            lp.common
+                .lv
+                .store
+                .base(*key)
+                .is_some_and(|base| base.uuid == [0, 248, 0, n])
+        })
         .unwrap();
     (m.health, m.invulnerable, m.last_hurt)
 }

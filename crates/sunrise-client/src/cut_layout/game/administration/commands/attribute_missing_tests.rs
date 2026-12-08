@@ -24,7 +24,6 @@ pub(crate) fn game<'a>(
             .pl
             .player
             .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 100.0, 0.5)));
-        game.reset_entity_residency(lp);
         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
     });
     fixture

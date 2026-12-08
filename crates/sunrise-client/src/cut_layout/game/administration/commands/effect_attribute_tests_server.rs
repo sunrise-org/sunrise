@@ -16,13 +16,14 @@ fn a_given_invisibility_hides_a_mobs_waypoint_and_a_loaded_one_does_not() {
             lp, r#"summon minecraft:zombie 4.5 64 2.5 {NoAI:1b,Tags:["loaded"],UUID:[I;1988,0,0,4],active_effects:[{id:"minecraft:invisibility",amplifier:0b,duration:-1}]}"#
         ));
         let mob = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32| {
-            let m = lp.common.lv
-                .entities
+            let id = lp.common.lv
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([1988, 0, 0, n]))
+                .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                .find(|id| lp.common.lv.persist.uuid_of(*id) == Some([1988, 0, 0, n]))
                 .expect("the summoned zombie");
-            Target::Mob(m.core.id)
+            Target::Mob(id)
         };
         let (given, loaded) = (mob(game, lp, 3), mob(game, lp, 4));
         // A range write marks the entity for its next waypoint check.

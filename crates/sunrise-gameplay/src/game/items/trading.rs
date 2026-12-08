@@ -9,9 +9,47 @@ use sunrise_gameplay_common::game::trading_common::MerchantState;
 use sunrise_items::{items::ItemStack, random_sequences::RandomSequences};
 use sunrise_sim::merchant::{self, MerchantOffer, TradeContext, TradeFeedback};
 use sunrise_sim::mobs::{
-    Mob, Species,
+    Mob, MobEvent, Species,
     villager::{self, VILLAGER_TYPES},
 };
+use sunrise_sim::store::{base::EntityBase, key::EntityKey, occupant::ServerOccupant};
+
+/// The key of the mob that wire id `id` names in the level in place.
+pub(in crate::game) fn mob_key(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<EntityKey> {
+    let ServerOccupant::Entity(key) = lp.common.lv.store.by_id(mod_api::EntityId::new(id)?)? else {
+        return None;
+    };
+    lp.common.lv.bodies.mobs.get(key).map(|_| key)
+}
+
+/// The mob stored under `key` with its base row.
+pub(in crate::game) fn mob_body(
+    lp: &crate::game::server_side::ServerTurn,
+    key: EntityKey,
+) -> Option<(&Mob, &EntityBase)> {
+    let lv = &lp.common.lv;
+    Some((lv.bodies.mobs.get(key)?, lv.store.base(key)?))
+}
+
+/// The mob that wire id `id` names, with its base row.
+pub(in crate::game) fn mob_ref(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<(&Mob, &EntityBase)> {
+    mob_body(lp, mob_key(lp, id)?)
+}
+
+fn unhappy_events(lp: &mut crate::game::server_side::ServerTurn, key: EntityKey) -> Vec<MobEvent> {
+    let lv = &mut lp.common.lv;
+    let mut events = Vec::new();
+    if let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) {
+        villager::set_unhappy(m, base, &mut events);
+    }
+    events
+}
 
 /// `ExplorationMapFunction` in the game world: the nearest structure of the
 /// tag through the generator's `/locate`, a new map centred on it with its
@@ -219,30 +257,32 @@ impl ServerGame<'_> {
         offers
     }
     /// `AbstractVillager.getOffers`: generated on first use.
-    pub fn ensure_offers(&mut self, lp: &mut crate::game::server_side::ServerTurn, index: usize) {
-        let species = lp.common.lv.entities.mobs[index].species();
+    pub fn ensure_offers(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: EntityKey) {
+        let Some((m, base)) = mob_body(lp, key) else {
+            return;
+        };
+        let species = m.species();
         if species == Species::Villager
             && self
                 .stations()
                 .professions
-                .state_index(&lp.common.lv.entities.mobs[index].extra.profession)
+                .state_index(&m.extra.profession)
                 .is_none()
         {
             return;
         }
-        let unset = lp.common.lv.entities.mobs[index]
-            .extra
-            .trade
-            .as_ref()
-            .is_none_or(|t| t.unset);
+        let unset = m.extra.trade.as_ref().is_none_or(|t| t.unset);
         if unset {
-            self.journal_merchant_mob(lp, lp.common.lv.entities.mobs[index].core.id);
-            let m = &lp.common.lv.entities.mobs[index];
+            self.journal_merchant_mob(lp, base.id.get());
+            let Some((m, base)) = mob_body(lp, key) else {
+                return;
+            };
             let variant = format!(
                 "minecraft:{}",
                 VILLAGER_TYPES[m.extra.variant as usize % VILLAGER_TYPES.len()]
             );
-            let origin = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let at = base.position();
+            let origin = [at.x, at.y, at.z];
             let offers = if species == Species::WanderingTrader {
                 let mut v = Vec::new();
                 for set in ["buying", "uncommon", "common"] {
@@ -264,10 +304,10 @@ impl ServerGame<'_> {
                     Vec::new()
                 }
             };
-            let trade = lp.common.lv.entities.mobs[index]
-                .extra
-                .trade
-                .get_or_insert_default();
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                return;
+            };
+            let trade = m.extra.trade.get_or_insert_default();
             trade.offers = offers;
             trade.unset = false;
         }
@@ -277,10 +317,12 @@ impl ServerGame<'_> {
     pub fn interact_trader(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         item: &str,
     ) -> sunrise_game_data::Result<bool> {
-        let m = &lp.common.lv.entities.mobs[index];
+        let Some((m, _)) = mob_body(lp, key) else {
+            return Ok(false);
+        };
         let species = m.species();
         if !matches!(species, Species::Villager | Species::WanderingTrader)
             || !m.alive()
@@ -297,8 +339,7 @@ impl ServerGame<'_> {
             if species == Species::WanderingTrader {
                 return Ok(false);
             }
-            let mut events = Vec::new();
-            villager::set_unhappy(&mut lp.common.lv.entities.mobs[index], &mut events);
+            let events = unhappy_events(lp, key);
             self.handle_mob_events(lp, events)?;
             return Ok(true);
         }
@@ -310,18 +351,18 @@ impl ServerGame<'_> {
                 .is_none();
         self.award_custom_stat(lp, "talked_to_villager", 1);
         if unresolved {
-            let mut events = Vec::new();
-            villager::set_unhappy(&mut lp.common.lv.entities.mobs[index], &mut events);
+            let events = unhappy_events(lp, key);
             self.handle_mob_events(lp, events)?;
             return Ok(true);
         }
-        self.ensure_offers(lp, index);
-        let m = &lp.common.lv.entities.mobs[index];
+        self.ensure_offers(lp, key);
+        let Some((m, base)) = mob_body(lp, key) else {
+            return Ok(false);
+        };
         let trade = m.extra.trade.as_deref().cloned().unwrap_or_default();
         if trade.offers.is_empty() {
             if species == Species::Villager {
-                let mut events = Vec::new();
-                villager::set_unhappy(&mut lp.common.lv.entities.mobs[index], &mut events);
+                let events = unhappy_events(lp, key);
                 self.handle_mob_events(lp, events)?;
             }
             return Ok(true);
@@ -346,9 +387,10 @@ impl ServerGame<'_> {
             VILLAGER_TYPES[m.extra.variant as usize % VILLAGER_TYPES.len()]
         );
         session.take_mob_clock(m);
-        session.origin = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let at = base.position();
+        session.origin = [at.x, at.y, at.z];
         let (id, name) = (
-            m.core.id,
+            base.id.get(),
             m.custom_name.as_ref().map(|plain| {
                 m.custom_name_text
                     .clone()
@@ -375,7 +417,9 @@ impl ServerGame<'_> {
         // setTradingPlayer: a wandering trader stands still while trading, a
         // villager's brain follows and looks at the player
         // (LookAndFollowTradingPlayerSink).
-        lp.common.lv.entities.mobs[index].extra.flag2 = true;
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            m.extra.flag2 = true;
+        }
         self.open_merchant_state_server(
             lp,
             MerchantState {
@@ -402,14 +446,7 @@ impl ServerGame<'_> {
         }
         let Some(id) = state.mob else { return };
         let professions = self.stations().professions.clone();
-        let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(m) = mob_key(lp, id).and_then(|key| lp.common.lv.bodies.mobs.get_mut(key)) else {
             return;
         };
         m.extra.flag2 = false;
@@ -485,10 +522,14 @@ impl ServerGame<'_> {
         self.server_set_acting_use(lp, false);
     }
     /// The trading mob's random before a menu click (it ticks meanwhile).
-    pub(in crate::game) fn merchant_sync_in(session: &mut merchant::Session, mob: Option<&Mob>) {
-        if let Some(m) = mob {
+    pub(in crate::game) fn merchant_sync_in(
+        session: &mut merchant::Session,
+        mob: Option<(&Mob, &EntityBase)>,
+    ) {
+        if let Some((m, base)) = mob {
             session.take_mob_clock(m);
-            session.origin = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let at = base.position();
+            session.origin = [at.x, at.y, at.z];
         }
     }
     /// After a menu click: the session back to the station, its random to
@@ -506,17 +547,14 @@ impl ServerGame<'_> {
             .as_ref()
             .and_then(|s| s.merchant.as_ref())
             .and_then(|m| m.mob);
-        if mob
-            .and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id))
-            .is_some_and(|m| {
-                m.species() == Species::Villager
-                    && self
-                        .stations()
-                        .professions
-                        .state_index(&m.extra.profession)
-                        .is_none()
-            })
-        {
+        if mob.and_then(|id| mob_ref(lp, id)).is_some_and(|(m, _)| {
+            m.species() == Species::Villager
+                && self
+                    .stations()
+                    .professions
+                    .state_index(&m.extra.profession)
+                    .is_none()
+        }) {
             if let Some(m) = lp
                 .common
                 .pl
@@ -557,14 +595,10 @@ impl ServerGame<'_> {
             self.journal_merchant_mob(lp, id);
         }
         let mut silent = false;
-        if let Some(m) = mob.and_then(|id| {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-        }) {
+        if let Some(m) = mob
+            .and_then(|id| mob_key(lp, id))
+            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
+        {
             session.give_mob_clock(m);
             silent = m.silent;
             if villager {
@@ -662,14 +696,8 @@ impl ServerGame<'_> {
             self.record_merchant_trade(lp, mob, &offer.result);
             // TradeWithVillagerEvent: on the server, in the player's turn.
             if let (Some(id), Some(_)) = (mob, self.server.players.actor_conn())
-                && let Some(kind) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .map(sunrise_gameplay_common::game::native_hooks::mob_kind)
+                && let Some(kind) = mob_ref(lp, id)
+                    .map(|(m, _)| sunrise_gameplay_common::game::native_hooks::mob_kind(m))
             {
                 let _ = self.native_trade_with_villager(lp, id, &kind, offer);
             }
@@ -687,15 +715,7 @@ impl ServerGame<'_> {
         if let Some(id) = mob {
             self.journal_merchant_mob(lp, id);
             self.villager_trade_pending(lp, id);
-            if let Some(villager) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .map(|m| self.mob_entity(lp, m))
-            {
+            if let Some(villager) = mob_ref(lp, id).map(|(m, base)| self.mob_entity(lp, m, base)) {
                 self.trigger_trade(lp, &villager, result);
             }
         }

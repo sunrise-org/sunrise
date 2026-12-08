@@ -149,14 +149,16 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
         for _ in 0..20 {
             game.tick_fight(lp);
         }
-        let id = lp
+        let dragon = lp
             .common
             .lv
-            .entities
-            .dragon
-            .as_ref()
-            .expect("the fight's dragon")
-            .id;
+            .bodies
+            .dragons
+            .iter()
+            .map(|(k, _)| k)
+            .next()
+            .expect("the fight's dragon");
+        let id = lp.common.lv.store.base(dragon).unwrap().id.get();
         game.publish_boss_bars(lp);
         drain(&near, &mut overlay);
         let default = overlay
@@ -184,9 +186,9 @@ fn the_dragon_boss_bar_takes_the_dragons_custom_name() {
         // bar keeps the name it had.
         lp.common
             .lv
-            .entities
-            .dragon
-            .as_mut()
+            .bodies
+            .dragons
+            .get_mut(dragon)
             .expect("the fight's dragon")
             .no_ai = true;
         lp.common.lv.persist.raw.insert(

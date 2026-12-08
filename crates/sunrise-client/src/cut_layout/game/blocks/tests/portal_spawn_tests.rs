@@ -92,10 +92,10 @@ pub(crate) fn spawned(
 ) -> Vec<String> {
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .map(|m| m.kind.id.clone())
+        .map(|(_, m)| m.kind.id.clone())
         .collect()
 }
 

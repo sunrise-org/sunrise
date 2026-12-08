@@ -47,8 +47,8 @@ fn data_edits_reach_the_same_live_interaction() {
     game(|game| {
         game.with_turn(|game, lp| {
             assert!(game.run_command(lp, "summon interaction 4.5 100 4.5 {UUID:[I;66,0,0,1]}"));
-            assert_eq!(lp.lv.others.0.len(), 1);
-            let id = lp.lv.others.0[0].id;
+            assert_eq!(lp.common.lv.bodies.others.iter().len(), 1);
+            let id = lp.common.lv.bodies.others.iter().next().unwrap().1.id;
             let modified = Some("Modified entity data of Interaction".to_owned());
             assert_eq!(
                 run(
@@ -97,9 +97,10 @@ fn data_edits_reach_the_same_live_interaction() {
                 .unwrap();
             assert_eq!(tag.get("width"), Some(&Tag::Float(1.0f32.to_bits())));
             // The same entity: its id, UUID and place.
-            assert_eq!((lp.lv.others.0.len(), lp.lv.others.0[0].id), (1, id));
+            let only = lp.common.lv.bodies.others.iter().next().unwrap().1;
+            assert_eq!((lp.common.lv.bodies.others.iter().len(), only.id), (1, id));
             assert_eq!(tag.get("UUID"), Some(&Tag::IntArray(vec![66, 0, 0, 1])));
-            assert_eq!(lp.lv.others.0[0].position, Vec3::new(4.5, 100.0, 4.5));
+            assert_eq!(only.position, Vec3::new(4.5, 100.0, 4.5));
         });
     });
 }
@@ -123,10 +124,12 @@ fn the_live_settings_are_what_the_interaction_saves() {
         lp, "summon item_display 12.5 100 4.5 {UUID:[I;66,0,0,4],transformation:[1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f,0f,0f,0f,0f,1f]}"
     ));
         let find = |_g: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, uuid: [i32; 4]| {
-            lp.lv
+            lp.common
+                .lv
+                .bodies
                 .others
-                .0
                 .iter()
+                .map(|(_, o)| o)
                 .find(|o| lp.common.lv.persist.uuids.get(&o.id) == Some(&uuid))
                 .unwrap()
                 .clone()
@@ -206,11 +209,16 @@ fn the_live_settings_are_what_the_interaction_saves() {
         );
         let (m, d) = (find(game, lp, [66, 0, 0, 3]), find(game, lp, [66, 0, 0, 4]));
         assert_eq!((m.id, m.interaction), (marker.id, None));
+        let shown = |id: u32| {
+            let store = &lp.common.lv.store;
+            let key = store.by_id(mod_api::EntityId::new(id).unwrap()).unwrap().entity_key().unwrap();
+            format!("{:?}", store.body(key).unwrap().display())
+        };
         assert_eq!(
-            (d.id, d.interaction, format!("{:?}", d.display)),
-            (display.id, None, format!("{:?}", display.display))
+            (d.id, d.interaction, shown(d.id)),
+            (display.id, None, shown(display.id))
         );
-        assert_eq!(lp.lv.others.0.len(), 3);
+        assert_eq!(lp.common.lv.bodies.others.iter().len(), 3);
         assert_eq!(find(game, lp, [66, 0, 0, 1]).id, interaction.id);
     });
     });

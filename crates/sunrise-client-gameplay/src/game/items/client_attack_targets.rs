@@ -30,7 +30,7 @@ impl ClientGame<'_> {
         entity: EntityRef,
     ) -> Option<([f64; 3], f64)> {
         let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
-        if !self.common.native_window() || remote.entity_id as u32 == entity.id() {
+        if !self.common.native_window() || remote.entity_id as u32 == entity.id().get() {
             return None;
         }
         let target = self.native_client_entity_target(lp, entity)?;
@@ -45,27 +45,25 @@ impl ClientGame<'_> {
             | Target::DragonPart(_)
             | Target::Cushion(_) => true,
             Target::Other(id) => self.client.interactions.contains_key(&(id as i32)),
-            Target::Projectile(id) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .any(|p| p.core.id == id && self.projectile_is_pickable(p)),
-            Target::Trident(id) => lp
-                .common
-                .lv
-                .entities
-                .tridents
-                .iter()
-                .any(|t| t.core.id == id && self.trident_is_pickable(t)),
+            Target::Projectile(id) => self
+                .client
+                .replicas
+                .key_by_wire_i32(id as i32)
+                .and_then(|key| lp.common.lv.bodies.projectiles.get(key))
+                .is_some_and(|p| self.projectile_is_pickable(p)),
+            Target::Trident(id) => self
+                .client
+                .replicas
+                .key_by_wire_i32(id as i32)
+                .and_then(|key| lp.common.lv.bodies.tridents.get(key))
+                .is_some_and(|t| self.trident_is_pickable(t)),
             _ => false,
         };
         if !attackable {
             return None;
         }
         let bounds = self.entity_bounding_box(lp, entity).or_else(|| {
-            self.tracked_special_box(lp, entity.id() as i32).map(|b| {
+            self.tracked_special_box(lp, entity.wire_id()).map(|b| {
                 let (a, b) = (b.min_position(), b.max_position());
                 [[a.x, a.y, a.z], [b.x, b.y, b.z]]
             })
@@ -118,7 +116,7 @@ impl ClientGame<'_> {
                         .map(|(_, distance)| distance)
                 };
             if let Some(distance) = distance {
-                self.remote_attack_entity(lp, entity.id() as i32, distance);
+                self.remote_attack_entity(lp, entity.wire_id(), distance);
             }
         }
         selected.is_some() || !targets.is_empty()

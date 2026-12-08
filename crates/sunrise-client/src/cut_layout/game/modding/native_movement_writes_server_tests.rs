@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use super::native_guest_turn_tests::with_resident_guests;
-use mod_api::{MoveCause, MoveWriteError, ServerHost};
+use mod_api::{EntityId, MoveCause, MoveWriteError, ServerHost};
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_core::{geometry::Vec3, position::ChunkPos, random::RandomSource};
 use sunrise_gameplay::game::game_tests::tests::server_game;
@@ -24,6 +24,10 @@ use sunrise_sim::{
         hub::HubConfig,
     },
     mobs::Mob,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    },
 };
 
 fn guest_motion<'a>(
@@ -93,12 +97,15 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
         game.with_turn(|game, lp| {
             game.server.next_entity += 1;
             let boat_id = game.server.next_entity;
-            lp.common.lv.entities.boats.push(Boat::new(
-                boat_id,
-                "oak".into(),
+            let vehicle = Boat::new("oak".into(), Vec3::new(3.0, 64.0, 5.0), 0.0);
+            let base = EntityBase::new(
+                EntityId::new(boat_id).unwrap(),
+                vehicle.kind(),
+                [0, 0, 0, boat_id as i32],
                 Vec3::new(3.0, 64.0, 5.0),
-                0.0,
-            ));
+                DEFAULT_MAX_AIR,
+            );
+            let boat_key = game.admit_new_boat(lp, base, ColdBase::new(), vehicle);
             let boat = game.entity(lp, boat_id).unwrap();
 
             // An unridden boat is simulated on the server.
@@ -126,7 +133,7 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
             let driver_body = game.server.players.get_mut(driver).unwrap().body_parts();
             *driver_body.vehicle = Some(boat_id);
             driver_body.presence.vehicle_order = 1;
-            let before = lp.common.lv.entities.boats[0].core.position;
+            let before = lp.common.lv.store.base(boat_key).unwrap().position();
             assert_eq!(
                 boat.move_by(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
@@ -136,7 +143,10 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
                 ),
                 Err(MoveWriteError::NotSimulatedHere)
             );
-            assert_eq!(lp.common.lv.entities.boats[0].core.position, before);
+            assert_eq!(
+                lp.common.lv.store.base(boat_key).unwrap().position(),
+                before
+            );
 
             // Vanilla `Entity.limitPistonMovement`: `Mth.clamp(1.0 + 0.0, -0.51, 0.51) - 0.0 = 0.51`;
             // `move_by` returns `(4.0 + 0.51) - 4.0 = 0.5099999999999998` in IEEE-754 double.
@@ -210,7 +220,8 @@ fn server_player_movement_writes_match_vanilla_packets_for_self_and_trackers() {
             let _ = take_play_packets(&a_rx);
             let _ = take_play_packets(&b_rx);
 
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
+            let player = NativeServerGameExt1::player(game, lp, 12).unwrap();
+            let a = game.player_body(lp, player).unwrap().entity();
 
             // `set_pos`: moves in place, sends no teleport or motion packet.
             assert_eq!(
@@ -513,8 +524,10 @@ fn server_player_in_place_move_corrects_survival_and_lets_creative_win() {
         game.sync_tick_chunks(lp);
         game.server.ticked_entities_through = game.server.next_entity;
 
-        let survival = NativeServerGameExt1::player(game, lp, 1).unwrap().entity();
-        let creative = NativeServerGameExt1::player(game, lp, 2).unwrap().entity();
+        let survival_player = NativeServerGameExt1::player(game, lp, 1).unwrap();
+        let survival = game.player_body(lp, survival_player).unwrap().entity();
+        let creative_player = NativeServerGameExt1::player(game, lp, 2).unwrap();
+        let creative = game.player_body(lp, creative_player).unwrap().entity();
 
         // Move both guests in place to the far side of the wall: no teleport packet goes out.
         for player in [survival, creative] {
@@ -622,16 +635,33 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             game.server.next_entity += 1;
             let pig_id = game.server.next_entity;
-            let mut mob = Mob::new(pig_id, kind, Vec3::new(3.0, 64.0, 5.0), 0.0);
-            mob.core.velocity = Vec3::new(-0.5, 0.25, 0.5);
-            lp.common.lv.entities.mobs.push(mob);
+            let mob = Mob::new(kind, 0.0);
+            let mut base = EntityBase::new(
+                EntityId::new(pig_id).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, pig_id as i32],
+                Vec3::new(3.0, 64.0, 5.0),
+                DEFAULT_MAX_AIR,
+            );
+            base.velocity = Vec3::new(-0.5, 0.25, 0.5);
+            let pig_key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
 
-            let a = NativeServerGameExt1::player(game, lp, 12).unwrap().entity();
+            let player = NativeServerGameExt1::player(game, lp, 12).unwrap();
+            let a = game.player_body(lp, player).unwrap().entity();
             let pig = game.entity(lp, pig_id).unwrap();
 
-            let world_next = lp.common.lv.world.random.clone().next_long();
+            let world_next = lp.common.lv.world.random.get().clone().next_long();
             let player_next = guest_motion(game, 12).random.clone().next_long();
-            let pig_next = lp.common.lv.entities.mobs[0].random.clone().next_long();
+            let pig_next = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(pig_key)
+                .unwrap()
+                .random
+                .clone()
+                .next_long();
 
             let a_pos = a
                 .position(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
@@ -763,13 +793,24 @@ fn server_non_finite_movement_writes_refuse_without_drawing_random() {
                 Some([f64::MAX, 0.0, 0.0])
             );
 
-            assert_eq!(lp.common.lv.world.random.clone().next_long(), world_next);
+            assert_eq!(
+                lp.common.lv.world.random.get().clone().next_long(),
+                world_next
+            );
             assert_eq!(
                 guest_motion(game, 12).random.clone().next_long(),
                 player_next
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].random.clone().next_long(),
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(pig_key)
+                    .unwrap()
+                    .random
+                    .clone()
+                    .next_long(),
                 pig_next
             );
         });

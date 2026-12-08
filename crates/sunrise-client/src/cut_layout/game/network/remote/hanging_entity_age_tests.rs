@@ -1,5 +1,21 @@
 use crate::game::server_side::native_entity_refs::tests::with_client_game;
 
+fn painting_ticks(lp: &sunrise_client_gameplay::game::ClientTurn) -> u32 {
+    lp.common.lv.bodies.paintings.iter().next().unwrap().1.ticks
+}
+
+fn item_frame_ticks(lp: &sunrise_client_gameplay::game::ClientTurn) -> u32 {
+    lp.common
+        .lv
+        .bodies
+        .item_frames
+        .iter()
+        .next()
+        .unwrap()
+        .1
+        .ticks
+}
+
 /// A client's painting lives on `Entity.tickCount`, which its renderer reads as the age: it
 /// advances with each running level tick and holds while the level is frozen.
 #[test]
@@ -18,12 +34,12 @@ fn a_client_painting_ages_with_running_ticks() {
                 [0.0; 3],
                 2
             ));
-            assert_eq!(lp.common.lv.entities.paintings[0].ticks, 0);
+            assert_eq!(painting_ticks(lp), 0);
             game.tick_remote_entities(lp, true);
             game.tick_remote_entities(lp, true);
-            assert_eq!(lp.common.lv.entities.paintings[0].ticks, 2);
+            assert_eq!(painting_ticks(lp), 2);
             game.tick_remote_entities(lp, false);
-            assert_eq!(lp.common.lv.entities.paintings[0].ticks, 2);
+            assert_eq!(painting_ticks(lp), 2);
         });
     });
 }
@@ -46,12 +62,12 @@ fn a_client_item_frame_ages_with_running_ticks() {
                 [0.0; 3],
                 2
             ));
-            assert_eq!(lp.common.lv.entities.item_frames[0].ticks, 0);
+            assert_eq!(item_frame_ticks(lp), 0);
             game.tick_remote_entities(lp, true);
             game.tick_remote_entities(lp, true);
-            assert_eq!(lp.common.lv.entities.item_frames[0].ticks, 2);
+            assert_eq!(item_frame_ticks(lp), 2);
             game.tick_remote_entities(lp, false);
-            assert_eq!(lp.common.lv.entities.item_frames[0].ticks, 2);
+            assert_eq!(item_frame_ticks(lp), 2);
         });
     });
 }

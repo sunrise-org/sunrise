@@ -3,6 +3,7 @@ use super::*;
 use crate::game::lan_crafting::NO_RECORD;
 use crate::game::native_hooks::fire;
 use crate::game::server_side::players::ServerPlayers;
+use mod_api::EntityId;
 use serde_json::{Value, json};
 use sunrise_gameplay_common::game::native_surface::{ActorAttachments, SideMeta};
 use sunrise_gameplay_common::game::transactions::LevelKey;
@@ -206,14 +207,6 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    #[allow(dead_code)]
-    pub(in crate::game) fn server_reset_entity_residency(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) {
-        self.reset_entity_residency(lp);
-    }
-
     /// The block entity at `pos` saved with its id and position
     /// (`saveWithFullMetadata`), or the saved one Sunrise keeps as loaded:
     /// what a broken block's loot sees as `LootContextParams.BLOCK_ENTITY`.
@@ -245,10 +238,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `Block.getDrops` for a block a player breaks: the block's loot table
-    /// with the player as `this`, drawing from its server random sequence
-    /// (`LootContext.Builder.create`), else the level random. The roll's
-    /// origin is the block's centre and `pending` retains its block entity.
+    /// `Block.getDrops` for a block a player breaks, rolled from its table's sequence else the level random, with `pending` retaining its block entity.
     pub(in crate::game) fn block_loot_at(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -257,19 +247,14 @@ impl crate::game::ServerGame<'_> {
         held: Option<&ItemStack>,
     ) -> Vec<ItemStack> {
         let dynamic = self.common.pending.dynamic(pos);
-        let place = self
-            .common
-            .loot_place_at(&lp.common, pos.map(|v| f64::from(v) + 0.5), None);
         let (_, entity) = self.native_clicker(lp);
-        let mut drops = sunrise_world::loot::with_native_loot_place(place, || {
-            let roll = sunrise_items::items::BlockLootRoll {
-                held,
-                dynamic: &dynamic,
-                breaker: true,
-                ..Default::default()
-            };
-            self.roll_block_loot(lp, pos, state, Some(entity as u32), roll)
-        });
+        let roll = sunrise_items::items::BlockLootRoll {
+            held,
+            dynamic: &dynamic,
+            breaker: true,
+            ..Default::default()
+        };
+        let mut drops = self.roll_block_loot(lp, pos, state, Some(entity as u32), roll);
         let player = self.native_acting_id(lp);
         self.native_block_loot(lp, pos, state, Some(player), held, None, &mut drops);
         drops
@@ -486,67 +471,54 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<Aabb> {
         let id = lp.common.pl.riding?;
-        if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
-            return Some(m.bounds());
-        }
-        if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
-            return Some(b.bounds());
-        }
-        if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
-            return Some(c.bounds());
-        }
-        if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == id)
-        {
-            return Some(a.bounds());
-        }
-        if let Some(c) = lp.common.lv.entities.cushions.iter().find(|c| c.id == id) {
-            return Some(Aabb::new(
-                Vec3::new(c.position.x - 0.5, c.position.y, c.position.z - 0.5),
-                Vec3::new(c.position.x + 0.5, c.position.y + 0.25, c.position.z + 0.5),
-            ));
-        }
-        if let Some(f) = lp
-            .common
-            .lv
-            .entities
-            .item_frames
-            .iter()
-            .find(|f| f.id == id)
-        {
-            let (lo, hi) = f.bounds();
-            return Some(Aabb::new(
-                Vec3::new(lo[0], lo[1], lo[2]),
-                Vec3::new(hi[0], hi[1], hi[2]),
-            ));
-        }
-        if let Some(p) = lp.common.lv.entities.paintings.iter().find(|p| p.id == id) {
-            let (lo, hi) = p.bounds();
-            return Some(Aabb::new(
-                Vec3::new(lo[0], lo[1], lo[2]),
-                Vec3::new(hi[0], hi[1], hi[2]),
-            ));
-        }
-        if let Some(t) = lp.common.lv.entities.tnts.iter().find(|t| t.core.id == id) {
-            return Some(t.bounds());
-        }
-        if let Some(f) = lp
-            .common
-            .lv
-            .entities
-            .falling
-            .iter()
-            .find(|f| f.core.id == id)
-        {
-            return Some(f.bounds());
-        }
-        if let Some(row) = lp.common.lv.entities.general.row(id) {
-            return Some(entity::Entity::bounds(row));
+        let lv = &lp.common.lv;
+        let body = EntityId::new(id)
+            .and_then(|id| lv.store.by_id(id))
+            .and_then(|occupant| occupant.entity_key())
+            .and_then(|key| Some((key, lv.store.base(key)?)));
+        if let Some((key, base)) = body {
+            if let Some(m) = lv.bodies.mobs.get(key) {
+                return Some(entity::Entity::bounds(m, base));
+            }
+            if let Some(b) = lv.bodies.boats.get(key) {
+                return Some(entity::Entity::bounds(b, base));
+            }
+            if let Some(c) = lv.bodies.carts.get(key) {
+                return Some(entity::Entity::bounds(c, base));
+            }
+            if let Some(a) = lv.bodies.armor_stands.get(key) {
+                return Some(entity::Entity::bounds(a, base));
+            }
+            if lv.bodies.cushions.get(key).is_some() {
+                let p = base.position();
+                return Some(Aabb::new(
+                    Vec3::new(p.x - 0.5, p.y, p.z - 0.5),
+                    Vec3::new(p.x + 0.5, p.y + 0.25, p.z + 0.5),
+                ));
+            }
+            if let Some(f) = lv.bodies.item_frames.get(key) {
+                let (lo, hi) = f.bounds();
+                return Some(Aabb::new(
+                    Vec3::new(lo[0], lo[1], lo[2]),
+                    Vec3::new(hi[0], hi[1], hi[2]),
+                ));
+            }
+            if let Some(p) = lv.bodies.paintings.get(key) {
+                let (lo, hi) = p.bounds();
+                return Some(Aabb::new(
+                    Vec3::new(lo[0], lo[1], lo[2]),
+                    Vec3::new(hi[0], hi[1], hi[2]),
+                ));
+            }
+            if let Some(t) = lv.bodies.tnts.get(key) {
+                return Some(entity::Entity::bounds(t, base));
+            }
+            if let Some(f) = lv.bodies.falling.get(key) {
+                return Some(entity::Entity::bounds(f, base));
+            }
+            if let Some(row) = lv.bodies.general.get(key) {
+                return Some(entity::Entity::bounds(row, base));
+            }
         }
         self.tracked_special_box(lp, id as i32)
     }

@@ -1,73 +1,26 @@
-//! Saved UUIDs by runtime ID. The level publishes changes to the residency index.
-use mod_api::DimensionKey;
+//! Saved UUIDs by runtime ID.
 use std::{collections::HashMap, ops::Deref};
-use sunrise_sim::join_seq::residency::Journal;
 
 #[derive(Default)]
 pub struct EntityUuids {
     by_id: HashMap<u32, [i32; 4]>,
-    binding: Option<(Journal, DimensionKey)>,
 }
 
 impl EntityUuids {
-    pub fn bind(&mut self, journal: &Journal, dimension: DimensionKey) {
-        if let Some((old, previous)) = &self.binding
-            && old.same_epoch(journal)
-        {
-            if *previous == dimension {
-                return;
-            }
-            self.clear_binding();
-        }
-        self.binding = Some((journal.clone(), dimension));
-        for (&id, &uuid) in &self.by_id {
-            journal.set_saved_uuid(dimension, id, Some(uuid));
-        }
-    }
-
     pub fn insert(&mut self, id: u32, uuid: [i32; 4]) -> Option<[i32; 4]> {
-        let previous = self.by_id.insert(id, uuid);
-        if previous != Some(uuid)
-            && let Some((journal, dimension)) = &self.binding
-        {
-            journal.set_saved_uuid(*dimension, id, Some(uuid));
-        }
-        previous
+        self.by_id.insert(id, uuid)
     }
 
     pub fn get_or_insert_with(&mut self, id: u32, make: impl FnOnce() -> [i32; 4]) -> [i32; 4] {
-        if let Some(&uuid) = self.by_id.get(&id) {
-            return uuid;
-        }
-        let uuid = make();
-        self.insert(id, uuid);
-        uuid
+        *self.by_id.entry(id).or_insert_with(make)
     }
 
     pub fn remove(&mut self, id: &u32) -> Option<[i32; 4]> {
-        let previous = self.by_id.remove(id)?;
-        if let Some((journal, dimension)) = &self.binding {
-            journal.set_saved_uuid(*dimension, *id, None);
-        }
-        Some(previous)
+        self.by_id.remove(id)
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&u32, &[i32; 4]) -> bool) {
-        self.by_id.retain(|id, uuid| {
-            let kept = keep(id, uuid);
-            if !kept && let Some((journal, dimension)) = &self.binding {
-                journal.set_saved_uuid(*dimension, *id, None);
-            }
-            kept
-        });
-    }
-
-    fn clear_binding(&mut self) {
-        if let Some((journal, dimension)) = self.binding.take() {
-            for &id in self.by_id.keys() {
-                journal.set_saved_uuid(dimension, id, None);
-            }
-        }
+        self.by_id.retain(|id, uuid| keep(id, uuid));
     }
 }
 
@@ -76,11 +29,5 @@ impl Deref for EntityUuids {
 
     fn deref(&self) -> &Self::Target {
         &self.by_id
-    }
-}
-
-impl Drop for EntityUuids {
-    fn drop(&mut self) {
-        self.clear_binding();
     }
 }

@@ -62,12 +62,13 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
     fn living_change_target(
         &self,
         mob: &mut Mob,
+        base: &mut EntityBase,
         world: &MobWorld<'_>,
         is_brain: bool,
         target: Option<Who>,
     ) -> sunrise_sim::mobs::TargetChange {
         self.g
-            .native_mob_change_target_in_tick(self.lp, mob, world, is_brain, target)
+            .native_mob_change_target_in_tick(self.lp, mob, base, world, is_brain, target)
     }
 
     fn enderman_anger_suppressed(&self, enderman: u32, player: &PlayerView) -> bool {
@@ -81,10 +82,13 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
         let Some(player) = self.g.player(self.lp, uuid) else {
             return false;
         };
+        let Some(enderman) = mod_api::EntityId::new(enderman) else {
+            return false;
+        };
         let mut cancel = false;
         self.g.native_enderman_anger(
             self.lp,
-            mod_api::EntityRef::new(epoch, enderman),
+            mod_api::EntityRef::new(epoch, enderman, mod_api::Incarnation::ENTITY),
             player,
             &mut cancel,
         );
@@ -102,10 +106,13 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
         let Some(player) = self.g.player(self.lp, uuid) else {
             return disguised;
         };
+        let Some(observer) = mod_api::EntityId::new(observer) else {
+            return disguised;
+        };
         let mut disguised = disguised;
         self.g.native_gaze_disguise(
             self.lp,
-            mod_api::EntityRef::new(epoch, observer),
+            mod_api::EntityRef::new(epoch, observer, mod_api::Incarnation::ENTITY),
             player,
             &mut disguised,
         );
@@ -122,18 +129,22 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
     }
     fn living_visibility(&self, player: &PlayerView, looking: u32, visibility: f64) -> f64 {
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
-        match self.g.player(self.lp, uuid) {
-            Some(player) => {
-                self.g
-                    .scaled_visibility(self.lp, |_| player.entity(), looking, visibility)
-            }
-            None => visibility,
-        }
+        let Some(player) = self.g.player(self.lp, uuid) else {
+            return visibility;
+        };
+        let Some(body) = self.g.player_body(self.lp, player) else {
+            return visibility;
+        };
+        self.g
+            .scaled_visibility(self.lp, |_| body.entity(), looking, visibility)
     }
     fn living_visibility_mob(&self, target: u32, looking: u32, visibility: f64) -> f64 {
+        let Some(target) = mod_api::EntityId::new(target) else {
+            return visibility;
+        };
         self.g.scaled_visibility(
             self.lp,
-            |epoch| mod_api::EntityRef::new(epoch, target),
+            |epoch| mod_api::EntityRef::new(epoch, target, mod_api::Incarnation::ENTITY),
             looking,
             visibility,
         )

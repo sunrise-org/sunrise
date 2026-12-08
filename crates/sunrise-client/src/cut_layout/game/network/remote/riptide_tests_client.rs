@@ -58,7 +58,6 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 body.entity_id = OWNER as i32;
                                 body.ground.on_ground = grounded;
                                 lp2.common.pl.player.set_live(body);
-                                client.bind_local_player_residency(lp2);
                                 *client.held_mut(&mut lp2.common) = Some(stack.clone());
                                 assert!(
                                     client.use_trident(lp2, &stack),

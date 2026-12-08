@@ -5,14 +5,19 @@
 use super::{GoalCx, Resolved};
 use mod_api::{LivingRef, MobGoalEntry, MobRef, PathType, RaidRef};
 use sunrise_sim::mobs::{self, Mob};
+use sunrise_sim::store::base::EntityBase;
 
 impl GoalCx<'_, '_> {
-    fn live_mob(&self, mob: MobRef) -> Option<&Mob> {
+    fn live_mob_row(&self, mob: MobRef) -> Option<(&Mob, &EntityBase)> {
         match self.resolve(mob.entity())? {
-            Resolved::Own if !self.m.removed => Some(self.m),
-            Resolved::Live(mob) if !mob.removed => Some(mob),
+            Resolved::Own if !self.m.removed => Some((&*self.m, &*self.base)),
+            Resolved::Live(mob, base) if !mob.removed => Some((mob, base)),
             _ => None,
         }
+    }
+
+    fn live_mob(&self, mob: MobRef) -> Option<&Mob> {
+        self.live_mob_row(mob).map(|(mob, _)| mob)
     }
 
     pub(super) fn r_mob_goals(&self, mob: MobRef) -> Option<Vec<MobGoalEntry>> {
@@ -58,13 +63,15 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_mob_can_use_portal(&self, mob: MobRef) -> Option<bool> {
-        Some(self.w.goal_host?.mob_can_use_portal(self.live_mob(mob)?))
+        let (mob, base) = self.live_mob_row(mob)?;
+        Some(self.w.goal_host?.mob_can_use_portal(mob, base))
     }
 
     pub(super) fn r_mob_target(&self, mob: MobRef) -> Option<LivingRef> {
+        let (mob, base) = self.live_mob_row(mob)?;
         self.w
             .goal_host?
-            .mob_target(self.live_mob(mob)?, self.m, self.w)
+            .mob_target(mob, base, self.m, self.base, self.w)
     }
 
     pub(super) fn r_mob_is_aggressive(&self, mob: MobRef) -> Option<bool> {

@@ -535,8 +535,8 @@ mod tests {
             game.with_turn(|game, lp| {
                 let level = game.level(lp, "minecraft:overworld").unwrap();
                 let state = game.pack.assets.registry.default_state("test:a").unwrap();
-                assert!(
-                    game.level_spawn_falling_block(
+                let entity = game
+                    .level_spawn_falling_block(
                         lp,
                         level,
                         state,
@@ -545,11 +545,17 @@ mod tests {
                         Falling::default(),
                     )
                     .unwrap()
-                    .is_some()
-                );
-                let join = lp.common.lv.entities.falling[0].core.join;
-                let mut block = lp.common.lv.entities.falling.extract(join).unwrap();
-                let id = block.core.id;
+                    .expect("the falling block spawns");
+                let key = lp
+                    .common
+                    .lv
+                    .bodies
+                    .falling
+                    .iter()
+                    .next()
+                    .map(|(key, _)| key)
+                    .unwrap();
+                let mut block = lp.common.lv.bodies.falling.get(key).unwrap().clone();
                 block.saved = Some(Box::new((
                     [1, 2, 3, 4],
                     Tag::Compound(Compound::from([(
@@ -557,8 +563,12 @@ mod tests {
                         Tag::Compound(Compound::from([("count".into(), Tag::Int(29))])),
                     )])),
                 )));
-                game.finish_falling_block(lp, block, [1, 64, 1]);
-                lp.common.lv.entities.falling.retire_extracted(id, join);
+                assert!(
+                    game.finish_falling_block(lp, key, block, [1, 64, 1])
+                        .is_none()
+                );
+                assert!(game.entity_discard(lp, entity));
+                game.native_removals_flush(lp);
                 assert_first_two_ticks(game, lp, &log, 29);
             });
         });

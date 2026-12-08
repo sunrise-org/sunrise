@@ -123,7 +123,8 @@ impl crate::game::ServerGame<'_> {
             return Err(AdvancementError::PlayerUnavailable);
         }
         let target = self
-            .native_entity_target(lp, player.entity())
+            .server_player_body(lp, player)
+            .and_then(|body| self.native_entity_target(lp, body.entity()))
             .ok_or(AdvancementError::PlayerUnavailable)?;
         let tree = self.advancement_tree();
         let Some(index) = tree.find_id(id.as_str()) else {
@@ -152,7 +153,7 @@ impl crate::game::ServerGame<'_> {
                 (false, None) => snapshot.criteria.iter().any(|c| c.obtained_at.is_some()),
             };
             let record = self
-                .record_of_uuid(lp, player.uuid())
+                .server_player_key(lp, player)
                 .ok_or(AdvancementError::PlayerUnavailable)?;
             self.defer_effect(
                 lp,
@@ -199,7 +200,10 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() || !self.native_player_writable(lp, player) {
             return;
         }
-        let Some(target) = self.native_entity_target(lp, player.entity()) else {
+        let Some(target) = self
+            .server_player_body(lp, player)
+            .and_then(|body| self.native_entity_target(lp, body.entity()))
+        else {
             return;
         };
         let _ = self.for_player(lp, target, |game, lp| {
@@ -244,7 +248,7 @@ impl crate::game::ServerGame<'_> {
             if !self.native_player_writable(lp, player) {
                 return false;
             }
-            let Some(record) = self.record_of_uuid(lp, player.uuid()) else {
+            let Some(record) = self.server_player_key(lp, player) else {
                 return false;
             };
             self.defer_effect(

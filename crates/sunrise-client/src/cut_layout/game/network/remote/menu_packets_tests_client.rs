@@ -2,7 +2,7 @@ use super::{connect_menu_test, spawn_menu_test};
 use crate::game::remote::tests::menu_packets_tests::packets_through_pong;
 use std::time::{Duration, Instant};
 use sunrise_client::hud::HudBatch;
-use sunrise_core::{geometry::Vec3, nbt::Tag};
+use sunrise_core::nbt::Tag;
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::{
     item::Stack,
@@ -11,7 +11,7 @@ use sunrise_protocol::{
         Serverbound as S,
     },
 };
-use sunrise_sim::{menu::Input, mobs::Mob};
+use sunrise_sim::menu::Input;
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_gameplay_common::game::Screen, sunrise_gameplay_common::game::in_own_process,
@@ -38,12 +38,7 @@ fn a_mount_chest_beyond_the_slot_range_ends_the_connection() {
                         let (_reader, _writer) = connect_menu_test(game, lp);
                         spawn_menu_test(game, lp);
                         if let Some(species) = species {
-                            let kind = game.res.mob_types().get(species).unwrap().clone();
-                            lp.common
-                                .lv
-                                .entities
-                                .mobs
-                                .push(Mob::new(41, kind, Vec3::ZERO, 0.0));
+                            game.spawn_entity(lp, 41, species, [0.0; 3], [0.0; 3]);
                         }
                         game.handle_packet(
                             lp,
@@ -122,17 +117,7 @@ fn rejected_mounts_preserve_the_previous_client_menu_without_sending_close() {
                 game.with_here(|game, lp| {
                     let (mut reader, _writer) = connect_menu_test(game, lp);
                     spawn_menu_test(game, lp);
-                    let zombie = game
-                        .res
-                        .mob_types()
-                        .get("minecraft:zombie")
-                        .unwrap()
-                        .clone();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(41, zombie, Vec3::ZERO, 0.0));
+                    game.spawn_entity(lp, 41, "minecraft:zombie", [0.0; 3], [0.0; 3]);
                     let previous = (7, "minecraft:generic_9x3".to_owned());
                     let remote = game.client.remote.as_mut().unwrap();
                     remote.menu.set(Some(previous.clone()));
@@ -217,11 +202,7 @@ fn remote_mount_is_installed_before_screen_init_and_keeps_all_columns() {
                                 entity,
                                 species,
                                 columns| {
-                        let ty = game.res.mob_types().get(species).unwrap().clone();
-                        lp.common.lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(entity as u32, ty, Vec3::ZERO, 0.0));
+                        game.spawn_entity(lp, entity, species, [0.0; 3], [0.0; 3]);
                         game.handle_packet(lp, C::MountScreenOpen(MountScreenOpen {
                             container,
                             columns,

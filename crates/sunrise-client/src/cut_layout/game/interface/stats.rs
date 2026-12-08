@@ -41,20 +41,15 @@ pub(crate) mod tests {
                     let play = game.server.players.get_mut(guest.player).unwrap();
                     play.common.stats.custom("time_since_rest", 200_000);
                 }
-                lp.common.lv.world.random = sunrise_core::random::LevelRandom::for_level(
+                *lp.common.lv.world.random.get_mut() = sunrise_core::random::LevelRandom::for_level(
                     sunrise_core::random::LegacyRandom::new(12345),
                 );
                 game.spawn_phantoms(lp);
-                assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .all(|mob| (mob.core.position.x - 1000.0).abs() > 20.0)
-                );
-                let with_fake = lp.common.lv.world.random.next_int();
-                lp.common.lv.world.random = sunrise_core::random::LevelRandom::for_level(
+                assert!(lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).all(|key| {
+                    (lp.common.lv.store.base(key).unwrap().position().x - 1000.0).abs() > 20.0
+                }));
+                let with_fake = lp.common.lv.world.random.get_mut().next_int();
+                *lp.common.lv.world.random.get_mut() = sunrise_core::random::LevelRandom::for_level(
                     sunrise_core::random::LegacyRandom::new(12345),
                 );
                 lp.common.pl.stats.set_phantom_tick(0);
@@ -66,7 +61,7 @@ pub(crate) mod tests {
                     .guests
                     .remove_where(&mut game.server.players, |g| g.uuid != 2);
                 game.spawn_phantoms(lp);
-                assert_eq!(with_fake, lp.common.lv.world.random.next_int());
+                assert_eq!(with_fake, lp.common.lv.world.random.get_mut().next_int());
             });
         });
     }

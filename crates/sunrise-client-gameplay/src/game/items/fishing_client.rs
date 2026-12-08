@@ -10,6 +10,7 @@ use sunrise_gameplay_common::game::fishing_common::{
 use sunrise_level::random_source;
 use sunrise_protocol::entity_data::Value;
 use sunrise_sim::pose::Pose;
+use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant, owner::EntityOwner};
 
 impl crate::game::ClientGame<'_> {
     /// FishingHookRenderer: camera-facing half-block quads centred on each bobber.
@@ -21,8 +22,7 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) {
         let hooks: Vec<glam::DVec3> = self
-            .common
-            .hook_position(&lp.common, alpha)
+            .own_hook_position(lp, alpha)
             .into_iter()
             .chain(self.remote_hook_ends(lp, alpha).into_iter().map(|(h, _)| h))
             .collect();
@@ -70,12 +70,52 @@ impl crate::game::ClientGame<'_> {
             }
         }
     }
+    /// This player's own hook (its key and wire id), found by the owner's UUID.
+    fn own_hook_entry(&self, lp: &crate::game::ClientTurn) -> Option<(EntityKey, u32)> {
+        let owner = self.client_own_profile_uuid()?;
+        let (key, _) = self.common.own_hook(&lp.common, owner)?;
+        let id = self.client.replica_store.view().base(key)?.id.get();
+        Some((key, id))
+    }
+    fn own_hook_for_wire(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<EntityKey> {
+        self.own_hook_entry(lp)
+            .filter(|&(_, wire)| wire == id)
+            .map(|(key, _)| key)
+    }
+    fn own_hook_position(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<glam::DVec3> {
+        let owner = self.client_own_profile_uuid()?;
+        self.common.hook_position(&lp.common, owner, alpha)
+    }
+    pub(in crate::game) fn discard_own_hook(&mut self, lp: &mut crate::game::ClientTurn) {
+        if let Some((_, id)) = self.own_hook_entry(lp) {
+            self.retire_replica(lp, id as i32);
+        }
+    }
+    fn set_hook_velocity(&mut self, key: EntityKey, velocity: Vec3) {
+        let mut edit = self.client.replica_store.edit();
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_velocity(velocity);
+        }
+    }
+    fn set_hook_velocity_y(&mut self, key: EntityKey, y: f64) {
+        let Some(mut velocity) = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(|b| b.velocity)
+        else {
+            return;
+        };
+        velocity.y = y;
+        self.set_hook_velocity(key, velocity);
+    }
     pub(in crate::game::client_side) fn clear_remote_hooks(
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
         if self.client.remote.is_some() {
-            lp.common.pl.hook.discard();
+            self.discard_own_hook(lp);
         }
         self.client.remote_hooks.clear();
     }
@@ -85,13 +125,17 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
     ) -> Vec<serde_json::Value> {
         let at = |p: Vec3| [p.x, p.y, p.z];
-        let own = lp.common.pl.hook.iter().map(|h| (h.id, 0, h.position));
+        let own = self.own_hook_entry(lp).and_then(|(key, id)| {
+            let position = self.client.replica_store.view().base(key)?.position();
+            Some((id, 0, position))
+        });
         let others = self
             .client
             .remote_hooks
             .iter()
             .map(|h| (h.id, h.owner, h.position));
-        own.chain(others)
+        own.into_iter()
+            .chain(others)
             .map(|(id, owner, p)| {
                 serde_json::json!({"id": id, "kind": "minecraft:fishing_bobber", "owner": owner, "position": at(p)})
             })
@@ -103,8 +147,10 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Option<(Vec3, bool)> {
-        let hook = lp.common.pl.hook.as_ref()?;
-        Some((hook.position, hook.nibble > 0))
+        let (key, _) = self.own_hook_entry(lp)?;
+        let position = self.client.replica_store.view().base(key)?.position();
+        let hook = lp.common.lv.bodies.hooks.get(key)?;
+        Some((position, hook.nibble > 0))
     }
     /// `FishingHook.onSyncedDataUpdated`: this player's hook is biting
     /// (DATA_BITING), which `status` shows as a nibble.
@@ -121,22 +167,29 @@ impl crate::game::ClientGame<'_> {
             Value::Int(v) if *v > 0 => State::Hooked(*v as u32 - 1),
             _ => State::Flying,
         };
-        if let Some(h) = lp
-            .common
-            .pl
-            .hook
-            .as_mut()
-            .filter(|h| h.id == id && self.client.remote.is_some())
+        if let Some(key) = self
+            .own_hook_for_wire(lp, id)
+            .filter(|_| self.client.remote.is_some())
         {
+            let Some(uuid) = self.client.replica_store.view().base(key).map(|b| b.uuid) else {
+                return;
+            };
             for (index, _, value) in values {
                 match (index, value) {
                     (9, Value::Bool(biting)) => {
-                        h.nibble = i32::from(*biting);
+                        if let Some(hook) = lp.common.lv.bodies.hooks.get_mut(key) {
+                            hook.nibble = i32::from(*biting);
+                        }
                         if *biting {
-                            h.velocity.y = bite_impulse(&mut synchronized_random(h.uuid, time));
+                            let impulse = bite_impulse(&mut synchronized_random(uuid, time));
+                            self.set_hook_velocity_y(key, impulse);
                         }
                     }
-                    (8, value) => h.state = hooked(value),
+                    (8, value) => {
+                        if let Some(hook) = lp.common.lv.bodies.hooks.get_mut(key) {
+                            hook.state = hooked(value);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -176,14 +229,11 @@ impl crate::game::ClientGame<'_> {
                 if self.hides_as_camera(lp, h.id) {
                     return None;
                 }
-                let owner = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == h.owner)?;
-                let feet = lerp(owner.previous, owner.core.position);
+                let key = self.client.replicas.key_by_wire_i32(h.owner as i32)?;
+                let owner = lp.common.lv.bodies.mobs.get(key)?;
+                let base = self.client.replica_store.view().base(key)?;
+                let pose = self.client.replicas.live_pose(key)?;
+                let feet = lerp(pose.old_pos, base.position());
                 let body = mod_api::client::camera::lerp(
                     alpha as f32,
                     owner.previous_body_yaw,
@@ -192,7 +242,7 @@ impl crate::game::ClientGame<'_> {
                 let angle = f64::from(body * (std::f64::consts::PI / 180.0) as f32);
                 let (sin, cos) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
                 // The right arm; a crouching owner's eyes are lower.
-                let eye = owner.eye_y() - owner.core.position.y;
+                let eye = owner.eye_y(base) - base.position().y;
                 let hand = feet
                     + glam::DVec3::new(
                         -cos * 0.35 - sin * 0.8,
@@ -214,8 +264,8 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.is_none() {
             return false;
         }
-        if let Some(h) = lp.common.pl.hook.as_mut().filter(|h| h.id == id) {
-            h.velocity = v;
+        if let Some(key) = self.own_hook_for_wire(lp, id) {
+            self.set_hook_velocity(key, v);
         } else if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == id) {
             h.velocity = v;
         } else {
@@ -228,8 +278,8 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
-        if self.client.remote.is_some() && lp.common.pl.hook.as_ref().is_some_and(|h| h.id == id) {
-            lp.common.pl.hook.discard();
+        if self.client.remote.is_some() && self.own_hook_for_wire(lp, id).is_some() {
+            self.retire_replica(lp, id as i32);
         }
         remove_remote_hook_from(&mut self.client.remote_hooks, id);
     }
@@ -288,10 +338,21 @@ impl crate::game::ClientGame<'_> {
     ) {
         let own = self.client.remote.as_ref().map(|r| r.entity_id);
         if own == Some(owner) {
-            let mut hook = Hook::remote(id, at, uuid);
-            hook.velocity = velocity;
-            lp.common.pl.hook.discard();
-            lp.common.pl.hook.replace(hook);
+            if let Some((_, old)) = self.own_hook_entry(lp) {
+                self.retire_replica(lp, old as i32);
+            }
+            let key = self.admit_object_replica(
+                lp,
+                id,
+                mod_api::__private::entity_types::FISHING_BOBBER,
+                at,
+                [0.0, 0.0],
+                bounds(at),
+            );
+            self.set_hook_velocity(key, velocity);
+            let mut hook = Hook::remote(at);
+            hook.owner_ref = self.client_own_profile_uuid().map(EntityOwner::new);
+            lp.common.lv.bodies.hooks.insert(key, hook);
         } else {
             push_remote_hook(
                 &mut self.client.remote_hooks,
@@ -303,16 +364,51 @@ impl crate::game::ClientGame<'_> {
             );
         }
     }
-    #[inline(always)]
-    fn with_extracted_client_hook(
-        &mut self,
-        lp: &mut crate::game::ClientTurn,
-        work: impl FnOnce(&mut Self, &mut crate::game::ClientTurn, &mut Hook),
-    ) {
-        if let Some(mut hook) = lp.common.pl.hook.extract() {
-            work(self, &mut *lp, &mut hook);
-            lp.common.pl.hook.put_back(hook);
-        }
+    /// `FishingHook.tick` for this player's hook; its store random is copied out and back in order.
+    fn tick_own_hook(&mut self, lp: &mut crate::game::ClientTurn, key: EntityKey) {
+        let Some(base) = self.client.replica_store.view().base(key) else {
+            return;
+        };
+        let (id, position, velocity) = (base.id.get(), base.position(), base.velocity);
+        let Some(mut hook) = lp.common.lv.bodies.hooks.remove(key) else {
+            return;
+        };
+        hook.previous = position;
+        let stepped = hook.lerp.step(position);
+        let owner = lp.common.pl.player.as_ref().map(|p| p.position);
+        let mut random = self
+            .client
+            .replica_store
+            .random_mut(key)
+            .expect("a live hook has its random")
+            .clone();
+        let (at, motion, state, ground) = self.client_hook_step(
+            lp,
+            id,
+            owner,
+            true,
+            (
+                stepped,
+                velocity,
+                hook.state,
+                std::mem::take(&mut hook.ground),
+            ),
+            &mut random,
+        );
+        *self
+            .client
+            .replica_store
+            .random_mut(key)
+            .expect("a live hook has its random") = random;
+        self.client
+            .replica_store
+            .edit()
+            .set_position(ClientOccupant(key), at);
+        self.set_hook_velocity(key, motion);
+        hook.state = state;
+        hook.ground = ground;
+        hook.lerp.moved(at.subtract(stepped));
+        lp.common.lv.bodies.hooks.insert(key, hook);
     }
     #[inline(always)]
     fn with_lifted_remote_hooks(
@@ -335,34 +431,21 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.is_none() {
             return;
         }
-        self.with_extracted_client_hook(lp, |game, lp, h| {
-            h.previous = h.position;
-            h.position = h.lerp.step(h.position);
-            let before = h.position;
-            let owner = lp.common.pl.player.as_ref().map(|p| p.position);
-            (h.position, h.velocity, h.state, h.ground) = game.client_hook_step(
-                lp,
-                h.id,
-                owner,
-                true,
-                (h.position, h.velocity, h.state, h.ground),
-                &mut h.random,
-            );
-            h.lerp.moved(h.position.subtract(before));
-        });
+        if let Some((key, _)) = self.own_hook_entry(lp) {
+            self.tick_own_hook(lp, key);
+        }
         self.with_lifted_remote_hooks(lp, |game, lp, hooks| {
             for h in hooks {
                 h.previous = h.position;
                 h.position = h.lerp.step(h.position);
                 let before = h.position;
-                let owner = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == h.owner)
-                    .map(|m| m.core.position);
+                let owner = game
+                    .client
+                    .replicas
+                    .key_by_wire_i32(h.owner as i32)
+                    .filter(|&key| lp.common.lv.bodies.mobs.contains(key))
+                    .and_then(|key| game.client.replica_store.view().base(key))
+                    .map(|base| base.position());
                 (h.position, h.velocity, h.state, h.ground) = game.client_hook_step(
                     lp,
                     h.id,
@@ -385,8 +468,7 @@ impl crate::game::ClientGame<'_> {
         size: [u32; 2],
     ) -> Vec<Line> {
         let own = self
-            .common
-            .hook_position(&lp.common, alpha)
+            .own_hook_position(lp, alpha)
             .zip(self.rod_hand_position(lp, alpha));
         let width = sunrise_client::gfx::outline_width(size[0]);
         let mut lines = Vec::new();

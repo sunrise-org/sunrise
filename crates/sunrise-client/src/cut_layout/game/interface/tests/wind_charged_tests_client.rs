@@ -82,7 +82,7 @@ fn a_silent_wind_charge_bursts_without_a_sound() {
                     gusts(&near, gust_id),
                     boat_speed(game, lp, boat) > 0.0,
                 ));
-                lp.common.lv.entities.boats.clear();
+                lp.common.lv.bodies.boats = Default::default();
             }
             game.server.lan = None;
             outcome
@@ -133,7 +133,7 @@ fn a_wind_charged_mob_bursts_with_the_breezes_sound_unless_it_is_silent() {
                     gusts(&near, gust_id),
                     boat_speed(game, lp, boat) > 0.0,
                 ));
-                lp.common.lv.entities.boats.clear();
+                lp.common.lv.bodies.boats = Default::default();
             }
             game.server.lan = None;
             outcome

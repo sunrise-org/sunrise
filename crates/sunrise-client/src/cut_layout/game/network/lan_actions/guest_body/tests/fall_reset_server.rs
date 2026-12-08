@@ -8,6 +8,59 @@ use sunrise_sim::{
     lan::{NetConfig, hub::HubConfig},
 };
 
+struct NoSources;
+
+impl sunrise_world::rows::RegistryRows for NoSources {
+    fn row(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> Option<u32> {
+        None
+    }
+    fn has_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+        _: u32,
+    ) -> bool {
+        false
+    }
+}
+
+impl sunrise_world::loot::bind::GenerationSources for NoSources {
+    fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+        self
+    }
+    fn has_entry(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_tag(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_row_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+        None
+    }
+}
+
 /// A server with one survival guest in the air at 12.5 110 12.5, over a stone floor at y 99.
 pub(crate) fn scene<'a>(
     resources: &'a mut Option<Arc<sunrise_gameplay_common::game::Resources>>,
@@ -32,7 +85,11 @@ pub(crate) fn scene<'a>(
             let advancement = serde_json::json!({"criteria": {name: criterion}});
             std::fs::write(folder.join(format!("{name}.json")), advancement.to_string()).unwrap();
         }
-        g.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
+        g.adv.tree = Arc::new(Tree::load(
+            &scratch.join("data"),
+            sunrise_world::loot::default_generation(),
+            &NoSources,
+        ));
         assert_eq!(g.adv.tree.list.len(), CRITERIA.len());
         let stone = g.pack.assets.registry.default_state("minecraft:stone");
         let mut chunk = Chunk::empty(0, 0);

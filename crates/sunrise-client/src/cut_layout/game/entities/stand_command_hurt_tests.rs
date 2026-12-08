@@ -241,7 +241,8 @@ fn cause_damage_and_explosion_post_attributed_game_events() {
     game.with_turn(|game, lp| {
         summon(game, lp, ",Fire:200s");
         assert!(game.run_command(lp, "summon pig 14.5 100 2.5 {NoAI:1b}"));
-        let pig_id = lp.common.lv.entities.mobs[0].core.id;
+        let pig_key = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+        let pig_id = lp.common.lv.store.base(pig_key).unwrap().id.get();
         let at = [2.5, 100.0, 8.5];
 
         // Burning stand hurt by in_fire (0.15) posts entity_damage attributed to the pig.
@@ -429,7 +430,15 @@ fn a_player_attack_from_damage_wobbles_then_breaks_the_stand() {
         assert!(game.run_command(lp, &format!("execute if entity {STAND}")));
         assert_eq!(items(game, lp), "Test failed");
         assert_eq!(
-            lp.common.lv.entities.armor_stands[0].last_hit,
+            lp.common
+                .lv
+                .bodies
+                .armor_stands
+                .iter()
+                .next()
+                .unwrap()
+                .1
+                .last_hit,
             game.level_data.game_time
         );
         // A second hit within five ticks breaks it (brokenByPlayer): the stand

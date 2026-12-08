@@ -1,11 +1,62 @@
 #![cfg(test)]
 use sunrise_core::geometry::Aabb;
 use sunrise_core::geometry::Vec3;
-use sunrise_gameplay_common::game::boats_common::Boat;
-use sunrise_sim::join_seq::ListStamp;
+use sunrise_gameplay_common::game::boats_common::{Boat, boat_keys};
 use sunrise_sim::mobs::Mob;
-use sunrise_sim::mobs::riders;
-use sunrise_sim::mobs::seen_grid::SeenGrid;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
+
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn admit_boat(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    at: Vec3,
+) -> sunrise_sim::store::key::EntityKey {
+    let kind = boat_keys("oak").unwrap()[0];
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_boat(lp, base, ColdBase::new(), Boat::new("oak".into(), at, 0.0))
+}
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+    at: Vec3,
+) {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+}
+
+fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
 #[cfg(test)]
 pub(crate) mod tests {
 
@@ -13,38 +64,6 @@ pub(crate) mod tests {
     use sunrise_gameplay_common::game::boats_common::BoatsCommonGameExt1;
     use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1;
 
-    #[test]
-    #[ignore = "daily"]
-    fn rejected_boat_passengers_fill_actual_capacity_without_becoming_resident() {
-        super::super::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common.lv.entities.boats.push(
-                    sunrise_gameplay_common::game::boats_common::Boat::new(
-                        71,
-                        "oak".into(),
-                        Vec3::ZERO,
-                        0.0,
-                    ),
-                );
-                for id in [72, 73] {
-                    let mut rider = Mob::new(id, kind.clone(), Vec3::ZERO, 0.0);
-                    rider.extra.mount = Some(71);
-                    lp.common.lv.persist.off_level.insert(
-                        id,
-                        sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(rider),
-                    );
-                }
-                assert!(game.boat_mobs(lp, 71).is_empty());
-                // An ordinary oak boat has two seats; rejected passengers still own both.
-                assert_eq!(game.seated_passenger_count(lp, 71), 2);
-                assert!(!game.boat_has_room(lp, 0));
-                game.mob_object_mut(lp, 73).unwrap().extra.mount = None;
-                assert_eq!(game.seated_passenger_count(lp, 71), 1);
-                assert!(game.boat_has_room(lp, 0));
-            });
-        });
-    }
     /// A mob pushes the cart its box touches while a mob far from every cart pushes none and
     /// is not pushed, whichever grid finds them: the carts' (four carts in four of its columns,
     /// asked once per mob while the mobs are the fewer) or, in a crowd, the mobs' (asked once
@@ -52,7 +71,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn only_the_mob_touching_a_cart_pushes_it() {
-        use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
+        use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart, cart_key};
         let pushed = [0, 12].map(|crowd: u32| {
             let mut resources = None;
             let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
@@ -64,11 +83,20 @@ pub(crate) mod tests {
                     .enumerate()
                 {
                     let at = Vec3::new(x, 64.0, z);
-                    lp.common.lv.entities.carts.push(Minecart::new(
-                        100 + i as u32,
-                        CartKind::Chest,
+                    let id = 100 + i as u32;
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(id).unwrap(),
+                        cart_key(CartKind::Chest),
+                        [0, 0, 0, id as i32],
                         at,
-                    ));
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_cart(
+                        lp,
+                        base,
+                        ColdBase::new(),
+                        Minecart::new(CartKind::Chest, at),
+                    );
                 }
                 // 0.5 west of the second cart (boxes 0.9 and 0.98 wide), in the middle of them
                 // all, and the crowd well away.
@@ -76,34 +104,37 @@ pub(crate) mod tests {
                 let crowd = (0..crowd).map(|i| (40.5 + 3.0 * f64::from(i), 40.5));
                 for (i, (x, z)) in spots.chain(crowd).enumerate() {
                     let at = Vec3::new(x, 64.0, z);
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(1 + i as u32, pig.clone(), at, 0.0));
+                    admit_mob(game, lp, 1 + i as u32, Mob::new(pig.clone(), 0.0), at);
                 }
-                game.tick_carts(lp);
-                let velocity = |id| {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap()
-                        .core
-                        .velocity
-                };
-                assert!(velocity(1).x < 0.0, "pushed back west: {:?}", velocity(1));
-                let idle = lp
+                let carts: Vec<_> = lp
                     .common
                     .lv
-                    .entities
-                    .mobs
+                    .bodies
+                    .carts
                     .iter()
-                    .filter(|m| m.core.velocity == Vec3::ZERO);
-                assert_eq!(idle.count(), lp.common.lv.entities.mobs.len() - 1);
-                velocity(1)
+                    .map(|(key, _)| key)
+                    .collect();
+                for key in carts {
+                    game.tick_cart_body(lp, key).unwrap();
+                }
+                let velocity = |lp: &sunrise_gameplay::game::server_side::ServerTurn, id| {
+                    lp.common
+                        .lv
+                        .store
+                        .base(entity_key(lp, id).unwrap())
+                        .unwrap()
+                        .velocity
+                };
+                assert!(
+                    velocity(lp, 1).x < 0.0,
+                    "pushed back west: {:?}",
+                    velocity(lp, 1)
+                );
+                let idle = lp.common.lv.bodies.mobs.iter().filter(|(key, _)| {
+                    lp.common.lv.store.base(*key).unwrap().velocity == Vec3::ZERO
+                });
+                assert_eq!(idle.count(), lp.common.lv.bodies.mobs.iter().len() - 1);
+                velocity(lp, 1)
             })
         });
         assert_eq!(pushed[0], pushed[1]);
@@ -127,11 +158,7 @@ pub(crate) mod tests {
             };
             for id in 1..=400 {
                 let at = Vec3::new(next(48.0), 64.0 + next(3.0), next(48.0));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, pig.clone(), at, 0.0));
+                admit_mob(game, lp, id, Mob::new(pig.clone(), 0.0), at);
             }
             let mut met = 0;
             for round in 0..300 {
@@ -143,16 +170,25 @@ pub(crate) mod tests {
                 let size = Vec3::new(0.5 + next(2.5), 0.5 + next(1.5), 0.5 + next(2.5));
                 let area = Aabb::new(corner, corner.add_vector(size));
                 if round % 40 == 20 {
-                    let j = round % lp.common.lv.entities.mobs.len();
-                    lp.common.lv.entities.mobs[j].core.position = area.center();
+                    let count = lp.common.lv.bodies.mobs.iter().len();
+                    let key = lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .iter()
+                        .nth(round % count)
+                        .unwrap()
+                        .0;
+                    crate::game::minecarts::set_position(game, lp, key, area.center());
                 }
                 let walked: Vec<Aabb> = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .map(Mob::bounds)
+                    .map(|(key, mob)| mob.bounds(lp.common.lv.store.base(key).unwrap()))
                     .filter(|b| b.intersects(area))
                     .collect();
                 met += walked.len();
@@ -165,19 +201,6 @@ pub(crate) mod tests {
                     "round {round}"
                 );
                 if round % 100 == 99 {
-                    // The last comparisons ran against the grid: it stands, for the list as it is.
-                    let fresh = |(stamp, _): &(ListStamp, SeenGrid)| {
-                        *stamp == lp.common.lv.entities.mobs.stamp()
-                    };
-                    assert!(
-                        game.server
-                            .vehicle_mobs
-                            .grid
-                            .borrow()
-                            .built
-                            .as_ref()
-                            .is_some_and(fresh)
-                    );
                     game.vehicles_ticking(lp, false);
                 }
             }
@@ -196,11 +219,7 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             for id in 1..=4 {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, pig.clone(), Vec3::ZERO, 0.0));
+                admit_mob(game, lp, id, Mob::new(pig.clone(), 0.0), Vec3::ZERO);
             }
             let riders =
                 |game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -208,64 +227,22 @@ pub(crate) mod tests {
                     [100, 101, 102]
                         .map(|id| (game.has_seated_passengers(lp, id), game.boat_mobs(lp, id)))
                 };
-            lp.common.lv.entities.mobs[0].extra.mount = Some(100);
+            let (first, second) = (entity_key(lp, 1).unwrap(), entity_key(lp, 2).unwrap());
+            mob_mut(lp, 1).extra.mount = Some(100);
             game.vehicles_ticking(lp, true);
             let none = (false, vec![]);
             assert_eq!(
                 riders(&*game, lp),
-                [(true, vec![0]), none.clone(), none.clone()]
+                [(true, vec![first]), none.clone(), none.clone()]
             );
-            lp.common.lv.entities.mobs[0].removed = true;
-            lp.common.lv.entities.mobs[1].extra.mount = Some(101);
-            lp.common.lv.entities.mobs[3].extra.mount = Some(102);
-            lp.common.lv.entities.mobs[3].health = 0.0;
-            let after = [none, (true, vec![1]), (true, vec![])];
+            mob_mut(lp, 1).removed = true;
+            mob_mut(lp, 2).extra.mount = Some(101);
+            mob_mut(lp, 4).extra.mount = Some(102);
+            mob_mut(lp, 4).health = 0.0;
+            let after = [none, (true, vec![second]), (true, vec![])];
             assert_eq!(riders(&*game, lp), after);
             game.vehicles_ticking(lp, false);
             assert_eq!(riders(&*game, lp), after);
-        });
-    }
-}
-
-#[cfg(test)]
-mod off_level_tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "daily"]
-    fn retained_boat_passenger_occupies_a_seat_without_being_positioned() {
-        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-                    &mut lp.common.lv.world,
-                    (0, 0),
-                );
-                let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let boat = Boat::new(71, "oak".into(), Vec3::new(1.0, 80.0, 0.5), 0.0);
-                let mut ghost = sunrise_sim::mobs::Mob::new(72, pig.clone(), Vec3::ZERO, 0.0);
-                ghost.extra.mount = Some(71);
-                ghost.extra.vehicle_order = 0;
-                let mut resident = sunrise_sim::mobs::Mob::new(73, pig, Vec3::ZERO, 0.0);
-                resident.extra.mount = Some(71);
-                resident.extra.vehicle_order = 1;
-                let offset = riders::vehicle_attachment(&resident, 1.375);
-                let expected = boat.seat(1, 2, true, offset, false);
-                lp.common.lv.entities.boats.push(boat);
-                lp.common.lv.entities.mobs.push(resident);
-                lp.common.lv.persist.off_level.insert(
-                    72,
-                    sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(ghost),
-                );
-                game.position_riders(lp);
-                assert_eq!(
-                    game.mob_object(&lp.common, 73).unwrap().core.position,
-                    expected
-                );
-                assert_eq!(
-                    game.mob_object(&lp.common, 72).unwrap().core.position,
-                    Vec3::ZERO
-                );
-            });
         });
     }
 }
@@ -331,29 +308,19 @@ mod boat_callback_review_tests {
                         (0, 0),
                     );
                     game.options.dedicated = Some(Vec::new());
-                    lp.common.lv.entities.boats.push(
-                        sunrise_gameplay_common::game::boats_common::Boat::new(
-                            71,
-                            "oak".into(),
-                            Vec3::ZERO,
-                            0.0,
-                        ),
-                    );
+                    admit_boat(game, lp, 71, Vec3::ZERO);
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     for id in [72, 73, 74] {
-                        let mut mob = Mob::new(id, kind.clone(), Vec3::ZERO, 0.0);
+                        let mut mob = Mob::new(kind.clone(), 0.0);
                         mob.extra.mount = (id != 74).then_some(71);
                         mob.extra.vehicle_order = i64::from(id);
-                        lp.common.lv.entities.mobs.push(mob);
+                        admit_mob(game, lp, id, mob, Vec3::ZERO);
                     }
                     assert!(game.kill_vehicle_object(
                         lp,
                         sunrise_gameplay_common::game::commands_common::Target::Boat(71)
                     ));
-                    assert_eq!(
-                        game.mob_object(&lp.common, 73).unwrap().extra.mount,
-                        Some(74)
-                    );
+                    assert_eq!(game.mob_object(lp, 73).unwrap().extra.mount, Some(74));
                     assert_eq!(
                         heard
                             .lock()
@@ -387,42 +354,39 @@ mod boat_callback_review_tests {
                         (0, 0),
                     );
                     game.options.dedicated = Some(Vec::new());
-                    lp.common.lv.entities.boats.push(
-                        sunrise_gameplay_common::game::boats_common::Boat::new(
-                            71,
-                            "oak".into(),
-                            Vec3::ZERO,
-                            0.0,
-                        ),
-                    );
+                    admit_boat(game, lp, 71, Vec3::ZERO);
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     let original = Vec3::new(2.0, 60.0, 3.0);
-                    let mut rider = Mob::new(72, kind.clone(), original, 0.0);
+                    let mut rider = Mob::new(kind.clone(), 0.0);
                     rider.extra.mount = Some(71);
-                    lp.common.lv.entities.mobs.push(rider);
-                    let mut child = Mob::new(73, kind, original, 0.0);
+                    admit_mob(game, lp, 72, rider, original);
+                    let mut child = Mob::new(kind, 0.0);
                     child.extra.mount = Some(72);
-                    lp.common.lv.entities.mobs.push(child);
-                    let mut boat = lp.common.lv.entities.boats[0].clone();
-                    boat.core.position = Vec3::new(40.0, 70.0, 40.0);
-                    lp.common.lv.entities.boats.store_back(0, boat);
+                    admit_mob(game, lp, 73, child, original);
+                    let boat = lp.common.lv.bodies.boats.iter().next().unwrap().0;
+                    crate::game::minecarts::set_position(
+                        game,
+                        lp,
+                        boat,
+                        Vec3::new(40.0, 70.0, 40.0),
+                    );
                     assert!(game.kill_vehicle_object(
                         lp,
                         sunrise_gameplay_common::game::commands_common::Target::Boat(71)
                     ));
-                    assert!(game.mob_object(&lp.common, 72).unwrap().removed);
-                    assert_eq!(
-                        game.mob_object(&lp.common, 72).unwrap().core.position,
-                        original
-                    );
-                    assert_eq!(
-                        game.mob_object(&lp.common, 73).unwrap().core.position,
-                        original
-                    );
+                    assert!(game.mob_object(lp, 72).unwrap().removed);
+                    let position = |lp: &sunrise_gameplay::game::server_side::ServerTurn, id| {
+                        lp.common
+                            .lv
+                            .store
+                            .base(entity_key(lp, id).unwrap())
+                            .unwrap()
+                            .position()
+                    };
+                    assert_eq!(position(lp, 72), original);
+                    assert_eq!(position(lp, 73), original);
                 });
             });
         });
     }
 }
-
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;

@@ -4,7 +4,7 @@ use super::*;
 
 impl crate::game::CommonGame<'_> {
     pub fn admit_entity_save() -> Result<()> {
-        if !sunrise_sim::join_seq::visibility::passes_settled() {
+        if !crate::game::transactions::save_gate_settled() {
             return Err("entity pass is lifted".into());
         }
         Ok(())

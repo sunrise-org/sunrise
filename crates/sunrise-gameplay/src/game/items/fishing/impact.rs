@@ -1,5 +1,6 @@
 //! The flying bobber's cancellable impact, before vanilla's deflection decision.
 use super::*;
+use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_sim::{mobs::Who, projectiles::Hit};
 
 impl crate::game::ServerGame<'_> {
@@ -8,15 +9,19 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fishing_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        id: u32,
         h: Hook,
+        (pos, vel): (&mut Vec3, &mut Vec3),
         hit: Hit,
     ) -> Option<(Hook, bool)> {
         if matches!(hit, Hit::None) || !self.native_hears_impacts() {
             return Some((h, false));
         }
-        let (id, join, position, velocity) = (h.id, h.join, h.position, h.velocity);
+        let (position, velocity) = (*pos, *vel);
         let target = self.native_impact_target(lp, hit);
-        lp.common.pl.hook.put_back(h);
+        self.sync_hook_pose(lp, key, position, velocity);
+        lp.common.lv.bodies.hooks.insert(key, h);
         let canceled = self.native_separate_projectile_impact(
             lp,
             id,
@@ -24,29 +29,20 @@ impl crate::game::ServerGame<'_> {
             Some(Who::Player),
             hit,
         );
-        if !lp
-            .common
-            .pl
-            .hook
-            .as_ref()
-            .is_some_and(|h| h.id == id && h.join == join)
+        let base = lp.common.lv.store.base(key).filter(|b| b.id.get() == id)?;
+        let (now_position, now_velocity) = (base.position(), base.velocity);
+        let h = lp.common.lv.bodies.hooks.remove(key)?;
+        let target_removed = Target::Hook(id);
+        if self.removal_pending(lp, &target_removed)
+            || lp.common.lv.persist.removals.contains(&target_removed)
         {
+            // The deferred removal made the handle stale: drop the body and clear the owner's line.
             return None;
         }
-        let h = lp.common.pl.hook.extract()?;
-        if lp
-            .common
-            .lv
-            .persist
-            .removals
-            .contains(&super::super::commands::Target::Hook(id))
-        {
-            // The deferred removal already made the handle stale. Consume the
-            // extracted body now, clearing the owner's line without retrieval.
-            return None;
-        }
-        let changed = h.position != position
-            || h.velocity != velocity
+        *pos = now_position;
+        *vel = now_velocity;
+        let changed = now_position != position
+            || now_velocity != velocity
             || h.state != State::Flying
             || target != self.native_impact_target(lp, hit);
         Some((h, canceled || changed))

@@ -10,15 +10,15 @@ use sunrise_sim::mobs::{
     Mob,
     spawner::{SpawnDataExt, SpawnerExt},
 };
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 type Pos = sunrise_level::block_entities::Pos;
 
 /// What the spawner code keeps between ticks.
 #[derive(Default)]
 pub(in crate::game) struct SpawnerState {
-    /// The mob shown in each spawner and the id it was made for
-    /// (`getOrCreateDisplayEntity`).
-    pub(in crate::game) displays: HashMap<Pos, (String, Mob)>,
+    /// Each spawner's shown mob, its id and render base (`getOrCreateDisplayEntity`).
+    pub(in crate::game) displays: HashMap<Pos, (String, Mob, EntityBase)>,
 }
 
 impl ClientGame<'_> {
@@ -48,10 +48,16 @@ impl ClientGame<'_> {
     /// `Mob.handleEntityEvent` 20 (`spawnAnim` on a client): the poof about
     /// mob `id`.
     pub(in crate::game) fn poof_particles(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
-        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
             return;
         };
-        let (at, w, h) = (m.core.position, f64::from(m.width()), f64::from(m.height()));
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return;
+        };
+        let Some(base) = self.client.replica_store.view().base(key) else {
+            return;
+        };
+        let (at, w, h) = (base.position(), f64::from(m.width()), f64::from(m.height()));
         let options = ParticleOptions::simple(ParticleType::Poof);
         for _ in 0..20 {
             let r = self.client.particles.0.level_random();
@@ -148,13 +154,19 @@ impl ClientGame<'_> {
             .0
             .displays
             .get(&key)
-            .is_none_or(|(k, _)| *k != kind)
+            .is_none_or(|(k, _, _)| *k != kind)
         {
             let Some(t) = self.common.res.mob_types().get(&kind).cloned() else {
                 return false;
             };
-            let mob = Mob::new(u32::MAX, t, Vec3::ZERO, 0.0);
-            self.client.spawners.0.displays.insert(key, (kind, mob));
+            let mob = Mob::new(t, 0.0);
+            let id = mod_api::EntityId::new(u32::MAX).expect("the display id is nonzero");
+            let base = EntityBase::new(id, mob.kind.type_key, [0; 4], Vec3::ZERO, DEFAULT_MAX_AIR);
+            self.client
+                .spawners
+                .0
+                .displays
+                .insert(key, (kind, mob, base));
         }
         true
     }
@@ -217,7 +229,7 @@ impl ClientGame<'_> {
             self.client.renderer.0.as_ref().filter(|_| {
                 self.client.pack_ids.is_some() && self.client.occlusion.0.shadow_casters.0
             });
-        for (key, (_, mob)) in &self.client.spawners.0.displays {
+        for (key, (_, mob, base)) in &self.client.spawners.0.displays {
             let at = glam::DVec3::new(f64::from(key.0), f64::from(key.1), f64::from(key.2));
             if !Reach::Default.should_render([key.0, key.1, key.2], camera, 0) {
                 continue;
@@ -257,13 +269,19 @@ impl ClientGame<'_> {
                 self.sulfur_cube_body_geometry(
                     mob,
                     alpha as f32,
-                    sunrise_client::mobs::render::base_transform_at(mob, alpha as f32, origin),
+                    sunrise_client::mobs::render::base_transform_at(
+                        mob,
+                        base,
+                        alpha as f32,
+                        origin,
+                    ),
                     packed,
                     out,
                 );
             }
             sunrise_client::mobs::render::render_posed(
                 mob,
+                base,
                 alpha as f32,
                 origin,
                 &lookup,

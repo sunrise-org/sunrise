@@ -56,7 +56,7 @@ pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGam
                 game.motion,
                 Vec3::new(2.5, 200.0, 2.5),
             ));
-        lp.common.lv.world.random =
+        *lp.common.lv.world.random.get_mut() =
             sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(114));
     });
     test(&mut game);
@@ -103,8 +103,7 @@ fn a_detonating_rocket_posts_one_explode_from_its_owner() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             let stack = ItemStack::new("minecraft:firework_rocket", 1);
-            let mut burst = game.new_rocket(
-                lp,
+            let (burst_base, mut burst) = game.new_rocket(
                 Vec3::new(8.5, 202.0, 8.5),
                 &stack,
                 false,
@@ -112,16 +111,14 @@ fn a_detonating_rocket_posts_one_explode_from_its_owner() {
             );
             burst.explosions = vec![twinkling()].into();
             burst.owner = Some(Who::Player);
-            let mut plain = game.new_rocket(
-                lp,
+            let (plain_base, mut plain) = game.new_rocket(
                 Vec3::new(9.5, 202.0, 8.5),
                 &stack,
                 false,
                 &mut LegacyRandom::new(0),
             );
             plain.owner = Some(Who::Player);
-            let mut stray = game.new_rocket(
-                lp,
+            let (stray_base, mut stray) = game.new_rocket(
                 Vec3::new(10.5, 202.0, 8.5),
                 &stack,
                 false,
@@ -130,19 +127,19 @@ fn a_detonating_rocket_posts_one_explode_from_its_owner() {
             stray.explosions = vec![twinkling()].into();
 
             start_events();
-            game.explode_rocket(lp, &burst);
+            game.explode_rocket(lp, (burst_base.id.get(), burst_base.position()), &burst);
             assert_eq!(
                 take_explosions(),
                 vec![("minecraft:explode", [8.5, 202.0, 8.5], Some(Who::Player))],
                 "the burst is heard once, at the rocket, from the player who shot it"
             );
-            game.explode_rocket(lp, &plain);
+            game.explode_rocket(lp, (plain_base.id.get(), plain_base.position()), &plain);
             assert_eq!(
                 take_explosions(),
                 vec![("minecraft:explode", [9.5, 202.0, 8.5], Some(Who::Player))],
                 "a rocket with no explosions still posts it"
             );
-            game.explode_rocket(lp, &stray);
+            game.explode_rocket(lp, (stray_base.id.get(), stray_base.position()), &stray);
             assert_eq!(
                 take_explosions(),
                 vec![("minecraft:explode", [10.5, 202.0, 8.5], None)],

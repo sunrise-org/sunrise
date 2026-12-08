@@ -2,7 +2,7 @@
 //! sets one off as `Level.explode(source, ...)` does, in the level in place, and the blast's
 //! causing entity comes from its source as vanilla's `Explosion.getIndirectSourceEntity` has it.
 use super::{
-    commands::Target,
+    commands::{Target, body_by_id},
     explosion::{BlockInteraction, ExplosionSource},
     explosion_settings::{BlastCalculator, BlastEffects, BlastSettings, SourceCalculator},
     minecarts::CartKind,
@@ -49,7 +49,7 @@ impl crate::game::ServerGame<'_> {
             let hub = &self.server.lan.as_ref()?.hub;
             hub.guest(conn).filter(|g| hub.here(lp.lv.hub_level(), g))?;
         }
-        Some((entity.id(), target))
+        Some((entity.id().get(), target))
     }
 
     /// Explodes at `center` in the level in place as `Level.explode(source,
@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
             blast = blast.with_damage_direct(
                 id,
                 self.blast_target_kind(lp, id, target),
-                Self::target_direct_entity(Some(target), &lp.common.lv.entities.projectiles),
+                Self::target_direct_entity(Some(target), &lp.common.lv),
             );
         }
         let done = self.server_explode_from(lp, center, radius, interaction, fire, blast);
@@ -121,22 +121,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&'static str> {
         match target {
             Target::Tnt(_) => Some("minecraft:tnt"),
-            Target::Cart(_) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .any(|c| c.core.id == id && c.kind == CartKind::Tnt)
+            Target::Cart(_) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
+                .is_some_and(|c| c.kind == CartKind::Tnt)
                 .then_some("minecraft:tnt_minecart"),
-            Target::Projectile(_) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == id)
-                .map(|p| p.entity_type()),
+            Target::Projectile(_) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
+                    .map(|p| p.entity_type())
+            }
             Target::Crystal(_) => Some("minecraft:end_crystal"),
             _ => None,
         }
@@ -290,41 +281,26 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.combat.0.blast_owner = Some((id, self.explosion_entity_name(lp, id, kind)));
                 return;
             }
-            Target::Projectile(_) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == id)
-                .and_then(|p| Some((p.owner?, p.guest))),
-            Target::Rocket(_) => lp
-                .common
-                .lv
-                .entities
-                .rockets
-                .iter()
-                .find(|r| r.core.id == id)
+            Target::Projectile(_) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
+                    .and_then(|p| Some((p.owner?, p.guest)))
+            }
+            Target::Rocket(_) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.rockets, id)
                 .and_then(|r| Some((r.owner?, r.guest))),
             // A thrown trident's owner is a player: a guest, or the player in place.
-            Target::Trident(_) => lp
-                .common
-                .lv
-                .entities
-                .tridents
-                .iter()
-                .find(|t| t.core.id == id)
-                .and_then(|t| {
+            Target::Trident(_) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.tridents, id).and_then(|t| {
                     let in_place = lp.common.pl.player.as_ref().map(|p| p.entity_id as u32);
                     (t.guest.is_some() || in_place == Some(t.owner))
                         .then_some((Who::Player, t.guest))
-                }),
-            Target::Hook(_) => self
-                .fishing_hook_by_id(lp, id)
-                .map(|(_, caster)| match caster {
-                    Target::Guest(conn) => (Who::Player, Some(conn)),
+                })
+            }
+            Target::Hook(_) => self.fishing_hook_by_id(lp, id).map(|(_, _, owner)| {
+                match self.target_by_uuid(lp, owner) {
+                    Some(Target::Guest(conn)) => (Who::Player, Some(conn)),
                     _ => (Who::Player, self.server.players.actor_conn()),
-                }),
+                }
+            }),
             _ => None,
         };
         match owner {
@@ -351,23 +327,18 @@ impl crate::game::ServerGame<'_> {
     ) {
         match target {
             Target::Projectile(_)
-                if lp.common.lv.entities.projectiles.iter().any(|p| {
-                    p.core.id == id
-                        && matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true })
-                }) =>
+                if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
+                    .is_some_and(|p| {
+                        matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true })
+                    }) =>
             {
                 lp.pl.combat.0.blast_resistance_cap = Some(0.8);
                 lp.pl.combat.0.explosion_direct = Some((id, "minecraft:wither_skull"));
             }
             // MinecartTNT.isPrimed (fuse > -1).
             Target::Cart(_)
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .any(|c| c.core.id == id && c.kind == CartKind::Tnt && c.fuse >= 0) =>
+                if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
+                    .is_some_and(|c| c.kind == CartKind::Tnt && c.fuse >= 0) =>
             {
                 lp.pl.combat.0.rail_proof_blast = true;
                 lp.pl.combat.0.explosion_direct = Some((id, "minecraft:tnt_minecart"));
@@ -376,24 +347,13 @@ impl crate::game::ServerGame<'_> {
         }
         let calculator = match target {
             Target::Tnt(_)
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .tnts
-                    .iter()
-                    .any(|t| t.core.id == id && t.used_portal) =>
+                if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.tnts, id)
+                    .is_some_and(|t| t.used_portal) =>
             {
                 SourceCalculator::PortalProof
             }
             Target::Projectile(_) => {
-                let charge = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id);
+                let charge = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id);
                 let knockback = match charge.map(|p| &p.kind) {
                     Some(ProjectileKind::WindCharge) => super::wind::PLAYER_KNOCKBACK,
                     Some(ProjectileKind::BreezeWindCharge) => 1.0,
@@ -484,6 +444,7 @@ pub(in crate::game) struct BlastState {
     settings: BlastSettings,
 }
 
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
 
 #[cfg(test)]

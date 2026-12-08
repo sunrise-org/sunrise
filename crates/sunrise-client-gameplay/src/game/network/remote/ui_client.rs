@@ -125,12 +125,19 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn remote_player_attack(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        mob: usize,
+        mob: sunrise_sim::store::key::EntityKey,
     ) {
         // Java dispatches this through the target's RemotePlayer type. The
         // level_players map is profile bookkeeping and can lag the entity;
         // mobs must stay out because their hurtClient returns false.
-        if lp.common.lv.entities.mobs[mob].kind.id != "minecraft:player" {
+        if lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(mob)
+            .is_none_or(|m| m.kind.id != "minecraft:player")
+        {
             return;
         }
         let (damage, strength) = self.remote_attack_damage(lp);
@@ -143,13 +150,18 @@ impl crate::game::ClientGame<'_> {
             && self.common.critical_attack(&lp.common, strength)
         {
             use sunrise_level::particle_options::{ParticleOptions, ParticleType};
-            let m = &lp.common.lv.entities.mobs[mob];
-            self.client.particles.0.tracking_emitter(
-                ParticleOptions::simple(ParticleType::Crit),
-                TrackingTarget::Entity(m.core.id as i32),
-                mob_tracking_body(m),
-                None,
-            );
+            if let (Some(m), Some(base), Some(wire)) = (
+                lp.common.lv.bodies.mobs.get(mob),
+                lp.common.lv.store.base(mob),
+                self.client.replicas.wire_of_key(mob),
+            ) {
+                self.client.particles.0.tracking_emitter(
+                    ParticleOptions::simple(ParticleType::Crit),
+                    TrackingTarget::Entity(wire.wire()),
+                    mob_tracking_body(m, base),
+                    None,
+                );
+            }
         }
         self.remote_attacker_knockback(lp, damage, strength);
     }

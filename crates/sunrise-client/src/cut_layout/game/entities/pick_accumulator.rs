@@ -31,13 +31,13 @@ mod tests {
             assert!(game.run_command(
                 lp, "summon minecraft:sulfur_cube 4.5 200 4.5 {NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Size:1}"
             ));
-            let cube = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.species() == sunrise_sim::mobs::Species::SulfurCube)
+            let cube_key = lp.common.lv.bodies.mobs.iter()
+                .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::SulfurCube)
+                .map(|(key, _)| key)
                 .expect("the cube");
-            let (id, bounds) = (cube.core.id, cube.bounds());
+            let cube_base = lp.common.lv.store.base(cube_key).unwrap();
+            let id = cube_base.id.get();
+            let bounds = lp.common.lv.bodies.mobs.get(cube_key).unwrap().bounds(cube_base);
             let (min, max) = (bounds.min_position(), bounds.max_position());
             let centre = Vec3::new(
                 (min.x + max.x) / 2.0,
@@ -59,7 +59,7 @@ mod tests {
             };
             let picked = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
                 game.mob_hit(lp)
-                    .map(|(i, _, _)| lp.common.lv.entities.mobs[i].core.id)
+                    .map(|(i, _, _)| lp.common.lv.store.base(i).unwrap().id.get())
             };
             eyes_at(game, lp, centre);
             assert_eq!(
@@ -67,12 +67,7 @@ mod tests {
                 Some(id),
                 "an empty cube is picked from inside"
             );
-            let cube = lp.common.lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-                .unwrap();
+            let cube = lp.common.lv.bodies.mobs.get_mut(cube_key).unwrap();
             cube.extra.set_body(Some("minecraft:oak_planks".into()));
             assert_eq!(picked(game, lp), None, "a cube holding a block is not");
             eyes_at(game, lp, Vec3::new(centre.x, centre.y, min.z - 1.0));

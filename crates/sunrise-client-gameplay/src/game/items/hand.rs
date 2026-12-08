@@ -153,20 +153,21 @@ impl crate::game::ClientGame<'_> {
             super::pick_entity::CrosshairDecision::Entity(hit) => {
                 self.client.tick_hit.set(Some(None));
                 let mob = self
-                    .common
-                    .mob_index
-                    .find(&lp.common.lv.entities.mobs, hit.id)
-                    .map(|i| {
-                        let feet = lp.common.lv.entities.mobs[i].core.position;
-                        (
-                            i,
+                    .client
+                    .replicas
+                    .key_by_wire_i32(hit.id as i32)
+                    .filter(|&key| lp.common.lv.bodies.mobs.contains(key))
+                    .and_then(|key| {
+                        let feet = self.client.replica_store.view().base(key)?.position();
+                        Some((
+                            key,
                             hit.distance_sq.sqrt(),
                             [
                                 hit.point[0] - feet.x,
                                 hit.point[1] - feet.y,
                                 hit.point[2] - feet.z,
                             ],
-                        )
+                        ))
                     });
                 self.client.tick_mob = Some(mob);
             }
@@ -345,18 +346,19 @@ impl crate::game::ClientGame<'_> {
     /// `LocalPlayer.isHandsBusy`: paddling a boat this player controls
     /// (`getControlledVehicle`: its first passenger, on a server's client).
     pub(in crate::game::client_side) fn hands_busy(&self, lp: &crate::game::ClientTurn) -> bool {
-        lp.common
-            .pl
-            .riding
-            .is_some_and(|id| self.controls_boat(lp, id))
-            && [
-                winit::keyboard::KeyCode::KeyW,
-                winit::keyboard::KeyCode::KeyS,
-                winit::keyboard::KeyCode::KeyA,
-                winit::keyboard::KeyCode::KeyD,
-            ]
-            .iter()
-            .any(|k| self.movement_key_held(*k))
+        lp.common.pl.riding.is_some_and(|id| {
+            self.client
+                .replicas
+                .key_by_wire_i32(id as i32)
+                .is_some_and(|key| self.controls_boat(key))
+        }) && [
+            winit::keyboard::KeyCode::KeyW,
+            winit::keyboard::KeyCode::KeyS,
+            winit::keyboard::KeyCode::KeyA,
+            winit::keyboard::KeyCode::KeyD,
+        ]
+        .iter()
+        .any(|k| self.movement_key_held(*k))
     }
     /// `LocalPlayer.tick`: the swing (`LivingEntity.baseTick`), the attack
     /// strength and item swap tickers (`Player.tick`), then
@@ -455,21 +457,11 @@ impl crate::game::ClientGame<'_> {
     pub fn crosshair_living(&self, lp: &mut crate::game::ClientTurn) -> Option<bool> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, _) = hit?;
-            if !lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|mob| mob.core.id == entity.id())
-                && !lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .any(|stand| stand.core.id == entity.id())
-            {
+            let is_living = self.client_entity_key(entity).is_some_and(|key| {
+                lp.common.lv.bodies.mobs.contains(key)
+                    || lp.common.lv.bodies.armor_stands.contains(key)
+            });
+            if !is_living {
                 return None;
             }
             if self
@@ -494,7 +486,13 @@ impl crate::game::ClientGame<'_> {
             let eye = self.common.eye_position(&lp.common)?;
             let look = super::view_vector(lp.common.pl.yaw, lp.common.pl.pitch);
             let reach = attack_reach(r, self.own_player_is_creative(lp));
-            let boxes = self.common.hittable_mob_boxes(&lp.common);
+            let boxes: Vec<(usize, Aabb)> = self
+                .common
+                .hittable_mob_boxes(&lp.common)
+                .into_iter()
+                .map(|(_, b)| b)
+                .enumerate()
+                .collect();
             let clip = |from: Vec3, to: Vec3| {
                 let length = from.distance_squared(to).sqrt();
                 let d = to.subtract(from).scale(1.0 / length);
@@ -510,15 +508,9 @@ impl crate::game::ClientGame<'_> {
             Some(distance) => distance,
             None => {
                 let hit = self.crosshair_entity_hit(lp)?;
-                let uid = u32::try_from(hit.id).ok()?;
-                if !lp.common.lv.entities.mobs.iter().any(|m| m.core.id == uid)
-                    && !lp
-                        .common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .any(|a| a.core.id == uid)
+                let key = self.client.replicas.key_by_wire_i32(hit.id)?;
+                if !lp.common.lv.bodies.mobs.contains(key)
+                    && !lp.common.lv.bodies.armor_stands.contains(key)
                 {
                     return None;
                 }
@@ -537,15 +529,16 @@ impl crate::game::ClientGame<'_> {
     /// `Hud.canRenderCrosshairForSpectator`: MenuProvider entity or spectator-interactable block.
     pub fn spectator_crosshair(&self, lp: &mut crate::game::ClientTurn) -> bool {
         if let Some(hit) = self.crosshair_entity_hit(lp) {
-            return lp.common.lv.entities.carts.iter().any(|c| {
-                c.core.id as i32 == hit.id && matches!(c.kind, CartKind::Chest | CartKind::Hopper)
-            }) || lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .any(|b| b.core.id as i32 == hit.id && b.chest);
+            let key = self.client.replicas.key_by_wire_i32(hit.id);
+            return key.is_some_and(|key| {
+                lp.common
+                    .lv
+                    .bodies
+                    .carts
+                    .get(key)
+                    .is_some_and(|c| matches!(c.kind, CartKind::Chest | CartKind::Hopper))
+                    || lp.common.lv.bodies.boats.get(key).is_some_and(|b| b.chest)
+            });
         }
         self.pick(lp)
             .is_some_and(|hit| self.block_interactable_for_spectator(lp, &hit))

@@ -60,16 +60,16 @@ fn a_struck_pig_leaves_a_zombified_piglin_that_keeps_its_state() {
             "summon minecraft:pig 8.5 64 8.5 {CustomName:{text:\"Bolt\"},NoAI:1b,Silent:1b}"
         ));
         // A baby pig stays a baby through the conversion (#7510).
-        let index = lp
+        let (key, _) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .position(|m| m.species() == Species::Pig)
+            .find(|(_, m)| m.species() == Species::Pig)
             .expect("the pig was summoned");
-        lp.common.lv.entities.mobs[index].extra.age = -24000;
-        let pig = lp.common.lv.entities.mobs[index].clone();
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = -24000;
+        let pig = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
         assert!(pig.is_baby(), "the summoned pig is a baby");
         assert!(!pig.persistent, "a summoned pig is not persistent");
         // `Pig.thunderHit` hands `ZombifiedPiglin.populateDefaultEquipmentSlots`
@@ -83,23 +83,34 @@ fn a_struck_pig_leaves_a_zombified_piglin_that_keeps_its_state() {
         };
 
         game.spawn_bolt(lp, [8.5, 64.0, 8.5], false);
-        game.server_tick_bolts(lp);
+        let bolts: Vec<_> = lp
+            .common
+            .lv
+            .bodies
+            .bolts
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in bolts {
+            game.tick_bolt_body(lp, key).unwrap();
+        }
 
         assert!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .all(|m| m.species() != Species::Pig || m.removed),
+                .all(|(_, m)| m.species() != Species::Pig || m.removed),
             "the pig is gone"
         );
         let zombified = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
+            .map(|(_, m)| m)
             .find(|m| m.species() == Species::ZombifiedPiglin)
             .expect("the pig became a zombified piglin");
         assert_eq!(zombified.custom_name.as_deref(), Some("Bolt"));
@@ -142,16 +153,15 @@ fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
             lp,
             "summon minecraft:mooshroom 2.5 64 2.5 {CustomName:{text:\"Bessie\"},NoAI:1b,Silent:1b}"
         ));
-        let mooshroom = lp
+        let (mooshroom_key, _) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.species() == Species::Mooshroom)
-            .expect("the mooshroom was summoned")
-            .core
-            .id;
+            .find(|(_, m)| m.species() == Species::Mooshroom)
+            .expect("the mooshroom was summoned");
+        let mooshroom = lp.common.lv.store.base(mooshroom_key).unwrap().id.get();
         lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:shears", 1));
         assert!(
             game.interact_mob(
@@ -164,19 +174,23 @@ fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
             .unwrap(),
             "the shears are used"
         );
-        let cow = lp
+        let (cow_key, cow) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.species() == Species::Cow)
+            .find(|(_, m)| m.species() == Species::Cow)
             .expect("the mooshroom became a cow");
         assert_eq!(cow.custom_name.as_deref(), Some("Bessie"));
         assert!(cow.silent, "the silence is carried over");
         assert!(cow.no_ai, "the no-AI flag is carried over");
         assert!(!cow.persistent, "the summoned mooshroom was not persistent");
-        assert_eq!(cow.core.position, Vec3::new(2.5, 64.0, 2.5), "in its place");
+        assert_eq!(
+            lp.common.lv.store.base(cow_key).unwrap().position(),
+            Vec3::new(2.5, 64.0, 2.5),
+            "in its place"
+        );
     });
 }
 
@@ -196,13 +210,24 @@ fn a_struck_villager_leaves_a_witch_that_keeps_its_state() {
             "summon minecraft:villager 2.5 64 2.5 {CustomName:{text:\"Elder\"},Silent:1b}"
         ));
         game.spawn_bolt(lp, [2.5, 64.0, 2.5], false);
-        game.server_tick_bolts(lp);
+        let bolts: Vec<_> = lp
+            .common
+            .lv
+            .bodies
+            .bolts
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in bolts {
+            game.tick_bolt_body(lp, key).unwrap();
+        }
         let witch = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
+            .map(|(_, m)| m)
             .find(|m| m.species() == Species::Witch)
             .expect("the villager became a witch");
         assert_eq!(witch.custom_name.as_deref(), Some("Elder"));
@@ -227,20 +252,23 @@ fn a_zombifying_piglin_leaves_a_nauseous_zombified_piglin() {
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
         assert!(game.run_command(lp, "summon minecraft:piglin 2.5 64 2.5 {}"));
-        let index = lp
+        let (key, _) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .position(|m| m.species() == Species::Piglin)
+            .find(|(_, m)| m.species() == Species::Piglin)
             .expect("the piglin was summoned");
-        let from = lp.common.lv.entities.mobs[index].clone();
-        lp.common.lv.entities.mobs[index].removed = true;
+        let from = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+        let from_base = Box::new(*lp.common.lv.store.base(key).unwrap());
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap().removed = true;
         game.handle_mob_events(
             lp,
             vec![MobEvent::Convert {
+                key,
                 from: Box::new(from),
+                from_base,
                 kind: "minecraft:zombified_piglin",
                 params: sunrise_sim::mobs::conversion::Params::KEEP_ALL,
                 after: sunrise_sim::mobs::conversion::After::Nausea,
@@ -251,9 +279,10 @@ fn a_zombifying_piglin_leaves_a_nauseous_zombified_piglin() {
         let zombified = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
+            .map(|(_, m)| m)
             .find(|m| m.species() == Species::ZombifiedPiglin)
             .expect("the piglin became a zombified piglin");
         let nausea = zombified

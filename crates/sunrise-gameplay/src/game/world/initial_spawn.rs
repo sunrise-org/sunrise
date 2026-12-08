@@ -182,7 +182,7 @@ impl ServerGame<'_> {
             return Ok(());
         }
         // `level.getRandom()`. Util.toShuffledList of the chunk's x and z.
-        let random = &mut lp.common.lv.world.random;
+        let random = lp.common.lv.world.random.get_mut();
         let mut shuffled = |min: i32| -> [i32; 16] {
             let mut values: [i32; 16] = std::array::from_fn(|i| min + i as i32);
             for end in (2..=16usize).rev() {
@@ -203,7 +203,7 @@ impl ServerGame<'_> {
                     continue;
                 }
                 self.set_block_clients(lp, [x, y, z], chest)?;
-                let seed = lp.common.lv.world.random.next_long();
+                let seed = lp.common.lv.world.random.get_mut().next_long();
                 lp.common
                     .lv
                     .world

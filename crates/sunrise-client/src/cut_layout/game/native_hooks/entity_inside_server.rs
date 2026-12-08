@@ -4,12 +4,153 @@ pub(crate) mod sweep_tests {
     use sunrise_gameplay::game::native_hooks::entity_inside::sweep_tests::{
         item_at_blocks, sweep_game_player_live,
     };
+    use sunrise_gameplay::game::server_side::entity_server::{ItemMotion, ProjectileMotion};
     use sunrise_gameplay_common::game::entity_common::EntityCommonGameExt1 as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::native_hooks::BLOCK_CONTACT_HOOKS;
     use sunrise_gameplay_common::game::native_hooks::entity_inside::sweep_tests::{
         InsidePart, arrow_shot, install_inside_mod,
     };
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)
+            .and_then(|occupant| occupant.entity_key())
+    }
+
+    struct Lent {
+        id: u32,
+        item: sunrise_sim::entities::ItemEntity,
+        pos: sunrise_core::geometry::Vec3,
+        vel: sunrise_core::geometry::Vec3,
+        fall: f64,
+        fire: i32,
+        ticks: u32,
+    }
+
+    impl Lent {
+        fn sweep(
+            &mut self,
+            game: &mut sunrise_gameplay::game::ServerGame<'_>,
+            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        ) {
+            let motion = ItemMotion {
+                id: self.id,
+                pos: self.pos,
+                vel: &mut self.vel,
+                fall: &mut self.fall,
+                fire: &mut self.fire,
+                ticks: self.ticks,
+            };
+            game.sweep_item_inside(lp, &mut self.item, motion);
+        }
+
+        fn tick(
+            &mut self,
+            game: &mut sunrise_gameplay::game::ServerGame<'_>,
+            lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        ) -> (bool, bool) {
+            game.tick_item_with_block_contacts(
+                lp,
+                &mut self.item,
+                self.id,
+                (
+                    &mut self.pos,
+                    &mut self.vel,
+                    &mut self.fall,
+                    &mut self.fire,
+                    &mut self.ticks,
+                ),
+                None,
+                &[],
+                false,
+                &mut |_| {},
+            )
+        }
+    }
+
+    fn admit_item(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        item: sunrise_sim::entities::ItemEntity,
+        at: sunrise_core::geometry::Vec3,
+        ticks: u32,
+    ) -> (EntityKey, u32) {
+        let id = game.take_entity_id();
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::__private::entity_types::ITEM,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.tick_count = ticks;
+        let bounds = item.bounds_at(at);
+        let key = sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::with_random(sunrise_core::random::EntityRandom::own(
+                sunrise_core::random::LegacyRandom::new(i64::from(id)),
+            )),
+            bounds,
+            sunrise_sim::store::entity_store::FamilyBody::for_kind(
+                mod_api::__private::entity_types::ITEM,
+            ),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.items.insert(key, item);
+            },
+        )
+        .unwrap();
+        (key, id)
+    }
+
+    fn admit_floating_stone(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        (x, count, ticks): (f64, u32, u32),
+    ) -> (EntityKey, u32) {
+        let at = sunrise_core::geometry::Vec3::new(x, 104.5, 0.5);
+        let mut item = sunrise_sim::entities::ItemEntity::new(
+            sunrise_items::items::ItemStack::new("minecraft:stone", count),
+            at,
+            0.0,
+        );
+        item.pickup_delay = 20;
+        item.no_gravity = true;
+        admit_item(game, lp, item, at, ticks)
+    }
+
+    fn lend_item(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        item: sunrise_sim::entities::ItemEntity,
+        at: sunrise_core::geometry::Vec3,
+    ) -> Lent {
+        let (key, id) = admit_item(game, lp, item, at, 0);
+        let item = lp.common.lv.bodies.items.remove(key).unwrap();
+        Lent {
+            id,
+            item,
+            pos: at,
+            vel: sunrise_core::geometry::Vec3::ZERO,
+            fall: 0.0,
+            fire: 0,
+            ticks: 0,
+        }
+    }
 
     fn fresh(name: &str) -> bool {
         let module = module_path!().split_once("::").unwrap().1;
@@ -44,29 +185,16 @@ pub(crate) mod sweep_tests {
                         .default_state("minecraft:short_grass")
                         .unwrap();
                     lp.common.lv.world.set(1, 100, 0, grass).unwrap();
-                    item.core.position = Vec3::new(1.5, 100.25, 0.5);
+                    item.pos = Vec3::new(1.5, 100.25, 0.5);
                     let outcome = sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || {
-                            game.tick_item_with_block_contacts(
-                                lp,
-                                &mut item,
-                                None,
-                                &[],
-                                false,
-                                None,
-                                &mut |_| {},
-                            )
-                        },
+                        || item.tick(game, lp),
                     );
                     assert_eq!(outcome, (true, false));
                     assert_eq!(*part.contacts.lock().unwrap(), [[1, 100, 0]]);
-                    assert_eq!(item.health, 4);
-                    assert_eq!(
-                        item.core.velocity.x.to_bits(),
-                        (0.5 * f64::from(0.98_f32)).to_bits()
-                    );
+                    assert_eq!(item.item.health, 4);
+                    assert_eq!(item.vel.x.to_bits(), (0.5 * f64::from(0.98_f32)).to_bits());
                 });
             });
         });
@@ -122,25 +250,15 @@ pub(crate) mod sweep_tests {
                         .default_state("minecraft:fire")
                         .unwrap();
                     lp.common.lv.world.set(1, 100, 0, fire).unwrap();
-                    item.core.position = Vec3::new(1.5, 100.25, 0.5);
+                    item.pos = Vec3::new(1.5, 100.25, 0.5);
                     let outcome = sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || {
-                            game.tick_item_with_block_contacts(
-                                lp,
-                                &mut item,
-                                None,
-                                &[],
-                                false,
-                                None,
-                                &mut |_| {},
-                            )
-                        },
+                        || item.tick(game, lp),
                     );
                     assert_eq!(outcome, (true, false));
                     assert_eq!(*part.0.lock().unwrap(), [0, 160]);
-                    assert_eq!((item.fire_ticks, item.health), (160, 4));
+                    assert_eq!((item.fire, item.item.health), (160, 4));
                 });
             });
         });
@@ -163,30 +281,31 @@ pub(crate) mod sweep_tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                    let mut item = item_at_blocks(game, lp);
+                    let mut shulker = item_at_blocks(game, lp);
                     use sunrise_items::items::ItemStack;
                     let diamonds = ItemStack::new("minecraft:diamond", 3);
-                    item.stack = ItemStack::new("minecraft:shulker_box", 1);
-                    item.stack.data_mut().container = vec![(0, diamonds.clone())];
-                    item.health = 1;
-                    let before = item.core.velocity.x;
+                    shulker.stack = ItemStack::new("minecraft:shulker_box", 1);
+                    shulker.stack.data_mut().container = vec![(0, diamonds.clone())];
+                    shulker.health = 1;
+                    let at = sunrise_core::geometry::Vec3::new(2.5, 100.0, 0.5);
+                    let mut item = lend_item(game, lp, shulker, at);
+                    let before = item.vel.x;
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || {
-                            game.sweep_item_inside(lp, &mut item, None);
-                        },
+                        || item.sweep(game, lp),
                     );
                     assert_eq!(part.contacts.lock().unwrap().len(), 2);
-                    assert_eq!(item.health, 0, "subtract 0.5 before truncating health");
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack, diamonds);
+                    assert_eq!(item.item.health, 0, "subtract 0.5 before truncating health");
+                    assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
+                    let (dropped_key, dropped) = lp.common.lv.bodies.items.iter().next().unwrap();
+                    assert_eq!(dropped.stack, diamonds);
                     assert_eq!(
-                        lp.common.lv.entities.dropped[0].core.position,
-                        item.core.position
+                        lp.common.lv.store.base(dropped_key).unwrap().position(),
+                        item.pos
                     );
                     assert_eq!(
-                        item.core.velocity.x.to_bits(),
+                        item.vel.x.to_bits(),
                         before.to_bits(),
                         "the writes after the destruction never apply"
                     );
@@ -203,32 +322,42 @@ pub(crate) mod sweep_tests {
                     lp.common.lv.world.set(1, 104, 0, grass).unwrap();
                     lp.lv.chunk_ticking.tickets.update(None);
                     game.server.ticked_entities_through = u32::MAX;
+                    if let Some(key) = entity_key(lp, item.id) {
+                        game.remove_dropped(lp, key);
+                    }
                     for (health, count) in [(5, 3), (1, 2)] {
                         part.contacts.lock().unwrap().clear();
-                        lp.common.lv.entities.dropped.clear();
-                        for (x, count, ticks, health) in [(1.25, 1, 39, health), (0.75, 2, 0, 5)] {
-                            game.spawn_item(
-                                lp,
-                                ItemStack::new("minecraft:stone", count),
-                                [x, 104.5, 0.5],
-                                [0.0; 3],
-                                20,
-                            );
-                            let item = lp.common.lv.entities.dropped.last_mut().unwrap();
-                            item.no_gravity = true;
-                            item.health = health;
-                            item.ticks = ticks;
+                        let live: Vec<_> = lp
+                            .common
+                            .lv
+                            .bodies
+                            .items
+                            .iter()
+                            .map(|(key, _)| key)
+                            .collect();
+                        for key in live {
+                            game.remove_dropped(lp, key);
                         }
-                        let neighbour = lp.common.lv.entities.dropped[1].core.id;
+                        let mut ids = Vec::new();
+                        for (x, count, ticks, health) in [(1.25, 1, 39, health), (0.75, 2, 0, 5)] {
+                            let (key, id) = admit_floating_stone(game, lp, (x, count, ticks));
+                            lp.common.lv.bodies.items.get_mut(key).unwrap().health = health;
+                            ids.push(id);
+                        }
+                        let neighbour = ids[1];
                         sunrise_sim::block_contact::in_level(
                             sunrise_sim::parallel::TickThread::mint(),
                             Some("minecraft:overworld"),
-                            || game.tick_items(lp),
+                            || game.tick_entities_walk(lp, true).unwrap(),
                         );
                         assert_eq!(*part.contacts.lock().unwrap(), [[1, 104, 0]]);
-                        assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                        assert_eq!(lp.common.lv.entities.dropped[0].core.id, neighbour);
-                        assert_eq!(lp.common.lv.entities.dropped[0].stack.count, count);
+                        assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
+                        let (survivor, left) = lp.common.lv.bodies.items.iter().next().unwrap();
+                        assert_eq!(
+                            lp.common.lv.store.base(survivor).unwrap().id.get(),
+                            neighbour
+                        );
+                        assert_eq!(left.stack.count, count);
                     }
                 })
             });
@@ -240,7 +369,7 @@ pub(crate) mod sweep_tests {
     fn single_stone_item(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    ) -> sunrise_sim::entities::ItemEntity {
+    ) -> Lent {
         let stone = game
             .pack
             .assets
@@ -252,15 +381,14 @@ pub(crate) mod sweep_tests {
             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
         );
         lp.common.lv.world.set(1, 100, 0, stone).unwrap();
+        let at = sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5);
         let mut item = sunrise_sim::entities::ItemEntity::new(
-            7,
             sunrise_items::items::ItemStack::new("minecraft:stone", 1),
-            sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
-            sunrise_core::geometry::Vec3::ZERO,
+            at,
             0.0,
         );
         item.previous = sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5);
-        item
+        lend_item(game, lp, item, at)
     }
 
     /// Callback level writes apply directly against the live level even after the touched
@@ -385,13 +513,11 @@ pub(crate) mod sweep_tests {
                         invalid: invalid_api,
                     });
 
-                    let drops_before = lp.common.lv.entities.dropped.len();
+                    let drops_before = lp.common.lv.bodies.items.iter().len();
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || {
-                            game.sweep_item_inside(lp, &mut item, None);
-                        },
+                        || item.sweep(game, lp),
                     );
 
                     let out = part.results.lock().unwrap().clone();
@@ -423,13 +549,15 @@ pub(crate) mod sweep_tests {
                     assert_eq!(lp.common.lv.world.block(2, 100, 0), air);
                     assert_eq!(lp.common.lv.world.block(3, 100, 0), oak_planks);
                     assert_eq!(
-                        lp.common.lv.entities.dropped.len(),
+                        lp.common.lv.bodies.items.iter().len(),
                         drops_before + 1,
                         "destroy_block with drop = true drops neighbor resources"
                     );
-                    let dropped = &lp.common.lv.entities.dropped[drops_before];
+                    let (dropped_key, dropped) =
+                        lp.common.lv.bodies.items.iter().nth(drops_before).unwrap();
                     assert_eq!(dropped.stack.item.as_ref(), "minecraft:dirt");
-                    assert_eq!(dropped.core.position.x.floor() as i32, 2);
+                    let dropped_at = lp.common.lv.store.base(dropped_key).unwrap().position();
+                    assert_eq!(dropped_at.x.floor() as i32, 2);
                 });
             });
         });
@@ -517,12 +645,16 @@ pub(crate) mod sweep_tests {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
                     let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
-                    let _ = single_stone_item(game, lp); // the contact test chunk
+                    let chunk_item = single_stone_item(game, lp); // the contact test chunk
+                    if let Some(key) = entity_key(lp, chunk_item.id) {
+                        game.remove_dropped(lp, key);
+                    }
                     let state = |name| game.pack.assets.registry.default_state(name).unwrap();
                     let grass = state("minecraft:short_grass");
                     let dirt = state("minecraft:dirt");
                     lp.common.lv.world.set(1, 100, 0, grass).unwrap();
                     *part.dirt.lock().unwrap() = Some(dirt.try_into_api().unwrap());
+                    let mut spawned = Vec::new();
                     for x in [1.5, 5.5, 8.5, 11.5] {
                         game.spawn_item(
                             lp,
@@ -531,21 +663,22 @@ pub(crate) mod sweep_tests {
                             [0.0; 3],
                             20,
                         );
-                        lp.common.lv.entities.dropped.last_mut().unwrap().no_gravity = true;
+                        let id = game.server.next_entity;
+                        let key = entity_key(lp, id).unwrap();
+                        lp.common.lv.bodies.items.get_mut(key).unwrap().no_gravity = true;
+                        spawned.push((id, key));
                     }
-                    let ids = std::array::from_fn::<_, 3, _>(|i| {
-                        lp.common.lv.entities.dropped[i + 1].core.id
-                    });
+                    let ids = std::array::from_fn::<_, 3, _>(|i| spawned[i + 1].0);
                     let [direct, causing, stale] = ids.map(|id| game.entity(lp, id).unwrap());
                     *part.sources.lock().unwrap() = Some([direct, causing, stale]);
-                    lp.common.lv.entities.dropped.remove(3);
+                    game.remove_dropped(lp, spawned[3].1);
                     lp.lv.chunk_ticking.tickets.update(None);
                     game.server.ticked_entities_through = u32::MAX;
 
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || game.tick_items(lp),
+                        || game.tick_entities_walk(lp, true).unwrap(),
                     );
 
                     assert_eq!(*part.outcomes.lock().unwrap(), Some([false, true, true]));
@@ -553,7 +686,10 @@ pub(crate) mod sweep_tests {
                         *hits.lock().unwrap(),
                         [(ids[0] as i32, ids[1] as i32, Some([5.5, 100.25, 0.5]))]
                     );
-                    assert_eq!(lp.common.lv.entities.dropped[0].health, 4);
+                    assert_eq!(
+                        lp.common.lv.bodies.items.get(spawned[0].1).unwrap().health,
+                        4
+                    );
                     assert_eq!(lp.common.lv.world.block(1, 100, 0), dirt);
                 });
             });
@@ -652,23 +788,19 @@ pub(crate) mod sweep_tests {
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || {
-                            game.sweep_item_inside(lp, &mut item1, None);
-                        },
+                        || item1.sweep(game, lp),
                     );
                     assert_eq!(panics_part.part_calls.load(Ordering::SeqCst), 1);
                     assert_eq!(panics_part.callback_runs.load(Ordering::SeqCst), 1);
                     assert_eq!(healthy_part.part_calls.load(Ordering::SeqCst), 1);
                     assert_eq!(healthy_part.callback_runs.load(Ordering::SeqCst), 1);
-                    assert_eq!(item1.core.velocity.x, 0.75, "both live pushes applied");
+                    assert_eq!(item1.vel.x, 0.75, "both live pushes applied");
 
                     let mut item2 = single_stone_item(game, lp);
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || {
-                            game.sweep_item_inside(lp, &mut item2, None);
-                        },
+                        || item2.sweep(game, lp),
                     );
                     assert_eq!(
                         panics_part.part_calls.load(Ordering::SeqCst),
@@ -682,7 +814,7 @@ pub(crate) mod sweep_tests {
                         "mod_healthy still runs on the second sweep"
                     );
                     assert_eq!(healthy_part.callback_runs.load(Ordering::SeqCst), 2);
-                    assert_eq!(item2.core.velocity.x, 0.25, "only the healthy mod pushed");
+                    assert_eq!(item2.vel.x, 0.25, "only the healthy mod pushed");
                 });
             });
 
@@ -895,7 +1027,7 @@ pub(crate) mod sweep_tests {
                 event: &mut mod_api::EntityInsideEvent<'_>,
             ) {
                 let (subject, causing) = self.source.lock().unwrap().unwrap();
-                if event.entity as u32 != subject.id() {
+                if event.entity as u32 != subject.id().get() {
                     return;
                 }
                 let water = self.water.lock().unwrap().unwrap();
@@ -991,10 +1123,17 @@ pub(crate) mod sweep_tests {
                     *probe.water.lock().unwrap() = Some(water.try_into_api().unwrap());
                     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     for (id, x) in [(200, 1.5), (201, 6.5)] {
-                        let mut mob = Mob::new(id, pig.clone(), Vec3::new(x, 100.0, 0.5), 0.0);
+                        let mut mob = Mob::new(pig.clone(), 0.0);
                         mob.no_ai = true;
                         mob.no_gravity = true;
-                        lp.common.lv.entities.mobs.push(mob);
+                        let base = EntityBase::new(
+                            mod_api::EntityId::new(id).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, id as i32],
+                            Vec3::new(x, 100.0, 0.5),
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     }
                     *probe.source.lock().unwrap() =
                         Some((game.entity(lp, 200).unwrap(), game.entity(lp, 201).unwrap()));
@@ -1097,12 +1236,19 @@ pub(crate) mod sweep_tests {
                         .get("minecraft:enderman")
                         .unwrap()
                         .clone();
-                    let mut mob = Mob::new(200, kind, Vec3::new(8.5, 100.0, 8.5), 0.0);
+                    let mut mob = Mob::new(kind, 0.0);
                     mob.no_ai = true;
                     mob.no_gravity = true;
                     mob.persistent = true;
                     mob.random = LegacyRandom::new(118);
-                    lp.common.lv.entities.mobs.push(mob);
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(200).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, 200],
+                        Vec3::new(8.5, 100.0, 8.5),
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
@@ -1121,16 +1267,11 @@ pub(crate) mod sweep_tests {
                         part.0.lock().unwrap().unwrap();
                     assert!(hurt);
                     assert_eq!(at_hurt_return.map(f64::to_bits), expected);
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 200)
-                        .unwrap();
-                    assert_eq!(mob.core.position.components().map(f64::to_bits), expected);
-                    let mob_bounds = mob.bounds();
+                    let key = entity_key(lp, 200).unwrap();
+                    let base = lp.common.lv.store.base(key).unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+                    assert_eq!(base.position().components().map(f64::to_bits), expected);
+                    let mob_bounds = mob.bounds(base);
                     assert_eq!(
                         bounds_at_hurt_return,
                         [
@@ -1181,28 +1322,29 @@ pub(crate) mod sweep_tests {
                 let air = state("minecraft:air");
                 lp.common.lv.world.set(8, 100, 8, snow).unwrap();
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut mob = Mob::new(200, kind, Vec3::new(7.5, 100.25, 8.5), 0.0);
+                let mut mob = Mob::new(kind, 0.0);
                 mob.ai.goals = GoalSelector::default();
                 mob.ai.targets = GoalSelector::default();
                 mob.no_gravity = true;
                 mob.persistent = true;
-                mob.core.velocity = Vec3::new(0.25, 0.0, 0.0);
                 mob.fire_ticks = 21;
                 mob.random = LegacyRandom::new(1);
-                lp.common.lv.entities.mobs.push(mob);
+                let mut base = EntityBase::new(
+                    mod_api::EntityId::new(200).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 200],
+                    Vec3::new(7.5, 100.25, 8.5),
+                    DEFAULT_MAX_AIR,
+                );
+                base.velocity = Vec3::new(0.25, 0.0, 0.0);
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
                     || game.tick_creatures(lp).unwrap(),
                 );
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 200)
-                    .unwrap();
+                let key = entity_key(lp, 200).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
                 assert_eq!(lp.common.lv.world.block(8, 100, 8), air);
                 assert_eq!((mob.fire_ticks, mob.ticks_frozen, mob.health), (0, 1, 10.0));
                 // Java Random(seed=1) after the ambient nextInt(1000) and the two
@@ -1277,9 +1419,12 @@ pub(crate) mod sweep_tests {
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || game.sweep_item_inside(lp, &mut item, None),
+                        || item.sweep(game, lp),
                     );
-                    assert_eq!(item.health, 3, "float health subtraction before truncation");
+                    assert_eq!(
+                        item.item.health, 3,
+                        "float health subtraction before truncation"
+                    );
 
                     // Fatal damage on a bundle spawns its contained items.
                     *part.fatal_item.lock().unwrap() = true;
@@ -1288,41 +1433,63 @@ pub(crate) mod sweep_tests {
                         .data_mut()
                         .bundle_contents
                         .push(sunrise_items::items::ItemStack::new("minecraft:stick", 2));
-                    let mut bundle_item = sunrise_sim::entities::ItemEntity::new(
-                        8,
-                        bundle,
-                        sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
-                        sunrise_core::geometry::Vec3::ZERO,
-                        0.0,
-                    );
-                    bundle_item.previous = sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5);
-                    let dropped_before = lp.common.lv.entities.dropped.len();
+                    let at = sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5);
+                    let mut bundle_entity = sunrise_sim::entities::ItemEntity::new(bundle, at, 0.0);
+                    bundle_entity.previous = sunrise_core::geometry::Vec3::new(1.2, 100.0, 0.5);
+                    let mut bundle_item = lend_item(game, lp, bundle_entity, at);
+                    let dropped_before = lp.common.lv.bodies.items.iter().len();
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || game.sweep_item_inside(lp, &mut bundle_item, None),
+                        || bundle_item.sweep(game, lp),
                     );
-                    assert!(bundle_item.health <= 0);
+                    assert!(bundle_item.item.health <= 0);
                     assert!(
-                        lp.common.lv.entities.dropped.len() > dropped_before
+                        lp.common.lv.bodies.items.iter().len() > dropped_before
                             && lp
                                 .common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .any(|d| d.stack.item.as_ref() == "minecraft:stick"
+                                .any(|(_, d)| d.stack.item.as_ref() == "minecraft:stick"
                                     && d.stack.count == 2),
                         "fatal item hurt spills bundle contents"
                     );
 
                     // Projectile `hurt` sets `sync_velocity` (`markHurt`) and `is_on_fire` matches `shot.on_fire()`.
-                    let mut shot = arrow_shot(9, (1.2, 100.0, 0.5), (1.5, 100.0, 0.5));
+                    let mut shot = arrow_shot((1.2, 100.0, 0.5), (1.5, 100.0, 0.5));
                     shot.fire_ticks = 40;
+                    let (shot_key, shot_id) = game
+                        .add_projectile(
+                            lp,
+                            arrow_shot((1.2, 100.0, 0.5), (1.5, 100.0, 0.5)),
+                            sunrise_core::geometry::Vec3::ZERO,
+                            sunrise_core::random::EntityRandom::own(
+                                sunrise_core::random::LegacyRandom::new(9),
+                            ),
+                        )
+                        .unwrap();
+                    lp.common.lv.bodies.projectiles.remove(shot_key);
+                    let mut shot_vel = sunrise_core::geometry::Vec3::ZERO;
+                    let mut shot_random = sunrise_core::random::EntityRandom::own(
+                        sunrise_core::random::LegacyRandom::new(9),
+                    );
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
                         Some("minecraft:overworld"),
-                        || game.sweep_projectile_inside(lp, &mut shot, None),
+                        || {
+                            game.sweep_projectile_inside(
+                                lp,
+                                &mut shot,
+                                ProjectileMotion {
+                                    id: shot_id,
+                                    pos: sunrise_core::geometry::Vec3::new(1.5, 100.0, 0.5),
+                                    vel: &mut shot_vel,
+                                    random: &mut shot_random,
+                                },
+                            )
+                        },
                     );
                     assert_eq!(*part.proj_outcomes.lock().unwrap(), Some((true, false)));
                     assert!(

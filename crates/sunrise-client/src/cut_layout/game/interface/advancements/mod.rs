@@ -7,6 +7,88 @@ use sunrise_gameplay::game::server_side::advancements::View;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::advancements as adv;
 use sunrise_sim::advancements::Tree;
+use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
+
+struct NoSources;
+
+impl sunrise_world::rows::RegistryRows for NoSources {
+    fn row(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> Option<u32> {
+        None
+    }
+    fn has_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+        _: u32,
+    ) -> bool {
+        false
+    }
+}
+
+impl sunrise_world::loot::bind::GenerationSources for NoSources {
+    fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+        self
+    }
+    fn has_entry(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_tag(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_row_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+        None
+    }
+}
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+) -> EntityKey {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(4.5, 200.0, 4.5),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+
 #[cfg(test)]
 #[path = "inventory_changed_tests.rs"]
 pub(crate) mod inventory_changed_tests;
@@ -46,7 +128,11 @@ pub(crate) mod tests {
         .unwrap();
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                game.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
+                game.adv.tree = Arc::new(Tree::load(
+                    &scratch.join("data"),
+                    sunrise_world::loot::default_generation(),
+                    &NoSources,
+                ));
                 let origin = sunrise_core::geometry::Vec3::ZERO;
                 lp.common
                     .pl
@@ -103,12 +189,7 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             game.build_registries();
             let kind = game.res.mob_types()["minecraft:pig"].clone();
-            lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                12500,
-                kind,
-                Vec3::new(4.5, 200.0, 4.5),
-                0.0,
-            ));
+            let mob_key = admit_mob(game, lp, 12500, Mob::new(kind, 0.0));
             let matches = |game: &sunrise_gameplay::game::ServerGame<'_>,
                            lp: &sunrise_gameplay::game::server_side::ServerTurn,
                            key: &str,
@@ -144,15 +225,17 @@ pub(crate) mod tests {
                 ),
             ] {
                 let text = sunrise_game_data::scoreboard::comp_text(&name);
-                lp.common.lv.entities.mobs[0].custom_name = Some(text.plain());
-                lp.common.lv.entities.mobs[0].custom_name_text = Some(text);
+                let mob = lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap();
+                mob.custom_name = Some(text.plain());
+                mob.custom_name_text = Some(text);
                 for key in ["components", "minecraft:components"] {
                     assert!(matches(game, lp, key, name.clone()), "{key}: {name}");
                     assert!(!matches(game, lp, key, unequal.clone()), "{key}: {unequal}");
                 }
             }
-            lp.common.lv.entities.mobs[0].custom_name = None;
-            lp.common.lv.entities.mobs[0].custom_name_text = None;
+            let mob = lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap();
+            mob.custom_name = None;
+            mob.custom_name_text = None;
             for key in ["components", "minecraft:components"] {
                 assert!(!matches(game, lp, key, serde_json::json!("Bob")));
             }
@@ -197,14 +280,13 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             game.build_registries();
             let kind = game.res.mob_types()["minecraft:zombie"].clone();
-            let actor = |id| {
-                let mut mob =
-                    sunrise_sim::mobs::Mob::new(id, kind.clone(), Vec3::new(4.5, 200.0, 4.5), 0.0);
+            let actor = || {
+                let mut mob = Mob::new(kind.clone(), 0.0);
                 mob.no_ai = true;
                 mob.no_gravity = true;
                 mob
             };
-            lp.common.lv.entities.mobs.push(actor(32300));
+            let mob_key = admit_mob(game, lp, 32300, actor());
             let matches = |game: &sunrise_gameplay::game::ServerGame<'_>,
                            lp: &sunrise_gameplay::game::server_side::ServerTurn,
                            id,
@@ -220,12 +302,18 @@ pub(crate) mod tests {
             };
             let speed_two = serde_json::json!({"minecraft:speed": {"amplifier": 2}});
             assert!(!matches(game, lp, 32300, speed_two.clone()));
-            lp.common.lv.entities.mobs[0].add_effect_with("minecraft:speed", -1, 2, false, false);
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(mob_key)
+                .unwrap()
+                .add_effect_with("minecraft:speed", -1, 2, false, false);
             // Vanilla's five-argument effect constructor uses particle visibility for the icon.
             let mut hidden_speed = sunrise_sim::mobs::StoredEffect::new("minecraft:speed", -1, 2);
             hidden_speed.show_icon = false;
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.effects,
+                lp.common.lv.bodies.mobs.get(mob_key).unwrap().extra.effects,
                 vec![hidden_speed]
             );
             assert_eq!(
@@ -239,7 +327,13 @@ pub(crate) mod tests {
                 32300,
                 serde_json::json!({"minecraft:speed": {"amplifier": 5}})
             ));
-            lp.common.lv.entities.mobs[0].add_effect("minecraft:fire_resistance", 400, 0);
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(mob_key)
+                .unwrap()
+                .add_effect("minecraft:fire_resistance", 400, 0);
             assert!(matches(
                 game,
                 lp,
@@ -249,9 +343,9 @@ pub(crate) mod tests {
                     "minecraft:fire_resistance": {"amplifier": 0, "duration": 400}
                 })
             ));
-            let mut finite = actor(32301);
+            let mut finite = actor();
             finite.add_effect("minecraft:speed", 400, 0);
-            lp.common.lv.entities.mobs.push(finite);
+            admit_mob(game, lp, 32301, finite);
             assert!(matches(
                 game,
                 lp,
@@ -514,7 +608,7 @@ pub(crate) mod random_chance_command_tests {
             let seed = row["seed"].as_i64().unwrap();
             let name = format!("h122:case_{}", row["case"]);
             assert!(game.server.fns.0.store.predicates.contains_key(&name));
-            lp.common.lv.world.random.set_seed(seed);
+            lp.common.lv.world.random.get_mut().set_seed(seed);
             game.run_command(lp, "scoreboard players set branch h122 -99");
             game.server.exec.0 = Default::default();
             let source = game.player_source(lp);
@@ -528,7 +622,7 @@ pub(crate) mod random_chance_command_tests {
                 },
                 "{row}"
             );
-            let continuation: Vec<i64> = (0..4).map(|_| lp.common.lv.world.random.next_long()).collect();
+            let continuation: Vec<i64> = (0..4).map(|_| lp.common.lv.world.random.get_mut().next_long()).collect();
             let expected: Vec<i64> = row["continuation"]
                 .as_array()
                 .unwrap()
@@ -602,12 +696,7 @@ pub(crate) mod custom_data_equipment_tests {
                     .find(|(_, value)| **value == uuid)
                     .expect("actual admitted UUID")
                     .0;
-                let mob = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap();
+                let mob = lp.common.lv.bodies.mobs.get(entity_key(lp, id).unwrap()).unwrap();
                 assert!(mob.no_ai);
                 let stack = finalize::item_stack(mob, finalize::MAINHAND)
                     .expect("actual loaded equipment stack");
@@ -646,13 +735,14 @@ pub(crate) mod custom_data_equipment_tests {
                     assert!(stack.custom_data().is_none());
                     assert!(game.run_command(lp, &format!("execute unless data entity {actor} equipment.mainhand.components.\"minecraft:custom_data\"")));
                 }
-                let mob = lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
+                let mob = lp.common.lv.bodies.mobs.get(entity_key(lp, id).unwrap()).unwrap();
+                let mob_base = lp
+                    .common
+                    .lv
+                    .store
+                    .base(entity_key(lp, id).unwrap())
                     .unwrap();
-                let view = game.mob_entity(lp, mob);
+                let view = game.mob_entity(lp, mob, mob_base);
                 assert_eq!(
                     (
                         &*view.equipment[0].as_ref().unwrap().id,
@@ -699,6 +789,7 @@ pub(crate) mod custom_data_equipment_tests {
 
 #[cfg(test)]
 pub(crate) mod movement_predicate_tests {
+    use super::entity_key;
     use serde_json::json;
     use sunrise_core::geometry::Vec3;
     use sunrise_core::position::BlockPos;
@@ -776,13 +867,9 @@ pub(crate) mod movement_predicate_tests {
             .find(|(_, u)| **u == [673, 0, 0, 1])
             .unwrap()
             .0;
-        let mob = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-            .unwrap();
-        assert_eq!(mob.core.velocity, Vec3::ZERO);
+        let key = entity_key(lp, id).unwrap();
+        let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+        assert_eq!(lp.common.lv.store.base(key).unwrap().velocity, Vec3::ZERO);
         assert_eq!(mob.fall_distance, 0.0);
         assert!(mob.no_ai && mob.no_gravity);
         assert!(mob.extra.mount.is_none());

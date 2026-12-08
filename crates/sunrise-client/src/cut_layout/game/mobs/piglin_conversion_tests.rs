@@ -4,9 +4,11 @@
 //! then `AbstractPiglin.customServerAiStep` converts: `Piglin.finishConversion` drops the whole
 //! inventory and `Mob.convertTo` takes the piglin's place, all before `travel` moves it.
 use super::native_entity_refs::tests::{prepare_entity_ticking_neighborhood, with_game};
+use super::piglins::piglin_key;
 use std::sync::Arc;
-use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
+use sunrise_gameplay::game::server_side::ServerAt;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Species, finalize};
 
@@ -18,13 +20,7 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
                 game.build_registries();
-                let loot = sunrise_world::loot::LootData::load(
-                    &game.options.resources,
-                    &Default::default(),
-                    game.res.item_defaults(),
-                )
-                .unwrap();
-                game.server.server_loot.0.set(Some(Arc::new(loot)));
+                game.load_server_loot();
                 game.set_allow_commands(true);
                 lp.common
                     .lv
@@ -46,15 +42,9 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
                     assert!(game.run_command(lp, command), "{command}");
                 }
                 lp.common.pl.creative = false;
-                let piglin = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.species() == Species::Piglin);
-                let m = &mut lp.common.lv.entities.mobs[piglin.unwrap()];
-                let id = m.core.id;
+                let key = piglin_key(lp).unwrap();
+                let id = lp.common.lv.store.base(key).unwrap().id;
+                let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 // A golden sword it won't swap for a gold block, three nuggets put away, and a gold
                 // block admired in the off hand whose `ADMIRING_ITEM` runs out this tick.
                 m.extra.set_main_hand(Some("minecraft:golden_sword".into()));
@@ -68,32 +58,33 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
                 // One tick from converting, and walking.
                 m.extra.counter2 = 300;
                 m.ground.on_ground = true;
-                m.core.velocity = Vec3::new(0.3, -0.08, 0.0);
-                let before = m.core.position;
-                lp.common.lv.entities.dropped.clear();
+                game.entity(lp, id.get())
+                    .unwrap()
+                    .set_delta_movement(&mut ServerAt { g: game, lp }, [0.3, -0.08, 0.0])
+                    .unwrap();
+                let before = lp.common.lv.store.base(key).unwrap().position();
+                lp.common.lv.bodies.items = Default::default();
 
                 assert!(game.run_command(lp, "tick step 1"));
                 game.tick_server(lp, false).unwrap();
 
                 assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|m| m.core.id == id && !m.removed),
+                    !lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
+                        lp.common.lv.store.base(key).is_some_and(|b| b.id == id) && !m.removed
+                    }),
                     "the piglin converted"
                 );
-                let zombified = lp
+                let (zombified_key, zombified) = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .find(|m| m.species() == Species::ZombifiedPiglin)
+                    .find(|(_, m)| m.species() == Species::ZombifiedPiglin)
                     .expect("a zombified piglin took its place");
                 assert_eq!(
-                    zombified.core.position, before,
+                    lp.common.lv.store.base(zombified_key).unwrap().position(),
+                    before,
                     "the zombified piglin stands where the piglin converted, before travel"
                 );
                 assert_eq!(
@@ -108,10 +99,10 @@ fn a_piglin_converting_as_its_admiring_ends_drops_its_stash_and_is_replaced_befo
                 let dropped: Vec<(String, u32)> = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .map(|d| (d.stack.item.to_string(), d.stack.count))
+                    .map(|(_, d)| (d.stack.item.to_string(), d.stack.count))
                     .collect();
                 for expected in [("minecraft:gold_block", 1), ("minecraft:gold_nugget", 3)] {
                     assert!(

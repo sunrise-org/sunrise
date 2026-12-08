@@ -3,26 +3,36 @@ use sunrise_gameplay::game::commands::data::set_key;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_mod_runtime::attachments::{AttachmentLifetime, Attachments, index::AttachmentIndex};
-use sunrise_sim::join_seq::JoinSeq;
+use sunrise_sim::store::family::Family;
 
-fn identity<'a>(
-    _game: &'a mut sunrise_gameplay::game::ServerGame<'_>,
-    lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn attachment_lifetime_of(
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     target: Target,
-) -> (&'a mut JoinSeq, &'a mut AttachmentLifetime) {
-    macro_rules! fields {
-        ($list:expr, $id:expr $(, $core:ident)?) => {{
-            let entity = $list.iter_mut().find(|entity| entity.$($core .)?id == $id).unwrap();
-            (&mut entity.$($core .)?join, &mut entity.attachment_lifetime)
-        }};
-    }
-    match target {
-        Target::Mob(id) => fields!(lp.common.lv.entities.mobs, id, core),
-        Target::Item(id) => fields!(lp.common.lv.entities.dropped, id, core),
-        Target::Stand(id) => fields!(lp.common.lv.entities.armor_stands, id, core),
-        Target::Frame(id) => fields!(lp.common.lv.entities.item_frames, id),
+) -> &mut AttachmentLifetime {
+    let (family, id) = match target {
+        Target::Mob(id) => (Family::Mob, id),
+        Target::Item(id) => (Family::Item, id),
+        Target::Stand(id) => (Family::ArmorStand, id),
+        Target::Frame(id) => (Family::ItemFrame, id),
         _ => unreachable!("fixture only admits the four decoder-replacement kinds"),
-    }
+    };
+    let key = entity_key(lp, id).unwrap();
+    lp.common
+        .lv
+        .bodies
+        .attachment_lifetime_mut(family, key)
+        .unwrap()
 }
 
 fn reload_preserves_runtime_identity(kind: &str) {
@@ -54,35 +64,21 @@ fn reload_preserves_runtime_identity(kind: &str) {
                 .expect("fixture entity loads");
             match target {
                 Target::Mob(id) => {
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|mob| mob.core.id == id)
-                        .unwrap();
+                    let key = entity_key(lp, id).unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                     mob.age = 17;
                     mob.invulnerable = 9;
                     mob.last_hurt = 2.0;
                 }
                 Target::Item(id) => {
-                    lp.common
-                        .lv
-                        .entities
-                        .dropped
-                        .iter_mut()
-                        .find(|item| item.core.id == id)
-                        .unwrap()
-                        .bob_offset = 2.25
+                    let key = entity_key(lp, id).unwrap();
+                    lp.common.lv.bodies.items.get_mut(key).unwrap().bob_offset = 2.25
                 }
                 _ => {}
             }
             let mut map = Attachments::default();
             let index = std::sync::Arc::new(std::sync::Mutex::new(AttachmentIndex::default()));
-            let (join, lifetime) = identity(game, lp, target);
-            let original_join = *join;
-            assert!(original_join.is_joined());
+            let lifetime = attachment_lifetime_of(lp, target);
             *lifetime = AttachmentLifetime::new(map.bind_index(&index, 1u32));
             let original_registration = lifetime.registration().unwrap();
             let mut tag = game.entity_nbt_in_level(lp, target).unwrap();
@@ -112,28 +108,25 @@ fn reload_preserves_runtime_identity(kind: &str) {
                     let mob = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == id)
+                        .get(entity_key(lp, id).unwrap())
                         .unwrap();
                     assert_eq!((mob.age, mob.invulnerable, mob.last_hurt), (17, 9, 2.0));
                 }
                 Target::Item(id) => assert_eq!(
                     lp.common
                         .lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .find(|item| item.core.id == id)
+                        .bodies
+                        .items
+                        .get(entity_key(lp, id).unwrap())
                         .unwrap()
                         .bob_offset,
                     2.25
                 ),
                 _ => {}
             }
-            let (join, lifetime) = identity(game, lp, target);
-            assert_eq!(*join, original_join, "{kind} changed its join on data load");
+            let lifetime = attachment_lifetime_of(lp, target);
             assert!(
                 lifetime
                     .registration()
@@ -178,27 +171,19 @@ fn data_edits_keep_hit_cooldown_separate_from_saved_immunity() {
             game.build_registries();
             game.set_allow_commands(true);
             assert!(game.run_command(lp, "summon cow 8.5 65 8.5"));
-            let id = lp
+            let key = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.species() == sunrise_sim::mobs::Species::Cow)
+                .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::Cow)
                 .unwrap()
-                .core
-                .id;
+                .0;
             let health =
                 |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap()
-                        .health
+                    lp.common.lv.bodies.mobs.get(key).unwrap().health
                 };
             assert!(game.run_command(lp, "damage @e[type=cow,limit=1] 4 minecraft:generic"));
             assert_eq!(health(game, lp), 6.0);
@@ -219,14 +204,7 @@ fn data_edits_keep_hit_cooldown_separate_from_saved_immunity() {
                 lp,
                 "data merge entity @e[type=cow,limit=1] {invulnerable_time:7}"
             ));
-            let mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap();
+            let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(mob.invulnerable, 20);
             assert_eq!(mob.invulnerable_time, 7);
         });

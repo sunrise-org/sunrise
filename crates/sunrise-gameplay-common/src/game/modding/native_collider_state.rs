@@ -1,7 +1,4 @@
-use crate::game::{
-    Dim,
-    remote::passengers::{PassengerSeat, passenger_root},
-};
+use crate::game::Dim;
 use std::collections::{HashMap, HashSet};
 use sunrise_core::{
     geometry::Vec3,
@@ -10,6 +7,7 @@ use sunrise_core::{
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_mod_runtime::attachments::Attachments;
 use sunrise_sim::colliders::ColliderState;
+use sunrise_sim::store::riding::{RideAddress, RidingGraph};
 
 /// The per-entity maps the game keeps by entity id: attachments, and colliders. It reads as
 /// the attachments map, which is what most of the game wants; the colliders are beside it so
@@ -104,22 +102,11 @@ pub struct PlacementKey {
     pub stack: Vec<u32>,
 }
 
-/// The vehicle stack of `id` in a riding graph (passenger to vehicle): the root and everything
-/// whose way up reaches it, `id` included. The walks are bounded by the graph's size, so a
-/// cycle in what a server sent ends them.
-pub fn stack_in_graph(vehicles: &HashMap<u32, PassengerSeat>, id: u32) -> Vec<u32> {
-    let root_of = |at| passenger_root(vehicles, at).unwrap_or_else(|last| last);
-    let root = root_of(id);
+/// The vehicle stack of `id`: its root and every rider below it, `id` included.
+pub fn stack_in_graph<O: RideAddress>(graph: &RidingGraph<O>, id: O) -> Vec<O> {
+    let root = graph.root_of(id);
     let mut stack = vec![root];
-    stack.extend(
-        vehicles
-            .keys()
-            .copied()
-            .filter(|&rider| root_of(rider) == root),
-    );
-    if !stack.contains(&id) {
-        stack.push(id);
-    }
+    stack.extend(graph.all_passengers_preorder(root));
     stack
 }
 

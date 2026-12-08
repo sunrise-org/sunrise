@@ -1,14 +1,23 @@
 //! Trial spawners in the game: `TrialSpawner.tickServer` for every trial
 //! spawner (`mobs::trial_spawner`), the block's state as it changes, the mobs
 //! it adds and the rewards it ejects.
-use super::{natural_spawning::GameLevel, spawner::Planned};
+use super::{
+    natural_spawning::GameLevel,
+    spawner::{Planned, open_level_random, settle_level_random},
+};
+use crate::game::ServerGame;
+use crate::game::loot_facts::loot_operands_with;
+use crate::game::server_side::ServerTurn;
+use mod_api::EntityId;
 use std::collections::HashMap;
 use sunrise_core::{
     geometry::Vec3,
-    random::{LegacyRandom, LevelRandom, RandomSource},
+    identifier::Identifier,
+    random::{LegacyRandom, LevelRandom, RandomSource, SeededLootRandom},
 };
 use sunrise_game_data::Result;
 use sunrise_items::items::ItemStack;
+use sunrise_items::random_sequences::RandomSequences;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::mobs::{
     Who,
@@ -17,6 +26,15 @@ use sunrise_sim::mobs::{
         TRIAL_OMEN_TICKS_PER_LEVEL, TrialEvent, TrialPlayer, TrialSpawner, TrialSpawnerExt,
         TrialSpawnerLevel, TrialState, Uuid,
     },
+};
+use sunrise_sim::store::{
+    base::{EntityBase, uuid_to_u128},
+    key::EntityKey,
+};
+use sunrise_world::loot::{
+    access::{LootFacts, LootOps, LootStreams, ParamSet},
+    eval,
+    roll_random::RollRandom,
 };
 
 type Pos = (i32, i32, i32);
@@ -71,50 +89,18 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
         self.w.visual_hit(v(from), v(to))
     }
     fn entity_block(&self, uuid: Uuid) -> Option<[i32; 3]> {
-        let (id, _) = self
-            .lp
-            .common
-            .lv
-            .persist
-            .uuids
-            .iter()
-            .find(|(_, u)| **u == uuid)?;
-        let m = self
-            .lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == *id)?;
-        (!m.removed && m.alive()).then(|| {
-            [m.core.position.x, m.core.position.y, m.core.position.z].map(|v| v.floor() as i32)
-        })
+        let (_, base) = self.live_mob(uuid)?;
+        let at = base.position();
+        Some([at.x, at.y, at.z].map(|v| v.floor() as i32))
     }
     fn entity_box(&self, uuid: Uuid) -> Option<([f64; 3], f32)> {
-        let (id, _) = self
-            .lp
-            .common
-            .lv
-            .persist
-            .uuids
-            .iter()
-            .find(|(_, u)| **u == uuid)?;
-        let m = self
-            .lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == *id)?;
-        let b = m.bounds();
-        (!m.removed && m.alive()).then(|| {
-            (
-                [m.core.position.x, m.core.position.y, m.core.position.z],
-                (b.max_position().y - b.min_position().y) as f32,
-            )
-        })
+        let (key, base) = self.live_mob(uuid)?;
+        let at = base.position();
+        let b = self.lp.common.lv.store.bounds(key)?;
+        Some((
+            [at.x, at.y, at.z],
+            (b.max_position().y - b.min_position().y) as f32,
+        ))
     }
     fn no_block_collision(&self, block: [i32; 3]) -> bool {
         self.w
@@ -122,16 +108,100 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
             .is_empty()
     }
     fn loot_items(&self, table: &str, seed: i64) -> Vec<ItemStack> {
-        let Some(loot) = self.game.server.server_loot.0.get() else {
-            return Vec::new();
-        };
-        loot.roll_split(table, &mut LegacyRandom::new(seed))
-            .iter()
-            .map(sunrise_sim::structure_blocks::loot_item_with_components)
-            .collect()
+        roll_reward(
+            self.game,
+            self.lp,
+            &mut RandomSequences::default(),
+            table,
+            &mut SeededLootRandom::for_loot(LegacyRandom::new(seed)),
+            false,
+        )
     }
     fn seed(&self) -> i64 {
         self.game.level.seed
+    }
+}
+
+impl GameLevel<'_, '_> {
+    /// A living, not yet removed mob by uuid: its key and base.
+    fn live_mob(&self, uuid: Uuid) -> Option<(EntityKey, &EntityBase)> {
+        let lv = &self.lp.common.lv;
+        let key = lv.store.by_uuid(uuid_to_u128(uuid))?.entity_key()?;
+        let base = lv.store.base(key)?;
+        let mob = lv.bodies.mobs.get(key)?;
+        (!base.is_removed() && mob.alive()).then_some((key, base))
+    }
+}
+
+/// `LootTable.getRandomItems` over an empty context: on `random` as given, or the table's own sequence when `by_sequence`, else on `random`.
+fn roll_reward(
+    game: &ServerGame<'_>,
+    lp: &ServerTurn,
+    sequences: &mut RandomSequences,
+    table: &str,
+    random: &mut dyn RollRandom,
+    by_sequence: bool,
+) -> Vec<ItemStack> {
+    let ServerGame { common, server } = game;
+    let Some(tables) = server.world_tables.0.as_ref() else {
+        return Vec::new();
+    };
+    let tags = tables.tag_generation();
+    let items = match &common.server_items {
+        Some(items) => items,
+        None => &tables.items,
+    };
+    let generation = items.loot_generation();
+    let Some(id) = Identifier::parse(table)
+        .ok()
+        .and_then(|id| generation.table_id(&id))
+    else {
+        log::error!("trial spawner loot table {table} is not loaded");
+        return Vec::new();
+    };
+    let mut operands = loot_operands_with(common, tags, items, sequences, lp);
+    let (reads, mut pool, mut effects, caps) = operands.split();
+    let streams = if by_sequence {
+        LootStreams::Level {
+            level: random,
+            sequences: &mut pool,
+        }
+    } else {
+        LootStreams::Given(random)
+    };
+    let facts = LootFacts {
+        set: ParamSet::default(),
+        origin: None,
+        this: None,
+        interacting: None,
+        attacker: None,
+        direct_attacker: None,
+        last_damage_player: None,
+        damage: None,
+        tool: None,
+        explosion_radius: None,
+        block: None,
+        enchantment_level: None,
+        luck: 0.0,
+    };
+    let rolled = eval::roll_root(
+        generation,
+        id,
+        streams,
+        LootOps {
+            facts: &facts,
+            reads: &reads,
+            items: &caps,
+            dynamic: None,
+            effects: &mut effects,
+        },
+    );
+    match rolled {
+        Ok(rolled) => rolled.stacks,
+        Err(error) => {
+            log::error!("trial spawner loot table {table}: {error}");
+            Vec::new()
+        }
     }
 }
 
@@ -222,98 +292,91 @@ impl crate::game::ServerGame<'_> {
         ominous: bool,
     ) -> Result<()> {
         let pos = [key.0, key.1, key.2];
-        let mut random = std::mem::replace(
-            &mut lp.common.lv.world.random,
-            crate::rng_count::placeholder_level(LegacyRandom::new(0)),
-        );
-        let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
-        let sequences = std::cell::RefCell::new(std::mem::take(&mut self.server.rand_sequences));
-        let mut events = Vec::new();
-        let mut planned: Vec<Planned> = Vec::new();
         let source = Some(mod_api::Spawner::Trial {
             pos: mod_api::BlockPos::new(key.0, key.1, key.2),
         });
-        let mut uuids: Vec<(u32, Uuid)> = Vec::new();
-        let mut ejected: Vec<(ItemStack, [f64; 3])> = Vec::new();
-        let (next, (created, rides)) = {
-            let view = crate::game::server_side::ServerAtRef {
-                g: &*self,
-                lp: &*lp,
-            };
-            view.with_natural_level(|level| {
-                let loot = self.server.server_loot.0.get();
-                let seed = self.common.level.seed;
-                let mut spawn = |l: &GameLevel, rng: &mut LevelRandom, r: &SpawnerSpawn| {
-                    let mut sequences = sequences.borrow_mut();
-                    let added = l.game.plan_spawner_mob(
-                        lp,
-                        l,
-                        r,
-                        source,
-                        &mut planned,
-                        rng,
-                        &mut sequences,
-                    )?;
-                    let uuid = match planned.last() {
-                        Some(Planned::Loaded(tree, _)) => tree.root_uuid(),
-                        _ => sunrise_sim::save::random_uuid(),
+        let mut scope = open_level_random(self, lp)?;
+        let ran = scope.run(|game, lp, loan| {
+            let lp = &*lp;
+            let random = &mut loan.random;
+            let sequences =
+                std::cell::RefCell::new(std::mem::take(&mut game.server.rand_sequences));
+            let mut events = Vec::new();
+            let mut planned: Vec<Planned> = Vec::new();
+            let mut uuids: Vec<(u32, Uuid)> = Vec::new();
+            let mut ejected: Vec<(ItemStack, [f64; 3])> = Vec::new();
+            let (next, (created, rides)) = {
+                let game = &*game;
+                let view = crate::game::server_side::ServerAtRef { g: game, lp };
+                view.with_natural_level(|level| {
+                    let mut spawn = |l: &GameLevel, rng: &mut LevelRandom, r: &SpawnerSpawn| {
+                        let mut sequences = sequences.borrow_mut();
+                        let added = l.game.plan_spawner_mob(
+                            lp,
+                            l,
+                            r,
+                            source,
+                            &mut planned,
+                            rng,
+                            &mut sequences,
+                        )?;
+                        let uuid = match planned.last()? {
+                            Planned::Loaded(tree, _) => tree.root_uuid(),
+                            Planned::Finalized(new) => new.base.uuid,
+                        };
+                        uuids.push((added.id, uuid));
+                        Some(uuid)
                     };
-                    uuids.push((added.id, uuid));
-                    Some(uuid)
-                };
-                // TrialSpawner.ejectReward: throw loot items out (DefaultDispenseItemBehavior.spawnItem, accuracy 2).
-                let mut eject = |table: &str, random: &mut LevelRandom| {
-                    let Some(loot) = &loot else {
-                        return false;
-                    };
-                    let drops = match loot.random_sequence(table) {
-                        Some(s) => {
-                            let mut sequences = sequences.borrow_mut();
-                            loot.roll_split(table, sequences.get(s, seed))
+                    // TrialSpawner.ejectReward: throw loot items out (accuracy 2).
+                    let mut eject = |table: &str, random: &mut LevelRandom| {
+                        let drops = roll_reward(
+                            game,
+                            lp,
+                            &mut sequences.borrow_mut(),
+                            table,
+                            &mut *random,
+                            true,
+                        );
+                        let any = !drops.is_empty();
+                        for stack in drops {
+                            // The power, which only scales the direction's x and z (0 going up).
+                            sunrise_core::random::RandomSource::next_double(&mut *random);
+                            let spread = 0.017_227_5 * 2.0;
+                            let v = [
+                                random.triangle(0.0, spread),
+                                random.triangle(0.2, spread),
+                                random.triangle(0.0, spread),
+                            ];
+                            ejected.push((stack, v));
                         }
-                        None => loot.roll_split(table, random),
+                        any
                     };
-                    for stack in &drops {
-                        // The power, which only scales the direction's x and z (0 going up).
-                        random.next_double();
-                        let spread = 0.017_227_5 * 2.0;
-                        let v = [
-                            random.triangle(0.0, spread),
-                            random.triangle(0.2, spread),
-                            random.triangle(0.0, spread),
-                        ];
-                        ejected.push((
-                            sunrise_sim::structure_blocks::loot_item_with_components(stack),
-                            v,
-                        ));
-                    }
-                    !drops.is_empty()
-                };
-                let state = spawner.server_tick(
-                    level,
-                    &mut random,
-                    pos,
-                    current,
-                    ominous,
-                    &mut spawn,
-                    &mut eject,
-                    &mut events,
-                );
-                let extras = (
-                    std::mem::take(&mut *level.spawned.borrow_mut()),
-                    std::mem::take(&mut *level.rides.borrow_mut()),
-                );
-                (state, extras)
-            })
-        };
-        drop(lent);
-        lp.common.lv.world.random = random;
-        self.server.rand_sequences = sequences.into_inner();
+                    let state = spawner.server_tick(
+                        level,
+                        random,
+                        pos,
+                        current,
+                        ominous,
+                        &mut spawn,
+                        &mut eject,
+                        &mut events,
+                    );
+                    let extras = (
+                        std::mem::take(&mut *level.spawned.borrow_mut()),
+                        std::mem::take(&mut *level.rides.borrow_mut()),
+                    );
+                    (state, extras)
+                })
+            };
+            game.server.rand_sequences = sequences.into_inner();
+            (next, created, rides, planned, uuids, ejected, events)
+        });
+        let (next, created, rides, planned, uuids, ejected, events) =
+            settle_level_random(scope, ran)?;
         let ids = self.add_planned(lp, planned, created, rides);
         let mut by_uuid = HashMap::new();
         for (provisional, uuid) in uuids {
-            if let Some(id) = ids.get(&provisional) {
-                lp.common.lv.persist.uuids.insert(*id, uuid);
+            if let Some(id) = EntityId::new(provisional).and_then(|key| ids.get(&key)) {
                 by_uuid.insert(uuid, *id);
             }
         }
@@ -338,22 +401,23 @@ impl crate::game::ServerGame<'_> {
                 // Written with the state above.
                 TrialEvent::OminousSet(_) => {}
                 TrialEvent::EntityPlace(uuid, at) => {
-                    let who = by_uuid.get(&uuid).map(|id| Who::Mob(*id));
+                    let who = by_uuid.get(&uuid).map(|id| Who::Mob(id.get()));
                     self.post_block_game_event(lp, "minecraft:entity_place", at, who, None);
                 }
                 TrialEvent::TrialOmen(uuid) => self.bad_omen_to_trial_omen(lp, uuid),
                 TrialEvent::Discard(uuid) => {
-                    if let Some((&id, _)) =
-                        lp.common.lv.persist.uuids.iter().find(|(_, u)| **u == uuid)
-                        && let Some(m) = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == id && !m.removed)
+                    let lv = &mut lp.common.lv;
+                    let found = lv
+                        .store
+                        .by_uuid(uuid_to_u128(uuid))
+                        .and_then(|occupant| occupant.entity_key())
+                        .and_then(|key| {
+                            let base = lv.store.base(key)?;
+                            (!base.is_removed()).then(|| (key, base.id.get(), base.position()))
+                        });
+                    if let Some((key, id, at)) = found
+                        && let Some(m) = lv.bodies.mobs.get_mut(key)
                     {
-                        let at = m.core.position;
                         let drops = sunrise_sim::mobs::drops::drop_preserved_equipment(m);
                         for stack in drops {
                             self.spawn_at_location(lp, at, 0.0, stack);

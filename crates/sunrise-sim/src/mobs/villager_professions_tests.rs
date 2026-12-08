@@ -131,7 +131,7 @@ fn saved_mob(
     species: crate::mobs::Species,
     id: &str,
 ) -> (
-    crate::mobs::Mob,
+    crate::mobs::TestMob,
     std::collections::HashMap<String, std::sync::Arc<crate::mobs::MobType>>,
 ) {
     use crate::{
@@ -142,7 +142,7 @@ fn saved_mob(
     let data = std::sync::Arc::make_mut(&mut kind);
     data.id = id.into();
     data.species = species;
-    let mut mob = crate::mobs::Mob::new(
+    let mut mob = crate::mobs::TestMob::new(
         71,
         kind.clone(),
         sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
@@ -184,20 +184,14 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
         ResolvedProfessions::prepare(vec![("test".into(), engineer())], |_, _| true).unwrap();
     let vanilla = ResolvedProfessions::vanilla();
     let (mut mob, kinds) = saved_mob(species, id);
+    let base = crate::mobs::living::test_base(&mob, 1, sunrise_core::geometry::Vec3::ZERO);
     modded.resolve_loaded(&mut mob);
     assert!(matches!(
         mob.extra.profession,
         ProfessionState::Registered { .. }
     ));
     let expected_offers = mob.extra.trade.as_ref().unwrap().offers.clone();
-    let first = mob_to_nbt(
-        &mob,
-        [7, 8, 9, 10],
-        None,
-        None,
-        |_| None,
-        &Default::default(),
-    );
+    let first = mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default());
     let name = |tag: &sunrise_core::nbt::Tag| {
         crate::save::text(
             tag.get("VillagerData")
@@ -206,7 +200,7 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
         .unwrap()
     };
     assert_eq!(name(&first), "test:engineer");
-    let mut loaded = mob_from_nbt(&first, &kinds, 72, None).unwrap();
+    let (_, mut loaded) = mob_from_nbt(&first, &kinds, 72, None).unwrap();
     let table = if missing { &vanilla } else { &modded };
     table.resolve_loaded(&mut loaded);
     assert_eq!(loaded.extra.profession.id(), "test:engineer");
@@ -226,7 +220,7 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
     assert_eq!(loaded.extra.villager_level, 3);
     let second = mob_to_nbt(
         &loaded,
-        [7, 8, 9, 10],
+        &base,
         Some(&first),
         None,
         |_| None,
@@ -234,7 +228,7 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
     );
     assert_eq!(name(&second), "test:engineer");
     assert_eq!(second.get("Offers"), first.get("Offers"));
-    let mut restored = mob_from_nbt(&second, &kinds, 73, None).unwrap();
+    let (_, mut restored) = mob_from_nbt(&second, &kinds, 73, None).unwrap();
     modded.resolve_loaded(&mut restored);
     assert!(matches!(
         restored.extra.profession,

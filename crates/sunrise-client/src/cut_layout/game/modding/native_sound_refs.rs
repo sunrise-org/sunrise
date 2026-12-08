@@ -15,7 +15,7 @@ pub(crate) mod tests {
     use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
     use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
-    use mod_api::{SoundSource, WorldEpoch};
+    use mod_api::{EntityId, SoundSource, WorldEpoch};
 
     use sunrise_core::geometry::Vec3;
 
@@ -24,6 +24,11 @@ pub(crate) mod tests {
     use sunrise_sim::lan::{NetConfig, hub::HubConfig};
 
     use sunrise_sim::mobs::Mob;
+
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     #[test]
     #[ignore = "daily"]
@@ -136,10 +141,8 @@ pub(crate) mod tests {
 
                 // A stale handle and an offline player fail.
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        WorldEpoch::new(pa.entity().epoch().get() + 1),
-                        pa.entity().id(),
-                    ),
+                    WorldEpoch::new(pa.epoch().get() + 1),
+                    pa.record(),
                     pa.fields().uuid,
                 );
                 assert!(!game.player_stop_sound(lp, stale, None, None));
@@ -149,11 +152,15 @@ pub(crate) mod tests {
                 // play_bound_sound: players in range get a SoundEntity packet.
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(40, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(40).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 40],
+                    Vec3::new(2.0, 64.0, 2.0),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let cow = game.entity(lp, 40).unwrap();
                 assert!(game.entity_play_bound_sound(
                     lp,
@@ -262,7 +269,7 @@ pub(crate) mod tests {
             // The sound source's draws bookend the queue's: each queued sound
             // takes one of its own, distinct from every neighbour's.
             let before = game.server.lan.as_ref().unwrap().hub.next_sound_seed();
-            let mut level_random = lp.common.lv.world.random.clone();
+            let mut level_random = lp.common.lv.world.random.get().clone();
             for _ in 0..2 {
                 assert!(game.native_queue_sound(
                     lp, sunrise_gameplay::game::server_side::native_level_effects::NativeSoundRequest {
@@ -282,7 +289,7 @@ pub(crate) mod tests {
             // The gameplay random is exactly where it was: a mod's sound
             // moves no level draw.
             assert_eq!(
-                lp.common.lv.world.random.next_long(),
+                lp.common.lv.world.random.get_mut().next_long(),
                 level_random.next_long(),
                 "a queued sound draws no level-random long"
             );

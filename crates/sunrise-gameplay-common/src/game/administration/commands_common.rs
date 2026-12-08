@@ -14,6 +14,37 @@ pub use sunrise_sim::{lan::guest::Guest, save};
 
 pub type R<T> = Result<T, CommandError>;
 
+type LevelStore =
+    sunrise_sim::store::entity_store::EntityStore<sunrise_sim::store::occupant::ServerOccupant>;
+
+/// The store key of the live entity wire id `id` names in `store`.
+pub fn entity_key_of(store: &LevelStore, id: u32) -> Option<sunrise_sim::store::key::EntityKey> {
+    store.by_id(mod_api::EntityId::new(id)?)?.entity_key()
+}
+
+/// The wire id of the live entity `key` names in `store`.
+pub fn entity_id_of(store: &LevelStore, key: sunrise_sim::store::key::EntityKey) -> Option<u32> {
+    store.base(key).map(|base| base.id.get())
+}
+
+/// The body wire id `id` holds in `column`; none when it is another family or not live.
+pub fn body_by_id<'a, T>(
+    store: &LevelStore,
+    column: &'a sunrise_sim::store::column::SlotColumn<T>,
+    id: u32,
+) -> Option<&'a T> {
+    column.get(entity_key_of(store, id)?)
+}
+
+/// Mutable form of [`body_by_id`].
+pub fn body_by_id_mut<'a, T>(
+    store: &LevelStore,
+    column: &'a mut sunrise_sim::store::column::SlotColumn<T>,
+    id: u32,
+) -> Option<&'a mut T> {
+    column.get_mut(entity_key_of(store, id)?)
+}
+
 /// An entity a selector found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -133,13 +164,11 @@ pub fn teleport_velocity(velocity: Vec3, relative: [bool; 3], fall_flying: bool)
 pub struct OtherEntity {
     /// Entity-owned registration metadata; content clones are detached.
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
-    pub join: sunrise_sim::join_seq::JoinSeq,
     pub id: u32,
     pub kind: String,
     pub position: Vec3,
     pub yaw: f32,
     pub pitch: f32,
-    pub display: Option<std::sync::Arc<sunrise_sim::text_display_data::resident::DisplayState>>,
     /// A `minecraft:interaction` saved settings; None for every other kind.
     pub interaction: Option<super::interactions_common::InteractionState>,
     /// Only explicitly loaded leash knots own this BlockAttachedEntity check counter.
@@ -150,7 +179,6 @@ pub struct OtherEntity {
     pub size_answer: Option<sunrise_sim::pose::SizeAnswer>,
 }
 
-sunrise_sim::impl_joined!(OtherEntity);
 sunrise_mod_runtime::impl_attachment_lifetime!(OtherEntity);
 
 impl OtherEntity {
@@ -721,13 +749,10 @@ impl crate::game::CommonGame<'_> {
     }
 
     pub(in crate::game) fn bolt_plain_name(&self, lp: &crate::game::CommonTurn, id: u32) -> Text {
-        if let Some(name) = lp
-            .lv
-            .entities
-            .bolts
-            .iter()
-            .find(|b| b.id == id)
-            .and_then(|b| b.custom_name.as_ref())
+        if let Some(name) = entity_key_of(&lp.lv.store, id)
+            .filter(|&key| lp.lv.bodies.bolts.contains(key))
+            .and_then(|key| lp.lv.store.cold(key))
+            .and_then(|cold| cold.custom_name())
             .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)
         {
             return sunrise_game_data::scoreboard::remove_click_events(&name);
@@ -773,7 +798,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.getYRot` and `getXRot`: the entity's angles, not the direction its model faces.
     fn target_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> [f32; 2] {
-        use crate::game::entity::{EntityProjection, with_common_entity_projection};
+        use crate::game::entity::{EntityProjection, ProjectedBody, with_common_entity_projection};
         use sunrise_sim::entity_nbt::loaded_rotation;
         let saved_rotation = |id| {
             lp.common
@@ -789,34 +814,21 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .command_guest_read(lp, conn)
                 .and_then(|guest| guest.projected_rotation())
                 .unwrap_or([0.0; 2]),
-            Target::Painting(id) => lp
-                .common
-                .lv
-                .entities
-                .paintings
-                .iter()
-                .find(|a| a.id == id)
-                .map_or([0.0; 2], |a| {
-                    [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
-                }),
-            Target::Fangs(id) => lp
-                .common
-                .lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.id == id)
-                .map_or([0.0; 2], |f| [f.yaw, saved_rotation(id)[1]]),
+            Target::Painting(id) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.paintings, id)
+                    .map_or([0.0; 2], |a| {
+                        [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
+                    })
+            }
+            Target::Fangs(id) => entity_key_of(&lp.common.lv.store, id)
+                .filter(|&key| lp.common.lv.bodies.fangs.contains(key))
+                .and_then(|key| lp.common.lv.store.base(key))
+                .map_or([0.0; 2], |base| [base.yaw, saved_rotation(id)[1]]),
             Target::Cloud(id) => saved_rotation(id),
-            Target::Cushion(id) => lp
-                .common
-                .lv
-                .entities
-                .cushions
-                .iter()
-                .find(|a| a.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
+            Target::Cushion(id) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.cushions, id)
+                    .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]])
+            }
             Target::Hook(id) => {
                 <Self::State as crate::game::side_ops::items::SideOps>::side_command_hook_rotation(
                     lp, self, id,
@@ -831,20 +843,21 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 )
                 .unwrap_or([0.0; 2])
             }
-            Target::General(id) => lp
-                .common
-                .lv
-                .entities
-                .general
-                .row(id)
-                .and_then(EntityProjection::projected_rotation)
-                .or_else(|| {
-                    crate::game::side_ops::mobs_rest::SideOps::side_remote_general_rotation(
-                        self.side_state(),
-                        id,
-                    )
-                })
-                .unwrap_or([0.0; 2]),
+            Target::General(id) => {
+                let store = &lp.common.lv.store;
+                entity_key_of(store, id)
+                    .and_then(|key| {
+                        let body = lp.common.lv.bodies.general.get(key)?;
+                        ProjectedBody::new(body, store.base(key)?).projected_rotation()
+                    })
+                    .or_else(|| {
+                        crate::game::side_ops::mobs_rest::SideOps::side_remote_general_rotation(
+                            self.side_state(),
+                            id,
+                        )
+                    })
+                    .unwrap_or([0.0; 2])
+            }
             // Dragon parts aren't admitted by UUID. Natural fence knots never turn.
             Target::DragonPart(_) | Target::Knot(_) => [0.0; 2],
             other => with_common_entity_projection(&lp.common, self.common(), other, |entity| {
@@ -889,16 +902,14 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         match <Self::State as crate::game::side_ops::world::SideOps>::side_server_resident_entity(
             lp, self, id,
         ) {
-            sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }
-                if location.owner.dimension == lp.common.lv.dim().key()
+            Some(resident)
+                if resident.dim == lp.common.lv.dim()
                     && !matches!(
-                        location.owner.kind,
-                        sunrise_sim::join_seq::residency::Kind::Player
-                            | sunrise_sim::join_seq::residency::Kind::Hook
-                            | sunrise_sim::join_seq::residency::Kind::DragonPart
+                        resident.target,
+                        Target::Player | Target::Guest(_) | Target::Hook(_) | Target::DragonPart(_)
                     ) =>
             {
-                Some(value)
+                Some(resident.target)
             }
             // A client's own copy of a row its server shows it.
             _ => crate::game::side_ops::mobs_rest::SideOps::side_remote_general_type_slot(
@@ -998,38 +1009,23 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn target_type(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> String {
         match t {
             Target::Player | Target::Guest(_) => "minecraft:player".into(),
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
+            Target::Mob(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
                 .map_or_else(String::new, |m| {
                     sunrise_command::args::normalize(&m.kind.id)
                 }),
             Target::Item(_) => "minecraft:item".into(),
             Target::Orb(_) => "minecraft:experience_orb".into(),
-            Target::Projectile(id) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == id)
-                .map_or_else(String::new, |p| p.entity_type().into()),
+            Target::Projectile(id) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
+                    .map_or_else(String::new, |p| p.entity_type().into())
+            }
             Target::Stand(_) => "minecraft:armor_stand".into(),
             Target::General(id) => self
                 .general_kind(lp, id)
                 .map_or_else(String::new, str::to_owned),
             Target::Frame(id) => {
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .any(|f| f.id == id && f.glow)
+                if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, id)
+                    .is_some_and(|f| f.glow)
                 {
                     "minecraft:glow_item_frame".into()
                 } else {
@@ -1037,21 +1033,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
             Target::Painting(_) => "minecraft:painting".into(),
-            Target::Boat(id) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
+            Target::Boat(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.boats, id)
                 .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type()),
-            Target::Cart(id) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)
+            Target::Cart(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
                 .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into()),
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
                 self.side_state(),
@@ -1084,13 +1068,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .map_or_else(Text::empty, |g| Text::literal(&g.name)),
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
+            Target::Mob(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
                 .map_or_else(|| Text::translate("entity.", &[]), |m| m.command_name()),
             // ItemEntity.getName: its CustomName, else the stack's item name
             // (`getItemName`: a mod item's Part, else the item's own `getName`).
@@ -1098,14 +1076,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 if let Some(name) = self.custom_name_of(&lp.common, id) {
                     return name;
                 }
-                match lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|i| i.core.id == id)
-                {
+                match body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.items, id) {
                     Some(item) => self.stack_item_name_text(&item.stack),
                     None => Text::literal(self.pack.names.display_item("")),
                 }
@@ -1113,13 +1084,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             // FallingBlockEntity.getTypeName: `entity.minecraft.falling_block_type`
             // with the block's name.
             Target::Falling(id) => {
-                let custom = lp
-                    .common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .find(|f| f.core.id == id)
+                let custom = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.falling, id)
                     .and_then(|f| f.saved.as_ref())
                     .and_then(|saved| saved.1.get("CustomName"))
                     .or_else(|| {
@@ -1131,13 +1096,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 if let Some(name) = custom {
                     return name;
                 }
-                let block = lp
-                    .common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .find(|f| f.core.id == id)
+                let block = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.falling, id)
                     .map(|f| self.res.facts().get(f.state).name.replace(':', "."))
                     .unwrap_or_default();
                 let block = Text::translate(&format!("block.{block}"), &[]);
@@ -1146,12 +1105,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             Target::Bolt(id) => self.bolt_plain_name(&lp.common, id),
             // A general row keeps its name on the row, not in a saved compound.
             Target::General(id) => {
-                match lp
-                    .common
-                    .lv
-                    .entities
-                    .general
-                    .row(id)
+                match body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.general, id)
                     .and_then(|row| row.custom_name.as_ref())
                 {
                     Some(name) => sunrise_game_data::scoreboard::remove_click_events(name),
@@ -1175,14 +1129,19 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.getDisplayName` for the mob `id`.
     fn mob_command_name(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Text {
-        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some((m, base)) = entity_key_of(&lp.common.lv.store, id).and_then(|key| {
+            Some((
+                lp.common.lv.bodies.mobs.get(key)?,
+                lp.common.lv.store.base(key)?,
+            ))
+        }) else {
             return Text::translate("entity.", &[]);
         };
         self.decorate_entity_display_name(
             &lp.common,
             id,
             &m.kind.id,
-            self.mob_team_of(lp, m),
+            self.mob_team_of(lp, m, base),
             m.command_name(),
         )
     }

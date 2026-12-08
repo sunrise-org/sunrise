@@ -2,17 +2,26 @@
 //! through the `mob_spawn_equipment` provider) and the raid buffs
 //! (`Raider.applyRaidBuffs`).
 use crate::game::ServerGame;
+use crate::game::loot_facts::loot_operands_with;
+use sunrise_core::identifier::Identifier;
+use sunrise_core::nbt::Tag;
 use sunrise_core::random::RandomSource;
+use sunrise_gameplay_common::game::container_loot_level::OwnedEntityFacts;
+use sunrise_items::random_sequences::RandomSequences;
 use sunrise_sim::{
     mobs::{
-        drops::{self, SLOTS},
+        drops::SLOTS,
         finalize::equip_stack,
         gear::{self, MAIN},
         spawner::equipment_table,
     },
     raid::{self, RaiderType},
+    store::base::{EntityBase, EntityPose, SHARED_FLAG_SPRINTING, SHARED_FLAG_SWIMMING},
 };
-use {sunrise_core::nbt::Tag, sunrise_world::loot::EntityLootParams};
+use sunrise_world::loot::access::{
+    EntityFlagFacts, LootFacts, LootOps, LootParam, LootStreams, ParamSet,
+};
+use sunrise_world::loot::eval;
 
 /// The mobs that call `populateDefaultEquipmentEnchantments` when they spawn.
 impl ServerGame<'_> {
@@ -22,31 +31,84 @@ impl ServerGame<'_> {
     /// the table's drop chance for that slot.
     pub(in crate::game::server_side) fn equip_mob_from_table(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
+        base: &EntityBase,
         mob: &mut sunrise_sim::mobs::Mob,
         table: &Tag,
-        random: &mut sunrise_core::random::LegacyRandom,
-        sequences: &mut sunrise_items::random_sequences::RandomSequences,
+        random: &mut impl RandomSource,
+        sequences: &mut RandomSequences,
     ) {
         let Some((name, chances)) = equipment_table(table) else {
             return;
         };
-        let Some(loot) = self.server.server_loot.0.get() else {
+        let Some(tables) = self.server.world_tables.0.as_ref() else {
             return;
         };
-        if !loot.has_table(&name) {
+        let tags = tables.tag_generation();
+        let items = server_world_items!(self);
+        let generation = items.loot_generation();
+        let Some(table_id) = Identifier::parse(&name)
+            .ok()
+            .and_then(|id| generation.table_id(&id))
+        else {
             return;
-        }
-        let params = EntityLootParams {
-            this: drops::loot_entity_with_variants(mob, None, Some(self.world_variants())),
-            ..EntityLootParams::default()
         };
-        let seed = self.common.level.seed;
-        let stacks = match loot.random_sequence(&name) {
-            Some(sequence) => {
-                let random = sequences.get(sequence, seed);
-                loot.roll_entity(&name, random, &params)
+        let Some(row) = tags.entity_row(base.kind) else {
+            return;
+        };
+        let this = OwnedEntityFacts {
+            row,
+            uuid: base.uuid,
+            pos: base.position(),
+            flags: EntityFlagFacts {
+                on_fire: base.fire_ticks > 0,
+                crouching: base.synced().pose == EntityPose::Crouching,
+                sprinting: base.synced().shared_flag(SHARED_FLAG_SPRINTING),
+                swimming: base.synced().shared_flag(SHARED_FLAG_SWIMMING),
+                baby: mob.is_baby(),
+            },
+            team: None,
+        };
+        let facts = LootFacts {
+            set: ParamSet::default()
+                .with(LootParam::Origin)
+                .with(LootParam::ThisEntity),
+            origin: Some(base.position()),
+            this: Some(this.as_facts()),
+            interacting: None,
+            attacker: None,
+            direct_attacker: None,
+            last_damage_player: None,
+            damage: None,
+            tool: None,
+            explosion_radius: None,
+            block: None,
+            enchantment_level: None,
+            luck: 0.0,
+        };
+        let mut operands = loot_operands_with(&self.common, tags, items, sequences, lp);
+        let (reads, mut pool, mut effects, caps) = operands.split();
+        let rolled = eval::roll_root(
+            generation,
+            table_id,
+            LootStreams::Level {
+                level: random,
+                sequences: &mut pool,
+            },
+            LootOps {
+                facts: &facts,
+                reads: &reads,
+                items: &caps,
+                dynamic: None,
+                effects: &mut effects,
+            },
+        );
+        let stacks = match rolled {
+            Ok(rolled) => rolled.stacks,
+            Err(error) => {
+                log::error!("equipment table {name}: {error}");
+                return;
             }
-            None => loot.roll_entity(&name, random, &params),
         };
         let mut inserted: Vec<usize> = Vec::new();
         for stack in stacks.iter().filter(|s| !s.is_empty()) {
@@ -81,13 +143,11 @@ impl ServerGame<'_> {
     ) {
         let items = server_world_items!(self);
         let enchantments = &server_world_stations!(self).enchantments;
-        let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        let Some(key) = self.mob_key_by_id(lp, id) else {
+            return;
+        };
+        let lv = &mut lp.common.lv;
+        let (Some(m), Some(random)) = (lv.bodies.mobs.get_mut(key), lv.store.random_mut(key))
         else {
             return;
         };
@@ -97,7 +157,7 @@ impl ServerGame<'_> {
         let picked = enchantments.enchant_from_provider(
             "minecraft:mob_spawn_equipment",
             items,
-            &mut m.random,
+            random,
             &stack,
             special,
         );
@@ -116,31 +176,27 @@ impl ServerGame<'_> {
         wave: i32,
         odds: f32,
     ) {
+        let Some(key) = self.mob_key_by_id(lp, id) else {
+            return;
+        };
         let Some(pos) = lp
             .common
             .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-            .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z])
+            .store
+            .base(key)
+            .map(|base| base.position().components())
         else {
             return;
         };
         let special = self.local_difficulty(&lp.common, pos).special();
         let items = server_world_items!(self);
         let enchantments = &server_world_stations!(self).enchantments;
-        let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        let lv = &mut lp.common.lv;
+        let (Some(m), Some(random)) = (lv.bodies.mobs.get_mut(key), lv.store.random_mut(key))
         else {
             return;
         };
-        let enchant = m.random.next_float() <= odds;
+        let enchant = random.next_float() <= odds;
         match kind {
             RaiderType::Pillager if enchant => {
                 let provider = if wave > raid::num_groups(2) {
@@ -152,13 +208,8 @@ impl ServerGame<'_> {
                 };
                 if let Some(provider) = provider {
                     let crossbow = sunrise_items::items::ItemStack::new("minecraft:crossbow", 1);
-                    let picked = enchantments.enchant_from_provider(
-                        provider,
-                        items,
-                        &mut m.random,
-                        &crossbow,
-                        special,
-                    );
+                    let picked = enchantments
+                        .enchant_from_provider(provider, items, random, &crossbow, special);
                     sunrise_sim::mobs::finalize::set_item(
                         m,
                         sunrise_sim::mobs::finalize::MAINHAND,
@@ -177,13 +228,7 @@ impl ServerGame<'_> {
                     } else {
                         "minecraft:raid/vindicator"
                     };
-                    enchantments.enchant_from_provider(
-                        provider,
-                        items,
-                        &mut m.random,
-                        &axe,
-                        special,
-                    )
+                    enchantments.enchant_from_provider(provider, items, random, &axe, special)
                 } else {
                     Vec::new()
                 };
@@ -250,14 +295,8 @@ mod tests {
                     .unwrap();
                 // Wave 4 > num_groups(1) = 3; odds 1.0 guarantees enchanting.
                 game.apply_raid_buffs(lp, id, RaiderType::Pillager, 4, 1.0);
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap();
+                let key = game.mob_key_by_id(lp, id).unwrap();
+                let m = lp.common.lv.bodies.mobs.get(key).unwrap();
                 assert_eq!(gear::level(m, MAIN, "minecraft:multishot"), 1);
                 assert_eq!(gear::level(m, MAIN, "minecraft:quick_charge"), 0);
             });

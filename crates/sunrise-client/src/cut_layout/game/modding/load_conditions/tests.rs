@@ -1029,6 +1029,8 @@ fn first_open_conditions_see_static_tags_and_admitted_biomes() {
                 &game.common.res.core.item_data,
                 game.items(),
                 &sunrise_gameplay_common::game::pack_files(&game.server.world_tables.0),
+                &game.items().loot_generation_arc(),
+                &NoSources,
             )
             .unwrap();
             let packet = sync
@@ -1062,6 +1064,59 @@ fn first_open_conditions_see_static_tags_and_admitted_biomes() {
             );
         });
     });
+}
+
+struct NoSources;
+
+impl sunrise_world::rows::RegistryRows for NoSources {
+    fn row(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> Option<u32> {
+        None
+    }
+    fn has_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+        _: u32,
+    ) -> bool {
+        false
+    }
+}
+
+impl sunrise_world::loot::bind::GenerationSources for NoSources {
+    fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+        self
+    }
+    fn has_entry(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_tag(
+        &self,
+        _: sunrise_world::loot::kinds::RegistryKind,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_row_tag(
+        &self,
+        _: sunrise_world::rows::RowRegistry,
+        _: &sunrise_core::identifier::Identifier,
+    ) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+        None
+    }
 }
 
 #[test]
@@ -1260,7 +1315,8 @@ fn slot_source_and_extended_registry_tag_empty_conditions() {
     };
     std::fs::write(root.join("items.json"), "{}").unwrap();
     let defaults = sunrise_world::item_defaults::read(root).unwrap();
-    let loot = sunrise_world::loot::LootData::load(root, &overlay, &defaults).unwrap();
+    let loot =
+        sunrise_world::loot::LootData::load(root, &overlay, &defaults, |_| {}, &NoSources).unwrap();
     assert!(
         loot.slot_sources()
             .contains_key("boiler:when_damage_tag_present")

@@ -1,4 +1,4 @@
-use mod_api::{EntityRef, HostTransaction, Sidebar, SidebarLine, Text, TextFormError, WorldEpoch};
+use mod_api::{HostTransaction, Sidebar, SidebarLine, Text, TextFormError, WorldEpoch};
 use std::sync::{Arc, mpsc};
 use sunrise_core::nbt::Tag;
 use sunrise_protocol::{
@@ -70,14 +70,11 @@ fn sidebar_routes_by_live_identity_and_publishes_only_valid_committed_changes() 
                 lines: Vec::new(),
             })
         };
-        let stale_epoch = EntityRef::new(
-            WorldEpoch::new(player.entity().epoch().get() + 1),
-            player.entity().id(),
-        );
+        let stale_epoch = WorldEpoch::new(player.epoch().get() + 1);
         for missing in [
-            mod_api::__private::game::player_ref(stale_epoch, player.uuid()),
-            mod_api::__private::game::player_ref(peer.entity(), player.uuid()),
-            mod_api::__private::game::player_ref(player.entity(), 99),
+            mod_api::__private::game::player_ref(stale_epoch, player.record(), player.uuid()),
+            mod_api::__private::game::player_ref(peer.epoch(), peer.record(), player.uuid()),
+            mod_api::__private::game::player_ref(player.epoch(), player.record(), 99),
         ] {
             assert_eq!(missing.set_sidebar(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, invalid()), Ok(false));
         }

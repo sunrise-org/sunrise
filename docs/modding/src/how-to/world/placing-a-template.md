@@ -22,7 +22,7 @@ if let Err(reason) = placed {
 
 Side: server. The call acts on `level` (active or parked), refuses a client with
 `StructureTemplateError::Unavailable`, a stale handle with `StructureTemplateError::Stale`, and any
-open Host transaction with `StructureTemplateError::InTransaction`.
+open Host transaction or unsettled state with `StructureTemplateError::Unsettled`.
 
 ## Where the template comes from
 
@@ -63,7 +63,7 @@ reaches the level:
 |---|---|
 | `Stale` | the level handle is stale or the level is gone |
 | `Unavailable` | the call ran on a client, wrong phase/host, or structure resources are missing |
-| `InTransaction` | a template cannot be placed while a Host transaction is open |
+| `Unsettled` | a template cannot be placed while a Host transaction is open or state is unsettled |
 | `InvalidId` | the id doesn't parse, or has a `.` or `..` part |
 | `NotFound` | nothing of that id is in the world, the game or the mods |
 | `InvalidNbt` | the bytes are not a gzipped or plain structure file, or they are past vanilla's limits |

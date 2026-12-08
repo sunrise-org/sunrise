@@ -13,15 +13,13 @@ const VERTICAL: std::ops::Range<i32> = -(1 << 11)..(1 << 11);
 
 impl crate::game::ServerGame<'_> {
     /// The server's record of a player in its list, by handle.
-    fn listed_guest(&self, player: PlayerRef) -> Result<&Guest, Refusal> {
-        if self.common.native_lifecycle.epoch() != Some(player.entity().epoch()) {
-            return Err(Refusal::Stale);
-        }
-        let guests = &self.server.lan.as_ref().ok_or(Refusal::Stale)?.hub.guests;
-        let index = guests
-            .identity_index(player.uuid(), player.entity().id())
-            .ok_or(Refusal::Stale)?;
-        let guest = &guests[index];
+    fn listed_guest(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        player: PlayerRef,
+    ) -> Result<&Guest, Refusal> {
+        let key = self.server_player_key(lp, player).ok_or(Refusal::Stale)?;
+        let guest = self.player_key_row(key).ok_or(Refusal::Stale)?;
         if guest.is_fake() {
             Err(Refusal::NoConnection)
         } else if guest.placed {
@@ -113,7 +111,10 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return Err(Refusal::Client);
         }
-        let (v, t) = (self.listed_guest(viewer)?, self.listed_guest(target)?);
+        let (v, t) = (
+            self.listed_guest(lp, viewer)?,
+            self.listed_guest(lp, target)?,
+        );
         if v.uuid == t.uuid {
             return Ok(true);
         }

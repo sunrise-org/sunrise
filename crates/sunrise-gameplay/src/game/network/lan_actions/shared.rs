@@ -1286,7 +1286,8 @@ pub(in crate::game) mod pickup_xp_tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_core::nbt::Tag;
     use sunrise_sim::entities::ExperienceOrb;
-    use sunrise_sim::entity_nbt::{orb_to_nbt, orbs_from_nbt};
+    use sunrise_sim::entity_nbt::{orb_from_nbt, orb_to_nbt};
+    use sunrise_sim::store::base::EntityBase;
     use {
         crate::game::server_side::native_item_places::tests::open_to_lan,
         sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
@@ -1313,7 +1314,7 @@ pub(in crate::game) mod pickup_xp_tests {
     impl Hooks for Edit {
         fn pickup_xp(&self, host: &mut dyn ServerHost, event: &mut PickupXpEvent<'_>) -> Flow {
             self.calls.fetch_add(1, Ordering::Relaxed);
-            assert_eq!(event.orb.entity().id(), 40);
+            assert_eq!(event.orb.entity().id().get(), 40);
             assert_eq!(host.experience_orb(event.orb.entity()), Ok(Some(event.orb)));
             if let Some(value) = self.value {
                 assert_eq!(event.orb.set_value(host, value), Ok(()));
@@ -1366,26 +1367,57 @@ pub(in crate::game) mod pickup_xp_tests {
         ExperienceOrb {
             size_answer: None,
             attachment_lifetime: Default::default(),
-            rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::EXPERIENCE_ORB,
-                40,
-                p,
-                Vec3::ZERO,
-            ),
             previous: p,
             value,
             age: 0,
             ground: sunrise_world::ground_support::GroundState::from_ground_flag(true),
             count,
-            fire_ticks: 0,
-            ticks: 0,
             air: 300,
             health: 5,
             no_gravity: true,
             following: None,
-            fall_distance: 0.0,
         }
+    }
+
+    fn put_orb(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        value: i32,
+        count: u32,
+    ) {
+        let at = Vec3::new(0.5, 70.0, 0.5);
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(40).expect("a non-zero id"),
+            mod_api::__private::entity_types::EXPERIENCE_ORB,
+            sunrise_sim::store::base::u128_to_uuid(40),
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        let bounds = sunrise_core::geometry::Aabb::new(
+            Vec3::new(at.x - 0.25, at.y, at.z - 0.25),
+            Vec3::new(at.x + 0.25, at.y + 0.5, at.z + 0.25),
+        );
+        let mut edit = game.edit_server(lp);
+        let key = edit
+            .spawn(
+                base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                bounds,
+                true,
+            )
+            .expect("the fixture id is free");
+        edit.commit().expect("the fixture spawn commits");
+        lp.common.lv.bodies.orbs.insert(key, make_orb(value, count));
+    }
+
+    fn surviving_orb(
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<(&ExperienceOrb, &EntityBase)> {
+        let lv = &lp.common.lv;
+        lv.bodies.orbs.iter().find_map(|(key, orb)| {
+            let base = lv.store.base(key).filter(|base| base.id.get() == 40)?;
+            Some((orb, base))
+        })
     }
 
     /// A guest takes the orb it stands in: the orb's id left in the level and the
@@ -1422,9 +1454,9 @@ pub(in crate::game) mod pickup_xp_tests {
                     .hub
                     .guests
                     .push(g, &mut game.server.players);
-                lp.common.lv.entities.orbs.push(make_orb(7, 1));
+                put_orb(game, lp, 7, 1);
                 game.guest_orbs(lp, 0);
-                let left = lp.common.lv.entities.orbs.iter().any(|o| o.core.id == 40);
+                let left = surviving_orb(lp).is_some();
                 out = (
                     left,
                     game.server
@@ -1485,15 +1517,11 @@ pub(in crate::game) mod pickup_xp_tests {
                         .hub
                         .guests
                         .push(g, &mut game.server.players);
-                    lp.common
-                        .lv
-                        .entities
-                        .orbs
-                        .push(make_orb(initial_value, initial_count));
+                    put_orb(game, lp, initial_value, initial_count);
                     game.guest_orbs(lp, 0);
-                    let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
-                    let saved = surviving.map(|o| orb_to_nbt(o, [0; 4]));
-                    let state = surviving.map(|o| (o.value, o.count));
+                    let surviving = surviving_orb(lp);
+                    let saved = surviving.map(|(o, base)| orb_to_nbt(o, base));
+                    let state = surviving.map(|(o, _)| (o.value, o.count));
                     let host = game.server.lan.as_ref().unwrap();
                     let xp = game
                         .server
@@ -1561,8 +1589,8 @@ pub(in crate::game) mod pickup_xp_tests {
             },
         );
         assert_eq!((orb, xp, delay), (Some((0, 1)), 10, 2));
-        let back = orbs_from_nbt(&saved.unwrap());
-        assert_eq!((back[0].value, back[0].count), (0, 1));
+        let back = orb_from_nbt(&saved.unwrap(), Vec3::ZERO);
+        assert_eq!((back.value, back.count), (0, 1));
 
         let (orb, xp, delay, saved) = run_pickup(
             7,
@@ -1578,8 +1606,8 @@ pub(in crate::game) mod pickup_xp_tests {
             },
         );
         assert_eq!((orb, xp, delay), (Some((-5, 1)), 10, 2));
-        let back = orbs_from_nbt(&saved.unwrap());
-        assert_eq!((back[0].value, back[0].count), (-5, 1));
+        let back = orb_from_nbt(&saved.unwrap(), Vec3::ZERO);
+        assert_eq!((back.value, back.count), (-5, 1));
 
         let (orb, xp, delay, saved) = run_pickup(
             7,
@@ -1666,8 +1694,8 @@ pub(in crate::game) mod pickup_xp_tests {
             },
         );
         assert_eq!((orb, xp, delay), (Some((7, 3)), 7, 2));
-        let back = orbs_from_nbt(&saved.unwrap());
-        assert_eq!((back[0].value, back[0].count), (7, 3));
+        let back = orb_from_nbt(&saved.unwrap(), Vec3::ZERO);
+        assert_eq!((back.value, back.count), (7, 3));
 
         let (orb, xp, delay, saved) = run_pickup(
             7,
@@ -1752,7 +1780,7 @@ pub(in crate::game) mod pickup_xp_tests {
                         .hub
                         .guests
                         .push(g, &mut game.server.players);
-                    lp.common.lv.entities.orbs.push(make_orb(7, 2));
+                    put_orb(game, lp, 7, 2);
 
                     game.guest_orbs(lp, 0);
                     assert_eq!(calls.load(Ordering::Relaxed), 1);
@@ -1821,7 +1849,7 @@ pub(in crate::game) mod pickup_xp_tests {
                             .xp_delay,
                         2
                     );
-                    assert!(lp.common.lv.entities.orbs.is_empty());
+                    assert!(lp.common.lv.bodies.orbs.is_empty());
                 })
             });
         });
@@ -1875,15 +1903,11 @@ pub(in crate::game) mod pickup_xp_tests {
                         );
                         lp.pl.xp_delay = 0;
                         lp.common.pl.experience = Default::default();
-                        lp.common
-                            .lv
-                            .entities
-                            .orbs
-                            .push(make_orb(initial_value, initial_count));
+                        put_orb(game, lp, initial_value, initial_count);
                         game.tick_experience(lp);
-                        let surviving = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == 40);
+                        let surviving = surviving_orb(lp);
                         out = (
-                            surviving.map(|o| (o.value, o.count)),
+                            surviving.map(|(o, _)| (o.value, o.count)),
                             lp.common.pl.experience.total,
                             lp.pl.xp_delay,
                         );

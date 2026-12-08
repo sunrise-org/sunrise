@@ -5,22 +5,52 @@
 //! (tools/test_hoglin_repeat_attack_parity.py measures the same on vanilla 26.3).
 use crate::game::load_resources;
 use crate::settings::Settings;
+use mod_api::EntityId;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::Options;
 #[cfg(test)]
 use sunrise_gameplay_common::game::commands_common::Target;
 #[cfg(test)]
+use sunrise_gameplay_common::game::commands_common::entity_key_of;
+#[cfg(test)]
 use sunrise_gameplay_common::game::execution_role;
 use sunrise_gameplay_common::game::resource_load::Progress;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 const NEAR_HOGLIN: &str = "00006093-0000-0000-0000-000000000003";
 const NEAR_PIG: &str = "00006093-0000-0000-0000-00000000000d";
 const HOGLIN: &str = "00006093-0000-0000-0000-000000000001";
 const PIG: &str = "00006093-0000-0000-0000-00000000000b";
+
+fn mob(lp: &ServerTurn, id: u32) -> &Mob {
+    let key = entity_key_of(&lp.common.lv.store, id).unwrap();
+    lp.common.lv.bodies.mobs.get(key).unwrap()
+}
+
+fn base_of(lp: &ServerTurn, id: u32) -> EntityBase {
+    let key = entity_key_of(&lp.common.lv.store, id).unwrap();
+    *lp.common.lv.store.base(key).unwrap()
+}
+
+fn mob_mut(lp: &mut ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key_of(&lp.common.lv.store, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
+fn entity_ref(epoch: mod_api::WorldEpoch, id: u32) -> mod_api::EntityRef {
+    mod_api::EntityRef::new(
+        epoch,
+        EntityId::new(id).unwrap(),
+        mod_api::Incarnation::ENTITY,
+    )
+}
 
 fn push_guest(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -139,16 +169,7 @@ fn health(
         .target_with_uuid(lp, sunrise_sim::save::uuid_from_text(uuid).unwrap())
         .expect("the entity is in the level");
     match target {
-        Target::Mob(id) => {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap()
-                .health
-        }
+        Target::Mob(id) => mob(lp, id).health,
         other => panic!("{other:?} is not a mob"),
     }
 }
@@ -212,14 +233,7 @@ fn hurt_time(
     uuid: &str,
 ) -> i32 {
     let id = mob_id(game, lp, uuid);
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .hurt_time
+    mob(lp, id).hurt_time
 }
 
 /// Vanilla 26.3's hit pen: the hoglin enters the fight activity at the end of
@@ -262,38 +276,17 @@ fn deferred_stronger_hits_do_not_count_hurt_timers_down_twice() {
         game.creatures.deferred_hits = true;
         assert!(game.mob_hits_mob(lp, target, 4.0, Damage::mob(first, [0.0; 3])));
         assert!(game.mob_hits_mob(lp, target, 6.0, Damage::mob(second, [0.0; 3])));
-        let victim = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == target)
-            .unwrap();
+        let victim = mob(lp, target);
         assert_eq!((victim.hurt_time, victim.invulnerable), (9, 19));
         assert_eq!(victim.health, 94.0);
 
         // A stronger hit on the following tick also leaves the already-counted
         // timers alone rather than decrementing them again.
-        let victim = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == target)
-            .unwrap();
+        let victim = mob_mut(lp, target);
         victim.hurt_time = 8;
         victim.invulnerable = 18;
         assert!(game.mob_hits_mob(lp, target, 8.0, Damage::mob(first, [0.0; 3])));
-        let victim = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == target)
-            .unwrap();
+        let victim = mob(lp, target);
         assert_eq!((victim.hurt_time, victim.invulnerable), (8, 18));
         assert_eq!(victim.health, 92.0);
     });
@@ -327,15 +320,8 @@ fn a_broadcast_target_replaces_only_a_farther_one() {
         let place = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn,
                      id: u32| {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap()
-                .core
-                .position
+            let key = entity_key_of(&lp.common.lv.store, id).unwrap();
+            lp.common.lv.store.base(key).unwrap().position()
         };
         let (near_at, far_at) = (place(game, lp, near), place(game, lp, far));
         let position = |who: Who, _current| match who {
@@ -343,17 +329,11 @@ fn a_broadcast_target_replaces_only_a_farther_one() {
             Who::Mob(id) if id == far => Some(far_at),
             _ => None::<Vec3>,
         };
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == receiver)
-            .unwrap();
+        let base = base_of(lp, receiver);
+        let m = mob_mut(lp, receiver);
         // No current target: the broadcast's is taken.
         m.ai.target = None;
-        let proposal = receive_attack_target(m, Who::Mob(far), position);
+        let proposal = receive_attack_target(m, &base, Who::Mob(far), position);
         assert_eq!(proposal, Some(Who::Mob(far)), "no current target");
         assert_eq!(
             m.ai.target, None,
@@ -363,7 +343,7 @@ fn a_broadcast_target_replaces_only_a_farther_one() {
         m.ai.target = None;
         m.extra.ints[0] = 200;
         assert_eq!(
-            receive_attack_target(m, Who::Mob(near), position),
+            receive_attack_target(m, &base, Who::Mob(near), position),
             None,
             "pacified"
         );
@@ -371,21 +351,21 @@ fn a_broadcast_target_replaces_only_a_farther_one() {
         // A nearer current target stays.
         m.ai.target = Some(Who::Mob(near));
         assert_eq!(
-            receive_attack_target(m, Who::Mob(far), position),
+            receive_attack_target(m, &base, Who::Mob(far), position),
             None,
             "nearer current"
         );
         // A nearer incoming target replaces a farther current one.
         m.ai.target = Some(Who::Mob(far));
         assert_eq!(
-            receive_attack_target(m, Who::Mob(near), position),
+            receive_attack_target(m, &base, Who::Mob(near), position),
             Some(Who::Mob(near)),
             "nearer incoming"
         );
         // A tie takes the incoming one (`getTargetNearestMe`: current only if strictly nearer).
         m.ai.target = Some(Who::Mob(far));
         assert_eq!(
-            receive_attack_target(m, Who::Mob(near), |_, _| Some(near_at)),
+            receive_attack_target(m, &base, Who::Mob(near), |_, _| Some(near_at)),
             Some(Who::Mob(near)),
             "tie"
         );
@@ -415,15 +395,7 @@ fn the_sensed_receivers_are_visible_adult_hoglins() {
     let near = mob_id(game, lp, "00006093-0000-0000-0000-000000000006");
     let baby = mob_id(game, lp, "00006093-0000-0000-0000-000000000004");
     let walled = mob_id(game, lp, "00006093-0000-0000-0000-000000000005");
-    let adults = &lp.common.lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == receiver)
-        .unwrap()
-        .extra
-        .piglin
-        .adults;
+    let adults = &mob(lp, receiver).extra.piglin.adults;
     assert!(
         adults.contains(&near),
         "the visible adult neighbour: {adults:?}"
@@ -492,12 +464,15 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                     .unwrap()
                     .clone();
                 for (id, x) in [(9001, 0.0), (9002, 4.0), (9003, 2.0)] {
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        id,
-                        kind.clone(),
+                    let spawned = Mob::new(kind.clone(), 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        spawned.kind.type_key,
+                        [0, 0, 0, id as i32],
                         Vec3::new(x, 64.0, 0.0),
-                        0.0,
-                    ));
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), spawned);
                 }
                 let broadcast = || {
                     vec![MobEvent::HoglinAttackTarget {
@@ -509,18 +484,17 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                 game.handle_mob_events(lp, broadcast()).unwrap();
                 assert_eq!(state.lock().unwrap().0, 1);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].ai.target, None,
+                    mob(lp, 9001).ai.target,
+                    None,
                     "cancellation preserves target"
                 );
 
                 let epoch = game.native_lifecycle.epoch().unwrap();
-                state.lock().unwrap().1 = Some(mod_api::LivingRef::new(mod_api::EntityRef::new(
-                    epoch, 9003,
-                )));
+                state.lock().unwrap().1 = Some(mod_api::LivingRef::new(entity_ref(epoch, 9003)));
                 game.handle_mob_events(lp, broadcast()).unwrap();
                 assert_eq!(state.lock().unwrap().0, 2);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].ai.target,
+                    mob(lp, 9001).ai.target,
                     Some(Who::Mob(9003)),
                     "listener redirect is committed"
                 );
@@ -529,11 +503,11 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                 // before listener dispatch, preserving vanilla's broadcast selection.
                 game.handle_mob_events(lp, broadcast()).unwrap();
                 assert_eq!(state.lock().unwrap().0, 2);
-                lp.common.lv.entities.mobs[0].ai.target = None;
-                lp.common.lv.entities.mobs[0].extra.ints[0] = 200;
+                mob_mut(lp, 9001).ai.target = None;
+                mob_mut(lp, 9001).extra.ints[0] = 200;
                 game.handle_mob_events(lp, broadcast()).unwrap();
                 assert_eq!(state.lock().unwrap().0, 2);
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.target, None);
+                assert_eq!(mob(lp, 9001).ai.target, None);
 
                 use {
                     sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan,
@@ -550,8 +524,8 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                     );
                 }
                 let attacker_id = game.guest_identity(12).unwrap().1;
-                let attacker = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, attacker_id));
-                lp.common.lv.entities.mobs[0].extra.ints[0] = 0;
+                let attacker = mod_api::LivingRef::new(entity_ref(epoch, attacker_id));
+                mob_mut(lp, 9001).extra.ints[0] = 0;
                 game.server
                     .lan
                     .as_mut()
@@ -568,15 +542,15 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                 state.lock().unwrap().1 = None;
                 game.handle_mob_events(lp, broadcast_player()).unwrap();
                 assert_eq!(state.lock().unwrap().2, Some(attacker));
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.target, None);
+                assert_eq!(mob(lp, 9001).ai.target, None);
                 assert_eq!(game.server.lan.as_ref().unwrap().mob_players[&9001], 13);
                 state.lock().unwrap().1 = Some(attacker);
                 game.handle_mob_events(lp, broadcast_player()).unwrap();
                 assert_eq!(state.lock().unwrap().2, Some(attacker));
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.target, Some(Who::Player));
+                assert_eq!(mob(lp, 9001).ai.target, Some(Who::Player));
                 assert_eq!(game.server.lan.as_ref().unwrap().mob_players[&9001], 12);
                 // Concrete players must be compared, not the shared Who::Player tag.
-                let nearer_mob = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, 9003));
+                let nearer_mob = mod_api::LivingRef::new(entity_ref(epoch, 9003));
                 state.lock().unwrap().1 = Some(nearer_mob);
                 let before = state.lock().unwrap().0;
                 game.handle_mob_events(
@@ -590,15 +564,13 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                 .unwrap();
                 assert_eq!(state.lock().unwrap().0, before + 1);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].ai.target,
+                    mob(lp, 9001).ai.target,
                     Some(Who::Mob(9003)),
                     "player at four loses to mob at two"
                 );
-                lp.common.lv.entities.mobs[0].ai.target = Some(Who::Mob(9002));
-                let nearer_player = mod_api::LivingRef::new(mod_api::EntityRef::new(
-                    epoch,
-                    game.guest_identity(13).unwrap().1,
-                ));
+                mob_mut(lp, 9001).ai.target = Some(Who::Mob(9002));
+                let nearer_player =
+                    mod_api::LivingRef::new(entity_ref(epoch, game.guest_identity(13).unwrap().1));
                 state.lock().unwrap().1 = Some(nearer_player);
                 let broadcast_nearer_player = || {
                     vec![MobEvent::HoglinAttackTarget {
@@ -610,7 +582,7 @@ fn hoglin_broadcast_obeys_target_cancellation_and_redirection() {
                 game.handle_mob_events(lp, broadcast_nearer_player())
                     .unwrap();
                 assert_eq!(state.lock().unwrap().0, before + 2);
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.target, Some(Who::Player));
+                assert_eq!(mob(lp, 9001).ai.target, Some(Who::Player));
                 assert_eq!(game.server.lan.as_ref().unwrap().mob_players[&9001], 13);
                 game.server
                     .lan
@@ -653,15 +625,7 @@ fn target_of(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<sunrise_sim::mobs::Who> {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .ai
-        .target
+    mob(lp, id).ai.target
 }
 
 fn set_target(
@@ -670,15 +634,7 @@ fn set_target(
     id: u32,
     target: Option<sunrise_sim::mobs::Who>,
 ) {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .ai
-        .target = target;
+    mob_mut(lp, id).ai.target = target;
 }
 
 fn place_player(

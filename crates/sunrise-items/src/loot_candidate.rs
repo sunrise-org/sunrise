@@ -1,12 +1,12 @@
 //! Live candidate backing the items loot evaluator without whole-stack cloning or
-//! detached `LootStack` snapshots.
+//! detached stack snapshots.
 use crate::items::{DYNAMIC, ItemStack, Items, prototypes_of};
 use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 use sunrise_core::nbt::Tag;
 use sunrise_world::loot::{
-    ApiExplorationMap, ExplorationMap, LootExplorationView, LootListAccess, LootStackAccess,
-    LootStackEditAccess, LootToolAccess,
+    ApiExplorationMap, LootExplorationView, LootListAccess, LootStackAccess, LootStackEditAccess,
+    LootToolAccess,
 };
 
 /// One live candidate in the items loot evaluator.
@@ -22,7 +22,7 @@ pub struct LootCandidate {
     count: i32,
     damage: i32,
     map: bool,
-    exploration: Option<Box<ExplorationMap>>,
+    exploration: Option<Box<ApiExplorationMap>>,
     ominous_amplifier: Option<i32>,
     enchantments: OnceLock<Vec<(String, i32)>>,
     stew_effects: OnceLock<Vec<(String, i32)>>,
@@ -65,32 +65,6 @@ impl LootCandidate {
         });
         candidate.count = count;
         candidate
-    }
-
-    pub(crate) fn from_loot_stack(value: &sunrise_world::loot::LootStack) -> ItemStack {
-        let mut candidate = Self::from_item(value.item.as_str(), value.count);
-        if value.damage != 0 {
-            candidate.set_damage(value.damage);
-        }
-        if !value.enchantments.is_empty() {
-            candidate.set_enchantments(value.enchantments.clone());
-        }
-        if value.potion.is_some() {
-            candidate.set_potion_id(value.potion.clone());
-        }
-        if value.ominous_amplifier.is_some() {
-            candidate.set_ominous_amplifier(value.ominous_amplifier);
-        }
-        if !value.stew_effects.is_empty() {
-            candidate.set_stew_effects(value.stew_effects.clone());
-        }
-        if !value.names.is_empty() {
-            candidate.set_names_values(value.names.clone());
-        }
-        if !value.components.is_empty() {
-            candidate.set_components(value.components.clone());
-        }
-        candidate.into_item_stack_with(&|_, _| None)
     }
 
     pub(crate) fn item(&self) -> &str {
@@ -506,15 +480,7 @@ impl LootStackEditAccess for LootCandidate {
     }
 
     fn set_exploration(&mut self, exploration: Option<ApiExplorationMap>) {
-        self.exploration = exploration.map(|map| {
-            Box::new(ExplorationMap {
-                destination: map.destination,
-                decoration: map.decoration,
-                zoom: map.zoom,
-                search_radius: map.search_radius,
-                skip_existing_chunks: map.skip_existing_chunks,
-            })
-        });
+        self.exploration = exploration.map(Box::new);
     }
 
     fn push_enchantment(&mut self, id: String, level: i32) {

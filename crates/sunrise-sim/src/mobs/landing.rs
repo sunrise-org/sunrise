@@ -7,6 +7,7 @@
 use super::{DamageKind, Mob, MobEvent, MobWorld};
 use crate::collisions::SceneCollisions;
 use crate::health::DamageLevel;
+use crate::store::base::EntityBase;
 use sunrise_core::{
     geometry::{Aabb, Vec3, VoxelShape},
     position::BlockPos,
@@ -25,6 +26,7 @@ use sunrise_world::{
 /// A mob mid-landing: the block under it is at `pos`, the fall was `distance`.
 pub(super) struct MobLanding<'a, 'w, 'l> {
     pub mob: &'a mut Mob,
+    pub base: &'a mut EntityBase,
     pub w: &'a MobWorld<'w>,
     pub level: &'a mut DamageLevel<'l>,
     pub events: &'a mut Vec<MobEvent>,
@@ -42,7 +44,7 @@ impl MobLanding<'_, '_, '_> {
     }
 
     fn at(&self) -> [f64; 3] {
-        let p = self.mob.core.position;
+        let p = self.base.position();
         [p.x, p.y, p.z]
     }
 }
@@ -61,22 +63,23 @@ impl BlockPushWorld for MobLanding<'_, '_, '_> {
     }
     // Only the landing mob is lifted off a block that grows under it.
     fn entities(&mut self, bounds: Aabb) -> Result<Vec<EntityIdentity>, String> {
-        Ok(if bounds.intersects(self.mob.bounds()) {
+        Ok(if bounds.intersects(self.mob.bounds(self.base)) {
             vec![EntityIdentity(0)]
         } else {
             vec![]
         })
     }
     fn entity_bounds(&self, _: EntityIdentity) -> Aabb {
-        self.mob.bounds()
+        self.mob.bounds(self.base)
     }
     fn teleport_relative(&mut self, _: EntityIdentity, m: Vec3) -> Result<(), String> {
         // The lift is a position update of its own after the walk: the walk's destination is
         // kept first, so a section crossing the walk made is told before the lift's.
-        let walked = self.mob.core.position;
-        super::living::teleports::set_pos(self.mob, walked);
+        let walked = self.base.position();
+        super::living::teleports::set_pos(self.mob, self.base, walked);
         super::living::teleports::set_pos(
             self.mob,
+            self.base,
             Vec3::new(walked.x + m.x, walked.y + m.y, walked.z + m.z),
         );
         Ok(())
@@ -105,7 +108,7 @@ impl BlockLandingWorld for MobLanding<'_, '_, '_> {
         Ok(false)
     }
     fn mob_griefing(&mut self) -> Result<bool, String> {
-        Ok(self.w.can_grief(self.mob.core.id))
+        Ok(self.w.can_grief(self.base.id.get()))
     }
     fn entity_dimensions(&self) -> (f32, f32) {
         (self.mob.width(), self.mob.height())
@@ -132,6 +135,7 @@ impl BlockLandingWorld for MobLanding<'_, '_, '_> {
     ) -> Result<bool, String> {
         let contact = Some((self.w, self.pos));
         Ok(self.mob.cause_fall_damage_at(
+            self.base,
             self.w.loop_context,
             self.level,
             distance,
@@ -193,7 +197,7 @@ impl BlockLandingWorld for MobLanding<'_, '_, '_> {
     fn broadcast_entity_event(&mut self, event: u8) -> Result<(), String> {
         let at = self.at();
         self.events.push(MobEvent::EntityEvent {
-            mob: self.mob.core.id,
+            mob: self.base.id.get(),
             event: event as i8,
             at,
         });
@@ -248,7 +252,7 @@ impl BlockLandingWorld for MobLanding<'_, '_, '_> {
                 LandingEvent::BlockDestroy => "minecraft:block_destroy",
             },
             at: [position.x, position.y, position.z],
-            source: with_entity.then_some(self.mob.core.id),
+            source: with_entity.then_some(self.base.id.get()),
             state,
         });
         Ok(())

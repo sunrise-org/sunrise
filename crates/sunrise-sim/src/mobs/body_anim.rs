@@ -9,6 +9,7 @@ use super::{
     anim::{Poses, State, quadruped},
     keyframes::{Animation, AnimationState},
 };
+use crate::store::base::EntityBase;
 use std::{collections::HashMap, f64::consts::PI};
 use sunrise_core::geometry::trig::Mth;
 
@@ -955,7 +956,7 @@ pub fn fox(p: &mut Poses, s: &State, f: &Fox, a: &Animations) {
 
 // ---- adapters ---------------------------------------------------------------
 /// Dispatch for the species ported here; `false` when `m` is not one of them.
-pub fn anim(m: &Mob, s: &State, p: &mut Poses, a: &Animations) -> bool {
+pub fn anim(m: &Mob, base: &EntityBase, s: &State, p: &mut Poses, a: &Animations) -> bool {
     let st = &m.anim.states;
     match m.species() {
         Species::Goat => goat(p, s, &Goat::from_mob(m)),
@@ -997,7 +998,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses, a: &Animations) -> bool {
             s,
             &Bee {
                 has_stinger: !super::bee::has_stung(m),
-                on_ground: m.ground.on_ground && m.core.velocity.length_squared() < 1.0e-7,
+                on_ground: m.ground.on_ground && base.velocity.length_squared() < 1.0e-7,
                 // The anger end time is cleared the tick after it passes.
                 angry: super::bee::get(m).is_some_and(|b| b.anger_end > 0),
                 // Bee.getRollAmount(partialTick).

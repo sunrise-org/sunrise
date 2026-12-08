@@ -5,11 +5,49 @@ use mod_api::{
 };
 use std::sync::Arc;
 use std::sync::Mutex;
+use sunrise_core::identifier::Identifier;
 use sunrise_sim::advancements::Tree;
+use sunrise_world::loot::{
+    bind::{GenerationSources, LootRegistry},
+    kinds::RegistryKind,
+};
+use sunrise_world::rows::{RegistryRows, RowRegistry};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_guest_turn_tests::with_guests,
 };
+
+struct NoSources;
+
+impl RegistryRows for NoSources {
+    fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+        None
+    }
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+impl GenerationSources for NoSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
 
 const ID: &str = "testmod:progress";
 const DATE: &str = "2020-01-02 03:04:05 +0000";
@@ -173,7 +211,11 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     r#"{"enabled":["file/test"],"disabled":[]}"#,
                 )
                 .unwrap();
-                game.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
+                game.adv.tree = Arc::new(Tree::load(
+                    &scratch.join("data"),
+                    sunrise_world::loot::default_generation(),
+                    &NoSources,
+                ));
                 game.score.board.add_objective(
                     "reward_hits",
                     "dummy",
@@ -364,7 +406,11 @@ fn progress_events_capture_each_players_full_mutation_state() {
                 assert_eq!(kept.criteria[1].obtained_at.as_deref(), Some(DATE));
                 assert!(kept.done);
             } else if case == "acting" {
-                game.adv.tree = Arc::new(Tree::load(&scratch.join("data")));
+                game.adv.tree = Arc::new(Tree::load(
+                    &scratch.join("data"),
+                    sunrise_world::loot::default_generation(),
+                    &NoSources,
+                ));
                 // Another player has unrelated progress: the acting snapshot must not use it.
                 let other = game
                     .server
@@ -441,6 +487,8 @@ fn progress_events_capture_each_players_full_mutation_state() {
                     &sunrise_world::loot::PackOverlay::NONE,
                     // Rewards must name a recipe registered in the server's index.
                     sunrise_sim::lan::recipes::BookProjections::single_shapeless("testmod:reward"),
+                    sunrise_world::loot::default_generation(),
+                    &NoSources,
                 );
                 let reload = case == "reload";
                 let keys: Vec<_> = game

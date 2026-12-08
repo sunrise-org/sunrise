@@ -141,12 +141,12 @@ fn early_registration_keeps_saved_ticks_and_ticks_nothing() {
         }));
         lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
         let time = game.level_data.game_time;
-        let random = lp.common.lv.world.random.clone().next_long();
+        let random = lp.common.lv.world.random.get().clone().next_long();
         game.server_update_world(lp);
         game.server_update_world(lp);
         assert_eq!(game.level_data.game_time, time, "no world tick ran");
         assert_eq!(
-            lp.common.lv.world.random.clone().next_long(),
+            lp.common.lv.world.random.get().clone().next_long(),
             random,
             "no level random draw"
         );

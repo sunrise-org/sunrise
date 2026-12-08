@@ -1,3 +1,4 @@
+use mod_api::EntityId;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -8,6 +9,12 @@ use sunrise_gameplay_common::game::fireworks::Rocket;
 use sunrise_gameplay_common::game::fireworks::hit_attempt_tests::Probe;
 use sunrise_items::firework::FireworkExplosion;
 use sunrise_sim::mobs::Who;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+    key::EntityKey,
+};
 use sunrise_sim::{
     motion::PlayerMotion,
     projectiles::{Hit, Projectile, ProjectileKind, ThrownType},
@@ -34,6 +41,43 @@ pub(crate) fn fresh_player(
     game.remove_player_effects(lp, None);
 }
 
+fn admit_shot(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    shot: &Projectile,
+    at: Vec3,
+) -> EntityKey {
+    let kind = shot.kind.type_key();
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    let bounds = shot.bounds_at(at);
+    let held = shot.clone();
+    sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.projectiles.insert(key, held);
+        },
+    )
+    .unwrap()
+}
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
 #[test]
 #[ignore = "daily"]
 fn remaining_hit_callers_observe_refusals_and_zero_damage() {
@@ -49,6 +93,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 let check = |expected, case| {
                     assert_eq!(count.swap(0, Ordering::Relaxed), expected, "{case}")
                 };
+                let mut next_id = 910;
                 for mode in [GameMode::Creative, GameMode::Survival] {
                     fresh_player(game, lp, mode);
                     let skull = Projectile::new(
@@ -56,8 +101,11 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                         Vec3::ZERO,
                         None,
                     );
+                    let skull_key = admit_shot(game, lp, next_id, &skull, Vec3::ZERO);
+                    next_id += 1;
                     game.projectile_hit(
                         lp,
+                        skull_key,
                         &skull,
                         Hit::Entity {
                             who: Who::Player,
@@ -94,11 +142,11 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                             .unwrap();
                     }
                     lp.common.pl.player.as_mut().unwrap().client_loaded = loaded;
-                    let mut rocket = Rocket::remote(900, Vec3::ZERO, Vec3::ZERO);
+                    let mut rocket = Rocket::remote(Vec3::ZERO);
                     rocket.attached = attached;
                     std::sync::Arc::make_mut(&mut rocket.explosions)
                         .push(FireworkExplosion::default());
-                    game.explode_rocket(lp, &rocket);
+                    game.explode_rocket(lp, (900, Vec3::ZERO), &rocket);
                     check(
                         expected,
                         "rocket explosion: attached target versus spectator-filtered splash query",
@@ -117,12 +165,19 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 }
                 fresh_player(game, lp, GameMode::Spectator);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut corpse = sunrise_sim::mobs::Mob::new(903, kind, Vec3::ZERO, 0.0);
+                let mut corpse = sunrise_sim::mobs::Mob::new(kind, 0.0);
                 corpse.health = 0.0;
-                lp.common.lv.entities.mobs.push(corpse);
-                let mut rocket = Rocket::remote(902, Vec3::ZERO, Vec3::ZERO);
+                let base = EntityBase::new(
+                    EntityId::new(903).unwrap(),
+                    corpse.kind.type_key,
+                    [0, 0, 0, 903],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), corpse);
+                let mut rocket = Rocket::remote(Vec3::ZERO);
                 std::sync::Arc::make_mut(&mut rocket.explosions).push(FireworkExplosion::default());
-                game.explode_rocket(lp, &rocket);
+                game.explode_rocket(lp, (902, Vec3::ZERO), &rocket);
                 check(
                     1,
                     "resident dead mob is included in the rocket splash query",
@@ -130,15 +185,14 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == 903)
+                        .get(entity_key(lp, 903).unwrap())
                         .unwrap()
                         .health,
                     0.0
                 );
-                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.bodies.mobs = Default::default();
 
                 fresh_player(game, lp, GameMode::Spectator);
                 game.build_registries();
@@ -172,8 +226,11 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     ] {
                         fresh_player(game, lp, mode);
                         let shot = Projectile::new(kind, Vec3::ZERO, None);
+                        let shot_key = admit_shot(game, lp, next_id, &shot, Vec3::ZERO);
+                        next_id += 1;
                         game.projectile_hit(
                             lp,
+                            shot_key,
                             &shot,
                             Hit::Entity {
                                 who: Who::Player,
@@ -199,8 +256,11 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     Some(Who::Player),
                 );
                 pearl.previous = Vec3::new(2.0, 1.0, 0.0);
+                let pearl_key = admit_shot(game, lp, next_id, &pearl, Vec3::new(2.0, 1.0, 0.0));
+                next_id += 1;
                 game.projectile_hit(
                     lp,
+                    pearl_key,
                     &pearl,
                     Hit::Entity {
                         who: Who::Player,
@@ -272,7 +332,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     .push(guest, &mut game.server.players);
                 // The egg hits above may hatch chicks (`ThrownEgg.onHit`, drawn from the level's
                 // random); they would be splash targets too, so only the guest stays near the blast.
-                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.bodies.mobs = Default::default();
                 for dead in [true, false] {
                     fresh_player(game, lp, GameMode::Spectator); // excluded from splash
                     let mut body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
@@ -308,10 +368,10 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                             guest.loading = !dead;
                         })
                         .unwrap();
-                    let mut rocket = Rocket::remote(901, Vec3::ZERO, Vec3::ZERO);
+                    let mut rocket = Rocket::remote(Vec3::ZERO);
                     std::sync::Arc::make_mut(&mut rocket.explosions)
                         .push(FireworkExplosion::default());
-                    game.explode_rocket(lp, &rocket);
+                    game.explode_rocket(lp, (901, Vec3::ZERO), &rocket);
                     check(
                         1,
                         "resident dead or unloaded guest is still a rocket damage target",

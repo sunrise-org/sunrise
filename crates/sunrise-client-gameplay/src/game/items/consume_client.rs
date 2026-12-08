@@ -76,18 +76,21 @@ impl ClientGame<'_> {
             return;
         }
         let spawned = {
-            let Some(m) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id as u32)
-            else {
+            let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
                 return;
             };
-            let from = [m.previous.x, m.previous.y, m.previous.z];
-            let to = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                return;
+            };
+            let Some(base) = self.client.replica_store.view().base(key) else {
+                return;
+            };
+            let Some(pose) = self.client.replicas.live_pose(key) else {
+                return;
+            };
+            let from = [pose.old_pos.x, pose.old_pos.y, pose.old_pos.z];
+            let now = base.position();
+            let to = [now.x, now.y, now.z];
             let (width, height) = (f64::from(m.width()), f64::from(m.height()));
             let mut spawned = Vec::with_capacity(128);
             sunrise_client::particles::living_teleport_particles(

@@ -15,6 +15,29 @@ use {
     sunrise_gameplay_common::game::minecarts::Minecart,
 };
 
+fn admit_cart(
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
+    id: u32,
+    at: Vec3,
+    velocity: Vec3,
+) -> sunrise_sim::store::key::EntityKey {
+    let cart = Minecart::new(CartKind::Rideable, at);
+    let key = game.admit_object_replica(
+        lp,
+        id,
+        sunrise_gameplay_common::game::minecarts::cart_key(CartKind::Rideable),
+        at,
+        [0.0, 0.0],
+        cart.bounds_at(at),
+    );
+    if let Some((mut actor, _)) = game.client.replica_store.edit().turn_view(key) {
+        actor.set_velocity(velocity);
+    }
+    lp.common.lv.bodies.carts.insert(key, cart);
+    key
+}
+
 #[test]
 #[ignore = "daily"]
 fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
@@ -44,9 +67,7 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 // At this height the below probe crosses into y=63 only with the
                 // f32 epsilon, while a rail in y=64 can still match the fallback.
                 let position = |x| Vec3::new(x, 64.100005, 1.5);
-                let mut cart = Minecart::new(42, CartKind::Rideable, position(0.5));
-                cart.core.velocity = Vec3::new(0.4, 0.0, 0.0);
-                lp.common.lv.entities.carts.push(cart);
+                let cart_key = admit_cart(game, lp, 42, position(0.5), Vec3::new(0.4, 0.0, 0.0));
                 lp.common.pl.riding = Some(42);
                 let ctx = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                     let (vehicle, carts) = game.start_cart_sounds(lp);
@@ -66,14 +87,12 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                     (2.5, false, [0; 2]),
                     (3.5, true, exact_gain),
                 ] {
-                    game.tick_remote_objects(
-                        lp, |_, at| at,
-                        |_, yaw| yaw,
-                        |cart| {
-                            cart.core.position = position(x);
-                            true
-                        },
-                    );
+                    let _ = game
+                        .client
+                        .replica_store
+                        .edit()
+                        .set_position(sunrise_sim::store::occupant::ClientOccupant(cart_key), position(x));
+                    game.tick_remote_objects(lp, |_, at| at, |_, yaw| yaw, |_, _| true);
                     let inputs = ctx(game, lp);
                     assert!(inputs.carts[0].new_behavior);
                     assert_eq!(inputs.carts[0].on_rails, on_rails);
@@ -84,10 +103,8 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 }
 
                 game.client.remote.as_mut().unwrap().features = Arc::from([]);
-                lp.common.lv.entities.carts.clear();
-                let mut old_cart = Minecart::new(43, CartKind::Rideable, position(2.5));
-                old_cart.core.velocity = Vec3::new(0.4, 0.0, 0.0);
-                lp.common.lv.entities.carts.push(old_cart);
+                game.remove_remote_object(lp, 42);
+                admit_cart(game, lp, 43, position(2.5), Vec3::new(0.4, 0.0, 0.0));
                 lp.common.pl.riding = Some(43);
                 let inputs = ctx(game, lp);
                 let old_cart = &inputs.carts[0];
@@ -142,14 +159,19 @@ fn guardian_and_elder_events_admit_two_independent_loops_each() {
                         (102, "minecraft:elder_guardian", 3.0, false),
                         (103, "minecraft:guardian", 5.0, true),
                     ] {
-                        let mut mob = Mob::new(
-                            id as u32,
-                            game.res.mob_types()[kind].clone(),
-                            Vec3::new(x, 64.0, 0.0),
-                            0.0,
-                        );
+                        let at = Vec3::new(x, 64.0, 0.0);
+                        let mut mob = Mob::new(game.res.mob_types()[kind].clone(), 0.0);
                         mob.silent = silent;
-                        lp.common.lv.entities.mobs.push(mob);
+                        let bounds = mob.bounds_at(at);
+                        let key = game.admit_object_replica(
+                            lp,
+                            id as u32,
+                            mob.kind.type_key,
+                            at,
+                            [0.0, 0.0],
+                            bounds,
+                        );
+                        lp.common.lv.bodies.mobs.insert(key, mob);
                         for _ in 0..2 {
                             game.handle_packet(
                                 lp,

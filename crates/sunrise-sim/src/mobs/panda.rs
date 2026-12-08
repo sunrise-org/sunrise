@@ -6,7 +6,7 @@
 //! (`MAIN_GENE_ID`, `HIDDEN_GENE_ID`); the rest is [`State`], whose `flags`,
 //! `unhappy`, `sneeze` and `eat` are the synched data a server sends.
 use super::{
-    Mob, MobEvent, MobWorld, Species, Who,
+    EntityBase, Mob, MobEvent, MobWorld, Species, Who,
     body_anim::Panda as Pose,
     finalize::{self, Attr},
     goals::{
@@ -272,10 +272,10 @@ pub fn held_count(m: &Mob) -> u32 {
 
 /// `DATA_ID_FLAGS` from a server: a sneeze that ends is a sneeze that was
 /// done (`afterSneeze`'s particle).
-pub fn set_flags(m: &mut Mob, flags: u8) {
+pub fn set_flags(m: &mut Mob, base: &EntityBase, flags: u8) {
     if flag(m, FLAG_SNEEZE) && flags & FLAG_SNEEZE == 0 {
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
-        let particle = sneeze_particle(at, m.width(), m.body_yaw, m.eye_y(), m.core.velocity);
+        let at = base.position().components();
+        let particle = sneeze_particle(at, m.width(), m.body_yaw, m.eye_y(base), base.velocity);
         st(m).sneezed = Some(particle);
     }
     st(m).flags = flags;
@@ -288,11 +288,11 @@ pub fn set_sneeze(m: &mut Mob, sneeze: i32) {
     st(m).sneeze = sneeze;
 }
 /// `EAT_COUNTER` from a server: a bite every five.
-pub fn set_eat(m: &mut Mob, eat: i32) {
+pub fn set_eat(m: &mut Mob, base: &EntityBase, eat: i32) {
     let bite = eat > 0 && eat % 5 == 0 && st(m).eat != eat && m.extra.main_hand_id().is_some();
     st(m).eat = eat;
     if bite {
-        let crumbs = crumbs(m);
+        let crumbs = crumbs(m, base);
         st(m).crumbs = Some(crumbs);
     }
 }
@@ -308,9 +308,16 @@ pub fn effects(m: &mut Mob) -> (Option<Crumbs>, Option<([f64; 3], [f64; 3])>) {
 // ---- the tick --------------------------------------------------------------
 
 /// `Entity.playSound`: at the feet, never from a silent mob.
-fn play(m: &Mob, sound: &'static str, volume: f32, pitch: f32, events: &mut Vec<MobEvent>) {
+fn play(
+    m: &Mob,
+    base: &EntityBase,
+    sound: &'static str,
+    volume: f32,
+    pitch: f32,
+    events: &mut Vec<MobEvent>,
+) {
     if !m.silent {
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let at = base.position().components();
         events.push(MobEvent::Sound(sound, at, volume, pitch));
     }
 }
@@ -335,7 +342,7 @@ fn update_amounts(m: &mut Mob) {
 }
 /// `Panda.handleRoll`; a client counts the roll and leaves the motion to the
 /// server.
-fn handle_roll(m: &mut Mob, server: bool) {
+fn handle_roll(m: &mut Mob, base: &mut EntityBase, server: bool) {
     let counter = {
         let s = st(m);
         s.roll_counter += 1;
@@ -344,7 +351,7 @@ fn handle_roll(m: &mut Mob, server: bool) {
     if counter > 32 {
         set_flag(m, FLAG_ROLL, false);
     } else if server {
-        let movement = m.core.velocity;
+        let movement = base.velocity;
         if counter == 1 {
             let angle = m.yaw * DEG_TO_RAD;
             let multiplier = if m.is_baby() { 0.1_f32 } else { 0.2_f32 };
@@ -353,13 +360,13 @@ fn handle_roll(m: &mut Mob, server: bool) {
                 movement.z + f64::from(angle.mcos() * multiplier),
             ];
             st(m).roll_delta = delta;
-            m.core.velocity = Vec3::new(delta[0], 0.27, delta[1]);
+            base.velocity = Vec3::new(delta[0], 0.27, delta[1]);
         } else if counter != 7 && counter != 15 && counter != 23 {
             let [x, z] = st(m).roll_delta;
-            m.core.velocity = Vec3::new(x, movement.y, z);
+            base.velocity = Vec3::new(x, movement.y, z);
         } else {
             let y = if m.ground.on_ground { 0.27 } else { movement.y };
-            m.core.velocity = Vec3::new(0.0, y, 0.0);
+            base.velocity = Vec3::new(0.0, y, 0.0);
         }
     }
 }
@@ -367,7 +374,7 @@ fn rnd(m: &mut Mob, bound: i32) -> i32 {
     m.random.next_int_bound(bound).unwrap_or(0)
 }
 /// `Panda.handleEating`: the bite's sound and crumbs, and the end of a meal.
-fn handle_eating(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+fn handle_eating(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     let holds = m.extra.main_hand_id().is_some();
     if !is_eating(m) && is_sitting(m) && !is_scared(m, w.thundering) && holds && rnd(m, 80) == 1 {
         eat(m, true);
@@ -381,9 +388,9 @@ fn handle_eating(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     if st(m).eat % 5 == 0 {
         let volume = 0.5 + 0.5 * rnd(m, 2) as f32;
         let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
-        play(m, "entity.panda.eat", volume, pitch, events);
+        play(m, base, "entity.panda.eat", volume, pitch, events);
         if holds {
-            let crumbs = crumbs(m);
+            let crumbs = crumbs(m, base);
             st(m).crumbs = Some(crumbs);
         }
     }
@@ -404,10 +411,11 @@ fn handle_eating(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     st(m).eat += 1;
 }
 /// The six crumbs of `addEatingParticles`, drawn as the server draws them.
-fn crumbs(m: &mut Mob) -> Crumbs {
+fn crumbs(m: &mut Mob, base: &EntityBase) -> Crumbs {
     let (x_rot, y_rot) = (-m.head_pitch * DEG_TO_RAD, -m.yaw * DEG_TO_RAD);
     let body = -m.body_yaw * DEG_TO_RAD;
-    let (x, y, z) = (m.core.position.x, m.eye_y() + 1.0, m.core.position.z);
+    let at = base.position();
+    let (x, y, z) = (at.x, m.eye_y(base) + 1.0, at.z);
     (0..6)
         .map(|_| {
             let r = &mut m.random;
@@ -442,20 +450,20 @@ fn sneeze_particle(
 }
 /// `Panda.afterSneeze`: the particle, the sound, a start for the grown pandas
 /// about, and a slime ball one sneeze in 700.
-fn after_sneeze(m: &mut Mob, events: &mut Vec<MobEvent>) {
-    let at = [m.core.position.x, m.core.position.y, m.core.position.z];
-    let particle = sneeze_particle(at, m.width(), m.body_yaw, m.eye_y(), m.core.velocity);
+fn after_sneeze(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+    let at = base.position().components();
+    let particle = sneeze_particle(at, m.width(), m.body_yaw, m.eye_y(base), base.velocity);
     st(m).sneezed = Some(particle);
-    play(m, "entity.panda.sneeze", 1.0, 1.0, events);
-    events.push(MobEvent::PandaSneezed { mob: m.core.id });
+    play(m, base, "entity.panda.sneeze", 1.0, 1.0, events);
+    events.push(MobEvent::PandaSneezed { mob: base.id.get() });
     events.push(MobEvent::GiftLoot {
-        mob: m.core.id,
+        mob: base.id.get(),
         table: "minecraft:gameplay/panda_sneeze",
         at,
     });
 }
 /// `Panda.tick` after `super.tick()`.
-pub fn tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     let thundering = w.thundering;
     if is_worried(m) {
         if thundering && !m.fluids.in_water {
@@ -473,10 +481,10 @@ pub fn tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     let unhappy = st(m).unhappy;
     if unhappy > 0 {
         if let Some(t) = m.target_info(w) {
-            m.turn_to([t.position.x, t.eye_y, t.position.z], 90.0, 90.0);
+            m.turn_to(base, [t.position.x, t.eye_y, t.position.z], 90.0, 90.0);
         }
         if unhappy == 29 || unhappy == 14 {
-            play(m, "entity.panda.cant_breed", 1.0, 1.0, events);
+            play(m, base, "entity.panda.cant_breed", 1.0, 1.0, events);
         }
         st(m).unhappy -= 1;
     }
@@ -488,13 +496,13 @@ pub fn tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         };
         if count > 20 {
             sneeze(m, false);
-            after_sneeze(m, events);
+            after_sneeze(m, base, events);
         } else if count == 1 {
-            play(m, "entity.panda.pre_sneeze", 1.0, 1.0, events);
+            play(m, base, "entity.panda.pre_sneeze", 1.0, 1.0, events);
         }
     }
     if is_rolling(m) {
-        handle_roll(m, true);
+        handle_roll(m, base, true);
     } else {
         st(m).roll_counter = 0;
     }
@@ -503,14 +511,14 @@ pub fn tick(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     }
     st(m).scared = is_scared(m, thundering);
     update_amounts(m);
-    handle_eating(m, w, events);
+    handle_eating(m, base, w, events);
     // updateOnBackAnimation and updateRollAmount ran with the others.
 }
 /// `Panda.tick` for a panda a client only displays: the flags and counters
 /// are the server's; the amounts and the roll count are the client's own.
-pub fn client_tick(m: &mut Mob, thundering: bool) {
+pub fn client_tick(m: &mut Mob, base: &mut EntityBase, thundering: bool) {
     if is_rolling(m) {
-        handle_roll(m, false);
+        handle_roll(m, base, false);
     } else {
         st(m).roll_counter = 0;
     }
@@ -740,12 +748,9 @@ struct PandaBreed {
 }
 impl PandaBreed {
     /// `canFindBamboo`: any bamboo within 7 blocks and 2 up.
-    fn can_find_bamboo(m: &Mob, w: &MobWorld) -> bool {
-        let at = [
-            m.core.position.x.floor() as i32,
-            m.core.position.y.floor() as i32,
-            m.core.position.z.floor() as i32,
-        ];
+    fn can_find_bamboo(base: &EntityBase, w: &MobWorld) -> bool {
+        let p = base.position();
+        let at = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
         (0..3).any(|y| {
             (-7..=7).any(|x| {
                 (-7..=7)
@@ -769,14 +774,14 @@ impl Goal for PandaBreed {
         if !self.breed.can_use(m, cx) || st(m).unhappy != 0 {
             return false;
         }
-        if Self::can_find_bamboo(m, cx.w) {
+        if Self::can_find_bamboo(cx.base, cx.w) {
             return true;
         }
         if self.unhappy_cooldown <= i64::from(m.age) {
             st(m).unhappy = 32;
             self.unhappy_cooldown = i64::from(m.age) + 600;
             // The nearest player it looks at while it sulks.
-            let seen = m.can_see_player(cx.w, 8.0);
+            let seen = m.can_see_player(cx.base, cx.w, 8.0);
             st(m).look_at = seen.then_some(Who::Player);
         }
         false
@@ -816,7 +821,7 @@ impl Goal for PandaHurtBy {
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         let s = st(m);
         if s.got_bamboo || s.did_bite {
-            m.set_ai_target(cx.w, None);
+            m.set_ai_target(cx.base, cx.w, None);
             false
         } else {
             self.0.can_continue(m, cx)
@@ -879,7 +884,7 @@ impl Goal for PandaSit {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if m.extra.main_hand_id().is_none() {
             if let Some(at) = st(m).food_at {
-                m.nav_move_to_entity(cx.w, at, 0, f64::from(1.2_f32));
+                m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
             }
         } else {
             try_to_sit(m);
@@ -891,10 +896,10 @@ impl Goal for PandaSit {
         if let Some(item) = super::finalize::item(m, super::finalize::MAINHAND) {
             let count = held_count(m);
             cx.events.push(MobEvent::DropItem {
-                mob: m.core.id,
+                mob: cx.base.id.get(),
                 item,
                 count,
-                at: [m.core.position.x, m.core.position.y, m.core.position.z],
+                at: cx.base.position().components(),
             });
             super::drops::clear_slot(m, "mainhand");
             let wait = if is_lazy(m) {
@@ -1007,7 +1012,7 @@ impl Goal for PandaLook {
             return false;
         }
         if st(m).look_at.is_none() {
-            let seen = m.can_see_player(cx.w, 6.0);
+            let seen = m.can_see_player(cx.base, cx.w, 6.0);
             st(m).look_at = seen.then_some(Who::Player);
         }
         acts(m, cx.w) && st(m).look_at.is_some()
@@ -1017,7 +1022,7 @@ impl Goal for PandaLook {
         let Some((at, _)) = Self::target(m, cx) else {
             return false;
         };
-        m.distance_sqr(at) <= 36.0 && self.look_time > 0
+        m.distance_sqr(cx.base, at) <= 36.0 && self.look_time > 0
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, _: &mut Cx) {
@@ -1054,11 +1059,12 @@ impl Goal for PandaRoll {
         let angle = m.yaw * DEG_TO_RAD;
         let (x_dir, z_dir) = (-angle.msin(), angle.mcos());
         let step = |d: f32| if d.abs() > 0.5 { d.signum() as i32 } else { 0 };
+        let at = cx.base.position();
         let (x, z) = (
-            m.core.position.x.floor() as i32 + step(x_dir),
-            m.core.position.z.floor() as i32 + step(z_dir),
+            at.x.floor() as i32 + step(x_dir),
+            at.z.floor() as i32 + step(z_dir),
         );
-        let below = m.core.position.y.floor() as i32 - 1;
+        let below = at.y.floor() as i32 - 1;
         if cx.w.facts.is_air(cx.w.world.block(x, below, z)) {
             return true;
         }
@@ -1153,12 +1159,7 @@ mod freeze_panic_tests {
             super::super::DamageKind::Freeze,
             super::super::DamageKind::SulfurCubeHot,
         ] {
-            let mut m = Mob::new(
-                1,
-                std::sync::Arc::new(kind.clone()),
-                sunrise_core::geometry::Vec3::ZERO,
-                0.0,
-            );
+            let mut m = Mob::new(std::sync::Arc::new(kind.clone()), 0.0);
             m.last_damage = Some((super::super::Damage::of(cause), i64::from(m.age)));
             assert!(environmental(&m), "{cause:?}");
         }

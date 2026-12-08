@@ -3,11 +3,23 @@
 //! (`playSearchingSound`, the block's hit sound) and the egg's own-random push
 //! (`Sniffer.spawnChildFromBreeding`'s `new ItemEntity(..)`).
 use crate::game::server_side::kill_die_vibration_tests::game as sculk_game;
+use mod_api::EntityId;
+use sunrise_client_gameplay::game::{ClientGame, ClientTurn};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_gameplay::game::{ServerGame, server_side::ServerTurn};
 use sunrise_gameplay_common::game::PlayerMotion;
 use sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::mobs::{Mob, sniffer};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     sculk_game(|game| {
@@ -16,28 +28,60 @@ fn game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
                 .pl
                 .player
                 .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
-            lp.common.lv.entities.mobs.clear();
+            lp.common.lv.bodies.mobs = Default::default();
         });
         test(game);
     });
 }
 
+const SNIFFER_AT: Vec3 = Vec3::new(8.5, 100.0, 8.5);
+
 /// A digging sniffer at `(8.5, 100, 8.5)`, facing +z, its head above the stone.
-fn digging_sniffer<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
-    game: &mut G,
-    lp: &mut sunrise_gameplay_common::game::Turn<G::TurnSide>,
-) -> (u32, [i32; 3]) {
+fn digging_sniffer(game: &mut ServerGame<'_>, lp: &mut ServerTurn) -> (u32, [i32; 3]) {
     let kind = game
         .res
         .mob_types()
         .get("minecraft:sniffer")
         .unwrap()
         .clone();
-    let mut m = Mob::new(42, kind, Vec3::new(8.5, 100.0, 8.5), 0.0);
+    let mut m = Mob::new(kind, 0.0);
     sniffer::set_state(&mut m, sniffer::DIGGING);
-    let head = sniffer::head_block(&m);
-    lp.common.lv.entities.mobs.push(m);
+    let base = EntityBase::new(
+        EntityId::new(42).unwrap(),
+        m.kind.type_key,
+        [0, 0, 0, 42],
+        SNIFFER_AT,
+        DEFAULT_MAX_AIR,
+    );
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), m);
+    let lv = &lp.common.lv;
+    let head = sniffer::head_block(
+        lv.bodies.mobs.get(key).unwrap(),
+        lv.store.base(key).unwrap(),
+    );
     (42, head)
+}
+
+/// The same sniffer as a client replica under wire id 42.
+fn digging_sniffer_replica(game: &mut ClientGame<'_>, lp: &mut ClientTurn) -> EntityKey {
+    let kind = game
+        .res
+        .mob_types()
+        .get("minecraft:sniffer")
+        .unwrap()
+        .clone();
+    let mut m = Mob::new(kind, 0.0);
+    sniffer::set_state(&mut m, sniffer::DIGGING);
+    let key = game.admit_object_replica(
+        lp,
+        42,
+        m.kind.type_key,
+        SNIFFER_AT,
+        [0.0, 0.0],
+        m.bounds_at(SNIFFER_AT),
+    );
+    lp.common.lv.bodies.mobs.insert(key, m);
+    key
 }
 
 fn posted() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
@@ -58,7 +102,8 @@ fn digging_posts_entity_action_every_ten_ticks_outside_the_dust_window() {
             // 0 is the first dig tick, 20 is before the window, 40 inside it and 130
             // after it; 25 is not a tenth tick.
             for age in [0_u32, 20, 40, 130, 25] {
-                let m = &mut lp.common.lv.entities.mobs[0];
+                let key = entity_key(lp, id).unwrap();
+                let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 m.age = age;
                 m.anim.states[3].start(0.0);
                 TEST_POSTED_EVENTS.with(|events| *events.borrow_mut() = Some(Vec::new()));
@@ -107,11 +152,12 @@ fn a_silent_sniffer_still_plays_the_local_searching_and_hit_sounds() {
                 .pl
                 .player
                 .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
-            lp.common.lv.entities.mobs.clear();
-            let _ = digging_sniffer(game, lp);
-            lp.common.lv.entities.mobs[0].silent = true;
-            lp.common.lv.entities.mobs[0].age = 20;
-            sniffer::set_state(&mut lp.common.lv.entities.mobs[0], sniffer::SEARCHING);
+            lp.common.lv.bodies.mobs = Default::default();
+            let key = digging_sniffer_replica(game, lp);
+            let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+            m.silent = true;
+            m.age = 20;
+            sniffer::set_state(m, sniffer::SEARCHING);
             game.client.audio.0.heard.clear();
             game.tick_sniffer_client(lp);
             assert_eq!(
@@ -122,9 +168,10 @@ fn a_silent_sniffer_still_plays_the_local_searching_and_hit_sounds() {
                     .get("minecraft:entity.sniffer.searching"),
                 Some(&1)
             );
-            sniffer::set_state(&mut lp.common.lv.entities.mobs[0], sniffer::DIGGING);
-            lp.common.lv.entities.mobs[0].age = 40;
-            lp.common.lv.entities.mobs[0].anim.states[3].start(0.0);
+            let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+            sniffer::set_state(m, sniffer::DIGGING);
+            m.age = 40;
+            m.anim.states[3].start(0.0);
             game.client.audio.0.heard.clear();
             game.tick_sniffer_client(lp);
             assert_eq!(
@@ -146,15 +193,25 @@ fn the_egg_push_comes_from_the_items_own_random() {
                 .get("minecraft:sniffer")
                 .unwrap()
                 .clone();
-            let parent = Mob::new(43, kind, Vec3::new(8.5, 100.0, 8.5), 0.0);
-            let mut level = lp.common.lv.world.random.clone();
-            game.lay_sniffer_egg(lp, &parent);
-            let egg = lp.common.lv.entities.dropped.last().unwrap();
+            let base = EntityBase::new(
+                EntityId::new(43).unwrap(),
+                kind.type_key,
+                [0, 0, 0, 43],
+                Vec3::new(8.5, 100.0, 8.5),
+                DEFAULT_MAX_AIR,
+            );
+            let parent = Mob::new(kind, 0.0);
+            let mut level = lp.common.lv.world.random.get().clone();
+            game.lay_sniffer_egg(lp, &parent, &base);
+            let (_, egg) = lp.common.lv.bodies.items.iter().last().unwrap();
             assert_eq!(&*egg.stack.item, "minecraft:sniffer_egg");
             assert_eq!(egg.pickup_delay, 10);
             // `new ItemEntity(level, x, y, z, stack)` draws its motion from the item's
             // random: the level's stream does not move.
-            assert_eq!(lp.common.lv.world.random.next_double(), level.next_double());
+            assert_eq!(
+                lp.common.lv.world.random.get_mut().next_double(),
+                level.next_double()
+            );
         });
     });
 }

@@ -32,11 +32,12 @@ impl mod_api::Interaction for Syrup {
     fn interact(&self, host: &mut dyn ServerHost, input: &CauldronUse) -> CauldronDecision {
         use mod_api::HostTransaction as _;
         self.seen.calls.fetch_add(1, Ordering::SeqCst);
+        let entity = input.player.body(host).unwrap().entity();
         self.seen
             .actor
-            .store(input.player.entity().id() as usize, Ordering::SeqCst);
-        if input.player.entity().id() == 7 {
-            assert_eq!(host.entity(7), Some(input.player.entity()));
+            .store(entity.id().get() as usize, Ordering::SeqCst);
+        if entity.id().get() == 7 {
+            assert_eq!(host.entity(7), Some(entity));
         }
         let block = host.block_state_id("test:syrup_cauldron[level=1]").unwrap();
         let bottle = mod_api::ItemStack::new(
@@ -448,7 +449,7 @@ pub(crate) fn unchanged<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
     let held = lp.common.pl.inventory[0].as_ref().unwrap();
     assert_eq!((&*held.item, held.count), ("test:syrup_bottle", 2));
     assert_eq!(seen.drops.load(Ordering::SeqCst), 0);
-    assert_eq!(lp.common.lv.entities.dropped.len(), 0);
+    assert_eq!(lp.common.lv.bodies.items.iter().len(), 0);
     assert_eq!(
         lp.common
             .pl
@@ -617,11 +618,29 @@ fn cauldron_transfer_awards_two_statistics_once() {
                 ("test:syrup_cauldron".into(), Some("1".into()))
             );
             assert_eq!(seen.drops.load(Ordering::SeqCst), 1);
-            assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
             assert_eq!(
                 (
-                    &*lp.common.lv.entities.dropped[0].stack.item,
-                    lp.common.lv.entities.dropped[0].stack.count
+                    &*lp.common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .next()
+                        .unwrap()
+                        .1
+                        .stack
+                        .item,
+                    lp.common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .next()
+                        .unwrap()
+                        .1
+                        .stack
+                        .count
                 ),
                 ("minecraft:glass_bottle", 1)
             );

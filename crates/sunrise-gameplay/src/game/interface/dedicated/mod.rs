@@ -1036,10 +1036,18 @@ impl crate::game::ServerGame<'_> {
             g.native_lifecycle_open_started(lp);
         });
         // The registries the server sends are read while the world prepares.
+        let items = self.common.res.shared_items();
+        let tags = crate::game::server_side::world_entry_server::bind_tag_generation(
+            &items,
+            &self.common.health_resources.damage,
+            &self.common.res.behaviours().table,
+        )?;
         let sync = super::lan::sync::preload_sync_data(
             &self.common.res.core.item_data,
-            self.common.res.shared_items(),
+            items.clone(),
             self.common.res.biomes(),
+            items.loot_generation_arc(),
+            crate::game::loot_facts::owned_generation_sources(Arc::new(tags)),
         );
         let opened_packs = self.with_turn(|g, lp| g.finish_open_world(lp, prepared))?;
         // WorldLoader: the world's packs must load before the server starts. The data store is read

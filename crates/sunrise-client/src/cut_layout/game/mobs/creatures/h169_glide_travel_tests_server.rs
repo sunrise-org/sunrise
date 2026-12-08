@@ -78,7 +78,7 @@ pub(crate) fn with_role_game(
             .set_live(PlayerMotion::new(game.motion, Vec3::new(2.5, 200.0, 2.5)));
         lp.common.pl.creative = true;
         assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
-        lp.common.lv.world.random.set_seed(169);
+        lp.common.lv.world.random.get_mut().set_seed(169);
         game.update_chunk_tickets(lp);
         assert!(crate::game::ticking_chunk(&lp.common.lv.world, 0, 0));
         assert!(lp.lv.chunk_ticking.tickets.levels().block_ticking(0, 0));

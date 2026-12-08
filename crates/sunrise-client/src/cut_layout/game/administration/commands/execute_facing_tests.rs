@@ -2,6 +2,16 @@
 //! `Mth.wrapDegrees`, and `execute positioned over` uses `Heightmap.NOT_AIR`,
 //! which skips cave air and void air as well as air.
 use sunrise_gameplay::game::game_tests::tests::server_game;
+use sunrise_gameplay::game::server_side::ServerTurn;
+use sunrise_sim::store::key::EntityKey;
+
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 /// A pig summoned at a known place takes the rotation `rotate` gives it.
 fn summoned_pig(
@@ -11,12 +21,12 @@ fn summoned_pig(
     assert!(game.run_command(lp, "summon minecraft:pig 0.5 100 0.5"));
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
-        .last()
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .max()
         .expect("the pig is in the level")
-        .core
-        .id
 }
 
 #[test]
@@ -53,12 +63,7 @@ fn facing_wraps_and_uses_mth_atan2() {
             )),
             "{target}"
         );
-        let mob = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == pig)
-            .unwrap();
+        let mob = lp.common.lv.bodies.mobs.get(entity_key(lp, pig).unwrap()).unwrap();
         assert_eq!(mob.yaw.to_bits(), yaw, "yaw for {target}");
         if let Some(pitch) = pitch {
             assert_eq!(mob.head_pitch.to_bits(), pitch, "pitch for {target}");
@@ -97,10 +102,10 @@ fn over_world_surface_skips_cave_air_and_void_air() {
         );
     }
     let heights: Vec<f64> = lp.common.lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .map(|m| m.core.position.y)
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().position().y)
         .collect();
     assert_eq!(heights, [61.0, 61.0, 61.0]);});
 }

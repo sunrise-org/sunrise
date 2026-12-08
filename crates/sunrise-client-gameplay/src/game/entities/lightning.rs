@@ -5,38 +5,48 @@
 //! witches, mooshroom colours, turtles, burnt items), lightning rods, the sky
 //! flash, the sounds and the branching additive bolt.
 use crate::game::ClientGame;
+use mod_api::__private::entity_types as vt;
+use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::lightning_common::Bolt;
+use sunrise_sim::store::key::EntityKey;
 
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
     /// `ClientLevel.addEntity` for a server's lightning bolt: on a client it
     /// only flashes, sounds and draws (`LightningBolt.tick` off the server).
     pub fn spawn_remote_bolt(&mut self, lp: &mut crate::game::ClientTurn, id: u32, at: [f64; 3]) {
-        lp.common.lv.entities.bolts.retain(|b| b.id != id);
-        let (bolt, _) = Bolt::new(id, at, true);
+        let (bolt, random, _) = Bolt::new(true);
+        let at = Vec3::new(at[0], at[1], at[2]);
+        let key =
+            self.admit_object_replica(lp, id, vt::LIGHTNING_BOLT, at, [0.0; 2], Aabb::new(at, at));
+        if let Some(own) = self.client.replica_store.random_mut(key) {
+            *own = random;
+        }
         self.client.lightning_seen[0] += 1;
-        lp.common.lv.entities.bolts.push(bolt);
+        lp.common.lv.bodies.bolts.insert(key, bolt);
     }
     /// Client-side `LightningBolt.tick`: thunder/impact sounds and sky flash.
     pub fn client_tick_bolts(&mut self, lp: &mut crate::game::ClientTurn) {
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
-        let ids: Vec<u32> = lp.common.lv.entities.bolts.iter().map(|b| b.id).collect();
-        for id in ids {
-            let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
+        let _save_lease = sunrise_gameplay_common::game::transactions::SaveGateLease::enter();
+        let keys: Vec<EntityKey> = lp.common.lv.bodies.bolts.iter().map(|(k, _)| k).collect();
+        for key in keys {
+            let Some(base) = self.client.replica_store.base(key) else {
                 continue;
             };
-            let (at, life, silent) = {
-                let b = &lp.common.lv.entities.bolts[i];
-                (b.at, b.life, b.silent)
+            let (position, silent) = (base.position(), base.synced().silent());
+            let at = [position.x, position.y, position.z];
+            let Some(b) = lp.common.lv.bodies.bolts.get(key) else {
+                continue;
             };
-            if life == 2 && !silent {
-                let (thunder_pitch, impact_pitch) = lp.common.lv.entities.bolts.update(i, |b| {
-                    (
-                        0.8 + b.random.next_float() * 0.2,
-                        0.5 + b.random.next_float() * 0.2,
-                    )
-                });
+            if b.life == 2 && !silent {
+                let Some(random) = self.client.replica_store.random_mut(key) else {
+                    continue;
+                };
+                let (thunder_pitch, impact_pitch) = (
+                    0.8 + random.next_float() * 0.2,
+                    0.5 + random.next_float() * 0.2,
+                );
                 self.play_audio(
                     lp,
                     "minecraft:entity.lightning_bolt.thunder",
@@ -52,36 +62,36 @@ impl ClientGame<'_> {
                     impact_pitch,
                 );
             }
-            let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) else {
+            if !lp.common.lv.bodies.bolts.contains(key) {
                 continue;
-            };
+            }
             enum Step {
                 Discard,
                 Reflash,
                 Active,
                 Idle,
             }
-            let step = lp.common.lv.entities.bolts.update(i, |b| {
-                b.life -= 1;
-                if b.life < 0 {
-                    if b.flashes == 0 {
-                        return Step::Discard;
-                    }
-                    if b.life < -b.random.next_int_bound(10).unwrap_or(0) {
-                        b.flashes -= 1;
-                        b.life = 1;
-                        b.seed = b.random.next_long();
-                        return Step::Reflash;
-                    }
-                }
-                if b.life >= 0 {
-                    Step::Active
-                } else {
-                    Step::Idle
-                }
-            });
+            let Some(b) = lp.common.lv.bodies.bolts.get_mut(key) else {
+                continue;
+            };
+            let Some(random) = self.client.replica_store.random_mut(key) else {
+                continue;
+            };
+            b.life -= 1;
+            let step = if b.life < 0 && b.flashes == 0 {
+                Step::Discard
+            } else if b.life < 0 && b.life < -random.next_int_bound(10).unwrap_or(0) {
+                b.flashes -= 1;
+                b.life = 1;
+                b.seed = random.next_long();
+                Step::Reflash
+            } else if b.life >= 0 {
+                Step::Active
+            } else {
+                Step::Idle
+            };
             if matches!(step, Step::Discard) {
-                lp.common.lv.entities.bolts.retain(|b| b.id != id);
+                lp.common.lv.bodies.bolts.remove(key);
                 continue;
             }
             if matches!(step, Step::Reflash | Step::Active) {
@@ -104,18 +114,19 @@ impl ClientGame<'_> {
         let range = 64.0 * self.view_scale();
         lp.common
             .lv
-            .entities
+            .bodies
             .bolts
             .iter()
-            .filter(|b| {
-                !self.hides_as_camera(lp, b.id) && {
-                    let at = glam::DVec3::new(b.at[0], b.at[1], b.at[2]);
-                    at.distance_squared(camera) < range * range
-                }
-            })
-            .map(|b| sunrise_client::gfx::lightning::Bolt {
-                at: b.at,
-                seed: b.seed,
+            .filter_map(|(key, b)| {
+                let base = self.client.replica_store.base(key)?;
+                let position = base.position();
+                let at = glam::DVec3::new(position.x, position.y, position.z);
+                (!self.hides_as_camera(lp, base.id.get())
+                    && at.distance_squared(camera) < range * range)
+                    .then(|| sunrise_client::gfx::lightning::Bolt {
+                        at: [position.x, position.y, position.z],
+                        seed: b.seed,
+                    })
             })
             .collect()
     }
@@ -124,9 +135,10 @@ impl ClientGame<'_> {
 #[cfg(feature = "client")]
 #[cfg(test)]
 pub(in crate::game) mod tests {
+    use mod_api::EntityId;
     use std::sync::Arc;
-    use sunrise_core::geometry::Vec3;
     use sunrise_sim::mobs::{Anim, Brain, Mob, MobType, Species};
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
     /// `Pig.thunderHit`: striking a pig with lightning converts it to a zombified
     /// piglin while preserving age (#7510).
@@ -175,7 +187,7 @@ pub(in crate::game) mod tests {
                 tempt: Default::default(),
                 passenger_attachments: Vec::new(),
             });
-            let mut pig = Mob::new(1, kind, Vec3::ZERO, 45.0);
+            let mut pig = Mob::new(kind, 45.0);
             if baby {
                 pig.extra.age = -24000;
             }
@@ -194,10 +206,29 @@ pub(in crate::game) mod tests {
             keep_equipment: false,
             preserve_can_pick_up_loot: true,
         };
+        let base_of = |mob: &Mob, id: u32| {
+            let mut base = EntityBase::new(
+                EntityId::new(id).expect("nonzero test id"),
+                mob.kind.type_key,
+                [0; 4],
+                sunrise_core::geometry::Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            base.yaw = mob.yaw;
+            base
+        };
         for (pig, baby) in [(&adult_pig, false), (&baby_pig, true)] {
-            let mut zombified = Mob::new(2, Arc::new(kind.clone()), Vec3::ZERO, 0.0);
+            let mut zombified = Mob::new(Arc::new(kind.clone()), 0.0);
+            let mut zombified_base = base_of(&zombified, 2);
             let mut pig = pig.clone();
-            sunrise_sim::mobs::conversion::single(&pig, &mut zombified, params);
+            let pig_base = base_of(&pig, 1);
+            sunrise_sim::mobs::conversion::single(
+                &pig,
+                &pig_base,
+                &mut zombified,
+                &mut zombified_base,
+                params,
+            );
             sunrise_sim::mobs::conversion::pig_thunder_hit(&mut pig, &mut zombified);
             assert_eq!(zombified.is_baby(), baby);
             assert_eq!(zombified.yaw, 45.0);

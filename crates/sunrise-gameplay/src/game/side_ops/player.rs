@@ -50,11 +50,8 @@ impl SideOps for crate::game::server_side::ServerState {
         lp: &'a crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<&'a str> {
-        lp.lv
-            .others
-            .0
-            .iter()
-            .find(|other| other.id == id)
+        let lv = &lp.common.lv;
+        crate::game::commands::body_by_id(&lv.store, &lv.bodies.others, id)
             .map(|other| other.kind.as_str())
     }
     fn side_other_entity_rotation(
@@ -62,11 +59,8 @@ impl SideOps for crate::game::server_side::ServerState {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<[f32; 2]> {
-        lp.lv
-            .others
-            .0
-            .iter()
-            .find(|other| other.id == id)
+        let lv = &lp.common.lv;
+        crate::game::commands::body_by_id(&lv.store, &lv.bodies.others, id)
             .map(|other| [other.yaw, other.pitch])
     }
     fn side_filtered_command_player_target(
@@ -74,8 +68,8 @@ impl SideOps for crate::game::server_side::ServerState {
         game: &Self::Game<'_>,
         uuid: [i32; 4],
     ) -> Option<Target> {
-        game.player(lp, sunrise_sim::lan::playerdata::ints_uuid(uuid))
-            .and_then(|player| game.native_entity_target(lp, player.entity()))
+        let player = game.player(lp, sunrise_sim::lan::playerdata::ints_uuid(uuid))?;
+        game.native_entity_target(lp, game.server_player_body(lp, player)?.entity())
     }
     fn side_remote_player_name(&self, id: u32) -> Option<&str> {
         None
@@ -174,12 +168,6 @@ impl SideOps for crate::game::server_side::ServerState {
     ) {
         game.server_remove_local_player_body(lp)
     }
-    fn side_bind_local_player_residency(
-        lp: &mut crate::game::server_side::ServerTurn,
-        game: &mut Self::Game<'_>,
-    ) {
-        game.server_bind_local_player_residency(lp)
-    }
     fn side_aim(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
@@ -201,7 +189,7 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_mob_hit(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         game.server_mob_hit(lp)
     }
     fn side_block_distance(
@@ -213,31 +201,31 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_frame_hit(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.server_frame_hit(lp)
     }
     fn side_boat_hit(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.server_boat_hit(lp)
     }
     fn side_cart_hit(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.server_cart_hit(lp)
     }
     fn side_armor_stand_hit(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         game.server_armor_stand_hit(lp)
     }
     fn side_painting_hit(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         game.server_painting_hit(lp)
     }
     fn side_dragon_hit(
@@ -358,6 +346,7 @@ use sunrise_gameplay_common::game::side_ops::player::SideOps;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::guest::Guest;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::stepped_interpolation::PosRot;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;

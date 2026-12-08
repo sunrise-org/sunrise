@@ -599,7 +599,7 @@ impl ServerGame<'_> {
                     self.journal_level_random(lp);
                     sunrise_sim::stations::grindstone_xp_roll(
                         amount,
-                        &mut lp.common.lv.world.random,
+                        lp.common.lv.world.random.get_mut(),
                     ) as i32
                 };
                 GrindstoneTakeEdits::initial(xp)
@@ -826,7 +826,7 @@ impl ServerGame<'_> {
         }
         gs.menu.enchant_changed = false;
         self.lan_enchant_offers(lp, gi, gs);
-        let pitch = lp.common.lv.world.random.next_float() * 0.1 + 0.9;
+        let pitch = lp.common.lv.world.random.get_mut().next_float() * 0.1 + 0.9;
         let at = gs.pos.map(|v| f64::from(v) + 0.5);
         self.server_play_sound("minecraft:block.enchantment_table.use", at, 1.0, pitch);
         self.native_enchant_item(lp, uuid, &name, gs.pos, &enchanted_for_hook, need);

@@ -98,26 +98,30 @@ fn a_mobs_compass_loses_a_broken_lodestone_and_keeps_the_others() {
                 tracker(dim, pos)
             )));
         }
-        let id = lp.common.lv
-            .entities
+        let id = lp
+            .common
+            .lv
+            .bodies
             .mobs
             .iter()
-            .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([UUID_HIGH, 0, 0, n]))
-            .expect("the summoned zombie")
-            .core
-            .id;
+            .filter_map(|(key, _)| lp.common.lv.store.base(key))
+            .map(|base| base.id.get())
+            .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([UUID_HIGH, 0, 0, n]))
+            .expect("the summoned zombie");
         ids.push((n, id));
     }
     assert!(game.run_command(lp, "setblock 5 64 5 stone"));
     assert!(game.entity_ticking_area(lp)(2, 2));
     game.tick_creature_entities(lp).unwrap();
     let slot = |id: u32, slot: usize| -> ItemStack {
-        let m = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
+        let key = lp
+            .common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id).unwrap())
+            .and_then(|occupant| occupant.entity_key())
             .unwrap();
+        let m = lp.common.lv.bodies.mobs.get(key).unwrap();
         m.extra.equipment[slot]
             .clone()
             .expect("the zombie keeps its compass")

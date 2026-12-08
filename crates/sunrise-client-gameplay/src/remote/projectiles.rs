@@ -1,13 +1,13 @@
 //! The client ticks of what a server's client tracks as projectiles and area effect clouds.
 use sunrise_client::items::ItemStack;
-use sunrise_client::join_seq::JoinList;
 use sunrise_client::particles::{ParticleEngine, ParticleLevel, ParticleOptions, ParticleType};
 use sunrise_client::projectiles::{Hit, Projectile, ProjectileKind, ProjectileWorld};
 use sunrise_core::{
     geometry::{Vec3, trig},
     random::{LegacyRandom, RandomSource},
 };
-use sunrise_sim::entities::arrows::{ArrowEvent, ArrowScene, tick_client};
+use sunrise_sim::entities::arrows::{ArrowBody, ArrowEvent, ArrowScene, tick_client};
+use sunrise_sim::store::{column::SlotColumn, key::EntityKey};
 
 /// An `AreaEffectCloud` a server tracks: what its client tick reads.
 pub struct RemoteCloud {
@@ -107,59 +107,75 @@ pub fn projectile_kind(kind: &str) -> Option<ProjectileKind> {
             dir: None,
             steps: 0,
             delta: [0.0; 3],
-            seed: 0,
         },
         "minecraft:wither_skull" => ProjectileKind::WitherSkull { dangerous: false },
         _ => ProjectileKind::Thrown(sunrise_client::projectiles::thrown_type(kind)?),
     })
 }
 
-/// `ShulkerBullet.tick` on a server's client: only the server steers it, so
-/// the client moves it by its motion and applies the effects of the blocks it
-/// went through (`applyEffectsFromBlocks`): a bubble column pushes it. The
-/// surface's particles are the server's to send (`sendBubbleColumnParticles`).
-pub fn remote_bullet_tick(p: &mut Projectile, w: &impl ProjectileWorld) {
-    p.set_old_pos_and_rot();
+/// `ShulkerBullet.tick` on a server's client: moves by velocity and applies bubble-column push along the sweep.
+pub fn remote_bullet_tick(
+    p: &mut Projectile,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    w: &impl ProjectileWorld,
+) {
+    p.set_old_pos_and_rot(*pos);
     p.age += 1;
-    let from = p.core.position;
-    p.core.position = p.core.position.add_vector(p.core.velocity);
-    p.bubble_columns_along(w, from);
+    let from = *pos;
+    *pos = pos.add_vector(*vel);
+    p.bubble_columns_along(w, *pos, vel, from);
     p.bubble_surfaces.clear();
 }
 
-/// A server's client ticks a projectile itself: it flies on between the
-/// tracker's updates (10 to 20 ticks apart) with its own gravity and drag,
-/// and a block stops it there; only the server decides what it hits.
 /// The tridents' type, as the tick hooks name it.
 pub const TRIDENT: &str = "minecraft:trident";
 
-/// One projectile's tick on a client: an arrow flies on through the scene (its events kept for
-/// after the family), a shulker bullet and the others through the world view.
+/// One projectile's tick on a client: arrows run through the scene, bullets and others through the world view.
 pub fn remote_projectile_step(
     p: &mut Projectile,
+    body: ArrowBody<'_>,
     arrow_scene: &ArrowScene<'_, '_>,
     world: &impl ProjectileWorld,
     arrow_events: &mut Vec<(Vec3, ArrowEvent)>,
 ) {
+    let ArrowBody {
+        id,
+        pos,
+        vel,
+        random,
+    } = body;
     match p.kind {
         ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. } => {
-            let _ = tick_client(p, arrow_scene);
+            let body = ArrowBody {
+                id,
+                pos: &mut *pos,
+                vel: &mut *vel,
+                random: &mut *random,
+            };
+            let _ = tick_client(p, body, arrow_scene);
             if let Some(a) = p.arrow.as_mut() {
                 arrow_events.extend(
                     std::mem::take(&mut a.events)
                         .into_iter()
-                        .map(|event| (p.core.position, event)),
+                        .map(|event| (*pos, event)),
                 );
             }
         }
-        ProjectileKind::ShulkerBullet { .. } => remote_bullet_tick(p, world),
-        _ => remote_projectile_tick(p, world),
+        ProjectileKind::ShulkerBullet { .. } => remote_bullet_tick(p, pos, vel, world),
+        _ => remote_projectile_tick(p, pos, vel, world),
     }
 }
 
-pub fn remote_projectile_tick(p: &mut Projectile, w: &impl ProjectileWorld) {
-    if !matches!(p.tick_remote(w).1, Hit::None) {
-        p.core.velocity = Vec3::ZERO;
+pub fn remote_projectile_tick(
+    p: &mut Projectile,
+    pos: &mut Vec3,
+    vel: &mut Vec3,
+    w: &impl ProjectileWorld,
+) {
+    let mut random = LegacyRandom::new(0);
+    if !matches!(p.tick_remote(w, pos, vel, &mut random).1, Hit::None) {
+        *vel = Vec3::ZERO;
     }
 }
 
@@ -178,25 +194,26 @@ pub fn shulker_bullet_trail_at(at: Vec3, random: &mut impl RandomSource) -> [f64
 /// the item the guest draws the fireball as, through `Fireball.setItem`;
 /// a kind that is no `Fireball` has none.
 pub fn remote_projectile_item(
-    projectiles: &mut JoinList<Projectile, false>,
-    id: u32,
+    projectiles: &mut SlotColumn<Projectile>,
+    key: EntityKey,
     stack: ItemStack,
 ) {
-    if let Some(i) = projectiles
-        .iter()
-        .position(|p| p.core.id == id && p.kind.is_item_fireball())
+    if let Some(p) = projectiles.get_mut(key)
+        && p.kind.is_item_fireball()
     {
-        projectiles.update(i, |p| p.set_item(stack));
+        p.set_item(stack);
     }
 }
 
-/// `ClientPacketListener.handleProjectilePowerPacket`: the power a hurting
-/// projectile (`AbstractHurtingProjectile`) accelerates by, found by id;
-/// anything else is ignored.
-pub fn remote_projectile_power(projectiles: &mut JoinList<Projectile, false>, id: i32, power: f64) {
-    if let Some(i) = projectiles.iter().position(|p| p.core.id == id as u32)
+/// `handleProjectilePowerPacket`: the power a hurting projectile accelerates by; any other body is ignored.
+pub fn remote_projectile_power(
+    projectiles: &mut SlotColumn<Projectile>,
+    key: EntityKey,
+    power: f64,
+) {
+    if let Some(p) = projectiles.get_mut(key)
         && matches!(
-            projectiles[i].kind,
+            p.kind,
             ProjectileKind::SmallFireball
                 | ProjectileKind::LargeFireball { .. }
                 | ProjectileKind::DragonFireball
@@ -205,6 +222,6 @@ pub fn remote_projectile_power(projectiles: &mut JoinList<Projectile, false>, id
                 | ProjectileKind::BreezeWindCharge
         )
     {
-        projectiles.update(i, |p| p.acceleration = power);
+        p.acceleration = power;
     }
 }

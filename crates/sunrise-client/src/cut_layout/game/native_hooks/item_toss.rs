@@ -7,6 +7,7 @@ pub(crate) mod item_toss_tests {
     use mod_api::{Flow, Hooks, ItemTossEvent, ModEntry, ServerHost};
     use mod_platform::testing::with_mods;
     use std::sync::{Arc, Mutex};
+    use sunrise_gameplay_common::game::commands_common::entity_key_of;
 
     /// Counts the tosses it hears. A thrown dirt block loses its pickup
     /// delay through the handle; anything else is canceled.
@@ -50,26 +51,20 @@ pub(crate) mod item_toss_tests {
                             sunrise_core::geometry::Vec3::ZERO,
                         ));
                     let eye = [0.5, 65.0, 0.5];
-                    let before = lp.common.lv.entities.dropped.len();
+                    let before = lp.common.lv.bodies.items.iter().len();
                     let stone = ItemStack::new("minecraft:stone", 1);
                     assert!(game.throw_from_eyes(lp, stone, eye, false, true).is_none());
                     assert_eq!(*heard.lock().unwrap(), 1);
                     assert_eq!(
-                        lp.common.lv.entities.dropped.len(),
+                        lp.common.lv.bodies.items.iter().len(),
                         before,
                         "a canceled toss leaves no item"
                     );
                     let dirt = ItemStack::new("minecraft:dirt", 1);
                     let id = game.throw_from_eyes(lp, dirt, eye, false, true).unwrap();
                     assert_eq!(*heard.lock().unwrap(), 2);
-                    let thrown = lp
-                        .common
-                        .lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .find(|d| d.core.id == id)
-                        .unwrap();
+                    let key = entity_key_of(&lp.common.lv.store, id).unwrap();
+                    let thrown = lp.common.lv.bodies.items.get(key).unwrap();
                     assert_eq!(thrown.pickup_delay, 0, "the listener's change stays");
                     let dirt = ItemStack::new("minecraft:dirt", 1);
                     assert!(game.throw_from_eyes(lp, dirt, eye, true, false).is_some());
@@ -94,7 +89,7 @@ pub(crate) mod item_toss_tests {
     #[mod_api::__subscriptions]
     impl Hooks for SpawnThenCancel {
         fn item_toss(&self, host: &mut dyn ServerHost, event: &mut ItemTossEvent) -> Flow {
-            *self.0.tossed.lock().unwrap() = Some(event.item.entity().id());
+            *self.0.tossed.lock().unwrap() = Some(event.item.entity().id().get());
             let level = host.level("minecraft:overworld").unwrap();
             let stone = mod_api::ItemStack::new(
                 mod_api::__private::item_key("minecraft:stone").unwrap(),
@@ -102,7 +97,7 @@ pub(crate) mod item_toss_tests {
             )
             .unwrap();
             let spawned = level.spawn_item(host, 0.5, 65.0, 0.5, stone, 0).unwrap();
-            *self.0.spawned.lock().unwrap() = spawned.map(|e| e.id());
+            *self.0.spawned.lock().unwrap() = spawned.map(|e| e.id().get());
             Flow::Cancel
         }
         fn entity_join_level(
@@ -111,7 +106,7 @@ pub(crate) mod item_toss_tests {
             event: &mut mod_api::EntityJoinLevelEvent<'_>,
         ) -> Flow {
             if event.kind == "minecraft:item" {
-                self.0.joins.lock().unwrap().push(event.subject.id());
+                self.0.joins.lock().unwrap().push(event.subject.id().get());
                 self.0.order.lock().unwrap().push("join");
                 if self.0.veto_join {
                     return Flow::Cancel;
@@ -182,34 +177,21 @@ pub(crate) mod item_toss_tests {
                     assert!(!joins.contains(&tossed), "the canceled toss never joins");
                     assert!(joins.contains(&spawned), "the listener's item joins");
                     assert!(!probe.leaves.lock().unwrap().contains(&tossed));
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .all(|d| d.core.id != tossed)
-                    );
+                    let live_ids: Vec<u32> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                        .collect();
+                    assert!(!live_ids.contains(&tossed));
                     if veto_join {
                         assert_eq!(*probe.order.lock().unwrap(), ["join"]);
-                        assert!(
-                            lp.common
-                                .lv
-                                .entities
-                                .dropped
-                                .iter()
-                                .all(|d| d.core.id != spawned)
-                        );
+                        assert!(!live_ids.contains(&spawned));
                     } else {
                         assert_eq!(*probe.order.lock().unwrap(), ["join", "spawn"]);
-                        assert!(
-                            lp.common
-                                .lv
-                                .entities
-                                .dropped
-                                .iter()
-                                .any(|d| d.core.id == spawned)
-                        );
+                        assert!(live_ids.contains(&spawned));
                     }
                 })
             });

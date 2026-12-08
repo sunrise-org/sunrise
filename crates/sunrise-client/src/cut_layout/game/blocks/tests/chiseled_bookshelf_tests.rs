@@ -199,7 +199,7 @@ fn an_empty_slot_clicked_as_occupied_still_plays_the_pickup() {
             let sounds = std::mem::take(&mut game.server.pending_sounds);
             game.stop_audio_capture();
             assert!(
-                lp.common.lv.entities.dropped.is_empty(),
+                lp.common.lv.bodies.items.iter().len() == 0,
                 "an empty stack drops nothing"
             );
             assert_eq!(last_slot(game, lp), -1, "nothing came out of the slot");

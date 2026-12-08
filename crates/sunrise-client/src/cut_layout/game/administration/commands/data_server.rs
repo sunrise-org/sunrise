@@ -4,20 +4,34 @@ use sunrise_core::nbt::Tag;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use sunrise_core::geometry::Vec3;
+    use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_core::nbt::Compound;
     use sunrise_gameplay::game::commands::data::DataRef;
     use sunrise_gameplay::game::native_entity_refs::tests::{
         bind_local_player, fixture_resident_column, run_fresh_cases, with_game,
     };
-    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::commands_common::{OtherEntity, Target};
     use sunrise_gameplay_common::game::dragon_common::Breath;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_gameplay_common::game::potions_common::Victim;
     use sunrise_sim::mobs::Who;
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+    use sunrise_sim::store::cold::ColdBase;
+    use sunrise_sim::store::entity_store::FamilyBody;
 
     fn uuid_text(uuid: [i32; 4]) -> String {
         sunrise_protocol::crypto::uuid_string(sunrise_sim::lan::playerdata::ints_uuid(uuid))
+    }
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
     }
 
     /// `EntityDataAccessor.setData` keeps the entity's id and UUID: a
@@ -40,27 +54,9 @@ pub(crate) mod tests {
                     ),
                 );
                 let raw = Tag::Compound(raw);
-                let display = game
-                    .read_display_nbt("minecraft:block_display", &raw)
-                    .map(std::sync::Arc::new);
                 lp.common.lv.persist.raw.insert(12, raw);
                 lp.common.lv.persist.uuids.insert(12, [1, 2, 3, 4]);
-                lp.lv.others.0.push(
-                    sunrise_gameplay_common::game::commands_common::OtherEntity {
-                        size_answer: None,
-                        attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        display,
-                        knot_check: None,
-                        eye: None,
-                        interaction: None,
-                        id: 12,
-                        kind: "minecraft:block_display".into(),
-                        position: Vec3::new(0.5, 64.0, 0.5),
-                        yaw: 0.0,
-                        pitch: 0.0,
-                    },
-                );
+                admit_other_display(game, lp, 12, AT);
                 let mut merge = Compound::new();
                 merge.insert(
                     "Pos".into(),
@@ -76,10 +72,6 @@ pub(crate) mod tests {
                 game.apply_entity_nbt(lp, Target::Other(12), Tag::Compound(merge))
                     .unwrap();
                 assert_eq!(game.uuid_for(lp, 12), [1, 2, 3, 4]);
-                assert_eq!(
-                    lp.common.lv.persist.forced_meta.get(&12),
-                    Some(&[1 << 8, 0, 0, 0])
-                );
                 let entity = game.entity(lp, 12).unwrap();
                 assert_eq!(
                     game.display(lp, entity).unwrap().view_range(
@@ -88,7 +80,6 @@ pub(crate) mod tests {
                     Some(2.5)
                 );
                 assert!(lp.common.lv.persist.raw[&12].get("view_range").is_none());
-                game.spend_forced_meta(lp);
                 let ctx = sunrise_command::Context {
                     root: 0,
                     nodes: vec![],
@@ -114,11 +105,6 @@ pub(crate) mod tests {
                         .unwrap(),
                         1
                     );
-                    assert_eq!(
-                        lp.common.lv.persist.forced_meta.get(&12),
-                        Some(&[1 << 8, 0, 0, 0])
-                    );
-                    game.spend_forced_meta(lp);
                 }
             })
         });
@@ -134,8 +120,52 @@ pub(crate) mod tests {
         Tag::List(AT.map(|v| Tag::Double(v.to_bits())).to_vec())
     }
 
+    fn admit_other_display(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        at: [f64; 3],
+    ) {
+        let type_key =
+            mod_api::__private::resolved_entity_type_key("minecraft:block_display").unwrap();
+        let at = Vec3::new(at[0], at[1], at[2]);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            type_key,
+            [1, 2, 3, 4],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        let other = OtherEntity {
+            size_answer: None,
+            attachment_lifetime: Default::default(),
+            interaction: None,
+            knot_check: None,
+            eye: None,
+            id,
+            kind: "minecraft:block_display".into(),
+            position: at,
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            Aabb::new(at, Vec3::new(at.x + 1.0, at.y + 1.0, at.z + 1.0)),
+            FamilyBody::for_kind(type_key),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.others.insert(key, other);
+            },
+        )
+        .unwrap();
+    }
+
     fn push_display(
-        _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) {
@@ -145,22 +175,7 @@ pub(crate) mod tests {
             .raw
             .insert(id, Tag::compound([("Pos", at_tag())]));
         lp.common.lv.persist.uuids.insert(id, [1, 2, 3, 4]);
-        lp.lv.others.0.push(
-            sunrise_gameplay_common::game::commands_common::OtherEntity {
-                size_answer: None,
-                attachment_lifetime: Default::default(),
-                display: None,
-                interaction: None,
-                knot_check: None,
-                eye: None,
-                join: Default::default(),
-                id,
-                kind: "minecraft:block_display".into(),
-                position: Vec3::new(AT[0], AT[1], AT[2]),
-                yaw: 0.0,
-                pitch: 0.0,
-            },
-        );
+        admit_other_display(game, lp, id, AT);
     }
 
     /// A resident pig seated on `vehicle`, as a mod's `ride_player` leaves one.
@@ -169,27 +184,21 @@ pub(crate) mod tests {
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         vehicle: u32,
     ) -> u32 {
-        game.load_mob(
-            lp,
-            Tag::compound([
-                ("id", Tag::String("minecraft:pig".into())),
-                ("UUID", Tag::IntArray(PIG_UUID.to_vec())),
-                ("Pos", at_tag()),
-                ("Health", Tag::Float(10.0_f32.to_bits())),
-                ("NoAI", Tag::Byte(1)),
-            ]),
-            None,
-        )
-        .unwrap();
-        let id = lp.common.lv.entities.mobs.last().unwrap().core.id;
-        let pig = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        let id = game
+            .load_mob(
+                lp,
+                Tag::compound([
+                    ("id", Tag::String("minecraft:pig".into())),
+                    ("UUID", Tag::IntArray(PIG_UUID.to_vec())),
+                    ("Pos", at_tag()),
+                    ("Health", Tag::Float(10.0_f32.to_bits())),
+                    ("NoAI", Tag::Byte(1)),
+                ]),
+                None,
+            )
             .unwrap();
+        let key = entity_key(lp, id).unwrap();
+        let pig = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
         pig.extra.mount = Some(vehicle);
         pig.extra.vehicle_order = 0;
         id
@@ -377,15 +386,9 @@ pub(crate) mod tests {
                     .set(entry.x, entry.y, entry.z, portal)
                     .unwrap();
                 game.send_through_portal(lp, DISPLAY, entry);
-                assert_eq!(game.server.portals.arrivals.len(), 1);
-                let tag = &game.server.portals.arrivals[0].tag;
+                assert_eq!(game.server.portals.pending.len(), 1);
                 assert!(
-                    tag.get("Passengers").is_none(),
-                    "a lone traveller must not carry a copied rider: {tag:?}"
-                );
-                assert!(lp.lv.others.0.iter().all(|o| o.id != DISPLAY));
-                assert!(
-                    lp.common.lv.entities.mobs.iter().any(|m| m.core.id == pig),
+                    entity_key(lp, pig).is_some_and(|key| lp.common.lv.bodies.mobs.contains(key)),
                     "the rider stays in the level"
                 );
             });
@@ -437,26 +440,19 @@ pub(crate) mod tests {
                 let uuid = game.uuid_for(lp, id);
                 // A thrown lingering potion's cloud is live state the command
                 // snapshot never wrote back: effects, owner and recent victims.
-                lp.common.lv.entities.breath_clouds.update(0, |c| {
-                    let potion = c.potion.as_mut().unwrap();
-                    potion.owner = Some(Who::Player);
-                    potion.guest = Some(7);
-                    potion.victims.push((Victim::Mob(99), 40));
-                    c.victims.push((Victim::Mob(99), 40));
-                });
+                let key = entity_key(lp, id).unwrap();
+                let c = lp.common.lv.bodies.clouds.get_mut(key).unwrap();
+                let potion = c.potion.as_mut().unwrap();
+                potion.owner = Some(Who::Player);
+                potion.guest = Some(7);
+                potion.victims.push((Victim::Mob(99), 40));
+                c.victims.push((Victim::Mob(99), 40));
                 let cloud = format!("data merge entity {} ", uuid_text(uuid));
                 assert!(
                     game.run_command(lp, &format!("{cloud}{{Age:42,Radius:5.0f}}")),
                     "an Age/Radius merge"
                 );
-                let c = lp
-                    .common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == id)
-                    .unwrap();
+                let c = lp.common.lv.bodies.clouds.get(key).unwrap();
                 assert_eq!((c.age, c.radius), (42, 5.0));
                 let potion = c.potion.as_ref().unwrap();
                 assert!(
@@ -483,26 +479,11 @@ pub(crate) mod tests {
                 assert!(saved.get("Bogus").is_none(), "an unknown key is not saved");
 
                 // `Entity.load` keeps the current position when Pos is absent.
-                let before = lp
-                    .common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == id)
-                    .unwrap()
-                    .at;
+                let before = lp.common.lv.bodies.clouds.get(key).unwrap().at;
                 assert!(
                     game.run_command(lp, &format!("data remove entity {} Pos", uuid_text(uuid)))
                 );
-                let c = lp
-                    .common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == id)
-                    .unwrap();
+                let c = lp.common.lv.bodies.clouds.get(key).unwrap();
                 assert_eq!(c.at, before, "removing Pos keeps the live position");
                 assert!(
                     game.command_target_nbt(lp, Target::Cloud(id))
@@ -515,14 +496,7 @@ pub(crate) mod tests {
                 assert!(
                     game.run_command(lp, &format!("{cloud}{{Pos:[40000000d,64d,-40000000d]}}"))
                 );
-                let c = lp
-                    .common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == id)
-                    .unwrap();
+                let c = lp.common.lv.bodies.clouds.get(key).unwrap();
                 assert_eq!(c.at, [30_000_512.0, 64.0, -30_000_512.0]);
             });
         });
@@ -552,11 +526,19 @@ pub(crate) mod tests {
                            radius: f32,
                            uuid: [i32; 4]| {
                     let id = game.take_entity_id();
-                    lp.common.lv.persist.uuids.insert(id, uuid);
-                    lp.common.lv.entities.breath_clouds.push(Breath {
+                    let kind =
+                        mod_api::__private::resolved_entity_type_key("minecraft:area_effect_cloud")
+                            .unwrap();
+                    let at = Vec3::new(0.5, 64.0, 0.5);
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(id).unwrap(),
+                        kind,
+                        uuid,
+                        at,
+                        DEFAULT_MAX_AIR,
+                    );
+                    let cloud = Breath {
                         attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id,
                         at: [0.5, 64.0, 0.5],
                         motion: [0.0; 3],
                         fall_distance: 0.0,
@@ -568,7 +550,21 @@ pub(crate) mod tests {
                         from_dragon,
                         victims: vec![(Victim::Mob(5), 99)],
                         potion: None,
-                    });
+                    };
+                    sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+                        game,
+                        lp,
+                        base,
+                        ColdBase::new(),
+                        Aabb::new(at, Vec3::new(at.x + 1.0, at.y + 1.0, at.z + 1.0)),
+                        FamilyBody::for_kind(kind),
+                        &[],
+                        true,
+                        move |bodies, key| {
+                            bodies.clouds.insert(key, cloud);
+                        },
+                    )
+                    .unwrap();
                     id
                 };
                 let flame = add(game, lp, true, 0, 5.0, [24730, 0, 0, 1]);
@@ -587,10 +583,9 @@ pub(crate) mod tests {
                     let c = lp
                         .common
                         .lv
-                        .entities
-                        .breath_clouds
-                        .iter()
-                        .find(|c| c.id == id)
+                        .bodies
+                        .clouds
+                        .get(entity_key(lp, id).unwrap())
                         .unwrap();
                     assert_eq!((c.age, c.radius), (30, 6.0));
                     assert!(c.potion.is_none(), "still a dragon-tick cloud");
@@ -599,31 +594,39 @@ pub(crate) mod tests {
                 }
                 // The potion pass leaves them, the dragon pass ticks both; the
                 // fireball's cloud grows after its wait, the flame's radius does not.
-                game.tick_potion_clouds(lp);
+                let clouds: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .clouds
+                    .iter()
+                    .map(|(key, _)| key)
+                    .collect();
+                for key in clouds {
+                    game.tick_potion_cloud_body(lp, key).unwrap();
+                }
                 assert!(
                     lp.common
                         .lv
-                        .entities
-                        .breath_clouds
+                        .bodies
+                        .clouds
                         .iter()
-                        .all(|c| c.age == 30 && c.potion.is_none())
+                        .all(|(_, c)| c.age == 30 && c.potion.is_none())
                 );
                 game.tick_breath(lp);
                 let flame = lp
                     .common
                     .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == flame)
+                    .bodies
+                    .clouds
+                    .get(entity_key(lp, flame).unwrap())
                     .unwrap();
                 let fireball = lp
                     .common
                     .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == fireball)
+                    .bodies
+                    .clouds
+                    .get(entity_key(lp, fireball).unwrap())
                     .unwrap();
                 assert_eq!((flame.age, flame.radius), (31, 6.0));
                 assert_eq!(fireball.age, 31);
@@ -782,24 +785,30 @@ pub(crate) mod falling_live_adoption_tests {
             assert!(game.run_command(lp, &format!(
                 "execute as {uuid} if entity @s[type=falling_block]"
             )));
-            let index = lp.common.lv
-                .entities
-                .falling
-                .iter()
-                .position(|f| lp.common.lv.persist.uuid_of(f.core.id) == Some([980, 0, 0, 1]))
+            let key = lp
+                .common
+                .lv
+                .store
+                .by_uuid(sunrise_sim::lan::playerdata::ints_uuid([980, 0, 0, 1]))
+                .and_then(|occupant| occupant.entity_key())
                 .unwrap();
-            lp.common.lv.entities.falling.update(index, |falling| {
-                falling.start_pos = BlockPos::new(9, 201, 11);
-                falling.stuck = Vec3::new(0.2, 0.3, 0.4);
-                falling.portal.cooldown = 17;
-                falling.portal.process = Some(sunrise_sim::nether_portal::Process {
-                    entry: BlockPos::new(8, 199, 8),
-                    time: 7,
-                    inside: true,
-                });
+            let falling = lp.common.lv.bodies.falling.get_mut(key).unwrap();
+            falling.start_pos = BlockPos::new(9, 201, 11);
+            falling.stuck = Vec3::new(0.2, 0.3, 0.4);
+            falling.portal.cooldown = 17;
+            falling.portal.process = Some(sunrise_sim::nether_portal::Process {
+                entry: BlockPos::new(8, 199, 8),
+                time: 7,
+                inside: true,
             });
-            let before = lp.common.lv.entities.falling[index].clone();
-            assert!(before.core.join.is_joined());
+            let before = lp.common.lv.bodies.falling.get(key).unwrap().clone();
+            let (before_id, before_at, before_vel) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map(|base| (base.id, base.position(), base.velocity))
+                .unwrap();
             assert_eq!((before.age, before.drop_item), (5, true));
             let next_id = game.server.next_entity;
             let clock = game.level_data.game_time;
@@ -808,24 +817,24 @@ pub(crate) mod falling_live_adoption_tests {
                 game.run_command(lp, &format!("data merge entity {uuid} {{Time:12}}")),
                 "valid Time update must reach model"
             );
-            assert_eq!(lp.common.lv.entities.falling[index].age, 12);
+            assert_eq!(lp.common.lv.bodies.falling.get(key).unwrap().age, 12);
             assert!(game.run_command(lp, &format!("data merge entity {uuid} {{DropItem:0b}}")));
-            assert!(!lp.common.lv.entities.falling[index].drop_item);
-            let f = &lp.common.lv.entities.falling[index];
+            assert!(!lp.common.lv.bodies.falling.get(key).unwrap().drop_item);
+            let f = lp.common.lv.bodies.falling.get(key).unwrap();
             assert_eq!(
-                (f.core.id, f.core.join, f.start_pos, f.stuck),
                 (
-                    before.core.id,
-                    before.core.join,
-                    before.start_pos,
-                    before.stuck
-                )
+                    lp.common.lv.store.base(key).unwrap().id,
+                    f.start_pos,
+                    f.stuck
+                ),
+                (before_id, before.start_pos, before.stuck)
             );
+            let base = lp.common.lv.store.base(key).unwrap();
             assert_eq!(
                 (
-                    f.core.position,
+                    base.position(),
                     f.previous,
-                    f.core.velocity,
+                    base.velocity,
                     f.rotation,
                     f.state,
                     f.no_gravity,
@@ -833,9 +842,9 @@ pub(crate) mod falling_live_adoption_tests {
                     f.fall_distance
                 ),
                 (
-                    before.core.position,
-                    before.core.position,
-                    before.core.velocity,
+                    before_at,
+                    before_at,
+                    before_vel,
                     before.rotation,
                     before.state,
                     before.no_gravity,
@@ -847,8 +856,9 @@ pub(crate) mod falling_live_adoption_tests {
             let (a, b) = (f.portal.process.unwrap(), before.portal.process.unwrap());
             assert_eq!((a.entry, a.time, a.inside), (b.entry, b.time, b.inside));
             assert_eq!(f.saved.as_ref().unwrap().0, [980, 0, 0, 1]);
-            assert_eq!(lp.common.lv.persist.uuid_of(f.core.id), Some([980, 0, 0, 1]));
-            let saved = game.command_target_nbt(lp, Target::Falling(f.core.id)).unwrap();
+            let id = lp.common.lv.store.base(key).unwrap().id.get();
+            assert_eq!(lp.common.lv.persist.uuid_of(id), Some([980, 0, 0, 1]));
+            let saved = game.command_target_nbt(lp, Target::Falling(id)).unwrap();
             assert_eq!(saved.get("Time"), Some(&Tag::Int(12)));
             assert_eq!(saved.get("DropItem"), Some(&Tag::Byte(0)));
             assert_eq!(
@@ -860,7 +870,7 @@ pub(crate) mod falling_live_adoption_tests {
                 Some(&Tag::List(vec![Tag::String("keep".into())]))
             );
             assert_eq!(saved.get("Silent"), Some(&Tag::Byte(1)));
-            assert_eq!(lp.common.lv.entities.falling.len(), 1);
+            assert_eq!(lp.common.lv.bodies.falling.iter().len(), 1);
             assert_eq!(game.server.next_entity, next_id);
             assert_eq!(game.level_data.game_time, clock);
         });

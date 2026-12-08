@@ -3,13 +3,14 @@ use crate::game::creatures::pending_birth_tests::IGNORE;
 pub(crate) use crate::game::creatures::pending_birth_tests::SEED;
 pub(crate) use crate::game::creatures::pending_birth_tests::YAWS;
 use crate::game::creatures::pending_birth_tests::animals_bred;
+use crate::game::creatures::pending_birth_tests::dying_base;
 pub(crate) use crate::game::creatures::pending_birth_tests::find;
 use crate::game::creatures::pending_birth_tests::spawned;
 use crate::game::creatures::pending_birth_tests::spec;
 use crate::game::creatures::pending_birth_tests::with_baby;
 use crate::game::creatures::pending_birth_tests::{NEXT_INT, SPLIT_DISPLACEMENT};
 use crate::game::creatures::pending_birth_tests::{
-    assert_vanilla_children, breed_pair, fixture_resident_column,
+    assert_vanilla_children, breed_pair, fixture_resident_column, mob_count, mobs_placed,
 };
 use crate::game::creatures::pending_birth_tests::{with_split, with_splits};
 use mod_api::Flow;
@@ -74,14 +75,11 @@ fn panicking_spawn_listeners_lose_cancellation_but_keep_direct_child_edits() {
         |game| {
             game.with_turn(|game, lp| {
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
-                game.split_cube_children(lp, &mut dying);
-                assert_eq!(
-                    lp.common.lv.entities.mobs.len(),
-                    2,
-                    "the cancellation was not applied"
-                );
-                assert_eq!(lp.common.lv.entities.mobs[0].yaw, 1.0);
-                assert_eq!(lp.common.lv.entities.mobs[1].yaw, YAWS[2]);
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
+                assert_eq!(mob_count(lp), 2, "the cancellation was not applied");
+                assert_eq!(mobs_placed(lp)[0].yaw, 1.0);
+                assert_eq!(mobs_placed(lp)[1].yaw, YAWS[2]);
             });
         },
     );
@@ -141,9 +139,9 @@ fn breeding_spawns_after_parent_host_edit_and_cancel_resets_both_parents() {
                 );
                 assert_eq!(baby.kind.id, "minecraft:cow");
                 assert_eq!(baby.extra.age, -24000);
-                assert_eq!(find(game, lp, parent).core.position.x, 2.0);
+                assert_eq!(find(game, lp, parent).position.x, 2.0);
                 // Post-event snap tracks the live parent after listener teleport and zeroes yaw/pitch.
-                assert_eq!(baby.core.position, Vec3::new(2.0, 64.0, 0.0));
+                assert_eq!(baby.position, Vec3::new(2.0, 64.0, 0.0));
                 assert_eq!(baby.yaw, 0.0);
                 assert_eq!(baby.head_pitch, 0.0);
                 for id in [parent, partner] {
@@ -171,7 +169,12 @@ fn breeding_spawns_after_parent_host_edit_and_cancel_resets_both_parents() {
                 let (parent, partner, child) = breed_pair(game, lp, "minecraft:cow");
                 assert_eq!(child, None);
                 assert!(
-                    lp.common.lv.entities.mobs.iter().all(|m| m.extra.age >= 0),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .iter()
+                        .all(|(_, m)| m.extra.age >= 0),
                     "no baby joined"
                 );
                 for id in [parent, partner] {
@@ -195,11 +198,9 @@ fn cancelled_split_spawns_nothing_but_keeps_the_construction_draws() {
             game.with_turn(|game, lp| {
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
                 let next_id = game.server.next_entity;
-                game.split_cube_children(lp, &mut dying);
-                assert!(
-                    lp.common.lv.entities.mobs.is_empty(),
-                    "a cancelled split spawns no child"
-                );
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
+                assert_eq!(mob_count(lp), 0, "a cancelled split spawns no child");
                 assert_eq!(
                     game.server.next_entity,
                     next_id + 3,
@@ -319,27 +320,28 @@ fn edit_remove_push_commits_a_c_d_once() {
             game.with_turn(|game, lp| {
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
                 let first = game.server.next_entity + 1;
-                game.split_cube_children(lp, &mut dying);
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
                 let kids = spawned(game, lp);
                 // [A, C, D]: A with yaw 90, C the vanilla third child, D pushed.
                 assert_eq!(kids.len(), 3);
                 assert_eq!(kids[0].yaw, 90.0);
-                assert_eq!(kids[0].core.id, first);
+                assert_eq!(kids[0].id, first);
                 assert_eq!(
-                    kids[1].core.position.x.to_bits(),
+                    kids[1].position.x.to_bits(),
                     (AT[0] - SPLIT_DISPLACEMENT).to_bits()
                 );
-                assert_eq!(kids[1].core.position.y.to_bits(), (AT[1] + 0.5).to_bits());
+                assert_eq!(kids[1].position.y.to_bits(), (AT[1] + 0.5).to_bits());
                 assert_eq!(
-                    kids[1].core.position.z.to_bits(),
+                    kids[1].position.z.to_bits(),
                     (AT[2] + SPLIT_DISPLACEMENT).to_bits()
                 );
                 assert_eq!(kids[1].yaw, YAWS[2]);
-                assert_eq!(kids[1].core.id, first + 2);
-                assert_eq!(kids[2].core.position.x, 3.0);
-                assert_eq!(kids[2].core.position.y, 70.0);
+                assert_eq!(kids[1].id, first + 2);
+                assert_eq!(kids[2].position.x, 3.0);
+                assert_eq!(kids[2].position.y, 70.0);
                 assert_eq!(kids[2].yaw, 12.0);
-                assert_eq!(kids[2].core.id, first + 3);
+                assert_eq!(kids[2].id, first + 3);
                 assert_eq!(kids[2].extra.size, 2);
             });
         },
@@ -370,7 +372,8 @@ fn no_listener_split_is_exactly_vanilla() {
             game.with_turn(|game, lp| {
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
                 let first = game.server.next_entity + 1;
-                game.split_cube_children(lp, &mut dying);
+                let base = dying_base(game, &dying);
+                game.split_cube_children(lp, &mut dying, &base);
                 assert_vanilla_children(&spawned(game, lp), "minecraft:slime", first);
                 assert_eq!(dying.random.next_int(), NEXT_INT);
             });
@@ -411,7 +414,8 @@ fn size_four_slime_and_magma_split_three_children_and_draw_the_vanilla_yaws() {
                 game.with_turn(|game, lp| {
                     let mut dying = cube(game, kind, 4, SEED);
                     let first = game.server.next_entity + 1;
-                    game.split_cube_children(lp, &mut dying);
+                    let base = dying_base(game, &dying);
+                    game.split_cube_children(lp, &mut dying, &base);
                     assert_vanilla_children(&spawned(game, lp), kind, first);
                     assert_eq!(dying.random.next_int(), NEXT_INT);
                 });

@@ -6,7 +6,6 @@ use crate::game::commands::err;
 use crate::game::commands::format_double;
 use crate::game::commands::formatted_command_failure;
 use crate::game::commands::percent_f;
-use crate::game::commands::target_entity_mut;
 use crate::game::commands::texts;
 use crate::game::commands::without_knots;
 use crate::game::commands::wrap_degrees;
@@ -524,8 +523,13 @@ impl crate::game::ServerGame<'_> {
             return Err(err("commands.gamerule.not_set", &[&rule_id, &value]));
         }
         let actor = self.common.native_lifecycle.epoch().and_then(|epoch| {
+            let record = self
+                .server
+                .players
+                .record_token(self.server.players.actor()?)?;
             Some(mod_api::__private::game::player_ref(
-                mod_api::EntityRef::new(epoch, self.server.players.actor_entity()?),
+                epoch,
+                record,
                 self.server.players.actor_uuid()?,
             ))
         });
@@ -999,8 +1003,18 @@ impl crate::game::ServerGame<'_> {
                     );
                     lp.common.lv.persist.uuids.insert(id, uuid);
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
-                    let orb = sunrise_sim::entities::ExperienceOrb::new(id, at, Vec3::ZERO, 0);
-                    lp.common.lv.entities.orbs.push(orb);
+                    let orb = sunrise_sim::entities::ExperienceOrb::new(at, 0);
+                    let base = sunrise_sim::store::base::EntityBase::new(
+                        mod_api::EntityId::new(id)
+                            .ok_or_else(|| err("commands.summon.failed.uuid", &[]))?,
+                        mod_api::__private::entity_types::EXPERIENCE_ORB,
+                        uuid,
+                        at,
+                        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                    );
+                    let bounds = orb.bounds_at(at);
+                    let key = self.spawn_summoned_body(lp, base, bounds)?;
+                    lp.common.lv.bodies.orbs.insert(key, orb);
                     // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
                     if !self.native_joins_flush(lp, false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
@@ -1029,7 +1043,16 @@ impl crate::game::ServerGame<'_> {
                     let crystal = sunrise_gameplay_common::game::dragon_common::Crystal::new(
                         id, at, true, time,
                     );
-                    lp.common.lv.entities.crystals.push(crystal);
+                    let base = sunrise_sim::store::base::EntityBase::new(
+                        mod_api::EntityId::new(id)
+                            .ok_or_else(|| err("commands.summon.failed.uuid", &[]))?,
+                        mod_api::__private::entity_types::END_CRYSTAL,
+                        uuid,
+                        at,
+                        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                    );
+                    let key = self.spawn_summoned_body(lp, base, crystal.bounds())?;
+                    lp.common.lv.bodies.crystals.insert(key, crystal);
                     // tryAddFreshEntityWithPassengers refused: ERROR_DUPLICATE_UUID.
                     if !self.native_joins_flush(lp, false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
@@ -1040,11 +1063,9 @@ impl crate::game::ServerGame<'_> {
                     let cart_kind = super::minecarts::CartKind::from_id(&kind)
                         .unwrap_or(super::minecarts::CartKind::Rideable);
                     advance_entity_id_counter(&mut self.server.next_entity);
-                    let mut cart = super::minecarts::Minecart::new(
-                        self.server.next_entity,
-                        cart_kind,
-                        Vec3::new(pos[0], pos[1], pos[2]),
-                    );
+                    let id = self.server.next_entity;
+                    let at = Vec3::new(pos[0], pos[1], pos[2]);
+                    let mut cart = super::minecarts::Minecart::new(cart_kind, at);
                     // SummonCommand.createEntity loads even an empty compound, so a
                     // spawner minecart's BaseSpawner.load runs: SpawnPotentials becomes
                     // WeightedList.of(new SpawnData()).
@@ -1053,12 +1074,19 @@ impl crate::game::ServerGame<'_> {
                         let empty = sunrise_core::nbt::Tag::Compound(Default::default());
                         cart.spawner = Some(Box::new(Spawner::load(&empty)));
                     }
-                    let id = cart.core.id;
                     let uuid = sunrise_sim::save::insecure_uuid(
                         &mut sunrise_level::random_source::entity(),
                     );
                     lp.common.lv.persist.uuids.insert(id, uuid);
-                    lp.common.lv.entities.carts.push(cart);
+                    let base = sunrise_sim::store::base::EntityBase::new(
+                        mod_api::EntityId::new(id)
+                            .ok_or_else(|| err("commands.summon.failed.uuid", &[]))?,
+                        sunrise_gameplay_common::game::minecarts::cart_key(cart_kind),
+                        uuid,
+                        at,
+                        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                    );
+                    self.admit_new_cart(lp, base, sunrise_sim::store::cold::ColdBase::new(), cart);
                     if !self.native_joins_flush(lp, false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
@@ -1482,13 +1510,8 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self
                 .command_guest_read(lp, conn)
                 .is_some_and(|g| !g.body.death.dead),
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == id && !m.removed && m.alive()),
+            Target::Mob(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
+                .is_some_and(|m| !m.removed && m.alive()),
             _ => self.target_position(lp, t).is_some(),
         }
     }
@@ -1523,13 +1546,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or_default();
         context.living = matches!(t, Target::Stand(_));
         if let Target::Item(id) = t {
-            context.dampens = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .find(|i| i.core.id == id)
+            context.dampens = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.items, id)
                 .is_some_and(|i| {
                     self.common
                         .res
@@ -1582,14 +1599,8 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Mob(id) => {
                 let mut killed = None;
-                if let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                {
+                let lv = &mut lp.common.lv;
+                if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
                     // LivingEntity.kill: a generic_kill hit of Float.MAX_VALUE,
                     // which its death message tells.
                     let alive = m.alive();
@@ -1609,38 +1620,26 @@ impl crate::game::ServerGame<'_> {
                 let Some(m) = killed.filter(|m| !m.removed && self.server.died.insert(id)) else {
                     return false;
                 };
-                self.mob_die(lp, &m);
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.core.id == id && !m.removed && (m.alive() || m.death_canceled))
+                let Some(base) = mob_row(lp, id).map(|(_, base)| *base) else {
+                    return false;
+                };
+                self.mob_die(lp, &m, &base);
+                if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
+                    .is_some_and(|m| !m.removed && (m.alive() || m.death_canceled))
                 {
                     return false;
                 }
             }
             Target::Item(id) => {
-                if let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .position(|i| i.core.id == id)
-                {
-                    #[cfg(feature = "state-digest")]
-                    let _reason =
-                        crate::game::state_transcript::override_departure_reason("killed");
-                    self.remove_dropped(lp, i);
-                }
+                #[cfg(feature = "state-digest")]
+                let _reason = crate::game::state_transcript::override_departure_reason("killed");
+                self.kill_body(lp, id);
             }
             // Entity.kill removes the orb.
             Target::Orb(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && lp.common.lv.entities.orbs.iter().any(|o| o.core.id == id)
+                    && body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.orbs, id).is_some()
                 {
                     crate::game::state_transcript::record_departure(
                         lp.common.lv.dim(),
@@ -1649,36 +1648,28 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                lp.common.lv.entities.orbs.retain(|o| o.core.id != id);
+                self.kill_body(lp, id);
             }
             Target::Projectile(id) => self.remove_projectile(lp, id),
             Target::Stand(id) => {
-                if !self.remove_armor_stand_after(lp, id, |_, _lp| {}) {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return false;
+                };
+                if !self.remove_armor_stand_after(lp, key, |_, _lp| {}) {
                     return false;
                 }
             }
             Target::Frame(id) => {
                 // ItemFrame.onKilled.
-                if let Some(frame) = lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .find(|f| f.id == id)
-                    .cloned()
+                if let Some(frame) =
+                    body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, id).cloned()
                 {
-                    self.remove_framed_map(&frame);
+                    self.remove_framed_map(&frame, id);
                 }
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && let Some(f) = lp
-                        .common
-                        .lv
-                        .entities
-                        .item_frames
-                        .iter()
-                        .find(|f| f.id == id)
+                    && let Some(f) =
+                        body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, id)
                 {
                     crate::game::state_transcript::record_departure(
                         lp.common.lv.dim(),
@@ -1687,12 +1678,12 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                lp.common.lv.entities.item_frames.retain(|f| f.id != id);
+                self.kill_body(lp, id);
             }
             Target::Painting(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && lp.common.lv.entities.paintings.iter().any(|p| p.id == id)
+                    && body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.paintings, id).is_some()
                 {
                     crate::game::state_transcript::record_departure(
                         lp.common.lv.dim(),
@@ -1701,7 +1692,7 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                lp.common.lv.entities.paintings.retain(|p| p.id != id);
+                self.kill_body(lp, id);
             }
             Target::Boat(_) | Target::Cart(_) => {
                 if !self.kill_vehicle_object(lp, t) {
@@ -1713,7 +1704,8 @@ impl crate::game::ServerGame<'_> {
                     .with_destroying_vehicle(lp, t, |game, lp| {
                         #[cfg(feature = "state-digest")]
                         if crate::game::state_transcript::is_recording()
-                            && let Some(o) = lp.lv.others.0.iter().find(|o| o.id == id)
+                            && let Some(o) =
+                                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.others, id)
                         {
                             crate::game::state_transcript::record_departure(
                                 lp.common.lv.dim(),
@@ -1722,7 +1714,7 @@ impl crate::game::ServerGame<'_> {
                                 Some("killed"),
                             );
                         }
-                        lp.lv.others.0.retain(|o| o.id != id);
+                        game.kill_body(lp, id);
                         game.forget_entity(lp, id);
                     })
                     .is_none()
@@ -1733,7 +1725,7 @@ impl crate::game::ServerGame<'_> {
             Target::Fangs(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && lp.common.lv.entities.fangs.list.iter().any(|f| f.id == id)
+                    && body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.fangs, id).is_some()
                 {
                     crate::game::state_transcript::record_departure(
                         lp.common.lv.dim(),
@@ -1742,7 +1734,7 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                lp.common.lv.entities.fangs.list.retain(|f| f.id != id);
+                self.kill_body(lp, id);
             }
             Target::Crystal(id) => self.kill_crystal(lp, id),
             Target::Dragon(id) => self.kill_dragon(lp, id),
@@ -1759,13 +1751,7 @@ impl crate::game::ServerGame<'_> {
             Target::Falling(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && lp
-                        .common
-                        .lv
-                        .entities
-                        .falling
-                        .iter()
-                        .any(|f| f.core.id == id)
+                    && body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.falling, id).is_some()
                 {
                     crate::game::state_transcript::record_departure(
                         lp.common.lv.dim(),
@@ -1774,18 +1760,12 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                lp.common.lv.entities.falling.retain(|f| f.core.id != id);
+                self.kill_body(lp, id);
             }
             Target::Rocket(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && lp
-                        .common
-                        .lv
-                        .entities
-                        .rockets
-                        .iter()
-                        .any(|r| r.core.id == id)
+                    && body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.rockets, id).is_some()
                 {
                     crate::game::state_transcript::record_departure(
                         lp.common.lv.dim(),
@@ -1794,18 +1774,12 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                lp.common.lv.entities.rockets.retain(|r| r.core.id != id);
+                self.kill_body(lp, id);
             }
             Target::Trident(id) => {
                 #[cfg(feature = "state-digest")]
                 if crate::game::state_transcript::is_recording()
-                    && lp
-                        .common
-                        .lv
-                        .entities
-                        .tridents
-                        .iter()
-                        .any(|t| t.core.id == id)
+                    && body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.tridents, id).is_some()
                 {
                     crate::game::state_transcript::record_departure(
                         lp.common.lv.dim(),
@@ -1814,7 +1788,7 @@ impl crate::game::ServerGame<'_> {
                         Some("killed"),
                     );
                 }
-                lp.common.lv.entities.tridents.retain(|t| t.core.id != id);
+                self.kill_body(lp, id);
             }
             Target::Spawner(id) => self.remove_ominous_spawner(lp, id),
             Target::Cloud(id) => self.remove_breath_cloud(lp, id),
@@ -1850,97 +1824,130 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         alive_only: bool,
     ) -> Vec<Target> {
-        use super::entity::{Entity as _, entity_lists_of, for_each_entity};
+        let (store, bodies) = (&lp.common.lv.store, &lp.common.lv.bodies);
         let mut candidates = Vec::new();
-        for_each_entity!(entity_lists_of!(lp.common), entity => {
-            if !alive_only || entity.is_alive() {
-                candidates.extend(entity.selector_target());
-            }
-        });
-        candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .item_frames
-                .iter()
-                .map(|f| Target::Frame(f.id)),
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.mobs,
+            alive_only,
+            Target::Mob,
         );
-        candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .paintings
-                .iter()
-                .map(|p| Target::Painting(p.id)),
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.items,
+            alive_only,
+            Target::Item,
         );
-        candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .cushions
-                .iter()
-                .map(|c| Target::Cushion(c.id)),
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.boats,
+            alive_only,
+            Target::Boat,
         );
-        candidates.extend(lp.lv.others.0.iter().map(|o| Target::Other(o.id)));
-        candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .map(|f| Target::Fangs(f.id)),
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.carts,
+            alive_only,
+            Target::Cart,
         );
-        // The End crystals and the dragon (EndCrystal and EnderDragon
-        // are entities of their own).
-        candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .crystals
-                .iter()
-                .map(|c| Target::Crystal(c.id)),
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.armor_stands,
+            alive_only,
+            Target::Stand,
         );
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.tnts,
+            alive_only,
+            Target::Tnt,
+        );
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.falling,
+            alive_only,
+            Target::Falling,
+        );
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.orbs,
+            alive_only,
+            Target::Orb,
+        );
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.projectiles,
+            alive_only,
+            Target::Projectile,
+        );
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.rockets,
+            alive_only,
+            Target::Rocket,
+        );
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.tridents,
+            alive_only,
+            Target::Trident,
+        );
+        selectable_ids(
+            &mut candidates,
+            store,
+            &bodies.general,
+            alive_only,
+            Target::General,
+        );
+        candidates.extend(column_ids(store, &bodies.item_frames, Target::Frame));
+        candidates.extend(column_ids(store, &bodies.paintings, Target::Painting));
+        candidates.extend(column_ids(store, &bodies.cushions, Target::Cushion));
+        candidates.extend(column_ids(store, &bodies.others, Target::Other));
+        candidates.extend(column_ids(store, &bodies.fangs, Target::Fangs));
+        // End crystals and the dragon are entities of their own.
+        candidates.extend(column_ids(store, &bodies.crystals, Target::Crystal));
         // EnderDragon.isAlive is its health's, through the dying flight too.
-        if let Some(d) = lp.common.lv.entities.dragon.as_ref()
-            && (!alive_only || d.health > 0.0)
-        {
-            candidates.push(Target::Dragon(d.id));
-        }
         candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .ominous_spawners
+            bodies
+                .dragons
                 .iter()
-                .map(|s| Target::Spawner(s.id)),
+                .filter(|(_, d)| !alive_only || d.health > 0.0)
+                .filter_map(|(key, _)| entity_id_of(store, key))
+                .map(Target::Dragon),
         );
-        candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .breath_clouds
-                .iter()
-                .filter(|c| c.id != 0)
-                .map(|c| Target::Cloud(c.id)),
-        );
-        candidates.extend(
-            lp.common
-                .lv
-                .entities
-                .bolts
-                .iter()
-                .filter(|b| b.id != 0)
-                .map(|b| Target::Bolt(b.id)),
-        );
+        candidates.extend(column_ids(store, &bodies.ominous_spawners, Target::Spawner));
+        candidates.extend(column_ids(store, &bodies.clouds, Target::Cloud));
+        candidates.extend(column_ids(store, &bodies.bolts, Target::Bolt));
         // The player in place keeps their hook across level swaps.
-        let player_here = self
-            .current_player_resident_location(lp)
-            .is_some_and(|location| location.owner.dimension == lp.common.lv.dim().key());
+        let player_here = ServerState::side_resident_target_id(lp, self, Target::Player)
+            .and_then(|id| ServerState::side_server_resident_entity(lp, self, id))
+            .is_some_and(|resident| resident.dim.key() == lp.common.lv.dim().key());
         candidates.extend(
-            self.fishing_hooks_here(lp)
-                .filter(|(_, caster)| player_here || *caster != Target::Player)
-                .map(|(hook, _)| Target::Hook(hook.id())),
+            lp.common
+                .lv
+                .bodies
+                .hooks
+                .iter()
+                .filter_map(|(key, hook)| {
+                    let caster = hook
+                        .owner_ref
+                        .as_ref()
+                        .and_then(|owner| self.target_by_uuid(lp, owner.uuid()));
+                    (player_here || caster != Some(Target::Player)).then_some(key)
+                })
+                .filter_map(|key| entity_id_of(&lp.common.lv.store, key))
+                .map(Target::Hook),
         );
         candidates.extend(self.natural_knot_ids(lp).into_iter().map(Target::Knot));
         // `isRemoved` from a mod's call on, though the sweep has not taken it out.
@@ -1954,15 +1961,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         t: Target,
     ) -> bool {
-        let Some(id) = self.resident_target_id(lp, t) else {
+        let Some(id) = ServerState::side_resident_target_id(lp, self, t) else {
             return false;
         };
-        match self.server_resident_entity(lp, id) {
-            sunrise_sim::join_seq::residency::table::EntityLookup::Found { location, value }
-                if location.owner.dimension == lp.common.lv.dim().key() =>
-            {
-                value == t
-                    || matches!(t, Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) && value == Target::Player)
+        match ServerState::side_server_resident_entity(lp, self, id) {
+            Some(resident) if resident.dim.key() == lp.common.lv.dim().key() => {
+                resident.target == t
+                    || matches!(t, Target::Guest(conn) if self.server.players.actor_conn() == Some(conn) && resident.target == Target::Player)
             }
             _ => false,
         }
@@ -2247,11 +2252,10 @@ impl crate::game::ServerGame<'_> {
                 Ok(pos) => g
                     .command_block(&lp.common, pos)
                     .is_some_and(|c| c.track_output),
-                Err(id) => lp.common.lv.entities.carts.iter().any(|c| {
-                    c.core.id == id
-                        && c.kind == super::minecarts::CartKind::CommandBlock
-                        && c.command.track_output
-                }),
+                Err(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
+                    .is_some_and(|c| {
+                        c.kind == super::minecarts::CartKind::CommandBlock && c.command.track_output
+                    }),
             })
             .unwrap_or_else(|why| {
                 log::warn!("output tracking unread, the origin level cannot be entered: {why}");
@@ -2292,14 +2296,48 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> (u32, usize) {
+        let bodies = &lp.common.lv.bodies;
         (
             self.server.next_entity,
-            lp.common.lv.entities.tnts.len()
-                + lp.common.lv.entities.falling.len()
-                + lp.common.lv.entities.projectiles.len()
-                + lp.common.lv.entities.rockets.len()
-                + lp.common.lv.entities.tridents.len(),
+            bodies.tnts.len()
+                + bodies.falling.len()
+                + bodies.projectiles.len()
+                + bodies.rockets.len()
+                + bodies.tridents.len(),
         )
+    }
+    /// Spawns a summoned body's store row in the level in place; its body column entry follows.
+    fn spawn_summoned_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        base: sunrise_sim::store::base::EntityBase,
+        bounds: sunrise_core::geometry::Aabb,
+    ) -> R<sunrise_sim::store::key::EntityKey> {
+        let failed = || err("commands.summon.failed.uuid", &[]);
+        let mut edit = self.edit_server(lp);
+        let key = edit
+            .spawn(
+                base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                bounds,
+                true,
+            )
+            .map_err(|_| failed())?;
+        edit.commit().ok_or_else(failed)?;
+        Ok(key)
+    }
+    /// `Entity.kill` of the body wire id `id` names: its store row leaves with `Killed`.
+    pub(in crate::game::server_side) fn kill_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> bool {
+        let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+            return false;
+        };
+        self.edit_server(lp)
+            .remove(key, sunrise_sim::store::base::RemovalReason::Killed)
+            .is_some()
     }
     /// The entries of a data pack tag of `registry`, nested tags expanded.
     pub(in crate::game) fn tag_entries(&self, registry: &str, tag: &str) -> Vec<String> {
@@ -2382,7 +2420,16 @@ impl crate::game::ServerGame<'_> {
                 return Err(err("command.failed", &[]));
             }
         };
-        match self.teleport_target_across(lp, t, dest, pos, rotation, turn_riders, motion) {
+        match self.teleport_target_across(
+            lp,
+            t,
+            dest,
+            pos,
+            rotation,
+            turn_riders,
+            motion,
+            crate::game::server_side::transfer::TransferCause::Command,
+        ) {
             Ok(Some(moved)) => return Ok(moved),
             Ok(None) => {}
             Err(error) => {
@@ -2444,10 +2491,13 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) {
         let _ = self.in_target_level(lp, t, |g, lp| {
-            target_entity_mut!(lp; g, t, e => *e.velocity_mut() = Vec3::ZERO);
+            if let Some(key) = target_id(t).and_then(|id| entity_key_of(&lp.common.lv.store, id)) {
+                g.edit_actor(lp, key, |actor| actor.set_velocity(Vec3::ZERO));
+            }
             // The dragon's flight builds on the motion it carries.
+            let lv = &mut lp.common.lv;
             if let Target::Dragon(id) = t
-                && let Some(d) = lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id)
+                && let Some(d) = body_by_id_mut(&lv.store, &mut lv.bodies.dragons, id)
             {
                 d.teleport_motion([false; 3]);
             }
@@ -2482,27 +2532,72 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let _ = self.in_target_level(lp, t, |g, lp| {
+            let lv = &mut lp.common.lv;
             if let Target::Mob(id) = t
-                && let Some(m) = lp.common.lv.entities.mobs.iter_mut().find(|m| m.core.id == id)
+                && let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id)
             {
                 m.nav_stop();
                 if m.extra.fall_flying {
                     return;
                 }
             }
-            let common = &mut g.common;
-            let server = &g.server;
-            target_entity_mut!(lp; common, t, e => {
-                e.velocity_mut().y = 0.0;
-                let items = match (&common.server_items, server.world_tables.0.as_ref()) {
-                    (Some(items), _) => &**items,
-                    (None, Some(tables)) => &tables.items,
-                    (None, None) => common.res.items(),
-                };
-                if matches!(e.update_retained_ground(&lp.common.lv.world, common.collision, &items.entity_type_tags, true, None), Ok(false)) {
-                    e.set_on_ground(true);
-                }
+            let Some(key) = target_id(t).and_then(|id| entity_key_of(&lp.common.lv.store, id))
+            else {
+                return;
+            };
+            g.edit_actor(lp, key, |actor| {
+                let mut velocity = actor.base().velocity;
+                velocity.y = 0.0;
+                actor.set_velocity(velocity);
             });
+            let Some(base) = lp.common.lv.store.base(key).copied() else {
+                return;
+            };
+            let Some(family) = kind_spec(base.kind).map(|spec| spec.family) else {
+                return;
+            };
+            let items = match (&g.common.server_items, g.server.world_tables.0.as_ref()) {
+                (Some(items), _) => &**items,
+                (None, Some(tables)) => &tables.items,
+                (None, None) => g.common.res.items(),
+            };
+            let binding = g.common.collision;
+            let tags = &items.entity_type_tags;
+            let lv = &mut lp.common.lv;
+            let world = &lv.world;
+            let bodies = &mut lv.bodies;
+            let landed = match family {
+                Family::Mob => landing(bodies.mobs.get_mut(key), &base, world, binding, tags),
+                Family::Item => landing(bodies.items.get_mut(key), &base, world, binding, tags),
+                Family::Orb => landing(bodies.orbs.get_mut(key), &base, world, binding, tags),
+                Family::Projectile => {
+                    landing(bodies.projectiles.get_mut(key), &base, world, binding, tags)
+                }
+                Family::Trident => {
+                    landing(bodies.tridents.get_mut(key), &base, world, binding, tags)
+                }
+                Family::Rocket => landing(bodies.rockets.get_mut(key), &base, world, binding, tags),
+                Family::Tnt => landing(bodies.tnts.get_mut(key), &base, world, binding, tags),
+                Family::Falling => {
+                    landing(bodies.falling.get_mut(key), &base, world, binding, tags)
+                }
+                Family::Boat => landing(bodies.boats.get_mut(key), &base, world, binding, tags),
+                Family::Cart => landing(bodies.carts.get_mut(key), &base, world, binding, tags),
+                Family::ArmorStand => landing(
+                    bodies.armor_stands.get_mut(key),
+                    &base,
+                    world,
+                    binding,
+                    tags,
+                ),
+                Family::General => {
+                    landing(bodies.general.get_mut(key), &base, world, binding, tags)
+                }
+                _ => false,
+            };
+            if landed {
+                g.edit_actor(lp, key, |actor| actor.set_on_ground(true));
+            }
         });
     }
     /// `PlayerXpEvent.XpChange` for a `Player.giveExperiencePoints` of `amount`
@@ -2602,6 +2697,63 @@ use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+use crate::game::commands::{body_by_id, body_by_id_mut, entity_id_of, entity_key_of, target_id};
+use crate::game::server_side::ServerState;
+use crate::game::server_side::native_mob_refs::mob_row;
+use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
+use sunrise_sim::store::{base::EntityBase, classes_generated::kind_spec, family::Family};
+
+type LevelStore =
+    sunrise_sim::store::entity_store::EntityStore<sunrise_sim::store::occupant::ServerOccupant>;
+
+/// The targets `make` names for every live body of `column`.
+fn column_ids<'a, T>(
+    store: &'a LevelStore,
+    column: &'a sunrise_sim::store::column::SlotColumn<T>,
+    make: fn(u32) -> Target,
+) -> impl Iterator<Item = Target> + 'a {
+    column
+        .iter()
+        .filter_map(move |(key, _)| entity_id_of(store, key))
+        .map(make)
+}
+
+/// `column`'s bodies a selector finds, only the `Entity::isAlive` ones when `alive_only`.
+fn selectable_ids<T: super::entity::Entity>(
+    out: &mut Vec<Target>,
+    store: &LevelStore,
+    column: &sunrise_sim::store::column::SlotColumn<T>,
+    alive_only: bool,
+    make: fn(u32) -> Target,
+) {
+    out.extend(
+        column
+            .iter()
+            .filter(|(key, e)| {
+                (!alive_only || e.is_alive())
+                    && store
+                        .base(*key)
+                        .is_some_and(|base| e.selector_target(base).is_some())
+            })
+            .filter_map(|(key, _)| entity_id_of(store, key))
+            .map(make),
+    );
+}
+
+/// The landing check of `Entity.updateRetainedGround` on one body: true when no block holds it up in the air.
+fn landing<T: super::entity::Entity>(
+    body: Option<&mut T>,
+    base: &EntityBase,
+    world: &sunrise_level::world::World,
+    binding: &sunrise_world::block_collision::BlockCollisionRegistry<'_>,
+    tags: &sunrise_items::items::EntityTypeTags,
+) -> bool {
+    matches!(
+        body.map(|e| e.update_retained_ground(base, world, binding, tags, true, None)),
+        Some(Ok(false))
+    )
+}
 
 #[cfg(test)]
 mod persistent_component_tests {

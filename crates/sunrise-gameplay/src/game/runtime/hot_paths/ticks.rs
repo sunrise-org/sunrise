@@ -3,7 +3,6 @@
 use super::{Recorder, world::FLOOR};
 use sunrise_core::random::{LegacyRandom, RandomSource};
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
 
 /// Ticks run before the measured ones, so one-time work (first paths, grown buffers) is done.
 const WARMUP: u64 = 20;
@@ -61,21 +60,15 @@ impl crate::game::ServerGame<'_> {
             )?;
         }
         let mut seed = 0;
-        lp.common.lv.entities.mobs.for_each_mut(|mob| {
+        for (_, mob) in lp.common.lv.bodies.mobs.iter_mut() {
             seed += 1;
             mob.random = LegacyRandom::new(seed);
-        });
-        if lp.common.lv.entities.mobs.len() as u64 != count {
-            return Err(format!(
-                "{} of {count} mobs were summoned",
-                lp.common.lv.entities.mobs.len()
-            )
-            .into());
         }
-        // The summoned mobs join the level as its next tick opens. A level that opened has
-        // bound its entities to their holders; this one does it here.
+        let summoned = lp.common.lv.bodies.mobs.iter().len();
+        if summoned as u64 != count {
+            return Err(format!("{summoned} of {count} mobs were summoned").into());
+        }
         self.hot_tick(lp)?;
-        self.reset_entity_residency(lp);
         Ok(())
     }
 
@@ -143,7 +136,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     fn hot_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
-        self.with_residency_tick(lp, |game, lp| game.tick_world(lp, true))
+        self.tick_world(lp, true)
     }
 
     /// What the ticks left: where every mob stands and what every container holds.
@@ -154,15 +147,18 @@ impl crate::game::ServerGame<'_> {
         let mobs = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .map(|mob| {
-                [
-                    mob.core.position.x.to_bits(),
-                    mob.core.position.y.to_bits(),
-                    mob.core.position.z.to_bits(),
-                ]
+            .map(|(key, _)| {
+                let at = lp
+                    .common
+                    .lv
+                    .store
+                    .base(key)
+                    .expect("a mob body has a base")
+                    .position();
+                [at.x.to_bits(), at.y.to_bits(), at.z.to_bits()]
             })
             .collect();
         let mut held: Vec<_> = lp

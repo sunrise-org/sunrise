@@ -113,13 +113,14 @@ impl Hub {
         self.packet_drain.is_some()
     }
 
-    pub(super) fn bind_raw_player(&self, guest: &Guest, entity_id: i32) {
+    pub(super) fn bind_raw_player(&self, guest: &Guest) {
         if let Some(epoch) = self.payload_player_epoch {
             guest
                 .sender
                 .payload_transport()
                 .bind_player(mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(epoch, entity_id as u32),
+                    epoch,
+                    crate::lan::player_record::PlayerRecordMint::mint(guest.player),
                     guest.uuid,
                 ));
         }

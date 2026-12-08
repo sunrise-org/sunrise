@@ -25,10 +25,10 @@ pub(crate) mod tests {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .orbs
                         .iter()
-                        .map(|orb| i64::from(orb.value) * i64::from(orb.count))
+                        .map(|(_, orb)| i64::from(orb.value) * i64::from(orb.count))
                         .sum::<i64>(),
                     5
                 );

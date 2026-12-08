@@ -25,13 +25,7 @@ impl ServerGame<'_> {
                 (true, guest.creative(), p.fall_distance, p.fall_flying)
             }
             Target::Mob(id) => {
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && !m.removed)?;
+                let mob = super::native_mob_refs::mob_body(lp, id).filter(|m| !m.removed)?;
                 (false, false, mob.fall_distance, mob.extra.fall_flying)
             }
             Target::Stand(_) | Target::Dragon(_) => (false, false, 0.0, false),
@@ -67,8 +61,9 @@ impl ServerGame<'_> {
             None => self.damage_stack_worn(lp, stack, amount, Wearer::Nobody),
             Some(player) => {
                 self.player_handle_view(lp, player).ok_or(Unavailable)?;
+                let body = self.server_player_body(lp, player).ok_or(Unavailable)?;
                 let target = self
-                    .native_entity_target(lp, player.entity())
+                    .native_entity_target(lp, body.entity())
                     .ok_or(Unavailable)?;
                 let here = match target {
                     Target::Player => self.acting_in_level_in_place(lp),
@@ -144,7 +139,7 @@ impl ServerGame<'_> {
         let direct_kind = kind(direct);
         let causing_kind = kind(causing);
         let motion = |entity: Option<mod_api::EntityRef>| {
-            let id = i32::try_from(entity?.id()).ok()?;
+            let id = i32::try_from(entity?.id().get()).ok()?;
             self.enchantment_actor(lp, id)?.motion
         };
         let ctx = sunrise_items::enchant::EffectContext {
@@ -161,9 +156,9 @@ impl ServerGame<'_> {
         };
         let effective = self.common.item_combat_stack(stack);
         let levels = effective.all_enchantments();
-        let mut level_random = (*lp.common.lv.world.random).clone();
+        let mut level_random = (**lp.common.lv.world.random.get()).clone();
         let mut victim_random = self
-            .damage_victim_random_copy(lp, victim.id())
+            .damage_victim_random_copy(lp, victim.id().get())
             .unwrap_or_else(|| level_random.clone());
         Some(self.item_enchantments().modify_entity_value(
             &levels,
@@ -198,7 +193,7 @@ impl ServerGame<'_> {
         let value = enchantments.enchantable_of(stack);
         let picked = enchantments.select_with_value(
             items,
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
             &stack.item,
             power,
             pool,
@@ -221,7 +216,7 @@ impl ServerGame<'_> {
             Some(server_world_items!(self)),
             stack,
             points,
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
         )
     }
 }

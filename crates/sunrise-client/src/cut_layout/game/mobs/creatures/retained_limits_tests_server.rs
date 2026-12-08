@@ -4,6 +4,7 @@ use crate::game::creatures::retained_limits_tests::PanicInMovement;
 use crate::game::creatures::retained_limits_tests::TARGET_GUEST;
 use crate::game::creatures::retained_limits_tests::ZOMBIE;
 use mod_api::__private::{HookPanicReport, take_hook_panics};
+use mod_api::EntityId;
 use std::{
     path::PathBuf,
     sync::{
@@ -16,6 +17,10 @@ use sunrise_level::chunk::Chunk;
 use sunrise_sim::{
     mobs::{Mob, Who},
     motion::PlayerMotion,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    },
 };
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
@@ -100,13 +105,20 @@ fn same_mob_guest_attack_survives_movement_panic() {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut mob = Mob::new(ZOMBIE, kind, Vec3::new(1.0, 80.0, 0.5), 0.0);
+                let mut mob = Mob::new(kind, 0.0);
                 mob.ground.on_ground = true;
                 mob.ai.speed = 0.2;
                 mob.ai.target = Some(Who::Player);
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    EntityId::new(ZOMBIE).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, ZOMBIE as i32],
+                    Vec3::new(1.0, 80.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
                 // Who::Player names the selected player, so bind it to the nearby guest.
                 host.mob_players.insert(ZOMBIE, TARGET_GUEST);
+                let zombie = game.admit_new_mob(lp, base, ColdBase::new(), mob);
 
                 let health = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                     let hub = &game.server.lan.as_ref().unwrap().hub;
@@ -143,7 +155,7 @@ fn same_mob_guest_attack_survives_movement_panic() {
                 // Keep the zombie's grounded speed path active. Move the guest beyond
                 // melee range without unloading the chunk and clear the hurt cooldown,
                 // so unchanged health cannot be explained by invulnerability.
-                lp.common.lv.entities.mobs[0].ground.on_ground = true;
+                lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().ground.on_ground = true;
                 let key = game
                     .server
                     .lan

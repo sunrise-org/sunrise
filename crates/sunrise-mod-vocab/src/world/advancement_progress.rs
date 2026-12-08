@@ -243,7 +243,7 @@ impl NoBackend for AdvancementError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EntityRef, Host, PlayerRef, ServerHost, WorldEpoch};
+    use crate::{Host, PlayerRecord, PlayerRef, ServerHost, WorldEpoch};
 
     #[test]
     fn award_and_revoke_without_a_game_refuse_with_no_backend() {
@@ -253,10 +253,7 @@ mod tests {
         impl ServerHost for TestHost {}
         mod_api::impl_server_host_areas!(TestHost);
 
-        let player = PlayerRef {
-            entity: EntityRef::new(WorldEpoch::new(1), 1),
-            uuid: 1,
-        };
+        let player = PlayerRef::new(WorldEpoch::new(1), PlayerRecord::new(1).unwrap(), 1);
         let id = Identifier::parse("test:adv").unwrap();
         assert_eq!(
             player.award_advancement(&mut TestHost, &id, None),

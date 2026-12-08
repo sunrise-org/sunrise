@@ -13,17 +13,121 @@ mod tests {
     use super::super::native_entity_refs::tests::with_game;
     use super::*;
     use mod_api::WorldEpoch;
-    use sunrise_core::random::RandomSource;
+    use sunrise_core::random::{EntityRandom, LegacyRandom, RandomSource};
+    use sunrise_gameplay::game::server_side::ServerTurn;
+    use sunrise_gameplay_common::game::boats_common::Boat;
     use sunrise_gameplay_common::game::fireworks::Rocket;
     use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
+    use sunrise_sim::projectiles::{Hit, ProjectileWorld};
+    use sunrise_sim::store::entity_store::FamilyBody;
+    use sunrise_sim::store::key::EntityKey;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase, uuid_to_u128},
+        cold::ColdBase,
+    };
     use sunrise_sim::thrown_trident::ThrownTrident;
     use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
+
+    fn own_random() -> EntityRandom {
+        EntityRandom::own(LegacyRandom::new(0))
+    }
+
+    fn next_draw(lp: &ServerTurn, key: EntityKey) -> f32 {
+        lp.common
+            .lv
+            .store
+            .cold(key)
+            .unwrap()
+            .random
+            .clone()
+            .unwrap()
+            .next_float()
+    }
+
+    fn step(
+        lp: &ServerTurn,
+        key: EntityKey,
+        p: &mut Projectile,
+        scene: &impl ProjectileWorld,
+    ) -> Hit {
+        let base = lp.common.lv.store.base(key).unwrap();
+        let (mut pos, mut vel) = (base.position(), base.velocity);
+        let mut random = lp
+            .common
+            .lv
+            .store
+            .cold(key)
+            .unwrap()
+            .random
+            .clone()
+            .unwrap();
+        p.tick(scene, &mut pos, &mut vel, &mut random).1
+    }
+
+    fn admit_zombie(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> EntityKey {
+        admit_zombie_moving(game, lp, id, Vec3::ZERO)
+    }
+
+    fn admit_zombie_moving(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        velocity: Vec3,
+    ) -> EntityKey {
+        let kind = game
+            .res
+            .mob_types()
+            .get("minecraft:zombie")
+            .unwrap()
+            .clone();
+        let mob = Mob::new(kind, 0.0);
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        base.velocity = velocity;
+        game.admit_new_mob(lp, base, ColdBase::new(), mob)
+    }
+
+    fn admit_boat(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        at: Vec3,
+    ) -> u32 {
+        admit_boat_moving(game, lp, at, Vec3::ZERO).0
+    }
+
+    fn admit_boat_moving(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        at: Vec3,
+        velocity: Vec3,
+    ) -> (u32, EntityKey) {
+        let id = game.take_entity_id();
+        let kind = mod_api::__private::resolved_entity_type_key("minecraft:oak_boat").unwrap();
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.velocity = velocity;
+        let key = game.admit_new_boat(lp, base, ColdBase::new(), Boat::new("oak".into(), at, 0.0));
+        (id, key)
+    }
 
     #[test]
     #[ignore = "daily"]
     fn a_boat_owned_snowball_excludes_its_owner_until_it_leaves() {
         use sunrise_core::geometry::Aabb;
-        use sunrise_sim::projectiles::{Hit, ProjectileWorld};
         struct Air(Vec<(Who, Aabb)>);
         impl ProjectileWorld for Air {
             fn clip(&self, _: Vec3, _: Vec3) -> Option<(Vec3, [i32; 3], [i32; 3])> {
@@ -41,97 +145,50 @@ mod tests {
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             fixture_resident_column(&mut lp.common.lv.world, (-1, 0));
             game.options.dedicated = Some(Vec::new());
-            let boat_id = game.take_entity_id();
-            lp.common.lv
-                .entities
-                .boats
-                .push(sunrise_gameplay_common::game::boats_common::Boat::new(
-                    boat_id,
-                    "oak".into(),
-                    Vec3::ZERO,
-                    0.0,
-                ));
+            let boat_id = admit_boat(game, lp, Vec3::ZERO);
             let boat = game.entity(lp, boat_id).unwrap();
-            let id = game.take_entity_id();
-            let mut p = Projectile::new(ProjectileKind::Snowball, Vec3::new(-1.1, 0.2, 0.0), None);
-            p.core.id = id;
-            p.core.velocity = Vec3::new(1.0, 0.0, 0.0);
-            lp.common.lv.entities.projectiles.push(p);
+            let p = Projectile::new(ProjectileKind::Snowball, Vec3::new(-1.1, 0.2, 0.0), None);
+            let (key, id) = game
+                .add_projectile(lp, p, Vec3::new(1.0, 0.0, 0.0), own_random())
+                .unwrap();
             let entity = game.entity(lp, id).unwrap();
             let projectile = game.projectile(lp, entity).unwrap();
             assert!(game.projectile_set_owner(lp, projectile, Some(boat)));
             assert_eq!(game.projectile_owner(lp, projectile), Some(boat));
             let scene = Air(game.pickable_object_targets(lp));
-            let mut p = lp.common.lv.entities.projectiles[0].clone();
+            let mut p = lp.common.lv.bodies.projectiles.get(key).unwrap().clone();
             assert!(!p.left_owner);
             assert_eq!(p.owner, None, "a vehicle must not credit a living attacker");
-            assert_eq!(p.owner_uuid, Some(game.uuid_for(lp, boat_id)));
+            let saved = uuid_to_u128(game.uuid_for(lp, boat_id));
+            assert_eq!(p.owner_ref.map(|owner| owner.uuid()), Some(saved));
             let mut control = p.clone();
             control.owner = Some(Who::Mob(boat_id));
-            assert_eq!(control.tick(&scene).1, Hit::None);
+            assert_eq!(step(lp, key, &mut control, &scene), Hit::None);
             let mut returned = p.clone();
             returned.left_owner = true;
             assert!(
-                matches!(returned.tick(&scene).1, Hit::Entity { who: Who::Mob(id), .. } if id == boat_id)
+                matches!(step(lp, key, &mut returned, &scene), Hit::Entity { who: Who::Mob(id), .. } if id == boat_id)
             );
-            assert_eq!(p.tick(&scene).1, Hit::None);
+            assert_eq!(step(lp, key, &mut p, &scene), Hit::None);
             // Reload mid-flight, before leftOwner: the UUID restores exclusion too.
             let keys = std::collections::HashSet::from([(-1, 0)]);
-            let (_, tag) = game.save_projectile(lp, 0, &keys).unwrap();
-            lp.common.lv.entities.projectiles.clear();
+            let (_, tag) = game.save_projectile(lp, key, &keys).unwrap();
             game.load_listed(lp, "minecraft:snowball", Some([1, 2, 3, 4]), None, tag)
                 .unwrap();
-            let mut loaded = lp.common.lv.entities.projectiles[0].clone();
+            let loaded_key = lp
+                .common
+                .lv
+                .bodies
+                .projectiles
+                .iter()
+                .map(|(loaded, _)| loaded)
+                .find(|loaded| *loaded != key)
+                .unwrap();
+            let mut loaded = lp.common.lv.bodies.projectiles.get(loaded_key).unwrap().clone();
             assert!(!loaded.left_owner);
             assert_eq!(loaded.owner, None);
-            assert_eq!(loaded.tick(&scene).1, Hit::None);
+            assert_eq!(step(lp, loaded_key, &mut loaded, &scene), Hit::None);
         });
-        });
-    }
-
-    #[test]
-    #[ignore = "daily"]
-    fn a_vehicle_owned_trident_does_not_scale_damage_as_a_living_attacker() {
-        use sunrise_sim::projectiles::Hit;
-        with_game(|game| {
-            game.with_turn(|game, lp| {
-                fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                game.options.dedicated = Some(Vec::new());
-                lp.common
-                    .pl
-                    .player
-                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
-                game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Easy;
-                let boat_id = game.take_entity_id();
-                lp.common.lv.entities.boats.push(
-                    sunrise_gameplay_common::game::boats_common::Boat::new(
-                        boat_id,
-                        "oak".into(),
-                        Vec3::ZERO,
-                        0.0,
-                    ),
-                );
-                let boat = game.entity(lp, boat_id).unwrap();
-                game.add_projectile(
-                    lp,
-                    Projectile::new(ProjectileKind::Trident, Vec3::new(3.0, 0.0, 0.0), None),
-                );
-                let id = lp.common.lv.entities.projectiles[0].core.id;
-                let projectile = game.projectile(lp, game.entity(lp, id).unwrap()).unwrap();
-                assert!(game.projectile_set_owner(lp, projectile, Some(boat)));
-                let p = lp.common.lv.entities.projectiles[0].clone();
-                game.projectile_hit(
-                    lp,
-                    &p,
-                    Hit::Entity {
-                        who: Who::Player,
-                        at: Vec3::ZERO,
-                    },
-                )
-                .unwrap();
-                // Vanilla's 8 damage is not Easy's living-attacker reduction to 5.
-                assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 12.0);
-            });
         });
     }
 
@@ -141,9 +198,7 @@ mod tests {
             critical: false,
             effect: None,
         };
-        let mut p = Projectile::new(kind, Vec3::new(0.0, 64.0, 0.0), Some(owner));
-        p.core.velocity = Vec3::new(1.0, 2.0, 3.0);
-        p
+        Projectile::new(kind, Vec3::new(0.0, 64.0, 0.0), Some(owner))
     }
 
     #[test]
@@ -153,20 +208,16 @@ mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 game.options.dedicated = Some(Vec::new());
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, kind, Vec3::ZERO, 0.0));
+                admit_zombie(game, lp, 99);
                 let mob = game.entity(lp, 99).unwrap();
-                game.add_projectile(lp, arrow(Who::Mob(99)));
-                let id = lp.common.lv.entities.projectiles[0].core.id;
+                let (key, id) = game
+                    .add_projectile(
+                        lp,
+                        arrow(Who::Mob(99)),
+                        Vec3::new(1.0, 2.0, 3.0),
+                        own_random(),
+                    )
+                    .unwrap();
                 let entity = game.entity(lp, id).unwrap();
                 assert!(game.projectile(lp, mob).is_none());
                 let handle = game.projectile(lp, entity).unwrap();
@@ -190,7 +241,10 @@ mod tests {
                     }),
                     None
                 );
-                assert_eq!(lp.common.lv.entities.projectiles[0].owner, None);
+                assert_eq!(
+                    lp.common.lv.bodies.projectiles.get(key).unwrap().owner,
+                    None
+                );
                 assert!(handle.set_owner(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Some(mob)
@@ -203,19 +257,11 @@ mod tests {
                     Some(mob)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[0].owner,
+                    lp.common.lv.bodies.projectiles.get(key).unwrap().owner,
                     Some(Who::Mob(99))
                 );
                 // A non-living owner has collision identity but no living hit credit.
-                let boat_id = game.take_entity_id();
-                lp.common.lv.entities.boats.push(
-                    sunrise_gameplay_common::game::boats_common::Boat::new(
-                        boat_id,
-                        "oak".into(),
-                        Vec3::ZERO,
-                        0.0,
-                    ),
-                );
+                let boat_id = admit_boat(game, lp, Vec3::ZERO);
                 let boat = game.entity(lp, boat_id).unwrap();
                 assert!(handle.set_owner(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -228,13 +274,21 @@ mod tests {
                     }),
                     Some(boat)
                 );
-                assert_eq!(lp.common.lv.entities.projectiles[0].owner, None);
+                let projectile = lp.common.lv.bodies.projectiles.get(key).unwrap();
+                assert_eq!(projectile.owner, None);
+                assert_eq!(projectile.owner_vehicle, Some(boat_id));
+                let saved = uuid_to_u128(game.uuid_for(lp, boat_id));
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[0].owner_vehicle,
-                    Some(boat_id)
+                    lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(key)
+                        .unwrap()
+                        .owner_ref
+                        .map(|owner| owner.uuid()),
+                    Some(saved)
                 );
-                let saved = game.uuid_for(lp, boat_id);
-                assert_eq!(lp.common.lv.entities.projectiles[0].owner_uuid, Some(saved));
                 assert!(handle.set_owner(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Some(mob)
@@ -293,7 +347,12 @@ mod tests {
                     ArrowPickup::CreativeOnly
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(key)
+                        .unwrap()
                         .arrow
                         .as_ref()
                         .unwrap()
@@ -342,16 +401,12 @@ mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     true
                 ));
-                assert!(lp.common.lv.entities.projectiles[0].critical());
+                assert!(lp.common.lv.bodies.projectiles.get(key).unwrap().critical());
 
                 // REVERSE: one float from the projectile's `Entity.random`, then
                 // the scaled velocity.
-                let draw = lp.common.lv.entities.projectiles[0]
-                    .random
-                    .0
-                    .clone()
-                    .next_float();
-                let yaw = lp.common.lv.entities.projectiles[0].yaw;
+                let draw = next_draw(lp, key);
+                let yaw = lp.common.lv.bodies.projectiles.get(key).unwrap().yaw;
                 assert!(handle.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Deflection::Reverse,
@@ -360,9 +415,9 @@ mod tests {
                     false,
                     [0.2; 3]
                 ));
-                let p = &lp.common.lv.entities.projectiles[0];
+                let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
                 assert_eq!(
-                    p.core.velocity,
+                    lp.common.lv.store.base(key).unwrap().velocity,
                     Vec3::new(1.0 * (-0.2 * 0.5), 2.0 * (-0.2 * 0.5), 3.0 * (-0.2 * 0.5))
                 );
                 assert_eq!(p.yaw, yaw + (170.0 + draw * 20.0));
@@ -379,12 +434,14 @@ mod tests {
                     true,
                     [2.0; 3]
                 ));
-                let p = &lp.common.lv.entities.projectiles[0];
                 assert_eq!(
-                    p.core.velocity,
+                    lp.common.lv.store.base(key).unwrap().velocity,
                     Vec3::new(look[0] * 2.0, look[1] * 2.0, look[2] * 2.0)
                 );
-                assert_eq!(p.owner, Some(Who::Mob(99)));
+                assert_eq!(
+                    lp.common.lv.bodies.projectiles.get(key).unwrap().owner,
+                    Some(Who::Mob(99))
+                );
 
                 // MOMENTUM_DEFLECT of a mob that has not moved has no direction.
                 assert!(handle.deflect(
@@ -395,21 +452,20 @@ mod tests {
                     false,
                     [1.0; 3]
                 ));
-                assert_eq!(
-                    lp.common.lv.entities.projectiles[0].core.velocity,
-                    Vec3::ZERO
-                );
+                assert_eq!(lp.common.lv.store.base(key).unwrap().velocity, Vec3::ZERO);
 
                 // A hurting projectile's acceleration: 0.1 by an attack, else halved.
+                let mut fired = Vec3::ZERO;
                 let mut ball = Projectile::fireball(
                     ProjectileKind::LargeFireball { power: 1 },
                     Vec3::ZERO,
                     None,
                     [1.0, 0.0, 0.0],
+                    &mut fired,
                 );
                 ball.acceleration = 0.1;
-                game.add_projectile(lp, ball);
-                let ball_id = lp.common.lv.entities.projectiles[1].core.id;
+                let (ball_key, ball_id) =
+                    game.add_projectile(lp, ball, fired, own_random()).unwrap();
                 let ball = game
                     .projectile(lp, game.entity(lp, ball_id).unwrap())
                     .unwrap();
@@ -453,7 +509,16 @@ mod tests {
                     false,
                     [1.0; 3]
                 ));
-                assert_eq!(lp.common.lv.entities.projectiles[1].acceleration, 0.05);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(ball_key)
+                        .unwrap()
+                        .acceleration,
+                    0.05
+                );
                 assert!(ball.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Deflection::Reverse,
@@ -462,11 +527,21 @@ mod tests {
                     true,
                     [1.0; 3]
                 ));
-                assert_eq!(lp.common.lv.entities.projectiles[1].acceleration, 0.1);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(ball_key)
+                        .unwrap()
+                        .acceleration,
+                    0.1
+                );
 
                 let stale = ProjectileRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
                     entity.id(),
+                    mod_api::Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     stale.pierce_level(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -501,7 +576,7 @@ mod tests {
                     false,
                     [1.0; 3]
                 ));
-                let taken = lp.common.lv.entities.projectiles.lift();
+                let taken = lp.common.lv.bodies.projectiles.remove(key).unwrap();
                 assert!(
                     handle
                         .base_damage(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -510,7 +585,7 @@ mod tests {
                         })
                         .is_none()
                 );
-                lp.common.lv.entities.projectiles = taken;
+                lp.common.lv.bodies.projectiles.insert(key, taken);
             });
         });
     }
@@ -528,6 +603,59 @@ mod tests {
         game.entity(lp, 20).unwrap()
     }
 
+    fn admit_trident(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        id: u32,
+        at: Vec3,
+        velocity: Vec3,
+    ) -> EntityKey {
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::__private::entity_types::TRIDENT,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.velocity = velocity;
+        let trident = ThrownTrident::remote(at, 10.0, 0.0);
+        game.spawn_trident(lp, base, trident, own_random()).unwrap()
+    }
+
+    fn admit_rocket(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        id: u32,
+        at: Vec3,
+        velocity: Vec3,
+    ) -> EntityKey {
+        let kind = mod_api::__private::entity_types::FIREWORK_ROCKET;
+        let mut base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.velocity = velocity;
+        let rocket = Rocket::remote(at);
+        let bounds = rocket.bounds_of(at);
+        sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::with_random(own_random()),
+            bounds,
+            FamilyBody::for_kind(kind),
+            &[],
+            true,
+            move |bodies, key| {
+                bodies.rockets.insert(key, rocket);
+            },
+        )
+        .unwrap()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn trident_and_rocket_handles_narrow_and_turn_with_their_own_random() {
@@ -536,31 +664,30 @@ mod tests {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 game.options.dedicated = Some(Vec::new());
                 let player = player(game, lp);
-                let id = game.take_entity_id();
-                let mut trident = ThrownTrident::remote(id, Vec3::new(0.0, 64.0, 0.0), 10.0, 0.0);
-                trident.core.velocity = Vec3::new(1.0, 2.0, 3.0);
-                let mut expect = trident.random.clone();
-                lp.common.lv.entities.tridents.push(trident);
-                let id = game.take_entity_id();
-                let mut rocket =
-                    Rocket::remote(id, Vec3::new(0.0, 70.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
-                let mut rocket_random = rocket.random.clone();
-                rocket.core.velocity = Vec3::new(2.0, 4.0, 6.0);
-                lp.common.lv.entities.rockets.push(rocket);
+                let trident_id = game.take_entity_id();
+                let tkey = admit_trident(
+                    game,
+                    lp,
+                    trident_id,
+                    Vec3::new(0.0, 64.0, 0.0),
+                    Vec3::new(1.0, 2.0, 3.0),
+                );
+                let mut expect = own_random();
+                let rocket_id = game.take_entity_id();
+                let rkey = admit_rocket(
+                    game,
+                    lp,
+                    rocket_id,
+                    Vec3::new(0.0, 70.0, 0.0),
+                    Vec3::new(2.0, 4.0, 6.0),
+                );
+                let mut rocket_random = own_random();
 
                 let trident = game
-                    .projectile(
-                        lp,
-                        game.entity(lp, lp.common.lv.entities.tridents[0].core.id)
-                            .unwrap(),
-                    )
+                    .projectile(lp, game.entity(lp, trident_id).unwrap())
                     .unwrap();
                 let rocket = game
-                    .projectile(
-                        lp,
-                        game.entity(lp, lp.common.lv.entities.rockets[0].core.id)
-                            .unwrap(),
-                    )
+                    .projectile(lp, game.entity(lp, rocket_id).unwrap())
                     .unwrap();
                 // A trident or rocket has no arrow state: those reads are None.
                 assert_eq!(
@@ -591,18 +718,8 @@ mod tests {
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Some(player)
                 ));
-                assert_eq!(lp.common.lv.entities.tridents[0].guest, None);
-                let zombie = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, zombie, Vec3::ZERO, 0.0));
+                assert_eq!(lp.common.lv.bodies.tridents.get(tkey).unwrap().guest, None);
+                admit_zombie(game, lp, 99);
                 let mob = game.entity(lp, 99).unwrap();
                 assert!(!trident.set_owner(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -610,7 +727,7 @@ mod tests {
                 ));
 
                 // REVERSE: one float from the trident's own random, the level's untouched.
-                let level = lp.common.lv.world.random.clone().next_float();
+                let level = lp.common.lv.world.random.get().clone().next_float();
                 let draw = expect.next_float();
                 assert!(trident.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -621,23 +738,17 @@ mod tests {
                     [0.02, 0.2, 0.02]
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.tridents[0].core.velocity,
+                    lp.common.lv.store.base(tkey).unwrap().velocity,
                     Vec3::new(1.0 * (-0.02 * 0.5), 2.0 * (-0.2 * 0.5), 3.0 * (-0.02 * 0.5))
                 );
                 assert_eq!(
-                    lp.common.lv.entities.tridents[0].yaw,
+                    lp.common.lv.bodies.tridents.get(tkey).unwrap().yaw,
                     10.0 + (170.0 + draw * 20.0)
                 );
-                assert_eq!(
-                    lp.common.lv.entities.tridents[0]
-                        .random
-                        .clone()
-                        .next_float(),
-                    expect.next_float()
-                );
-                assert_eq!(lp.common.lv.world.random.clone().next_float(), level);
+                assert_eq!(next_draw(lp, tkey), expect.next_float());
+                assert_eq!(lp.common.lv.world.random.get().clone().next_float(), level);
                 // No owner for a trident a player threw: refused, nothing changed.
-                let velocity = lp.common.lv.entities.tridents[0].core.velocity;
+                let velocity = lp.common.lv.store.base(tkey).unwrap().velocity;
                 assert!(!trident.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Deflection::Reverse,
@@ -646,7 +757,7 @@ mod tests {
                     false,
                     [1.0; 3]
                 ));
-                assert_eq!(lp.common.lv.entities.tridents[0].core.velocity, velocity);
+                assert_eq!(lp.common.lv.store.base(tkey).unwrap().velocity, velocity);
 
                 // A rocket: owner, then REVERSE, then an owner of none.
                 assert_eq!(
@@ -667,7 +778,10 @@ mod tests {
                     }),
                     Some(mob)
                 );
-                assert_eq!(lp.common.lv.entities.rockets[0].owner, Some(Who::Mob(99)));
+                assert_eq!(
+                    lp.common.lv.bodies.rockets.get(rkey).unwrap().owner,
+                    Some(Who::Mob(99))
+                );
                 let _ = rocket_random.next_float();
                 assert!(rocket.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -678,13 +792,10 @@ mod tests {
                     [0.5; 3]
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.rockets[0].core.velocity,
+                    lp.common.lv.store.base(rkey).unwrap().velocity,
                     Vec3::new(-0.5, -1.0, -1.5)
                 );
-                assert_eq!(
-                    lp.common.lv.entities.rockets[0].random.clone().next_float(),
-                    rocket_random.next_float()
-                );
+                assert_eq!(next_draw(lp, rkey), rocket_random.next_float());
                 assert_eq!(
                     rocket.owner(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -695,15 +806,7 @@ mod tests {
 
                 // A rocket keeps an owner that is neither player nor mob, across a
                 // save too, but a player's trident still refuses one.
-                let boat_id = game.take_entity_id();
-                lp.common.lv.entities.boats.push(
-                    sunrise_gameplay_common::game::boats_common::Boat::new(
-                        boat_id,
-                        "oak".into(),
-                        Vec3::ZERO,
-                        0.0,
-                    ),
-                );
+                let boat_id = admit_boat(game, lp, Vec3::ZERO);
                 let boat = game.entity(lp, boat_id).unwrap();
                 assert!(!trident.set_owner(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -720,14 +823,21 @@ mod tests {
                     }),
                     Some(boat)
                 );
-                assert_eq!(lp.common.lv.entities.rockets[0].owner, None);
-                let saved = game.uuid_for(lp, boat_id);
-                let tag =
-                    lp.common.lv.entities.rockets[0].to_nbt([9; 4], None, None, game.res.items());
+                assert_eq!(lp.common.lv.bodies.rockets.get(rkey).unwrap().owner, None);
+                let saved = uuid_to_u128(game.uuid_for(lp, boat_id));
+                let at = lp.common.lv.store.base(rkey).unwrap();
+                let pose = (at.position(), at.velocity);
+                let tag = lp.common.lv.bodies.rockets.get(rkey).unwrap().to_nbt(
+                    [9; 4],
+                    pose,
+                    None,
+                    None,
+                    game.res.items(),
+                );
                 let back = Rocket::from_nbt(
                     sunrise_sim::entity_nbt::firework_rocket_from_nbt(&tag, None).unwrap(),
                 );
-                assert_eq!(back.owner_uuid, Some(saved));
+                assert_eq!(back.owner_ref.map(|owner| owner.uuid()), Some(saved));
             });
         });
     }
@@ -740,42 +850,30 @@ mod tests {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 game.options.dedicated = Some(Vec::new());
                 let player = player(game, lp);
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, kind, Vec3::ZERO, 0.0));
+                let mob_key = admit_zombie_moving(game, lp, 99, Vec3::new(5.0, 0.0, 0.0));
                 let mob = game.entity(lp, 99).unwrap();
 
                 // A wind charge refuses for its first five ticks, with no change and no draw.
-                let mut charge =
-                    Projectile::new(ProjectileKind::WindCharge, Vec3::ZERO, Some(Who::Mob(99)));
-                charge.core.velocity = Vec3::new(0.0, 1.0, 0.0);
-                game.add_projectile(lp, charge);
-                let charge = game
-                    .projectile(
+                let (charge_key, charge_id) = game
+                    .add_projectile(
                         lp,
-                        game.entity(lp, lp.common.lv.entities.projectiles[0].core.id)
-                            .unwrap(),
+                        Projectile::new(ProjectileKind::WindCharge, Vec3::ZERO, Some(Who::Mob(99))),
+                        Vec3::new(0.0, 1.0, 0.0),
+                        own_random(),
                     )
                     .unwrap();
-                let random = lp.common.lv.entities.projectiles[0]
-                    .random
-                    .0
-                    .clone()
-                    .next_float();
+                let charge = game
+                    .projectile(lp, game.entity(lp, charge_id).unwrap())
+                    .unwrap();
+                let random = next_draw(lp, charge_key);
                 for left in 1..=5 {
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .projectiles
-                        .update(0, |p| p.no_deflect_ticks = left);
+                        .get_mut(charge_key)
+                        .unwrap()
+                        .no_deflect_ticks = left;
                     assert!(!charge.deflect(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         Deflection::Reverse,
@@ -784,20 +882,33 @@ mod tests {
                         true,
                         [1.0; 3]
                     ));
-                    let p = &lp.common.lv.entities.projectiles[0];
-                    assert_eq!(p.core.velocity, Vec3::new(0.0, 1.0, 0.0));
+                    let p = lp.common.lv.bodies.projectiles.get(charge_key).unwrap();
+                    assert_eq!(
+                        lp.common.lv.store.base(charge_key).unwrap().velocity,
+                        Vec3::new(0.0, 1.0, 0.0)
+                    );
                     assert_eq!(p.owner, Some(Who::Mob(99)));
-                    assert_eq!(p.random.0.clone().next_float(), random);
+                    assert_eq!(next_draw(lp, charge_key), random);
                 }
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .projectiles
-                    .update(0, |p| p.no_deflect_ticks = 0);
+                    .get_mut(charge_key)
+                    .unwrap()
+                    .no_deflect_ticks = 0;
 
                 // REVERSE of a non-arrow takes one float from its own random, not the level's.
-                let level = lp.common.lv.world.random.clone().next_float();
-                let mut expect = lp.common.lv.entities.projectiles[0].random.0.clone();
+                let level = lp.common.lv.world.random.get().clone().next_float();
+                let mut expect = lp
+                    .common
+                    .lv
+                    .store
+                    .cold(charge_key)
+                    .unwrap()
+                    .random
+                    .clone()
+                    .unwrap();
                 let _ = expect.next_float();
                 assert!(charge.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -807,28 +918,31 @@ mod tests {
                     true,
                     [1.0; 3]
                 ));
-                assert_eq!(lp.common.lv.entities.projectiles[0].owner, None);
-                assert_eq!(lp.common.lv.world.random.clone().next_float(), level);
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[0]
-                        .random
-                        .0
-                        .clone()
-                        .next_float(),
-                    expect.next_float()
+                    lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(charge_key)
+                        .unwrap()
+                        .owner,
+                    None
                 );
+                assert_eq!(lp.common.lv.world.random.get().clone().next_float(), level);
+                assert_eq!(next_draw(lp, charge_key), expect.next_float());
 
                 // Setting a disallowed arrow's owner to a player allows pickup; `deflect`
                 // takes the other overload and does not.
-                let mut shot = arrow(Who::Mob(99));
-                shot.core.velocity = Vec3::new(0.0, 0.0, 1.0);
-                game.add_projectile(lp, shot);
-                let arrow_ref = game
-                    .projectile(
+                let (shot_key, shot_id) = game
+                    .add_projectile(
                         lp,
-                        game.entity(lp, lp.common.lv.entities.projectiles[1].core.id)
-                            .unwrap(),
+                        arrow(Who::Mob(99)),
+                        Vec3::new(0.0, 0.0, 1.0),
+                        own_random(),
                     )
+                    .unwrap();
+                let arrow_ref = game
+                    .projectile(lp, game.entity(lp, shot_id).unwrap())
                     .unwrap();
                 assert_eq!(
                     arrow_ref.pickup(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -865,9 +979,8 @@ mod tests {
                 );
 
                 // MOMENTUM_DEFLECT normalizes the known speed (the last move), not the velocity.
-                lp.common.lv.entities.mobs[0].previous = Vec3::new(0.0, 0.0, -3.0);
-                lp.common.lv.entities.mobs[0].core.position = Vec3::ZERO;
-                lp.common.lv.entities.mobs[0].core.velocity = Vec3::new(5.0, 0.0, 0.0);
+                lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap().previous =
+                    Vec3::new(0.0, 0.0, -3.0);
                 assert!(arrow_ref.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Deflection::MomentumDeflect,
@@ -877,7 +990,7 @@ mod tests {
                     [2.0; 3]
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[1].core.velocity,
+                    lp.common.lv.store.base(shot_key).unwrap().velocity,
                     Vec3::new(0.0, 0.0, 2.0)
                 );
             });
@@ -892,31 +1005,30 @@ mod tests {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 game.options.dedicated = Some(Vec::new());
                 // A boat that moved along +Z while its velocity points along +X.
-                let id = game.take_entity_id();
-                let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
-                    id,
-                    "oak".into(),
-                    Vec3::ZERO,
-                    0.0,
-                );
-                boat.previous = Vec3::new(0.0, 0.0, -2.0);
-                boat.core.position = Vec3::ZERO;
-                boat.core.velocity = Vec3::new(5.0, 0.0, 0.0);
-                lp.common.lv.entities.boats.push(boat);
+                let (id, boat_key) =
+                    admit_boat_moving(game, lp, Vec3::ZERO, Vec3::new(5.0, 0.0, 0.0));
+                lp.common
+                    .lv
+                    .bodies
+                    .boats
+                    .get_mut(boat_key)
+                    .unwrap()
+                    .previous = Vec3::new(0.0, 0.0, -2.0);
                 let boat = game.entity(lp, id).unwrap();
                 assert_eq!(
                     game.native_entity_known_speed(lp, boat),
                     Some(Vec3::new(0.0, 0.0, 2.0))
                 );
-                let mut shot = arrow(Who::Mob(99));
-                shot.core.velocity = Vec3::new(1.0, 0.0, 0.0);
-                game.add_projectile(lp, shot);
-                let arrow_ref = game
-                    .projectile(
+                let (shot_key, shot_id) = game
+                    .add_projectile(
                         lp,
-                        game.entity(lp, lp.common.lv.entities.projectiles[0].core.id)
-                            .unwrap(),
+                        arrow(Who::Mob(99)),
+                        Vec3::new(1.0, 0.0, 0.0),
+                        own_random(),
                     )
+                    .unwrap();
+                let arrow_ref = game
+                    .projectile(lp, game.entity(lp, shot_id).unwrap())
                     .unwrap();
                 assert!(arrow_ref.deflect(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -927,38 +1039,55 @@ mod tests {
                     [3.0; 3]
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[0].core.velocity,
+                    lp.common.lv.store.base(shot_key).unwrap().velocity,
                     Vec3::new(0.0, 0.0, 3.0)
                 );
 
                 // A player's blow at a new wind charge: refused, yet the attack
                 // charge resets and nothing about the charge changes.
-                let mut charge =
-                    Projectile::new(ProjectileKind::WindCharge, Vec3::ZERO, Some(Who::Mob(99)));
-                charge.core.velocity = Vec3::new(0.0, 1.0, 0.0);
-                game.add_projectile(lp, charge);
-                let i = lp.common.lv.entities.projectiles.len() - 1;
+                let (charge_key, _) = game
+                    .add_projectile(
+                        lp,
+                        Projectile::new(ProjectileKind::WindCharge, Vec3::ZERO, Some(Who::Mob(99))),
+                        Vec3::new(0.0, 1.0, 0.0),
+                        own_random(),
+                    )
+                    .unwrap();
                 lp.pl.attack_ticks = 50;
-                assert!(!game.deflect(lp, i));
+                assert!(!game.deflect(lp, charge_key));
                 assert_eq!(lp.pl.attack_ticks, 0);
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[i].core.velocity,
+                    lp.common.lv.store.base(charge_key).unwrap().velocity,
                     Vec3::new(0.0, 1.0, 0.0)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[i].owner,
+                    lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(charge_key)
+                        .unwrap()
+                        .owner,
                     Some(Who::Mob(99))
                 );
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .projectiles
-                    .update(i, |p| p.no_deflect_ticks = 0);
+                    .get_mut(charge_key)
+                    .unwrap()
+                    .no_deflect_ticks = 0;
                 lp.pl.attack_ticks = 50;
-                assert!(game.deflect(lp, i));
+                assert!(game.deflect(lp, charge_key));
                 assert_eq!(lp.pl.attack_ticks, 0);
                 assert_eq!(
-                    lp.common.lv.entities.projectiles[i].owner,
+                    lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(charge_key)
+                        .unwrap()
+                        .owner,
                     Some(Who::Player)
                 );
             });

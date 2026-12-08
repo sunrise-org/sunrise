@@ -3,6 +3,7 @@
 //! thing that hit it at the instant of the hit, and a guardian taken out of
 //! its home swims back into it.
 use super::*;
+use crate::mobs::TestMob;
 use crate::mobs::goals::Cx;
 use crate::mobs::guardian::{elder_server_ai_step, register};
 use crate::mobs::world::{with_built_test_world, with_test_world};
@@ -59,7 +60,7 @@ fn a_still_guardian_spikes_whoever_hits_it() {
     let ran = with_test_world(&[], |_, types| {
         let kind = Arc::new(types.types["minecraft:guardian"].clone());
         for (case, source, moving, invulnerable) in cases {
-            let mut m = Mob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+            let mut m = TestMob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
             register(&mut m);
             // DATA_ID_MOVING, which `GuardianMoveControl` sets while it swims.
             m.extra.flag2 = moving;
@@ -150,22 +151,29 @@ fn displaced_elders(xs: &[f64]) -> Option<Vec<(bool, Option<[i32; 3]>)>> {
     let ran = with_built_test_world(&[], pool(), |w, types| {
         let kind = Arc::new(types.types["minecraft:elder_guardian"].clone());
         for &x in xs {
-            let mut m = Mob::new(1, kind.clone(), Vec3::new(0.5, 62.0, 0.5), 0.0);
+            let mut m = TestMob::new(1, kind.clone(), Vec3::new(0.5, 62.0, 0.5), 0.0);
             register(&mut m);
             m.fluids.in_water = true;
             let mut test_level = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
             elder_server_ai_step(
-                &mut m,
+                &mut m.mob,
                 &mut Cx {
+                    base: &mut m.base,
                     w,
                     level: &mut test_level.level(),
                     events: &mut events,
                 },
             );
-            m.core.position = Vec3::new(x, 62.0, 0.5);
-            m.previous = m.core.position;
-            crate::mobs::ai::tick(&mut m, w, &mut test_level.level(), &mut events);
+            m.set_position(Vec3::new(x, 62.0, 0.5));
+            m.previous = m.base.position();
+            crate::mobs::ai::tick(
+                &mut m.mob,
+                &mut m.base,
+                w,
+                &mut test_level.level(),
+                &mut events,
+            );
             out.push((
                 m.ai.goals.is_running("MoveTowardsRestriction"),
                 m.ai.nav.target_pos,

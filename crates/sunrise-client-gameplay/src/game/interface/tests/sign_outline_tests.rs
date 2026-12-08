@@ -1,5 +1,7 @@
 use super::{BlockEntity, CacheOptions, Vertex, in_own_process};
+use crate::game::client_side::entity_client::RenderEntityBounds;
 use glam::DVec3;
+use mod_api::__private::entity_types as vt;
 use sunrise_client::gfx::{TEXT_NORMAL_SOLID_OVERLAY, TEXT_POLYGON_OFFSET_SOLID_OVERLAY};
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
@@ -9,6 +11,7 @@ use sunrise_protocol::{
     connection::Pipe,
     packets::play::{self, Clientbound as C},
 };
+use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant};
 use sunrise_sim::{entities::ArmorStand, motion::PlayerMotion};
 
 #[test]
@@ -51,6 +54,24 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
             C::RemoveEntities(play::RemoveEntities { ids: vec![id] }),
         )
         .unwrap();
+    };
+
+    let add_stand = |game: &mut crate::game::ClientGame<'_>,
+                     lp: &mut crate::game::ClientTurn,
+                     id: u32,
+                     at: Vec3| {
+        let stand = ArmorStand::new(at, 0.0);
+        let bounds = stand.render_bounds(at);
+        let key = game.admit_object_replica(lp, id, vt::ARMOR_STAND, at, [0.0, 0.0], bounds);
+        lp.common.lv.bodies.armor_stands.insert(key, stand);
+        key
+    };
+    let move_x = |game: &mut crate::game::ClientGame<'_>, key: EntityKey, x: f64| {
+        let mut to = game.client.replica_store.base(key).unwrap().position();
+        to.x = x;
+        let mut edit = game.client.replica_store.edit();
+        edit.set_position(ClientOccupant(key), to);
+        edit.commit();
     };
 
     let mut observed = Vec::new();
@@ -153,15 +174,15 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
                     assert!(game.start_using_item(lp));
                 }
                 set_camera(game, lp, player_id);
-                lp.common.lv.entities.armor_stands.clear();
+                lp.common.lv.bodies.clear();
                 if let Some(subject) = subject {
                     let at = Vec3::new(subject.x, subject.y, subject.z);
-                    let mut stand = ArmorStand::new(SUBJECT as u32, at, 0.0);
+                    let key = add_stand(game, lp, SUBJECT as u32, at);
                     // The previous position deliberately disagrees for a threshold case.
                     if name == "exact_distance" {
-                        stand.previous = Vec3::new(NEAR.x, NEAR.y, NEAR.z);
+                        game.client.replicas.live_pose_mut(key).unwrap().old_pos =
+                            Vec3::new(NEAR.x, NEAR.y, NEAR.z);
                     }
-                    lp.common.lv.entities.armor_stands.push(stand);
                     set_camera(game, lp, SUBJECT);
                 }
                 let visual = match name {
@@ -183,11 +204,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
                     }
                     "scoping_without_subject" => {
                         // Loss of the held object before a new camera subject is available.
-                        lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                            SUBJECT as u32,
-                            Vec3::ZERO,
-                            0.0,
-                        ));
+                        add_stand(game, lp, SUBJECT as u32, Vec3::ZERO);
                         set_camera(game, lp, SUBJECT);
                         remove(game, lp, SUBJECT);
                         visual
@@ -334,35 +351,15 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
             check(game, lp, true);
             remove(game, lp, CART);
 
-            lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                SUBJECT as u32,
-                Vec3::new(2.5, 0.5, 0.5),
-                0.0,
-            ));
+            let stand = add_stand(game, lp, SUBJECT as u32, Vec3::new(2.5, 0.5, 0.5));
             set_camera(game, lp, SUBJECT);
             check(game, lp, true);
             // Move after selection: removal must keep the last base position, not the first.
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .last_mut()
-                .unwrap()
-                .core
-                .position
-                .x = FAR.x;
+            move_x(game, stand, FAR.x);
             check(game, lp, false);
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .last_mut()
-                .unwrap()
-                .core
-                .position
-                .x = 4.5;
+            move_x(game, stand, 4.5);
             remove(game, lp, SUBJECT);
-            assert!(lp.common.lv.entities.armor_stands.is_empty());
+            assert!(lp.common.lv.bodies.armor_stands.iter().next().is_none());
             assert_eq!(
                 game.camera_subject(lp).unwrap().camera.position,
                 [4.5, 0.5, 0.5]

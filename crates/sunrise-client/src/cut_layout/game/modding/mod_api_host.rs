@@ -3,8 +3,18 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
 #[cfg(test)]
 mod attachment_membership_tests {
-    use sunrise_core::geometry::Vec3;
-    use sunrise_sim::{join_seq::Joined, mobs::Mob};
+    use mod_api::EntityId;
+    use sunrise_core::geometry::{Aabb, Vec3};
+    use sunrise_gameplay_common::game::{fishing_common::Hook, resident_state::LevelBodies};
+    use sunrise_sim::{
+        mobs::Mob,
+        store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+            entity_store::FamilyBody,
+            key::EntityKey,
+        },
+    };
     use {
         crate::game::mod_api_host::*, sunrise_gameplay_common::game::mod_api_host::AttachmentAccess,
     };
@@ -13,22 +23,47 @@ mod attachment_membership_tests {
         sunrise_gameplay_common::game::commands_common::Target,
     };
 
-    fn old_membership(
+    fn admit_at(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+        at: Vec3,
+        insert: impl FnOnce(&mut LevelBodies, EntityKey),
+    ) {
+        let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        let bounds = Aabb::new(at, Vec3::new(at.x + 1.0, at.y + 1.0, at.z + 1.0));
+        sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            bounds,
+            FamilyBody::for_kind(kind),
+            &[],
+            true,
+            insert,
+        )
+        .unwrap();
+    }
+    fn walked_membership(
         game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) -> bool {
-        use {
-            sunrise_gameplay_common::game::entity::Entity as _,
-            sunrise_gameplay_common::game::entity::entity_lists_of,
-            sunrise_gameplay_common::game::entity::for_each_entity,
-        };
-        let mut found = false;
-        for_each_entity!(entity_lists_of!(&lp.common), entity => {
-            found |= entity.id() == id && !entity.is_removed();
-        });
-        found
-            || game.entity_ids_off_walk(lp).any(|e| e == id)
+        lp.common
+            .lv
+            .store
+            .view()
+            .iter_bases()
+            .any(|(_, base)| base.id.get() == id && !base.is_removed())
             || game.level_dragon_part(lp, id).is_some()
     }
     fn assert_membership(
@@ -38,7 +73,7 @@ mod attachment_membership_tests {
     ) {
         assert_eq!(
             game.attachment_entity_exists(lp, id),
-            old_membership(game, lp, id),
+            walked_membership(game, lp, id),
             "id {id}"
         );
     }
@@ -47,78 +82,114 @@ mod attachment_membership_tests {
     fn attachment_off_walk_membership_matches_old_walk() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            game.reset_entity_residency(lp);
-            macro_rules! summon {
-                ($name:literal, $($field:tt).+ $(; $core:ident)?) => {{
-                    game.summon_with_nbt(lp, concat!("minecraft:", $name), [0.5, 70.0, 0.5], "{}").unwrap();
-                    game.lan_assign_ids(lp);
-                    let id = lp.common$(.$field)+.last().unwrap().$($core .)?id;
+                macro_rules! summon {
+                    ($name:literal, $col:ident) => {{
+                        game.summon_with_nbt(
+                            lp,
+                            concat!("minecraft:", $name),
+                            [0.5, 70.0, 0.5],
+                            "{}",
+                        )
+                        .unwrap();
+                        let key = lp.common.lv.bodies.$col.iter().last().unwrap().0;
+                        let id = lp.common.lv.store.base(key).unwrap().id.get();
+                        assert_membership(game, lp, id);
+                    }};
+                }
+                summon!("pig", mobs);
+                summon!("item_frame", item_frames);
+                summon!("painting", paintings);
+                for name in ["marker", "leash_knot"] {
+                    game.summon_with_nbt(lp, &format!("minecraft:{name}"), [0.5, 70.0, 0.5], "{}")
+                        .unwrap();
+                    let id = game.test_last_other_id(lp);
                     assert_membership(game, lp, id);
-                }};
-            }
-            summon!("pig", lv.entities.mobs; core);
-            summon!("item_frame", lv.entities.item_frames);
-            summon!("painting", lv.entities.paintings);
-            for name in ["marker", "leash_knot"] {
-                game.summon_with_nbt(lp, &format!("minecraft:{name}"), [0.5, 70.0, 0.5], "{}")
-                    .unwrap();
-                game.lan_assign_ids(lp);
-                let id = game.test_last_other_id(lp);
+                }
+                summon!("area_effect_cloud", clouds);
+                summon!("end_crystal", crystals);
+                summon!("cushion", cushions);
+                game.add_fangs(lp, [0.5, 70.0, 0.5], 0.0, 0, 0);
+                let fang = lp.common.lv.bodies.fangs.iter().next().unwrap().0;
+                let id = lp.common.lv.store.base(fang).unwrap().id.get();
                 assert_membership(game, lp, id);
-            }
-            summon!("area_effect_cloud", lv.entities.breath_clouds);
-            summon!("end_crystal", lv.entities.crystals);
-            summon!("cushion", lv.entities.cushions);
-            game.add_fangs(lp, [0.5, 70.0, 0.5], 0.0, 0, 0);
-            let id = lp.common.lv.entities.fangs.list[0].id;
-            assert_membership(game, lp, id);
-            game.add_ominous_item_spawner(
-                lp, sunrise_items::items::ItemStack::new("minecraft:stone", 1),
-                [0.5, 70.0, 0.5],
-                60,
-            );
-            let id = lp.common.lv.entities.ominous_spawners[0].id;
-            assert_membership(game, lp, id);
-            let fence = [0, 70, 0];
-            game.tie_knot(lp, fence);
-            let mob = lp.common.lv.entities.mobs[0].core.id;
-            assert!(game.set_leash(
-                lp, Target::Mob(mob),
-                sunrise_sim::mobs::leash::Holder::Knot(fence),
-                None
-            ));
-            let id = lp.common.lv.entities.knots[0].id;
-            assert_membership(game, lp, id);
-            // Also cover a player-tied natural knot, besides the explicitly summoned knot.
-            let natural_fence = [3, 70, 3];
-            assert!(game.set_leash(
-                lp, Target::Mob(mob),
-                sunrise_sim::mobs::leash::Holder::Player,
-                None
-            ));
-            assert!(game.use_knot(lp, natural_fence, false));
-            let id = lp.lv.knot_state.knot_ids[&natural_fence];
-            assert_membership(game, lp, id);
-            let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
-            player.entity_id = 880;
-            lp.common.pl.player.set_live(player);
-            game.bind_local_player_residency(lp);
-            let player_id = lp.common.pl.player.as_ref().unwrap().entity_id as u32;
-            assert_membership(game, lp, player_id);
-            assert!(!old_membership(game, lp, player_id));
-            game.install_fishing_hook(lp, sunrise_gameplay_common::game::fishing_common::Hook::remote(
-                900,
-                Vec3::ZERO,
-                [1, 2, 3, 4],
-            ));
-            assert_membership(game, lp, 900);
-            assert!(
-                game.attachment_slot(lp, mod_api::Holder::Entity(900), AttachmentAccess::Existing)
+                game.add_ominous_item_spawner(
+                    lp,
+                    sunrise_items::items::ItemStack::new("minecraft:stone", 1),
+                    [0.5, 70.0, 0.5],
+                    60,
+                );
+                let spawner = lp
+                    .common
+                    .lv
+                    .bodies
+                    .ominous_spawners
+                    .iter()
+                    .next()
+                    .unwrap()
+                    .0;
+                let id = lp.common.lv.store.base(spawner).unwrap().id.get();
+                assert_membership(game, lp, id);
+                let fence = [0, 70, 0];
+                game.tie_knot(lp, fence);
+                let mob_key = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+                let mob = lp.common.lv.store.base(mob_key).unwrap().id.get();
+                assert!(game.set_leash(
+                    lp,
+                    Target::Mob(mob),
+                    sunrise_sim::mobs::leash::Holder::Knot(fence),
+                    None
+                ));
+                let knot = lp.common.lv.bodies.knots.iter().next().unwrap().0;
+                let id = lp.common.lv.store.base(knot).unwrap().id.get();
+                assert_membership(game, lp, id);
+                // Also cover a player-tied natural knot, besides the explicitly summoned knot.
+                let natural_fence = [3, 70, 3];
+                assert!(game.set_leash(
+                    lp,
+                    Target::Mob(mob),
+                    sunrise_sim::mobs::leash::Holder::Player,
+                    None
+                ));
+                assert!(game.use_knot(lp, natural_fence, false));
+                let natural = lp
+                    .common
+                    .lv
+                    .bodies
+                    .knots
+                    .iter()
+                    .find(|(_, knot)| knot.fence == natural_fence)
+                    .unwrap()
+                    .0;
+                let id = lp.common.lv.store.base(natural).unwrap().id.get();
+                assert_membership(game, lp, id);
+                let mut player = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
+                player.entity_id = 880;
+                lp.common.pl.player.set_live(player);
+                let player_id = lp.common.pl.player.as_ref().unwrap().entity_id as u32;
+                assert_membership(game, lp, player_id);
+                assert!(!walked_membership(game, lp, player_id));
+                admit_at(
+                    game,
+                    lp,
+                    900,
+                    "minecraft:fishing_bobber",
+                    Vec3::ZERO,
+                    |bodies, key| {
+                        bodies.hooks.insert(key, Hook::remote(Vec3::ZERO));
+                    },
+                );
+                assert_membership(game, lp, 900);
+                assert!(
+                    game.attachment_slot(
+                        lp,
+                        mod_api::Holder::Entity(900),
+                        AttachmentAccess::Existing
+                    )
                     .is_ok()
-            );
-            lp.common.lv.persist.removals.push(Target::Hook(900));
-            assert_membership(game, lp, 900);
-        });
+                );
+                lp.common.lv.persist.removals.push(Target::Hook(900));
+                assert_membership(game, lp, 900);
+            });
         });
     }
     #[test]
@@ -129,18 +200,20 @@ mod attachment_membership_tests {
                 for id in [12, 13] {
                     assert_membership(game, lp, id);
                     assert!(
-                        !old_membership(game, lp, id),
+                        !walked_membership(game, lp, id),
                         "players are not entity attachment holders"
                     );
                 }
                 game.as_player(lp, 12, |game, lp| {
-                    game.install_fishing_hook(
+                    admit_at(
+                        game,
                         lp,
-                        sunrise_gameplay_common::game::fishing_common::Hook::remote(
-                            901,
-                            Vec3::ZERO,
-                            [5, 6, 7, 8],
-                        ),
+                        901,
+                        "minecraft:fishing_bobber",
+                        Vec3::ZERO,
+                        |bodies, key| {
+                            bodies.hooks.insert(key, Hook::remote(Vec3::ZERO));
+                        },
                     );
                     assert_membership(game, lp, 901);
                     assert!(
@@ -170,46 +243,55 @@ mod attachment_membership_tests {
     fn attachment_membership_matches_old_walk() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.reset_entity_residency(lp);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(410, kind, Vec3::ZERO, 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(410).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 410],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let check =
                     |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         for id in [0, 410, 999] {
                             assert_eq!(
                                 game.attachment_entity_exists(lp, id),
-                                old_membership(game, lp, id),
+                                walked_membership(game, lp, id),
                                 "id {id}"
                             );
                         }
                     };
                 check(game, lp);
-                lp.common
-                    .lv
-                    .entities
-                    .paintings
-                    .push(sunrise_sim::entities::Painting {
-                        attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id: 420,
-                        pos: [0, 64, 0],
-                        facing: 2,
-                        variant: Some("minecraft:kebab".into()),
-                        asset: None,
-                        width: 1,
-                        height: 1,
-                        check_interval: 0,
-                        ticks: 0,
-                    });
+                admit_at(
+                    game,
+                    lp,
+                    420,
+                    "minecraft:painting",
+                    Vec3::new(0.0, 64.0, 0.0),
+                    |bodies, key| {
+                        bodies.paintings.insert(
+                            key,
+                            sunrise_sim::entities::Painting {
+                                attachment_lifetime: Default::default(),
+                                pos: [0, 64, 0],
+                                facing: 2,
+                                variant: Some("minecraft:kebab".into()),
+                                asset: None,
+                                width: 1,
+                                height: 1,
+                                check_interval: 0,
+                                ticks: 0,
+                            },
+                        );
+                    },
+                );
                 lp.common.lv.persist.removals.push(Target::Painting(420));
                 assert_eq!(
                     game.attachment_entity_exists(lp, 420),
-                    old_membership(game, lp, 420)
+                    walked_membership(game, lp, 420)
                 );
                 assert!(
                     game.attachment_slot(
@@ -223,8 +305,8 @@ mod attachment_membership_tests {
                     game.attachment_slot(lp, mod_api::Holder::Entity(420), AttachmentAccess::Store)
                         .is_err()
                 );
-                let join = lp.common.lv.entities.mobs[0].join_seq();
-                let taken = lp.common.lv.entities.mobs.extract(join).unwrap();
+                let mob_key = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+                let taken = lp.common.lv.bodies.mobs.remove(mob_key).unwrap();
                 assert!(matches!(
                     game.attachment_slot(
                         lp,
@@ -233,22 +315,22 @@ mod attachment_membership_tests {
                     ),
                     Err(mod_api::AttachmentError::HolderBusy)
                 ));
-                lp.common.lv.entities.mobs.put_back(0, taken);
+                lp.common.lv.bodies.mobs.insert(mob_key, taken);
                 let mut dragon =
                     sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
                 dragon.id = 500;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.admit_dragon(lp, dragon, None);
                 for id in 500..=508 {
                     assert_eq!(
                         game.attachment_entity_exists(lp, id),
-                        old_membership(game, lp, id)
+                        walked_membership(game, lp, id)
                     );
                 }
                 lp.common.lv.persist.removals.push(Target::Dragon(500));
                 for id in 500..=508 {
                     assert_eq!(
                         game.attachment_entity_exists(lp, id),
-                        old_membership(game, lp, id)
+                        walked_membership(game, lp, id)
                     );
                 }
                 lp.common.lv.persist.removals.push(Target::Mob(410));
@@ -259,11 +341,7 @@ mod attachment_membership_tests {
                     .destroying_vehicles
                     .insert(Target::Mob(410));
                 check(game, lp);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .update(0, |mob| mob.removed = true);
+                lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap().removed = true;
                 check(game, lp);
                 game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
@@ -293,17 +371,19 @@ mod attachment_membership_tests {
     fn attachment_entity_read_bench() {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                game.reset_entity_residency(lp);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 for population in [300, 3000, 10000] {
-                    while lp.common.lv.entities.mobs.len() < population {
-                        let id = lp.common.lv.entities.mobs.len() as u32 + 100;
-                        lp.common.lv.entities.mobs.push(Mob::new(
-                            id,
-                            kind.clone(),
+                    while lp.common.lv.bodies.mobs.iter().len() < population {
+                        let id = lp.common.lv.bodies.mobs.iter().len() as u32 + 100;
+                        let mob = Mob::new(kind.clone(), 0.0);
+                        let base = EntityBase::new(
+                            EntityId::new(id).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, id as i32],
                             Vec3::ZERO,
-                            0.0,
-                        ));
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     }
                     let holder = mod_api::Holder::Entity(100);
                     game.attachment_slot(lp, holder, AttachmentAccess::Existing)

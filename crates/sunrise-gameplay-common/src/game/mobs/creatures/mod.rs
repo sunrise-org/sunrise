@@ -291,10 +291,6 @@ pub struct Creatures {
     pub solid_slots_buf: Vec<u32>,
     pub pickable_projectile_targets: Vec<sunrise_sim::projectiles::TargetCandidate>,
     pub arrow_hit_scratch: sunrise_sim::entities::arrows::ArrowHitScratch,
-    /// For each arrow an entity hit in this projectile tick, the projectiles
-    /// that ticked after it and stayed, in order: a bounced one goes back
-    /// before the first still listed (`finish_arrow_hit`).
-    pub bounced_followers: Vec<(u32, Vec<u32>)>,
     pub pending: std::collections::HashMap<&'static str, PendingMobBatch>,
     /// The mobs whose own tick ran in the last `tick_creature_entities`:
     /// `ServerLevel.tick` ticks only the entities in entity-ticking range, so
@@ -349,7 +345,7 @@ pub fn pickable_projectile_hit(id: u32) -> Option<usize> {
 
 #[cfg(test)]
 pub fn pickable_projectile_hitboxes_into(
-    projectiles: &[Projectile],
+    projectiles: &[(Vec3, Projectile)],
     alive: &[bool],
     skip: usize,
     tags: &sunrise_items::items::EntityTypeTags,
@@ -367,26 +363,19 @@ pub fn pickable_projectile_hitboxes_into(
         projectiles
             .iter()
             .enumerate()
-            .filter(|(j, q)| *j != skip && alive[*j] && redirectable(q))
-            .map(|(j, q)| (Who::Mob(PICKABLE_PROJECTILE_IDS + j as u32), q.aabb())),
+            .filter(|(j, (_, q))| *j != skip && alive[*j] && redirectable(q))
+            .map(|(j, (pos, q))| {
+                (
+                    Who::Mob(PICKABLE_PROJECTILE_IDS + j as u32),
+                    q.bounds_at(*pos),
+                )
+            }),
     );
-}
-
-/// Where an arrow an entity turned back goes back among `projectiles`: before
-/// the first of `followers` (the projectiles that ticked after it and stayed,
-/// in order) still listed, else last. Spawns restored ahead of the survivors
-/// and settled impacts can leave the list out of join order, so its place is
-/// taken from the tick, not from the join numbers.
-pub fn bounced_place(projectiles: &[Projectile], followers: &[u32]) -> usize {
-    followers
-        .iter()
-        .find_map(|id| projectiles.iter().position(|q| q.core.id == *id))
-        .unwrap_or(projectiles.len())
 }
 
 #[cfg(test)]
 pub fn pickable_projectile_hitboxes(
-    projectiles: &[Projectile],
+    projectiles: &[(Vec3, Projectile)],
     alive: &[bool],
     skip: usize,
     tags: &sunrise_items::items::EntityTypeTags,
@@ -397,8 +386,13 @@ pub fn pickable_projectile_hitboxes(
 }
 
 #[inline(always)]
-pub fn seen(m: &Mob, player: Option<[i32; 4]>, items: &Items) -> Seen {
-    m.seen(player, items)
+pub fn seen(
+    m: &Mob,
+    base: &sunrise_sim::store::base::EntityBase,
+    player: Option<[i32; 4]>,
+    items: &Items,
+) -> Seen {
+    m.seen(base, player, items)
 }
 
 /// Whether a mob a packet named may take the click: `mob_hit` skips a mob in
@@ -430,14 +424,51 @@ pub struct ProjectileHitter {
     pub position: Vec3,
 }
 impl ProjectileHitter {
-    pub fn of(p: &Projectile) -> Self {
+    /// What a block reads of projectile `p` standing at `position` (its base's).
+    pub fn of(p: &Projectile, position: Vec3) -> Self {
         Self {
             owner: p.owner,
             guest: p.guest,
             arrow: p.arrow.is_some(),
             kind: p.entity_type(),
-            position: p.core.position,
+            position,
         }
+    }
+}
+
+/// A spawn's setup on mob `m` and its working base, which the caller commits.
+pub fn apply_setup(
+    m: &mut Mob,
+    base: &mut sunrise_sim::store::base::EntityBase,
+    setup: &SpawnSetup,
+) {
+    if setup.baby {
+        m.extra.age = -24000;
+    }
+    if setup.nausea {
+        m.add_effect("minecraft:nausea", 200, 0);
+    }
+    if setup.size > 0 {
+        m.extra.size = setup.size;
+    }
+    m.yaw = setup.yaw;
+    m.body_yaw = setup.yaw;
+    m.head_yaw = setup.yaw;
+    base.velocity = Vec3::new(setup.velocity[0], setup.velocity[1], setup.velocity[2]);
+    if let Some(h) = setup.health {
+        m.health = h;
+    }
+    if let Some(v) = setup.variant {
+        m.extra.variant = v;
+    }
+    if let Some(owner) = setup.owner_mob {
+        m.extra.counter2 = owner as i32;
+    }
+    if let Some(home) = setup.home {
+        m.extra.home = Some(home);
+    }
+    if let Some(life) = setup.life {
+        m.extra.egg_time = life;
     }
 }
 
@@ -450,7 +481,7 @@ pub enum OrbOrder {
 impl crate::game::CommonGame<'_> {
     /// Initializes sulfur cubes' missing attribute maps from defaults and saved attributes before applying body modifiers.
     pub fn init_sulfur_attribute_maps(&mut self, lp: &mut crate::game::CommonTurn) {
-        for m in &mut lp.lv.entities.mobs {
+        for (_, m) in lp.lv.bodies.mobs.iter_mut() {
             if m.species() == sunrise_sim::mobs::Species::SulfurCube {
                 sunrise_sim::mobs::finalize::attribute_map(m, self.motion.attributes());
             }
@@ -488,14 +519,16 @@ impl crate::game::CommonGame<'_> {
         radius: f64,
         center: Vec3,
     ) -> serde_json::Value {
-        let list: Vec<serde_json::Value> = lp.lv.entities.mobs
+        let list: Vec<serde_json::Value> = lp.lv.bodies.mobs
             .iter()
-            .filter(|m| m.distance_sqr(center) <= radius * radius)
-            .map(|m| {
+            .filter_map(|(key, m)| Some((m, lp.lv.store.base(key)?)))
+            .filter(|(m, base)| m.distance_sqr(base, center) <= radius * radius)
+            .map(|(m, base)| {
+                let at = base.position();
                 let mut state = serde_json::json!({
-                    "id": m.core.id,
+                    "id": base.id.get(),
                     "kind": m.kind.id,
-                    "pos": [m.core.position.x, m.core.position.y, m.core.position.z],
+                    "pos": [at.x, at.y, at.z],
                     "health": m.health,
                     "baby": m.is_baby(),
                     "target": m.ai.target.map(|t| format!("{t:?}")),
@@ -555,7 +588,7 @@ impl crate::game::CommonGame<'_> {
                 state
             })
             .collect();
-        serde_json::json!({ "count": lp.lv.entities.mobs.len(), "near": list, "projectiles": lp.lv.entities.projectiles.len() })
+        serde_json::json!({ "count": lp.lv.bodies.mobs.len(), "near": list, "projectiles": lp.lv.bodies.projectiles.len() })
     }
     /// Highest motion-blocking (no leaves) block + 1 (Heightmap MOTION_BLOCKING_NO_LEAVES).
     pub fn motion_top(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> i32 {
@@ -609,46 +642,15 @@ impl crate::game::CommonGame<'_> {
                 }
             }
             Who::Mob(id) => {
-                if let Some(m) = lp.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) {
+                let lv = &mut lp.lv;
+                if let Some(m) =
+                    crate::game::commands_common::body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id)
+                {
                     m.ignite_for_ticks(seconds * 20);
                 }
             }
         }
         Ok(())
-    }
-
-    pub fn apply_setup(&mut self, lp: &mut crate::game::CommonTurn, id: u32, setup: &SpawnSetup) {
-        let Some(m) = lp.lv.entities.mobs.iter_mut().find(|m| m.core.id == id) else {
-            return;
-        };
-        if setup.baby {
-            m.extra.age = -24000;
-        }
-        if setup.nausea {
-            m.add_effect("minecraft:nausea", 200, 0);
-        }
-        if setup.size > 0 {
-            m.extra.size = setup.size;
-        }
-        m.yaw = setup.yaw;
-        m.body_yaw = setup.yaw;
-        m.head_yaw = setup.yaw;
-        m.core.velocity = Vec3::new(setup.velocity[0], setup.velocity[1], setup.velocity[2]);
-        if let Some(h) = setup.health {
-            m.health = h;
-        }
-        if let Some(v) = setup.variant {
-            m.extra.variant = v;
-        }
-        if let Some(owner) = setup.owner_mob {
-            m.extra.counter2 = owner as i32;
-        }
-        if let Some(home) = setup.home {
-            m.extra.home = Some(home);
-        }
-        if let Some(life) = setup.life {
-            m.extra.egg_time = life;
-        }
     }
 
     /// The level as arrows see it, parameterized by side-owned hooks and owner table.
@@ -680,26 +682,16 @@ impl crate::game::CommonGame<'_> {
         }
     }
 
-    /// Re-insert a projectile that remains alive after entity hit dispatch, preserving tick order.
+    /// Puts back the body of projectile `key` that stays alive after its entity hit: its key keeps its tick place.
     pub fn reinsert_continuing_projectile(
         &mut self,
         lp: &mut crate::game::CommonTurn,
+        key: sunrise_sim::store::key::EntityKey,
         projectile: Projectile,
     ) {
-        let followers = self
-            .creatures
-            .bounced_followers
-            .iter()
-            .position(|(id, _)| *id == projectile.core.id)
-            .map(|k| self.creatures.bounced_followers.swap_remove(k).1)
-            .unwrap_or_default();
-        let projectiles = &mut lp.lv.entities.projectiles;
-        if let Some(existing) = projectiles.locate(projectile.core.join) {
-            projectiles.store_back(existing, projectile);
-            return;
+        if lp.lv.store.base(key).is_some() {
+            lp.lv.bodies.projectiles.insert(key, projectile);
         }
-        let index = bounced_place(projectiles, &followers);
-        projectiles.insert(index, projectile);
     }
 
     /// Whether `contact` is the attacker's latest affected spear contact applied this tick.
@@ -792,27 +784,27 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         target: Option<InteractTarget>,
-    ) -> Option<usize> {
-        let (index, distance, _) = (match target {
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        let (key, distance, _) = (match target {
             // The id the packet named, under the filters the crosshair pick
             // applies (`mob_hit`): a mob in its death animation is not clicked
             // by either path, so naming one in a packet must not reach the
             // feed, shear, leash or name paths either.
-            Some(t) => {
-                crate::game::item_actions::named_entity(&lp.common.lv.entities.mobs, t.id, |m| {
-                    m.core.id
-                })
-                .filter(|&i| {
-                    let m = &lp.common.lv.entities.mobs[i];
+            Some(t) => mod_api::EntityId::from_wire(t.id)
+                .and_then(|id| lp.common.lv.store.by_id(id)?.entity_key())
+                .filter(|&key| {
+                    let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                        return false;
+                    };
+                    let id = t.id as u32;
                     named_mob_pickable(
                         m.alive(),
-                        m.core.id,
+                        id,
                         lp.common.pl.riding,
                         self.side_live_remote_camera_id(),
-                    ) && !self.side_is_pick_camera(lp, m.core.id)
+                    ) && !self.side_is_pick_camera(lp, id)
                 })
-                .map(|i| (i, 0.0, [0.0; 3]))
-            }
+                .map(|key| (key, 0.0, [0.0; 3])),
             None => self.mob_hit(lp),
         })?;
         // Only a client's own pick is stopped by a block: the range check passed.
@@ -829,7 +821,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 return None;
             }
         }
-        Some(index)
+        Some(key)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> ModGameExt1<'__sg> for G {}
@@ -895,68 +887,6 @@ pub fn bucketable(species: Species) -> Option<(&'static str, &'static str)> {
 }
 #[allow(unused_imports)]
 pub use sunrise_sim::health::{damage_type, melee, source_damage_type};
-/// A live item as a loot stack: ordinary enchantments and the complete saved
-/// component patch, including removals. The TOOL getter resolves its prototype.
-pub fn to_loot(stack: &ItemStack) -> sunrise_world::loot::LootStack {
-    let components = match sunrise_items::item_data::component_snapshot(stack) {
-        Some(sunrise_core::nbt::Tag::Compound(patch)) => patch
-            .into_iter()
-            .map(|(id, value)| {
-                let id = id.to_string_lossy();
-                if let Some(base) = id.strip_prefix('!') {
-                    (base.to_owned(), None)
-                } else {
-                    (id, Some(value))
-                }
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    sunrise_world::loot::LootStack {
-        item: stack.item.to_string(),
-        count: stack.count as i32,
-        damage: stack.damage as i32,
-        enchantments: stack
-            .data()
-            .map(|data| data.enchantments.as_slice())
-            .unwrap_or_default()
-            .iter()
-            .map(|(e, l)| (e.to_string(), *l as i32))
-            .collect(),
-        potion: None,
-        map: false,
-        exploration: None,
-        ominous_amplifier: None,
-        stew_effects: Vec::new(),
-        names: Vec::new(),
-        components,
-    }
-}
-/// A generated loot stack as a Sunrise item stack.
-pub fn from_loot(stack: &sunrise_world::loot::LootStack) -> ItemStack {
-    let mut item = ItemStack {
-        item: Arc::from(stack.item.as_str()),
-        count: stack.count.max(1) as u32,
-        damage: stack.damage.max(0) as u32,
-        extra: None,
-    };
-    for (id, level) in &stack.enchantments {
-        item.enchant(id, (*level).max(0) as u32);
-    }
-    if let Some(potion) = &stack.potion {
-        item = item.with_potion(potion);
-    }
-    if let Some(amplifier) = stack.ominous_amplifier.filter(|a| *a > 0) {
-        item.data_mut().ominous_amplifier = Some(amplifier as u8);
-    }
-    for (id, text) in &stack.names {
-        item.data_mut().set_loot_name(id, text);
-    }
-    for (id, value) in &stack.components {
-        item.data_mut().set_loot_component(id, value);
-    }
-    item
-}
 /// The instance a mob effect gives the player; `None` for a creative or
 /// spectator player (`immune`) unless it is ambient (the nautilus's Breath).
 pub fn mob_effect_instance(

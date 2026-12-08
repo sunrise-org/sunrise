@@ -4,7 +4,7 @@ use crate::loot::access::{LootCx, LootError, LootItems};
 use crate::loot::bind::LootGeneration;
 use crate::loot::conditions::test_condition;
 use crate::loot::kinds::EnchantmentTarget;
-use crate::loot::providers::{eval_level_value, eval_value_effect};
+use crate::loot::providers::{eval_level_value, eval_value_effect, level_calc, run_value_effect};
 use crate::loot::roll_random::RollRandom;
 use crate::loot::tree::{ConditionId, EnchantmentValueComponent, LevelValueId, ValueEffectId};
 use crate::loot::visit::VisitStack;
@@ -19,6 +19,48 @@ pub fn level_value<I: LootItems>(
     visit: &mut VisitStack,
 ) -> Result<f32, LootError> {
     eval_level_value(gen_, id, level, cx, visit)
+}
+
+/// `LevelBasedValue.calculate` of a JSON value bound alone; a value that does not bind reads as 0.
+pub fn eval_json_level_value(v: &serde_json::Value, level: u32) -> f32 {
+    if let Some(constant) = v.as_f64() {
+        return constant as f32;
+    }
+    let level = i32::try_from(level).unwrap_or(i32::MAX);
+    let bound = LootGeneration::bind_level_value(v, &crate::loot::EmptySources, "level_value");
+    match bound.map(|(gen_, id)| level_calc(&gen_, id, level)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            log::warn!("level based value refused: {error}");
+            0.0
+        }
+        Err(error) => {
+            log::warn!("level based value does not bind: {error}");
+            0.0
+        }
+    }
+}
+
+/// `EnchantmentValueEffect.process` of a JSON effect bound alone; an effect that does not bind leaves `value`.
+pub fn eval_json_value_effect(
+    effect: &serde_json::Value,
+    level: u32,
+    random: &mut dyn RollRandom,
+    value: f32,
+) -> f32 {
+    let level = i32::try_from(level).unwrap_or(i32::MAX);
+    let bound = LootGeneration::bind_value_effect(effect, &crate::loot::EmptySources, "effect");
+    match bound.map(|(gen_, id)| run_value_effect(&gen_, id, level, value, random)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            log::warn!("enchantment value effect refused: {error}");
+            value
+        }
+        Err(error) => {
+            log::warn!("enchantment value effect does not bind: {error}");
+            value
+        }
+    }
 }
 
 fn requirements_hold<I: LootItems>(

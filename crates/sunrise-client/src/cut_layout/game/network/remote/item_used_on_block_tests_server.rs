@@ -113,7 +113,7 @@ fn tnt_reads_the_hand_the_block_phase_listener_left() {
                 game.held(&lp.common).is_none(),
                 "the listener took the fire charge"
             );
-            assert!(lp.common.lv.entities.tnts.is_empty(), "nothing primed");
+            assert!(lp.common.lv.bodies.tnts.iter().len() == 0, "nothing primed");
             assert_eq!(lp.common.lv.world.block(0, 64, 0), tnt);
         });
     });

@@ -461,7 +461,7 @@ pub(in crate::game) mod part_shearing_client;
 pub(in crate::game) mod replica_facts;
 #[allow(dead_code)]
 #[path = "network/replicas.rs"]
-pub(in crate::game) mod replicas;
+pub mod replicas;
 #[cfg(feature = "client")]
 #[cfg(test)]
 #[path = "interface/shader_options_device_tests.rs"]
@@ -1276,6 +1276,17 @@ impl<'g> sunrise_gameplay_common::game::SideAt for ClientAt<'_, 'g> {
 }
 
 pub struct ClientState {
+    /// The replicas this client holds: wire ids, keys, serials and their client-only columns.
+    pub replicas: replicas::ReplicaRegistry,
+    /// The session-wide serial counter replicas are minted from; never reset across registries.
+    pub replica_serials: replicas::ReplicaSerials,
+    /// The replicas' bases, bounds and synced bodies, keyed like `replicas`.
+    pub replica_store:
+        sunrise_sim::store::entity_store::EntityStore<sunrise_sim::store::occupant::ClientOccupant>,
+    /// Per-replica facts the endpoint learned from the server (control, movement, ticking).
+    pub endpoint_facts: replica_facts::EndpointFactTable,
+    /// Which replica rides which.
+    pub riding: sunrise_sim::store::riding::RidingGraph<sunrise_sim::store::key::EntityKey>,
     /// Single player's server while it loads its world (`Minecraft.doWorldLoad`).
     pub integrated_starting: Option<integrated_client::Starting>,
     pub(in crate::game::client_side) station_loom: loom::LoomState,
@@ -1503,6 +1514,8 @@ pub struct ClientState {
     pub entity_spans: std::cell::RefCell<Vec<sunrise_client::gfx::pack_draw::EntitySpan>>,
     /// The runs of `entity_geometry`'s ordered pass, kept to reuse their storage.
     pub entity_runs: Vec<entity_client::DrawRun>,
+    /// The keys `entity_runs` index, kept to reuse their storage.
+    pub(in crate::game) entity_run_keys: Vec<sunrise_sim::store::key::EntityKey>,
     /// Which entity this frame's entity vertices belong to (`Frame::entity_motion`).
     pub entity_motion: std::cell::RefCell<Vec<(u32, u64)>>,
     /// The GPU-posed vertex count at each of `entity_motion`'s marks (`Frame::entity_motion_posed`).
@@ -1608,7 +1621,8 @@ pub struct ClientState {
     /// Songs playing from jukeboxes (tracked sound handles).
     pub(in crate::game::client_side) jukebox_sounds: HashMap<(i32, i32, i32), u64>,
     /// Remote guardian eye targets reused between ticks.
-    pub(in crate::game::client_side) guardian_look_scratch: Vec<(usize, [f64; 3])>,
+    pub(in crate::game::client_side) guardian_look_scratch:
+        Vec<(sunrise_sim::store::key::EntityKey, [f64; 3])>,
     pub(in crate::game::client_side) explicit_particle_quads:
         sunrise_client::particles::ParticleQuads,
     /// Sign text being edited (`SignEditScreen`).
@@ -1756,7 +1770,8 @@ pub struct ClientState {
     pub(in crate::game) remote_hooks: Vec<fishing_client::RemoteHook>,
     pub remote_clouds: Vec<sunrise_client_gameplay::remote::projectiles::RemoteCloud>,
     pub(in crate::game::client_side) tick_hit: std::cell::Cell<Option<Option<Hit>>>,
-    pub(in crate::game::client_side) tick_mob: Option<Option<(usize, f64, [f64; 3])>>,
+    pub(in crate::game::client_side) tick_mob:
+        Option<Option<(sunrise_sim::store::key::EntityKey, f64, [f64; 3])>>,
     pub(in crate::game::client_side) predicted_equipment_modifiers: Vec<(String, String)>,
     pub(in crate::game::client_side) trident_model: Option<sunrise_client::mobs::Part>,
     pub(in crate::game::client_side) arrow_model: Option<sunrise_client::mobs::Part>,
@@ -2096,6 +2111,20 @@ impl ClientState {
             Vec::new()
         };
         Box::new(Self {
+            replicas: replicas::ReplicaRegistry::new(
+                sunrise_sim::lan::view_transition::RoleBinding {
+                    role: sunrise_sim::lan::view_transition::ViewRole::Active,
+                    epoch: sunrise_sim::lan::view_transition::ViewEpoch::FIRST,
+                    level: sunrise_core::LevelKey::OVERWORLD,
+                },
+            ),
+            replica_serials: Default::default(),
+            replica_store: sunrise_sim::store::entity_store::EntityStore::new(
+                sunrise_sim::store::level_lifetime::LevelLives::default()
+                    .open(sunrise_core::LevelKey::OVERWORLD),
+            ),
+            endpoint_facts: replica_facts::EndpointFactTable::new(),
+            riding: sunrise_sim::store::riding::RidingGraph::new(),
             integrated_starting: None,
             station_loom: Default::default(),
             client_inside: Default::default(),
@@ -2210,6 +2239,7 @@ impl ClientState {
             frame_batch_reserved_quads: Default::default(),
             entity_spans: Default::default(),
             entity_runs: Vec::new(),
+            entity_run_keys: Vec::new(),
             entity_motion: Default::default(),
             entity_motion_posed: Default::default(),
             skin_frame: Default::default(),

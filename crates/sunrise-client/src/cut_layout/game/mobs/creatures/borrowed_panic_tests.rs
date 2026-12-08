@@ -7,6 +7,11 @@ use sunrise_gameplay_common::game::creatures::{
     Arc, Dim, Mob, MobEvent, MobOutputBatch, NormalMobActions, Result, Vec3,
 };
 use sunrise_mod_runtime::attachments::{AttachmentType, Holder};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -127,7 +132,7 @@ impl mod_api::Goal for GoalSpec {
                 assert!(cx.move_to([3.0, 80.0, 0.5], 1.25));
                 eprintln!("BORROWED_MOUNTED_MOVE_SUCCEEDED");
                 self.probe
-                    .goal_callback(Family::MountedGoal, cx.mob().entity().id() == 72);
+                    .goal_callback(Family::MountedGoal, cx.mob().entity().id().get() == 72);
             }
             return;
         }
@@ -137,7 +142,7 @@ impl mod_api::Goal for GoalSpec {
         );
         if !self.target {
             self.probe
-                .goal_callback(Family::Goal, cx.mob().entity().id() == 72);
+                .goal_callback(Family::Goal, cx.mob().entity().id().get() == 72);
         }
     }
 }
@@ -418,11 +423,11 @@ pub(crate) fn eggs(
 ) -> u32 {
     lp.common
         .lv
-        .entities
-        .dropped
+        .bodies
+        .items
         .iter()
-        .filter(|d| d.stack.item.as_ref() == "minecraft:egg")
-        .map(|d| d.stack.count)
+        .filter(|(_, d)| d.stack.item.as_ref() == "minecraft:egg")
+        .map(|(_, d)| d.stack.count)
         .sum()
 }
 
@@ -467,16 +472,12 @@ pub(crate) fn prime_hook(mob: &mut Mob, family: Family) {
         }
         Family::Landing => {
             mob.no_ai = false;
-            mob.core.position = Vec3::new(2.0, 80.1, 0.5);
-            mob.core.velocity = Vec3::new(0.0, -1.0, 0.0);
             mob.fall_distance = 6.0;
             mob.ground.on_ground = false;
         }
         Family::Movement => {
             // NoAI skips aiStep's travel; let a moving, grounded mob read its speed.
             mob.no_ai = false;
-            mob.core.position = Vec3::new(2.0, 80.0, 0.5);
-            mob.core.velocity = Vec3::ZERO;
             mob.ground.on_ground = true;
             mob.ai.speed = 0.2;
         }
@@ -490,7 +491,7 @@ pub(crate) fn fixture_mob(
     id: u32,
     family: Family,
     output: Output,
-) -> Mob {
+) -> EntityKey {
     let kind = game
         .res
         .mob_types()
@@ -505,17 +506,19 @@ pub(crate) fn fixture_mob(
         })
         .unwrap()
         .clone();
-    let mut mob = Mob::new(id, kind, Vec3::new(f64::from(id - 70), 80.0, 0.5), 0.0);
-    game.flush_unjoined_mob_parts(lp, &mut mob);
+    let mut mob = Mob::new(kind, 0.0);
+    let mut position = Vec3::new(f64::from(id - 70), 80.0, 0.5);
+    let mut velocity = Vec3::ZERO;
+    game.flush_unjoined_mob_parts(lp, id, &mut mob);
     mob.no_ai = true;
     if output == Output::Push && id == 70 {
-        mob.core.position.x = 1.2;
+        position.x = 1.2;
     }
     if family == Family::MountedGoal {
         mob.no_ai = false;
         mob.ground.on_ground = true;
         // Collision on the vehicle's first tick must keep it grounded.
-        mob.core.velocity.y = -0.08;
+        velocity.y = -0.08;
         mob.ai.nav.speed_modifier = if id == 72 { 3.75 } else { 9.25 };
         if id == 72 {
             mob.extra.mount = Some(71);
@@ -543,12 +546,24 @@ pub(crate) fn fixture_mob(
                 mob.no_ai = false;
                 assert!(mob.ai.goals.has("BorrowedProbe"));
             }
+            if family == Family::Landing {
+                position = Vec3::new(2.0, 80.1, 0.5);
+                velocity = Vec3::new(0.0, -1.0, 0.0);
+            }
             prime_hook(&mut mob, family);
         }
         73 => mob.extra.egg_time = 1,
         _ => {}
     }
-    mob
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        position,
+        DEFAULT_MAX_AIR,
+    );
+    base.velocity = velocity;
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
 }
 
 pub(crate) fn guest_health(game: &sunrise_gameplay::game::ServerGame<'_>) -> [f32; 2] {
@@ -656,11 +671,11 @@ impl ConsumerProbe {
         let joined: Vec<_> = lp
             .common
             .lv
-            .entities
-            .dropped
+            .bodies
+            .items
             .iter()
-            .filter(|d| d.stack.item.as_ref() == "minecraft:egg")
-            .map(|d| d.core.id)
+            .filter(|(_, d)| d.stack.item.as_ref() == "minecraft:egg")
+            .map(|(k, _)| lp.common.lv.store.base(k).unwrap().id.get())
             .collect();
         assert_eq!(joined.len(), egg_count as usize);
         assert!(
@@ -742,15 +757,18 @@ fn retained_consumer_tail() {
                 .get("minecraft:chicken")
                 .unwrap()
                 .clone();
+            let mut keys = Vec::new();
             for id in [71, 72] {
-                let mut mob = Mob::new(
-                    id,
-                    kind.clone(),
-                    Vec3::new(f64::from(id - 70), 80.0, 0.5),
-                    0.0,
-                );
+                let mut mob = Mob::new(kind.clone(), 0.0);
                 mob.extra.egg_time = 1;
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(f64::from(id - 70), 80.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                keys.push(game.admit_new_mob(lp, base, ColdBase::new(), mob));
             }
             game.tick_creature_entities(lp).unwrap();
             assert_panic_report("consumer", "item_spawn");
@@ -758,10 +776,10 @@ fn retained_consumer_tail() {
             assert!(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .all(|m| m.extra.egg_time > 1)
+                    .all(|(_, m)| m.extra.egg_time > 1)
             );
 
             // An ordinary tick neither loses nor replays either accepted egg.
@@ -769,7 +787,14 @@ fn retained_consumer_tail() {
             probe.assert_tick(game, lp, 2);
             assert!(take_hook_panics().is_empty());
 
-            lp.common.lv.entities.mobs[0].extra.egg_time = 1;
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(keys[0])
+                .unwrap()
+                .extra
+                .egg_time = 1;
             game.tick_creature_entities(lp).unwrap();
             probe.assert_tick(game, lp, 3);
             assert!(take_hook_panics().is_empty());
@@ -801,15 +826,18 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                 .get("minecraft:chicken")
                 .unwrap()
                 .clone();
+            let mut keys = Vec::new();
             for id in [71, 72] {
-                let mut mob = Mob::new(
-                    id,
-                    kind.clone(),
-                    Vec3::new(f64::from(id - 70), 80.0, 0.5),
-                    0.0,
-                );
+                let mut mob = Mob::new(kind.clone(), 0.0);
                 mob.no_ai = true;
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(f64::from(id - 70), 80.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                keys.push(game.admit_new_mob(lp, base, ColdBase::new(), mob));
             }
             let stone = game
                 .pack
@@ -881,22 +909,22 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                 assert_eq!(lp.common.lv.world.block(4, 80, 3), lp.common.lv.world.air);
             }
             assert!(
-                lp.common.lv.entities.mobs[0].ai.jumping,
+                lp.common.lv.bodies.mobs.get(keys[0]).unwrap().ai.jumping,
                 "same frame lost its completed break"
             );
             assert!(
-                lp.common.lv.entities.mobs[1].ai.jumping,
+                lp.common.lv.bodies.mobs.get(keys[1]).unwrap().ai.jumping,
                 "fresh batch inherited an earlier break"
             );
 
-            for mob in &mut lp.common.lv.entities.mobs {
+            for (_, mob) in lp.common.lv.bodies.mobs.iter_mut() {
                 mob.ai.jumping = false;
             }
             queue_egg(game, lp);
             game.tick_creature_entities(lp).unwrap();
             probe.assert_tick(game, lp, 2);
             assert!(
-                lp.common.lv.entities.mobs.iter().all(|m| !m.ai.jumping),
+                lp.common.lv.bodies.mobs.iter().all(|(_, m)| !m.ai.jumping),
                 "completed conditional replayed"
             );
             assert!(take_hook_panics().is_empty());
@@ -919,7 +947,7 @@ impl mod_api::Hooks for Breather {
         event: &mut mod_api::LivingBreatheEvent,
     ) {
         use mod_api::HostTransaction;
-        if event.entity.id() != 72 {
+        if event.entity.id().get() != 72 {
             return;
         }
         let entity = event.entity.entity();
@@ -972,7 +1000,7 @@ impl mod_api::Hooks for BreathPanic {
         event: &mut mod_api::LivingBreatheEvent,
     ) {
         use mod_api::HostTransaction;
-        if event.entity.id() != 72 {
+        if event.entity.id().get() != 72 {
             return;
         }
         self.0.fetch_add(1, Ordering::SeqCst);

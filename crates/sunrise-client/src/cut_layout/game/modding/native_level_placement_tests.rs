@@ -545,7 +545,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
             ];
             let at = [5, 72, 4];
             let alone = [1, 72, 1];
-            let before = lp.common.lv.entities.mobs.len();
+            let before = lp.common.lv.bodies.mobs.iter().len();
             (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                 as &mut dyn ServerHost)
                 .transaction(|host, _| -> Result<(), ()> {
@@ -576,7 +576,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
                     .transaction(|host, _| {
                         assert_eq!(
                             level.place_block(host, at, skull.try_into_api().unwrap(), false),
-                            Err(LevelWriteError::InTransaction)
+                            Err(LevelWriteError::Unsettled)
                         );
                         assert_eq!(
                             player.place_block(
@@ -603,7 +603,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
                     .transaction(|host, _| {
                         assert_eq!(
                             level.set_placed_by(host, at, None),
-                            Err(LevelWriteError::InTransaction)
+                            Err(LevelWriteError::Unsettled)
                         );
                         assert_eq!(
                             level.place_block(host, at, skull.try_into_api().unwrap(), false),
@@ -615,7 +615,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
             for ([x, y, z], state) in cells {
                 assert_eq!(lp.common.lv.world.block(x, y, z), state);
             }
-            assert_eq!(lp.common.lv.entities.mobs.len(), before);
+            assert_eq!(lp.common.lv.bodies.mobs.iter().len(), before);
             assert_eq!(
                 level.set_placed_by(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -624,7 +624,7 @@ fn a_transaction_refuses_only_a_completing_wither_placement() {
                 ),
                 Ok(true)
             );
-            assert_eq!(lp.common.lv.entities.mobs.len(), before + 1);
+            assert_eq!(lp.common.lv.bodies.mobs.iter().len(), before + 1);
             for ([x, y, z], _) in cells {
                 assert_eq!(lp.common.lv.world.block(x, y, z), air);
             }

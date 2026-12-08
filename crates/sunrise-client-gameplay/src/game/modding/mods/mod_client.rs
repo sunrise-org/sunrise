@@ -617,6 +617,7 @@ mod living_type_tests {
     fn a_mod_living_type_is_its_templates_mob_with_its_own_attributes() {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::{Mob, Species, drops::death_loot_table};
+        use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
         let (types, models) = with_living_mod_type_fixture(|root, types| {
             let models = sunrise_client_lib::mobs_render::ClientMobModels::load(root).unwrap();
             (types, models)
@@ -643,20 +644,24 @@ mod living_type_tests {
         assert!(models.texture("ruby:ghoul").is_some());
 
         let at = Vec3::new(0.5, 64.0, 0.5);
-        let (zombie, ghoul) = (
-            Mob::new(1, zombie.clone(), at, 0.0),
-            Mob::new(2, ghoul.clone(), at, 0.0),
+        let zombie_base = EntityBase::new(
+            mod_api::EntityId::new(1).unwrap(),
+            zombie.type_key,
+            [0, 0, 0, 1],
+            at,
+            DEFAULT_MAX_AIR,
         );
+        let ghoul_base = EntityBase::new(
+            mod_api::EntityId::new(2).unwrap(),
+            ghoul.type_key,
+            [0, 0, 0, 2],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        let (zombie, ghoul) = (Mob::new(zombie.clone(), 0.0), Mob::new(ghoul.clone(), 0.0));
         assert_eq!(ghoul.health, 40.0);
-        let saved = |m: &Mob| {
-            sunrise_sim::entity_nbt::mob_to_nbt(
-                m,
-                [0, 0, 0, 2],
-                None,
-                None,
-                |_| None,
-                &Default::default(),
-            )
+        let saved = |m: &Mob, base: &EntityBase| {
+            sunrise_sim::entity_nbt::mob_to_nbt(m, base, None, None, |_| None, &Default::default())
         };
         let keys = |tag: &sunrise_core::nbt::Tag| -> Vec<String> {
             let sunrise_core::nbt::Tag::Compound(map) = tag else {
@@ -664,7 +669,7 @@ mod living_type_tests {
             };
             map.keys().map(|k| k.to_string_lossy()).collect()
         };
-        let (zombie_tag, ghoul_tag) = (saved(&zombie), saved(&ghoul));
+        let (zombie_tag, ghoul_tag) = (saved(&zombie, &zombie_base), saved(&ghoul, &ghoul_base));
         let Some(sunrise_core::nbt::Tag::String(id)) = ghoul_tag.get("id") else {
             panic!("a saved mob has its id");
         };
@@ -677,7 +682,7 @@ mod living_type_tests {
         for key in ["IsBaby", "CanBreakDoors", "DrownedConversionTime"] {
             assert!(keys(&ghoul_tag).iter().any(|k| k == key), "{key}");
         }
-        let loaded = sunrise_sim::entity_nbt::mob_from_nbt(&ghoul_tag, &types, 3, None)
+        let (_, loaded) = sunrise_sim::entity_nbt::mob_from_nbt(&ghoul_tag, &types, 3, None)
             .expect("it loads back");
         assert_eq!(
             (loaded.kind.id.as_str(), loaded.health),

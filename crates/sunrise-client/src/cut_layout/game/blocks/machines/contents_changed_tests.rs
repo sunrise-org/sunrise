@@ -12,6 +12,13 @@ use {
 
 const DEPOT: &str = "contents_changed:depot";
 
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
 // ANCHOR: contents_changed_listener
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Notice {
@@ -765,21 +772,31 @@ fn a_crafter_notices_its_source_but_not_a_vehicles_placeholder() {
                 };
                 crafter.items[0] = Some(ItemStack::new("minecraft:oak_planks", 1));
                 crafter.items[3] = Some(ItemStack::new("minecraft:oak_planks", 1));
-                lp.common.lv.entities.carts.push(Minecart::new(
-                    700,
-                    CartKind::Chest,
+                let cart = Minecart::new(CartKind::Chest, Vec3::new(0.5, 65.0, 0.5));
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    EntityId::new(700).unwrap(),
+                    sunrise_gameplay_common::game::minecarts::cart_key(CartKind::Chest),
+                    [0, 0, 0, 700],
                     Vec3::new(0.5, 65.0, 0.5),
-                ));
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                game.admit_new_cart(lp, base, sunrise_sim::store::cold::ColdBase::new(), cart);
                 changes.0.lock().unwrap().clear();
-                let dropped = lp.common.lv.entities.dropped.len();
-                let mut random = lp.common.lv.world.random.clone();
+                let dropped = lp.common.lv.bodies.items.iter().len();
+                let mut random = lp.common.lv.world.random.get().clone();
                 game.dispense_from(lp, BlockPos::new(0, 66, 0), state)
                     .unwrap();
                 assert_eq!(
-                    lp.common.lv.entities.carts[0].items[0],
+                    lp.common
+                        .lv
+                        .bodies
+                        .carts
+                        .get(entity_key(lp, 700).unwrap())
+                        .unwrap()
+                        .items[0],
                     Some(ItemStack::new("minecraft:stick", 4))
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
                 assert_eq!(
                     *changes.0.lock().unwrap(),
                     [Notice {
@@ -793,7 +810,7 @@ fn a_crafter_notices_its_source_but_not_a_vehicles_placeholder() {
                 // resolves the destination again, and a menu's borrowed slots are not a block.
                 random.next_int_bound(1).unwrap();
                 assert_eq!(
-                    lp.common.lv.world.random.clone().next_long(),
+                    lp.common.lv.world.random.get().clone().next_long(),
                     random.next_long()
                 );
             });

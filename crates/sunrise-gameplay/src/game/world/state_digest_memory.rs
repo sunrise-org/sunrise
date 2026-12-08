@@ -1,6 +1,6 @@
 use super::{
-    BodyDigest, EntityGroups, Group, hash_guest, optional_tag, player_body, portal_values,
-    random_words, respawn, rotation, stack, tag, typed_shared, vec_bits, vec3,
+    EntityGroups, Group, hash_guest, optional_tag, player_body, portal_values, random_words,
+    respawn, rotation, stack, tag, vec_bits, vec3,
 };
 use crate::game::{
     ServerGame,
@@ -15,10 +15,8 @@ use sunrise_core::{geometry::Vec3, nbt::Tag, random::LegacyRandom};
 use sunrise_gameplay_common::game::{
     end_state::{Arriving, GatewayJob},
     entity::Entity,
-    entity_memory::{OffLevel, RemovedVehicle},
 };
 use sunrise_items::items::Items;
-use sunrise_sim::join_seq::JoinSeq;
 use sunrise_sim::lan::PlayerProgress as _;
 
 fn ordered<K: Copy + Ord, V>(entries: impl Iterator<Item = (K, V)>) -> Vec<(K, V)> {
@@ -36,15 +34,14 @@ fn sorted<T: Ord>(entries: impl Iterator<Item = T>) -> Vec<T> {
 pub(super) fn level(
     game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
-    shared: &mut EntityGroups,
-    items: &Items,
+    shared: &EntityGroups,
     out: &mut String,
 ) {
-    retained(game, lp, shared, items).append(out, "retained_entities");
     saved(game, lp, shared).append(out, "entity_memory");
     let mut portals = Group::default();
-    for (&id, &state) in ordered(lp.lv.portal_states.entities.iter()) {
-        portal_values(state).hash(portals.row(id, JoinSeq::UNJOINED));
+    let states = &lp.lv.portal_states.entities;
+    for (&id, &state) in ordered(states.iter()) {
+        portal_values(state).hash(portals.row(id));
     }
     portals.append(out, "entity_portals");
 }
@@ -54,68 +51,6 @@ fn entity(h: &mut DefaultHasher, e: &impl Entity, random: &LegacyRandom) {
     vec3(h, e.position());
     vec3(h, e.velocity());
     (rotation(e.rotation()), e.is_removed(), random_words(random)).hash(h);
-}
-
-fn retained(
-    game: &ServerGame<'_>,
-    lp: &crate::game::server_side::ServerTurn,
-    shared: &mut EntityGroups,
-    items: &Items,
-) -> Group {
-    let p = &lp.common.lv.persist;
-    let mut group = Group::default();
-    p.off_level.len().hash(&mut group.hash);
-    for (&id, body) in ordered(p.off_level.iter()) {
-        let h = group.row(id, JoinSeq::UNJOINED);
-        std::mem::discriminant(body).hash(h);
-        match body {
-            OffLevel::Mob(mob) => {
-                entity(h, mob, &mob.random);
-                (
-                    mob.health.to_bits(),
-                    mob.extra.mount,
-                    mob.extra.vehicle_order,
-                )
-                    .hash(h);
-                mob.hash_body(h, items);
-                typed_shared(game, lp, shared, mob);
-            }
-            OffLevel::Boat(boat) => {
-                entity(h, boat, &boat.random);
-                boat.hash_body(h, items);
-                typed_shared(game, lp, shared, boat);
-            }
-            OffLevel::Cart(cart) => {
-                entity(h, cart, &cart.random);
-                cart.damage.to_bits().hash(h);
-                cart.hash_body(h, items);
-                typed_shared(game, lp, shared, cart);
-            }
-        }
-    }
-    p.removed_vehicles.len().hash(&mut group.hash);
-    for (&id, body) in ordered(p.removed_vehicles.iter()) {
-        let h = group.row(id, JoinSeq::UNJOINED);
-        std::mem::discriminant(body).hash(h);
-        match body {
-            RemovedVehicle::Mob { position, kind } => {
-                vec3(h, *position);
-                kind.hash(h);
-            }
-            RemovedVehicle::Boat(boat) => {
-                entity(h, boat, &boat.random);
-                boat.hash_body(h, items);
-                typed_shared(game, lp, shared, boat);
-            }
-            RemovedVehicle::Cart(cart) => {
-                entity(h, cart, &cart.random);
-                cart.damage.to_bits().hash(h);
-                cart.hash_body(h, items);
-                typed_shared(game, lp, shared, cart);
-            }
-        }
-    }
-    group
 }
 
 fn saved(
@@ -128,7 +63,6 @@ fn saved(
     let h = &mut group.hash;
     sorted(p.transient.iter()).hash(h);
     ordered(p.no_physics.iter()).hash(h);
-    ordered(p.forced_meta.iter()).hash(h);
     p.removals.hash(h);
     sorted(p.restored.iter()).hash(h);
     sorted(p.sync_body_position.iter()).hash(h);
@@ -391,7 +325,7 @@ fn player_transit(
         .filter(|g| !g.placed)
         .map(|g| (g.conn, g));
     for (_, guest) in ordered(guests) {
-        let h = group.row(guest.entity_id as u32, JoinSeq::UNJOINED);
+        let h = group.row(guest.entity_id as u32);
         (
             &guest.dimension,
             guest.held,
@@ -417,7 +351,7 @@ fn player_transit(
             Member::Player(key) => game.server.players.identity(key),
         };
         let body = boxes.common.player.as_deref();
-        let h = group.row(suspension.by_conn, JoinSeq::UNJOINED);
+        let h = group.row(suspension.by_conn);
         (
             identity.map(|identity| &*identity.name),
             identity.map(|identity| identity.uuid),

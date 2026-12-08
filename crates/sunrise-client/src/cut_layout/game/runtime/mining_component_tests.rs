@@ -81,10 +81,10 @@ fn mining_uses_admitted_stack_tools_and_actual_eye_immersion() {
     assert_eq!(lp.common.pl.stats.get("used", "minecraft:stick"), 1);
     assert!(
         lp.common.lv
-            .entities
-            .dropped
+            .bodies
+            .items
             .iter()
-            .any(|item| &*item.stack.item == "minecraft:cobblestone")
+            .any(|(_, item)| &*item.stack.item == "minecraft:cobblestone")
     );
     assert!(game.run_command(lp, &format!("item replace entity @s weapon.mainhand with minecraft:diamond_pickaxe[{tool},minecraft:max_damage=20]")));
     assert!(game.mine_block_with_held(lp, "minecraft:stone", 1.5).is_none());
@@ -239,10 +239,10 @@ fn a_custom_durable_stick_wears_while_mining() {
         assert_eq!(game.held(&lp.common).unwrap().damage, 20);
         assert!(
             lp.common.lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
-                .any(|item| &*item.stack.item == "minecraft:cobblestone")
+                .any(|(_, item)| &*item.stack.item == "minecraft:cobblestone")
         );
         let pos = [6, 63, 4];
         lp.common.lv.world.set(pos[0], pos[1], pos[2], stone).unwrap();

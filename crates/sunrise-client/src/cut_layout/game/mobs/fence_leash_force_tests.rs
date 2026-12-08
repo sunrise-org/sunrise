@@ -11,6 +11,7 @@
 //! the leash tick reads (`leash::knot_state`) is at (8.5, 201.375, 0.5).
 use crate::game::load_resources;
 use crate::settings::Settings;
+use mod_api::EntityId;
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
@@ -22,7 +23,17 @@ use sunrise_sim::{
     lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig},
     mobs::leash::{Holder, Pending, knot_state},
     motion::PlayerMotion,
+    store::key::EntityKey,
 };
+
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id)?)
+        .and_then(|occupant| occupant.entity_key())
+}
 
 const ELASTIC: &str = "00006099-0000-0000-0000-000000000001";
 const SLACK: &str = "00006099-0000-0000-0000-000000000002";
@@ -164,16 +175,11 @@ fn pig(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     uuid: &str,
-) -> usize {
+) -> EntityKey {
     match game.target_with_uuid(lp, sunrise_sim::save::uuid_from_text(uuid).unwrap()) {
-        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-            .unwrap(),
+        Some(sunrise_gameplay_common::game::commands_common::Target::Mob(id)) => {
+            entity_key(lp, id).unwrap()
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -194,12 +200,10 @@ fn vectors(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     uuid: &str,
 ) -> ([f64; 3], f32) {
-    let i = pig(game, lp, uuid);
-    let m = &lp.common.lv.entities.mobs[i];
-    (
-        [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z],
-        m.yaw,
-    )
+    let key = pig(game, lp, uuid);
+    let m = lp.common.lv.bodies.mobs.get(key).unwrap();
+    let velocity = lp.common.lv.store.base(key).unwrap().velocity;
+    ([velocity.x, velocity.y, velocity.z], m.yaw)
 }
 
 #[test]
@@ -210,16 +214,14 @@ fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
     game.with_turn(|game, lp| {let (elastic, slack) = (pig(game, lp, ELASTIC), pig(game, lp, SLACK));
     // Before any tick: the saved leash is only pending; the pig is at rest
     // on stone, with gravity.
-    for (i, fence) in [(elastic, [8, 201, 0]), (slack, [40, 201, 0])] {
-        let m = &lp.common.lv.entities.mobs[i];
+    for (key, fence) in [(elastic, [8, 201, 0]), (slack, [40, 201, 0])] {
+        let m = lp.common.lv.bodies.mobs.get(key).unwrap();
+        let velocity = lp.common.lv.store.base(key).unwrap().velocity;
         assert_eq!(m.extra.leash_pending, Some(Pending::Knot(fence)), "pending");
         assert_eq!(m.extra.leash, None, "not live yet");
         assert!(m.no_ai && !m.no_gravity);
         assert_eq!(
-            (
-                [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z],
-                m.yaw
-            ),
+            ([velocity.x, velocity.y, velocity.z], m.yaw),
             ([0.0; 3], 0.0)
         );
     }
@@ -228,10 +230,10 @@ fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
     step(game, lp);
     // The tick-1 boundary: the real restoration bound the live knot.
     for (uuid, fence) in [(ELASTIC, [8, 201, 0]), (SLACK, [40, 201, 0])] {
-        let i = pig(game, lp, uuid);
-        let leash = lp.common.lv.entities.mobs[i].extra.leash;
-        let pending = lp.common.lv.entities.mobs[i].extra.leash_pending;
-        let knot = lp.lv.knot_state.knot_ids.get(&fence).copied();
+        let key = pig(game, lp, uuid);
+        let leash = lp.common.lv.bodies.mobs.get(key).unwrap().extra.leash;
+        let pending = lp.common.lv.bodies.mobs.get(key).unwrap().extra.leash_pending;
+        let knot = lp.common.lv.bodies.knots.iter().find(|(_, k)| k.fence == fence).map(|(key, _)| key);
         let state = knot_state(fence);
         eprintln!(
             "tick-1 binding {uuid}: leash={leash:?} pending={pending:?} knot entity={knot:?} at {:?}",

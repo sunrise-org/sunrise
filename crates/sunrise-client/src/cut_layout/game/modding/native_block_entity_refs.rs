@@ -1,5 +1,4 @@
 #![cfg(test)]
-use mod_api::__private::game::player_ref;
 use mod_api::BlockEntityError;
 use sunrise_core::nbt::Tag;
 use sunrise_level::containers::BlockEntity;
@@ -520,7 +519,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn viewers_follow_open_menus_per_level_and_leave_out_fake_players() {
-        use mod_api::{BlockUpdateFlags, EntityRef, Host};
+        use mod_api::{BlockUpdateFlags, Host};
         use sunrise_gameplay_common::game::Dim;
         use sunrise_world::chunk::BlockState;
         super::super::native_guest_turn_tests::with_guests(|game| {
@@ -569,8 +568,8 @@ pub(crate) mod tests {
                 let right = chest(game, lp, level, 7, "right");
                 let epoch = game.native_lifecycle.epoch().unwrap();
                 // with_guests: uuids and entity ids 12 and 13.
-                let guest12 = player_ref(EntityRef::new(epoch, 12), 12);
-                let guest13 = player_ref(EntityRef::new(epoch, 13), 13);
+                let guest12 = game.player(lp, 12).unwrap();
+                let guest13 = game.player(lp, 13).unwrap();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(single.viewers(host), Some(vec![]));

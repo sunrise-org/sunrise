@@ -4,22 +4,30 @@
 //! return to the owner, pickup) with `ThrownTridentRenderer`, and Channeling's
 //! lightning on a hit (`channeling.json`).
 use super::commands::Target;
-use mod_api::{__private::TransactionFrame, SoundSource};
+use mod_api::{__private::TransactionFrame, EntityId, SoundSource};
 use sunrise_core::{
-    geometry::{Aabb, Vec3},
+    geometry::Vec3,
     position::BlockPos,
-    random::RandomSource,
+    random::{EntityRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::{dragon_common::SPECIAL, level_sounds_common::LevelSound};
+use sunrise_items::items::ItemStack;
+use sunrise_level::random_source;
 use sunrise_sim::{
     entities::arrows::{Pickup, back_off, clip_block_hit},
-    join_seq::JoinSeq,
     mobs::{Damage, DamageKind, Species, Who},
     projectiles::Hit,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+        key::EntityKey,
+        occupant::ServerOccupant,
+    },
 };
 
 use sunrise_gameplay::trident::breeze_deflect;
-use sunrise_sim::thrown_trident::{HALF, ThrownTrident};
+use sunrise_sim::thrown_trident::ThrownTrident;
 /// A player a trident can return to (its owner) or that can pick it up: this
 /// game's own, or a server's guest in this level, which is all a server has.
 pub(in crate::game) struct Catcher {
@@ -34,6 +42,25 @@ pub(in crate::game) struct Catcher {
     pub(in crate::game) creative: bool,
     pub(in crate::game) uuid: Option<[i32; 4]>,
 }
+
+/// The live trident's own random (`Entity.random`).
+fn trident_random(
+    lp: &mut crate::game::server_side::ServerTurn,
+    key: EntityKey,
+) -> &mut EntityRandom {
+    lp.common
+        .lv
+        .store
+        .random_mut(key)
+        .expect("a live trident has its random")
+}
+
+/// The store's position and motion of `key`.
+fn stored_pose(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> Option<(Vec3, Vec3)> {
+    let base = lp.common.lv.store.base(key)?;
+    Some((base.position(), base.velocity))
+}
+
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_in_rain(
         &mut self,
@@ -162,11 +189,6 @@ impl crate::game::ServerGame<'_> {
             *self.common.held_mut(&mut lp.common) = None;
         }
         let start = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
-        let mut projectile = sunrise_sim::projectiles::Projectile::new(
-            sunrise_sim::projectiles::ProjectileKind::Snowball,
-            start,
-            Some(Who::Player),
-        );
         let (v, on_ground) = lp
             .common
             .pl
@@ -175,60 +197,25 @@ impl crate::game::ServerGame<'_> {
             .map_or((Vec3::ZERO, true), |p| {
                 (self.known_player_movement(lp), p.ground.on_ground)
             });
-        let id = self.take_entity_id();
-        if let Some(uuid) = projectile.uuid {
-            lp.common.lv.persist.uuids.insert(id, uuid);
-        }
         let owner_uuid = self.acting_player_uuid(lp);
-        let mut trident = ThrownTrident {
-            size_answer: None,
-            attachment_lifetime: Default::default(),
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::TRIDENT,
-                id,
-                start,
-                Vec3::ZERO,
-            ),
-            loyalty: 0,
-            stack: thrown,
-            previous: start,
-            needs_sync: false,
-            yaw: 0.0,
-            pitch: 0.0,
-            previous_yaw: 0.0,
-            previous_pitch: 0.0,
-            in_ground: false,
-            in_ground_time: 0,
-            life: 0,
-            shake: 0,
-            dealt_damage: false,
-            no_physics: false,
-            returning: 0,
-            pickup: if lp.common.pl.creative {
-                Pickup::CreativeOnly
-            } else {
-                Pickup::Allowed
-            },
-            left_owner: false,
-            has_been_shot: false,
-            owner_uuid: Some(owner_uuid),
-            no_gravity: false,
-            ground: Default::default(),
-            fire_ticks: 0,
-            fall_distance: 0.0,
-            sound_event: sunrise_sim::entity_nbt::TRIDENT_HIT_GROUND.to_owned(),
-            was_touching_water: false,
-            age: 0,
-            owner: 0,
-            guest: self.server.players.actor_conn(),
-            random: projectile.random.0.clone(),
-            deflected_by: None,
-            last_state: None,
+        let mut own = random_source::fresh_entity_random();
+        let (mut base, mut trident) = self.new_trident(lp, start, thrown, &mut own);
+        trident.pickup = if lp.common.pl.creative {
+            Pickup::CreativeOnly
+        } else {
+            Pickup::Allowed
         };
-        self.resolve_trident_loyalty(lp, &mut trident);
-        // The constructor resolves Loyalty before shootFromRotation, on the same entity stream.
-        projectile.random.0 = trident.random;
-        projectile.shoot_from_rotation(
+        trident.set_owner_uuid(Some(owner_uuid));
+        trident.guest = self.server.players.actor_conn();
+        let mut shot = sunrise_sim::projectiles::Projectile::new(
+            sunrise_sim::projectiles::ProjectileKind::Snowball,
+            start,
+            Some(Who::Player),
+        );
+        let mut velocity = Vec3::ZERO;
+        shot.shoot_from_rotation(
+            &mut velocity,
+            &mut own,
             lp.common.pl.pitch,
             lp.common.pl.yaw,
             0.0,
@@ -237,14 +224,18 @@ impl crate::game::ServerGame<'_> {
             v,
             on_ground,
         );
-        trident.random = projectile.random.0;
-        trident.core.velocity = projectile.core.velocity;
-        trident.yaw = projectile.yaw;
-        trident.pitch = projectile.pitch;
+        base.velocity = velocity;
+        base.yaw = shot.yaw;
+        base.pitch = shot.pitch;
+        trident.yaw = shot.yaw;
+        trident.pitch = shot.pitch;
         // Projectile.shoot ends with yRotO = getYRot(), xRotO = getXRot().
         trident.previous_yaw = trident.yaw;
         trident.previous_pitch = trident.pitch;
-        lp.common.lv.entities.tridents.push(trident);
+        let id = base.id.get();
+        if self.spawn_trident(lp, base, trident, own).is_none() {
+            return;
+        }
         self.player_projectile_shot(lp);
         // level.playSound(null, trident, sound, PLAYERS, 1, 1).
         let throw = LevelSound::new(
@@ -256,11 +247,59 @@ impl crate::game::ServerGame<'_> {
         .in_source(SoundSource::Players);
         self.play_bound_sound(throw, id, None);
     }
+    /// A thrown trident's id, base and body at `at`: the UUID and the Loyalty draw come from `own`, in that order.
+    pub fn new_trident(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        at: Vec3,
+        stack: ItemStack,
+        own: &mut EntityRandom,
+    ) -> (EntityBase, ThrownTrident) {
+        let id = EntityId::new(self.take_entity_id()).expect("take_entity_id mints non-zero ids");
+        let uuid = sunrise_sim::save::insecure_uuid(own);
+        let base = EntityBase::new(
+            id,
+            mod_api::__private::entity_types::TRIDENT,
+            uuid,
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        let mut trident = ThrownTrident::remote(at, 0.0, 0.0);
+        trident.stack = stack;
+        self.resolve_trident_loyalty(lp, &mut trident, own);
+        (base, trident)
+    }
+    /// Admits a thrown trident to the level with the random its constructor and shot drew from.
+    pub fn spawn_trident(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        base: EntityBase,
+        trident: ThrownTrident,
+        random: EntityRandom,
+    ) -> Option<EntityKey> {
+        let bounds = trident.bounds_at(base.position());
+        let body = FamilyBody::for_kind(base.kind);
+        let cold = ColdBase::with_random(random);
+        crate::game::server_side::entity_io::admit_loaded_body(
+            self,
+            lp,
+            base,
+            cold,
+            bounds,
+            body,
+            &[],
+            true,
+            |bodies, key| {
+                bodies.tridents.insert(key, trident);
+            },
+        )
+    }
     /// `ThrownTrident.getLoyaltyFromItem`, at spawn and after deserializing.
     pub(in crate::game) fn resolve_trident_loyalty(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         trident: &mut ThrownTrident,
+        random: &mut EntityRandom,
     ) {
         if !self.common.is_logical_server() {
             return;
@@ -274,8 +313,8 @@ impl crate::game::ServerGame<'_> {
             &trident.stack.all_enchantments(),
             "minecraft:trident_return_acceleration",
             &ctx,
-            &mut lp.common.lv.world.random,
-            &mut trident.random,
+            lp.common.lv.world.random.get_mut(),
+            random,
             0.0,
         );
         // Synched data stores the nonnegative acceleration in a signed byte.
@@ -426,451 +465,417 @@ impl crate::game::ServerGame<'_> {
         }
         out
     }
-    /// Notify at the contact with the live trident in its owning slot. Return the live row
-    /// and whether to skip the hit (veto or invalidated contact). Only removal ends the tick.
+    /// Publishes the trident's position, motion and rotation to the store before a hook reads them.
+    pub(in crate::game::server_side) fn sync_trident_pose(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        (pos, vel): (Vec3, Vec3),
+        (yaw, pitch): (f32, f32),
+    ) {
+        let mut edit = self.edit_server(lp);
+        let _ = edit.set_position(ServerOccupant::Entity(key), pos);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_velocity(vel);
+            actor.set_rotation(yaw, pitch);
+        }
+    }
+    /// Takes the trident out of the level.
+    pub(in crate::game::server_side) fn discard_trident(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        id: u32,
+    ) {
+        let mut edit = self.edit_server(lp);
+        edit.remove(key, RemovalReason::Discarded);
+        drop(edit);
+        lp.common.lv.bodies.tridents.remove(key);
+        crate::game::record_departure!(
+            lp.common.lv.dim(),
+            id,
+            "minecraft:trident",
+            Some("discarded")
+        );
+    }
+    /// Refuses a removed target, else files the trident back in its column with its pose published.
+    fn store_trident_back(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        id: u32,
+        t: ThrownTrident,
+        pose: (Vec3, Vec3),
+    ) -> bool {
+        if lp.common.lv.persist.removals.contains(&Target::Trident(id))
+            || lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .is_none_or(|base| base.is_removed())
+        {
+            return false;
+        }
+        let rotation = (t.yaw, t.pitch);
+        lp.common.lv.bodies.tridents.insert(key, t);
+        self.sync_trident_pose(lp, key, pose, rotation);
+        true
+    }
+    /// Notifies at the contact; returns the live trident and whether to skip the hit, or none once removed.
     pub(in crate::game::server_side) fn trident_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: &mut usize,
+        key: EntityKey,
         t: ThrownTrident,
+        (pos, vel): (&mut Vec3, &mut Vec3),
         hit: Hit,
-        through: &mut Option<JoinSeq>,
         transaction: &mut Option<TransactionFrame>,
     ) -> Option<(ThrownTrident, bool)> {
         if !self.native_hears_impacts() {
             return Some((t, false));
         }
-        through.get_or_insert_with(JoinSeq::latest);
-        let (id, join, guest) = (t.core.id, t.core.join, t.guest);
-        let motion = |t: &ThrownTrident| {
+        let id = lp.common.lv.store.base(key)?.id.get();
+        let guest = t.guest;
+        let motion = |t: &ThrownTrident, pose: (Vec3, Vec3)| {
             (
-                t.core.position,
-                t.core.velocity,
+                pose,
                 t.in_ground,
                 t.dealt_damage,
                 t.no_physics,
                 t.owner,
-                t.owner_uuid,
+                t.owner_uuid(),
                 t.guest,
             )
         };
-        let before = motion(&t);
+        let before = motion(&t, (*pos, *vel));
         let target = self.native_impact_target(lp, hit);
-        lp.common.lv.entities.tridents.put_back(*index, t);
+        if !self.store_trident_back(lp, key, id, t, (*pos, *vel)) {
+            return None;
+        }
         let frame = self.open_storage_transaction(lp);
         *transaction = Some(frame);
         let canceled = self.native_trident_impact(lp, id, guest, hit);
-        if self.entity(lp, id).is_some()
-            && let Some(at) = lp.common.lv.entities.tridents.locate(join)
+        let gone = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .is_none_or(|base| base.is_removed());
+        if !gone
+            && !lp.common.lv.persist.removals.contains(&Target::Trident(id))
+            && let Some(live) = lp.common.lv.bodies.tridents.remove(key)
+            && let Some(pose) = stored_pose(lp, key)
         {
             let refused = canceled
-                || motion(&lp.common.lv.entities.tridents[at]) != before
+                || motion(&live, pose) != before
                 || target.is_none()
                 || target != self.native_impact_target(lp, hit);
-            if let Some(live) = lp.common.lv.entities.tridents.extract(join) {
-                *index = at;
-                return Some((live, refused));
-            }
+            (*pos, *vel) = pose;
+            return Some((live, refused));
         }
         *transaction = None;
         self.close_storage_frame(lp, frame, true);
-        if let Some(at) = lp.common.lv.entities.tridents.locate(join) {
-            *index = at + 1;
+        if gone {
+            lp.common.lv.bodies.tridents.remove(key);
+        } else {
+            self.discard_trident(lp, key, id);
         }
         None
     }
 
-    pub fn tick_tridents(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if !lp.common.lv.entities.tridents.is_empty() {
-            self.with_late_storage_scope(lp, |game, lp, transaction| {
-                game.tick_tridents_in_scope(lp, transaction)
-            });
-        }
-    }
-
-    pub(in crate::game::server_side) fn tick_tridents_in_scope(
+    /// `ThrownTrident.tick` after `baseTick`: one turn of the trident `key`.
+    pub fn tick_trident_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> sunrise_game_data::Result<()> {
+        let mut transaction = None;
+        self.advance_trident(lp, key, &mut transaction);
+        if let Some(frame) = transaction.take() {
+            self.close_storage_frame(lp, frame, true);
+        }
+        Ok(())
+    }
+
+    fn advance_trident(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
         transaction: &mut Option<TransactionFrame>,
     ) {
+        let Some(base) = lp.common.lv.store.base(key) else {
+            return;
+        };
+        let (id, mut pos, mut vel) = (base.id.get(), base.position(), base.velocity);
+        let target = Target::Trident(id);
+        if self.removal_pending(lp, &target) || lp.common.lv.persist.removals.contains(&target) {
+            return;
+        }
+        let Some(mut t) = lp.common.lv.bodies.tridents.remove(key) else {
+            return;
+        };
         let catchers = self.trident_catchers(lp);
-        let ticking = self.entity_ticking_area(lp);
-        let mut round = self.native_tick_round(lp);
-        // The trident whose tick just ended, whatever ended it: it hears its Post before the
-        // next one's Pre.
-        let mut told = None;
-        // EntityTickList copy-on-iterate: while a listener may remove tridents, the round visits
-        // the tridents that were there when it began, each found again by its join.
-        let joins: Option<Vec<_>> = round.told_listening().then(|| {
-            lp.common
-                .lv
-                .entities
-                .tridents
-                .iter()
-                .map(|t| t.core.join)
-                .collect()
-        });
-        let mut turns = joins.iter().flatten();
-        let mut i = 0;
-        let mut through = None;
-        loop {
-            if let Some(id) = told.take() {
-                self.native_tick_post_one(lp, &round, id, "minecraft:trident");
+        t.previous = pos;
+        t.previous_yaw = t.yaw;
+        t.previous_pitch = t.pitch;
+        t.age += 1;
+        // AbstractArrow.tick: `if (shakeTime > 0) --shakeTime;`.
+        t.shake -= i32::from(t.shake > 0);
+        if t.in_ground_time > 4 {
+            t.dealt_damage = true;
+        }
+        // ThrownTrident.tick: Loyalty needs its owner, who is in this level.
+        let owner_uuid = t.owner_uuid();
+        let owner = catchers
+            .iter()
+            .find(|c| owner_uuid.is_some() && c.uuid == owner_uuid);
+        let owner_eye = owner.map(|c| c.eye);
+        let owner_who = owner
+            .map(|c| c.guest.map_or(Who::Player, |_| Who::Mob(c.id as u32)))
+            .or_else(|| owner_uuid.and_then(|uuid| self.resolve_who_by_uuid(lp, uuid)));
+        if let Some(owner) = owner {
+            t.guest = owner.guest;
+        }
+        // `isAcceptibleReturnOwner` fails for a dead or spectating owner: it drops as an item, then goes.
+        if t.loyalty > 0 && (t.dealt_damage || t.no_physics) && owner.is_some_and(|c| !c.touches) {
+            if t.pickup == Pickup::Allowed {
+                self.spawn_at_location(lp, pos, f64::from(0.1f32), t.stack.clone());
             }
-            if joins.is_some() {
-                let Some(&join) = turns.next() else { break };
-                let Some(at) = lp.common.lv.entities.tridents.locate(join) else {
-                    continue;
-                };
-                i = at;
-            } else if i >= lp.common.lv.entities.tridents.len() {
-                break;
-            }
-            let t = &lp.common.lv.entities.tridents[i];
-            let target = Target::Trident(t.core.id);
-            if through.is_some_and(|last| t.core.join > last)
-                || self.removal_pending(lp, &target)
-                || lp.common.lv.persist.removals.contains(&target)
-            {
-                i += 1;
-                continue;
-            }
-            let at = lp.common.lv.entities.tridents[i].core.position;
-            if !ticking(at.x.floor() as i32, at.z.floor() as i32) {
-                lp.common.lv.entities.tridents[i].previous = at;
-                i += 1;
-                continue;
-            }
-            let (id, join) = (
-                lp.common.lv.entities.tridents[i].core.id,
-                lp.common.lv.entities.tridents[i].core.join,
-            );
-            if !self.native_tick_pre_one(lp, &mut round, id, "minecraft:trident") {
-                i += 1;
-                continue;
-            }
-            // The Pre's listener may have removed tridents.
-            if lp
-                .common
-                .lv
-                .entities
-                .tridents
-                .get(i)
-                .is_none_or(|t| t.core.join != join)
-            {
-                let Some(at) = lp.common.lv.entities.tridents.locate(join) else {
-                    continue;
-                };
-                i = at;
-            }
-            // A removal the listener queued: nothing ticks, nothing hears a Post.
-            if self.removal_pending(lp, &target) || lp.common.lv.persist.removals.contains(&target)
-            {
-                i += 1;
-                continue;
-            }
-            told = Some(id);
-            crate::game::record_turn!(lp.common.lv.dim(), id, "minecraft:trident", None);
-            let mut t = lp.common.lv.entities.tridents.remove(i);
-            t.previous = t.core.position;
-            t.previous_yaw = t.yaw;
-            t.previous_pitch = t.pitch;
-            t.age += 1;
-            // AbstractArrow.tick: `if (shakeTime > 0) --shakeTime;`.
-            t.shake -= i32::from(t.shake > 0);
-            if t.in_ground_time > 4 {
-                t.dealt_damage = true;
-            }
-            // ThrownTrident.tick: Loyalty needs its owner, who is in this level.
-            let owner = catchers
-                .iter()
-                .find(|c| t.owner_uuid.is_some() && c.uuid == t.owner_uuid);
-            let owner_eye = owner.map(|c| c.eye);
-            let owner_who = owner
-                .map(|c| c.guest.map_or(Who::Player, |_| Who::Mob(c.id as u32)))
-                .or_else(|| t.owner_uuid.and_then(|uuid| self.who_by_uuid(lp, uuid)));
-            if let Some(owner) = owner {
-                t.guest = owner.guest;
-            }
-            // `isAcceptibleReturnOwner` fails for a dead or spectating owner: the
-            // trident drops as an item when it can be picked up, then goes.
-            if t.loyalty > 0
-                && (t.dealt_damage || t.no_physics)
-                && owner.is_some_and(|c| !c.touches)
-            {
-                if t.pickup == Pickup::Allowed {
-                    self.spawn_at_location(lp, t.core.position, f64::from(0.1f32), t.stack.clone());
-                }
-                crate::game::record_departure!(
-                    lp.common.lv.dim(),
-                    t.core.id,
-                    "minecraft:trident",
-                    Some("discarded")
+            self.discard_trident(lp, key, id);
+            return;
+        }
+        if t.loyalty > 0
+            && (t.dealt_damage || t.no_physics)
+            && let Some(owner_eye) = owner_eye
+        {
+            t.no_physics = true;
+            t.in_ground = false;
+            t.loyalty_pull(&mut pos, &mut vel, owner_eye);
+            // The pull is a position update of its own, before the trident's move.
+            self.sync_trident_pose(lp, key, (pos, vel), (t.yaw, t.pitch));
+            if t.returning == 0 {
+                self.server_play_sound(
+                    "minecraft:item.trident.return",
+                    [pos.x, pos.y, pos.z],
+                    10.0,
+                    1.0,
                 );
-                continue;
             }
-            if t.loyalty > 0
-                && (t.dealt_damage || t.no_physics)
-                && let Some(owner_eye) = owner_eye
-            {
-                t.no_physics = true;
-                t.in_ground = false;
-                let from = t.core.position;
-                t.loyalty_pull(owner_eye);
-                // The pull is a position update of its own, before the trident's move.
-                let to = t.core.position;
-                self.entity_section_step(
-                    lp,
-                    t.core.id,
-                    [from.x, from.y, from.z],
-                    [to.x, to.y, to.z],
-                );
-                if t.returning == 0 {
-                    self.server_play_sound(
-                        "minecraft:item.trident.return",
-                        [t.core.position.x, t.core.position.y, t.core.position.z],
-                        10.0,
-                        1.0,
-                    );
-                }
-                t.returning += 1;
+            t.returning += 1;
+        }
+        // AbstractArrow clears cached water/rain before its stuck branch.
+        let in_rain = {
+            let rain = self.arrow_rain(lp);
+            crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
             }
-            // AbstractArrow clears cached water/rain before its stuck branch.
-            let in_rain = {
+            .arrow_scene(&rain)
+            .in_rain(pos)
+        };
+        if t.was_touching_water || in_rain {
+            t.fire_ticks = t.fire_ticks.min(0);
+        }
+        let stuck_tick = t.in_ground && !t.no_physics;
+        // AbstractArrow.tick checks this before moving; only its flight branch reaches Projectile.tick.
+        if !stuck_tick && !t.left_owner {
+            let swept = t
+                .bounds_at(pos)
+                .expand_towards(vel)
+                .inflate(Vec3::new(1.0, 1.0, 1.0));
+            t.left_owner =
+                owner_who.is_none_or(|o| self.outside_owner_collision_range(lp, o, swept));
+        }
+        if t.in_ground {
+            // AbstractArrow.tick: `lastState != blockState && shouldFall()` starts falling, else tickDespawn.
+            let mut falls = false;
+            if !t.no_physics {
                 let rain = self.arrow_rain(lp);
-                crate::game::server_side::ServerAtRef {
+                let view = crate::game::server_side::ServerAtRef {
                     g: &*self,
                     lp: &*lp,
-                }
-                .arrow_scene(&rain)
-                .in_rain(t.core.position)
-            };
-            if t.was_touching_water || in_rain {
-                t.fire_ticks = t.fire_ticks.min(0);
+                };
+                let scene = view.arrow_scene(&rain);
+                let state = scene.block(BlockPos::containing(pos));
+                falls = t.last_state != Some(state) && t.should_fall(pos, &scene);
             }
-            let stuck_tick = t.in_ground && !t.no_physics;
-            // AbstractArrow.tick checks this before moving, and only its
-            // flight branch reaches Projectile.tick (a stuck arrow does not).
-            if !stuck_tick && !t.left_owner {
-                let swept = Aabb::new(
-                    t.core.position.add_vector(Vec3::new(-HALF, 0.0, -HALF)),
-                    t.core.position.add_vector(Vec3::new(HALF, 0.5, HALF)),
-                )
-                .expand_towards(t.core.velocity)
-                .inflate(Vec3::new(1.0, 1.0, 1.0));
-                t.left_owner =
-                    owner_who.is_none_or(|o| self.outside_owner_collision_range(lp, o, swept));
+            if falls {
+                t.start_falling(&mut vel, trident_random(lp, key));
+            } else if t.tick_despawn() {
+                // `discard()`: gone for everything after, so no block effects and no pickup this tick.
+                self.discard_trident(lp, key, id);
+                return;
             }
-            if t.in_ground {
-                // AbstractArrow.tick: `if (lastState != blockState && shouldFall())
-                // startFalling();` (`blockState` is the block at its position).
-                // Its `else tickDespawn()` counts `life` and discards at 1200
-                // (`ThrownTrident.tickDespawn`: not for a Loyalty trident that
-                // can be picked up).
-                let mut falls = false;
-                if !t.no_physics {
-                    let rain = self.arrow_rain(lp);
-                    let view = crate::game::server_side::ServerAtRef {
-                        g: &*self,
-                        lp: &*lp,
-                    };
-                    let scene = view.arrow_scene(&rain);
-                    let state = scene.block(BlockPos::containing(t.core.position));
-                    falls = t.last_state != Some(state) && t.should_fall(&scene);
-                }
-                if falls {
-                    t.start_falling();
-                } else if t.tick_despawn() {
-                    // `discard()`: gone for everything after, so no block
-                    // effects (`isAlive`) and no pickup this tick.
-                    crate::game::record_departure!(
-                        lp.common.lv.dim(),
-                        t.core.id,
-                        "minecraft:trident",
-                        Some("discarded")
-                    );
-                    continue;
-                }
-                t.in_ground_time += 1;
-                if !t.no_physics {
-                    let at = t.core.position;
-                    self.trident_block_effects(lp, &mut t, at, at);
-                }
-            } else if t.no_physics {
-                t.turn_towards_movement();
-                t.core.position = Vec3::new(
-                    t.core.position.x + t.core.velocity.x,
-                    t.core.position.y + t.core.velocity.y,
-                    t.core.position.z + t.core.velocity.z,
-                );
-            } else {
-                t.turn_towards_movement();
-                // AbstractArrow.tick: clip blocks first, then search pickable entities up to end.
-                let from = t.core.position;
-                let flight = t.core.velocity;
-                let clip = clip_block_hit(
-                    &lp.common.lv.world,
-                    self.common.res.facts(),
-                    self.common.collision,
-                    from,
-                    flight,
-                );
-                let end = clip.map_or(from.add_vector(flight), |(at, _, _)| at);
-                // ProjectileUtil.computeMargin + NearestHit broad-phase over live targets.
-                let margin = sunrise_sim::projectiles::compute_margin(t.age as i32);
-                let search_area = Aabb::new(
-                    from.add_vector(Vec3::new(-HALF, 0.0, -HALF)),
-                    from.add_vector(Vec3::new(HALF, 0.5, HALF)),
-                )
+            t.in_ground_time += 1;
+            if !t.no_physics {
+                self.trident_block_effects(lp, key, &mut t, pos, pos);
+            }
+        } else if t.no_physics {
+            t.turn_towards_movement(vel);
+            pos = pos.add_vector(vel);
+        } else {
+            t.turn_towards_movement(vel);
+            // AbstractArrow.tick: clip blocks first, then search pickable entities up to end.
+            let from = pos;
+            let flight = vel;
+            let clip = clip_block_hit(
+                &lp.common.lv.world,
+                self.common.res.facts(),
+                self.common.collision,
+                from,
+                flight,
+            );
+            let end = clip.map_or(from.add_vector(flight), |(at, _, _)| at);
+            // ProjectileUtil.computeMargin + NearestHit broad-phase over live targets.
+            let margin = sunrise_sim::projectiles::compute_margin(t.age as i32);
+            let search_area = t
+                .bounds_at(from)
                 .expand_towards(flight)
                 .inflate(Vec3::new(1.0, 1.0, 1.0));
-                let mut best = sunrise_sim::projectiles::NearestHit::new();
-                if !t.dealt_damage {
-                    let query =
-                        sunrise_gameplay_common::game::creatures::projectile_targets::TargetQuery {
-                            include_guests: true,
-                            arrow_friendly_fire: owner_who.map(|o| (o, t.guest)),
-                            ..Default::default()
-                        };
-                    self.visit_projectile_targets(lp, query, &[], |c| {
-                        if !t.left_owner
-                            && let Some(o) = owner_who
-                            && self.in_same_vehicle_tree(lp, o, c.who)
-                        {
-                            return;
-                        }
-                        best.consider(c, search_area, from, end, margin);
-                    });
-                }
-                let hit_entity = best.finish();
-                // Preserve the captured contact through ProjectileImpactEvent.
-                let refused_entity = if let Some((who, at)) = hit_entity {
-                    t.core.position = at;
-                    self.trident_block_effects(lp, &mut t, from, at);
-                    let hit = Hit::Entity { who, at };
-                    let Some((live, refused)) =
-                        self.trident_impact(lp, &mut i, t, hit, &mut through, transaction)
-                    else {
-                        continue;
+            let mut best = sunrise_sim::projectiles::NearestHit::new();
+            if !t.dealt_damage {
+                let query =
+                    sunrise_gameplay_common::game::creatures::projectile_targets::TargetQuery {
+                        include_guests: true,
+                        arrow_friendly_fire: owner_who.map(|o| (o, t.guest)),
+                        ..Default::default()
                     };
-                    t = live;
-                    refused
-                } else {
-                    false
+                self.visit_projectile_targets(lp, query, &[], |c| {
+                    if !t.left_owner
+                        && let Some(o) = owner_who
+                        && self.in_same_vehicle_tree(lp, o, c.who)
+                    {
+                        return;
+                    }
+                    best.consider(c, search_area, from, end, margin);
+                });
+            }
+            let hit_entity = best.finish();
+            // Preserve the captured contact through ProjectileImpactEvent.
+            let refused_entity = if let Some((who, at)) = hit_entity {
+                pos = at;
+                self.trident_block_effects(lp, key, &mut t, from, at);
+                let hit = Hit::Entity { who, at };
+                let Some((live, refused)) =
+                    self.trident_impact(lp, key, t, (&mut pos, &mut vel), hit, transaction)
+                else {
+                    return;
                 };
-                if refused_entity {
-                    // No damage, sound or deflection: it flies on from the contact.
-                } else if let Some((who, _)) = hit_entity {
-                    // `Breeze.deflection`: turns a trident back without dealing damage.
-                    let breeze = match who {
-                        Who::Mob(id) => lp.common.lv.entities.mobs.iter().find(|m| {
-                            m.core.id == id && m.alive() && m.species() == Species::Breeze
-                        }),
-                        Who::Player => None,
+                t = live;
+                refused
+            } else {
+                false
+            };
+            if refused_entity {
+                // No damage, sound or deflection: it flies on from the contact.
+            } else if let Some((who, _)) = hit_entity {
+                // `Breeze.deflection`: turns a trident back without dealing damage.
+                let breeze = match who {
+                    Who::Mob(mob) => Self::live_key(lp, mob)
+                        .filter(|k| {
+                            lp.common
+                                .lv
+                                .bodies
+                                .mobs
+                                .get(*k)
+                                .is_some_and(|m| m.alive() && m.species() == Species::Breeze)
+                        })
+                        .and_then(|k| lp.common.lv.store.base(k))
+                        .map(|b| (b.id.get(), b.position())),
+                    Who::Player => None,
+                };
+                if let Some((breeze_id, breeze_at)) = breeze {
+                    if t.deflected_by != Some(breeze_id) {
+                        self.server_play_sound(
+                            "minecraft:entity.breeze.deflect",
+                            [breeze_at.x, breeze_at.y, breeze_at.z],
+                            1.0,
+                            1.0,
+                        );
+                        let jitter = trident_random(lp, key).next_float();
+                        let (velocity, yaw) = breeze_deflect(vel, t.yaw, jitter);
+                        vel = velocity;
+                        t.yaw = yaw;
+                        // ProjectileDeflection.REVERSE turns the old yaw by the same angle.
+                        t.previous_yaw += 170.0 + jitter * 20.0;
+                        t.deflected_by = Some(breeze_id);
+                    }
+                } else {
+                    if let Who::Mob(mob) = who {
+                        self.redirect_projectile(lp, mob, owner_who, t.owner_uuid(), t.guest, None);
+                    }
+                    let victim = self.entity_kind_for_who(lp, who);
+                    // The thrower's entity id, resolved while a guest victim acts too.
+                    let attacker_id = match owner_who {
+                        Some(Who::Mob(oid)) => Some(oid),
+                        Some(Who::Player) => Some(
+                            self.player_entity_id_by_connection(lp, t.guest)
+                                .map_or(0, |id| id as u32),
+                        ),
+                        None => None,
                     };
-                    if let Some(breeze) = breeze {
-                        let breeze_id = breeze.core.id;
-                        if t.deflected_by != Some(breeze_id) {
-                            let sound_at = [
-                                breeze.core.position.x,
-                                breeze.core.position.y,
-                                breeze.core.position.z,
-                            ];
-                            self.server_play_sound(
-                                "minecraft:entity.breeze.deflect",
-                                sound_at,
-                                1.0,
-                                1.0,
-                            );
-                            let jitter = t.random.next_float();
-                            let (velocity, yaw) = breeze_deflect(t.core.velocity, t.yaw, jitter);
-                            t.core.velocity = velocity;
-                            t.yaw = yaw;
-                            // ProjectileDeflection.REVERSE turns the old yaw by the same angle.
-                            t.previous_yaw += 170.0 + jitter * 20.0;
-                            t.deflected_by = Some(breeze_id);
+                    let victim_id = match who {
+                        Who::Mob(mob) => mob,
+                        Who::Player => self.own_entity_id(lp) as u32,
+                    };
+                    let causing = attacker_id.map_or(0, |id| id as i32);
+                    let mut hurt_mob = None;
+                    let mut hurt_player = false;
+                    let mut hurt_stand = None;
+                    let mut dodged = false;
+                    let aim = self.attacker_aim(lp, owner_who);
+                    let mut attack =
+                        attacker_id.map_or_else(Default::default, |a| self.attack_of(lp, a as i32));
+                    attack.projectile = Some(id as i32);
+                    attack.projectile_kind = sunrise_sim::health::DirectEntity::Arrow;
+                    attack.projectile_type = Some("minecraft:trident");
+                    attack.enchantment_direct = Some(sunrise_sim::health::EnchantmentActor {
+                        id: id as i32,
+                        kind: "minecraft:trident".into(),
+                        motion: None,
+                    });
+                    self.set_projectile_weapon(&mut attack, Some(&t.stack));
+                    // ThrownTrident.getDamage: `EnchantmentHelper.modifyDamage` on 8 (Impaling hits the aquatic tag).
+                    let mut ctx = attack.enchantment_context(
+                        attack.player_source("minecraft:trident", causing),
+                        victim.as_deref().unwrap_or(""),
+                    );
+                    ctx.this = victim.as_deref();
+                    let damage =
+                        self.evaluate_weapon_damage(lp, &t.stack, Some(victim_id), ctx, 8.0);
+                    t.dealt_damage = true;
+                    let trident_source = DamageKind::Named(
+                        sunrise_sim::mobs::NamedDamage::registered(
+                            &self.common.health_resources.damage,
+                            "minecraft:trident",
+                        )
+                        .expect("registered vanilla trident damage"),
+                    );
+                    match who {
+                        Who::Player => {
+                            let from_pos = [t.previous.x, t.previous.y, t.previous.z];
+                            hurt_player = self.with_attack(lp, attack.clone(), |g, lp| {
+                                g.mob_hits_player(lp, damage, from_pos, "minecraft:trident")
+                            });
                         }
-                    } else {
-                        if let Who::Mob(id) = who {
-                            self.redirect_projectile(
-                                lp,
+                        Who::Mob(mob) if self.is_special_target(lp, mob) => {
+                            let guest = t.guest;
+                            let direct = super::dragon::DirectHit::trident(
                                 id,
-                                owner_who,
-                                t.owner_uuid,
-                                t.guest,
-                                None,
+                                pos,
+                                (mob >= SPECIAL
+                                    && !mod_api::__private::mods().is_empty()
+                                    && mod_api::__private::enabled_listened(
+                                        mod_api::HookId::LivingDeath,
+                                    ))
+                                .then_some(&attack),
                             );
-                        }
-                        let victim = self.entity_kind_for_who(lp, who);
-                        // The thrower's entity id, resolved while a guest victim acts too.
-                        let attacker_id = match owner_who {
-                            Some(Who::Mob(oid)) => Some(oid),
-                            Some(Who::Player) => Some(
-                                self.player_entity_id_by_connection(lp, t.guest)
-                                    .map_or(0, |id| id as u32),
-                            ),
-                            None => None,
-                        };
-                        let victim_id = match who {
-                            Who::Mob(id) => id,
-                            Who::Player => self.own_entity_id(lp) as u32,
-                        };
-                        let causing = attacker_id.map_or(0, |id| id as i32);
-                        let mut hurt_mob = None;
-                        let mut hurt_player = false;
-                        let mut hurt_stand = None;
-                        let mut dodged = false;
-                        let aim = self.attacker_aim(lp, owner_who);
-                        let mut attack = attacker_id
-                            .map_or_else(Default::default, |a| self.attack_of(lp, a as i32));
-                        attack.projectile = Some(t.core.id as i32);
-                        attack.projectile_kind = sunrise_sim::health::DirectEntity::Arrow;
-                        attack.projectile_type = Some("minecraft:trident");
-                        attack.enchantment_direct = Some(sunrise_sim::health::EnchantmentActor {
-                            id: t.core.id as i32,
-                            kind: "minecraft:trident".into(),
-                            motion: None,
-                        });
-                        self.set_projectile_weapon(&mut attack, Some(&t.stack));
-                        // ThrownTrident.getDamage: `EnchantmentHelper.modifyDamage` on 8
-                        // (Impaling hits `#sensitive_to_impaling`, the aquatic tag).
-                        let mut ctx = attack.enchantment_context(
-                            attack.player_source("minecraft:trident", causing),
-                            victim.as_deref().unwrap_or(""),
-                        );
-                        ctx.this = victim.as_deref();
-                        let damage =
-                            self.evaluate_weapon_damage(lp, &t.stack, Some(victim_id), ctx, 8.0);
-                        t.dealt_damage = true;
-                        let trident_source = DamageKind::Named(
-                            sunrise_sim::mobs::NamedDamage::registered(
-                                &self.common.health_resources.damage,
-                                "minecraft:trident",
-                            )
-                            .expect("registered vanilla trident damage"),
-                        );
-                        match who {
-                            Who::Player => {
-                                let from_pos = [t.previous.x, t.previous.y, t.previous.z];
-                                hurt_player = self.with_attack(lp, attack.clone(), |g, lp| {
-                                    g.mob_hits_player(lp, damage, from_pos, "minecraft:trident")
-                                });
-                            }
-                            Who::Mob(id) if self.is_special_target(lp, id) => {
-                                let guest = t.guest;
-                                let direct = super::dragon::DirectHit::trident(
-                                    t.core.id,
-                                    t.core.position,
-                                    (id >= SPECIAL
-                                        && !mod_api::__private::mods().is_empty()
-                                        && mod_api::__private::enabled_listened(
-                                            mod_api::HookId::LivingDeath,
-                                        ))
-                                    .then_some(&attack),
-                                );
-                                let hurt = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
-                                    game.hit_special_full(lp,
-                                        id,
+                            let hurt =
+                                |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+                                    game.hit_special_full(
+                                        lp,
+                                        mob,
                                         damage,
                                         owner_who,
                                         guest,
@@ -879,395 +884,315 @@ impl crate::game::ServerGame<'_> {
                                         Some(direct),
                                     );
                                 };
-                                if self.common.is_crystal_id(&lp.common, id) {
-                                    // EndCrystal.hurtServer explodes before ThrownTrident.onHitEntity
-                                    // deflects. Keep the in-flight owner in the explosion's level walk.
-                                    let join = t.core.join;
-                                    lp.common.lv.entities.tridents.put_back(i, t);
-                                    hurt(self, lp);
-                                    let Some(index) = lp
-                                        .common
+                            if self.common.is_crystal_id(&lp.common, mob) {
+                                // EndCrystal.hurtServer explodes before ThrownTrident.onHitEntity deflects; the owner stays in the level walk.
+                                let rotation = (t.yaw, t.pitch);
+                                lp.common.lv.bodies.tridents.insert(key, t);
+                                self.sync_trident_pose(lp, key, (pos, vel), rotation);
+                                hurt(self, lp);
+                                let live = lp.common.lv.bodies.tridents.remove(key).filter(|_| {
+                                    lp.common
                                         .lv
-                                        .entities
-                                        .tridents
-                                        .locate(join)
-                                        .filter(|_| !self.removal_pending(lp, &target))
-                                    else {
-                                        if let Some(frame) = transaction.take() {
-                                            self.close_storage_frame(lp, frame, true);
-                                        }
-                                        continue;
-                                    };
-                                    i = index;
-                                    t = if transaction.is_some() {
-                                        lp.common.lv.entities.tridents.extract(join).unwrap()
-                                    } else {
-                                        lp.common.lv.entities.tridents.remove(i)
-                                    };
-                                } else {
-                                    hurt(self, lp);
-                                }
+                                        .store
+                                        .base(key)
+                                        .is_some_and(|base| !base.is_removed())
+                                        && !self.removal_pending(lp, &target)
+                                });
+                                let Some(live) = live else {
+                                    return;
+                                };
+                                t = live;
+                                (pos, vel) = stored_pose(lp, key).unwrap_or((pos, vel));
+                            } else {
+                                hurt(self, lp);
                             }
-                            Who::Mob(id) => {
-                                if let Some(mob_idx) =
-                                    self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
+                        }
+                        Who::Mob(mob) => {
+                            let mob_key = Self::live_key(lp, mob)
+                                .filter(|k| lp.common.lv.bodies.mobs.contains(*k));
+                            let mob_base =
+                                mob_key.and_then(|k| lp.common.lv.store.base(k)).copied();
+                            if let (Some(mob_key), Some(mut base)) = (mob_key, mob_base) {
+                                let plan = self
+                                    .prepare_knockback_credit(lp, mob as i32, owner_who, &attack);
+                                // The hit's causing entity, lent to its listeners beside the victim.
+                                let causing = self.causer_id(lp, owner_who);
+                                let decision = crate::game::entity_server::causer_decision!(lp;
+                                    self, causing
+                                );
+                                let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                                let from_pos = Some([pos.x, pos.y, pos.z]);
+                                let hit_dim = lp.common.lv.dim();
+                                crate::game::entity_server::victim_and_causer!(lp;
+                                    self, mob_key, causing, decision => victim, lend
+                                );
+                                let hurt = victim.damage_projectile(
+                                    &mut base,
+                                    crate::game::entity_server::damage_level_at!(hit_dim; lp;
+                                        self,
+                                        &attack,
+                                        &mut credit,
+                                        lend
+                                    ),
+                                    damage,
+                                    Damage {
+                                        kind: trident_source,
+                                        attacker: owner_who,
+                                        from: from_pos,
+                                        direct: Some("minecraft:trident"),
+                                        // A burning trident primes a sulfur cube in its hurt (`SulfurCube.hurtServer`, #6475).
+                                        direct_on_fire: t.fire_ticks > 0,
+                                        attacker_species: None,
+                                    },
+                                    aim,
+                                    [vel.x, vel.z],
+                                );
+                                self.commit_base(lp, mob_key, &base);
+                                if let Some((mob_key, hurt)) =
+                                    self.complete_mob_hurt(lp, mob_key, hurt)
                                 {
-                                    let plan = self.prepare_knockback_credit(
-                                        lp, id as i32, owner_who, &attack,
-                                    );
-                                    // The hit's causing entity, lent to its listeners beside the victim.
-                                    let causing = self.causer_id(lp, owner_who);
-                                    let decision = crate::game::server_side::entity_server::causer_decision!(lp;
-                                        self, causing
-                                    );
-                                    let mut credit =
-                                        plan.lend(&mut self.server.last_hurt_by_player);
-                                    let from_pos = Some([
-                                        t.core.position.x,
-                                        t.core.position.y,
-                                        t.core.position.z,
-                                    ]);
-                                    let join = lp.common.lv.entities.mobs[mob_idx].core.join;
-                                    let hit_dim = lp.common.lv.dim();
-                                    let (victim, lend) = crate::game::server_side::entity_server::victim_and_causer!(lp;
-                                        self, mob_idx, causing, decision
-                                    );
-                                    let hurt = victim.damage_projectile(
-                                        crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
-                                            self,
-                                            &attack,
-                                            &mut credit,
-                                            lend
-                                        ),
-                                        damage,
-                                        Damage {
-                                            kind: trident_source,
-                                            attacker: owner_who,
-                                            from: from_pos,
-                                            direct: Some("minecraft:trident"),
-                                            // A burning trident primes a sulfur cube in its
-                                            // hurt (`SulfurCube.hurtServer`, #6475).
-                                            direct_on_fire: t.fire_ticks > 0,
-                                            attacker_species: None,
-                                        },
-                                        aim,
-                                        [t.core.velocity.x, t.core.velocity.z],
-                                    );
-                                    if let Some((mob_idx, hurt)) =
-                                        self.complete_mob_hurt(lp, mob_idx, hurt)
-                                    {
-                                        self.finish_mob_damage_at(lp, mob_idx);
-                                        if hurt {
-                                            hurt_mob = Some((id, join));
-                                        } else if lp
+                                    self.finish_mob_damage_at(lp, mob_key);
+                                    if hurt {
+                                        hurt_mob = Some((mob, mob_key));
+                                    } else if Self::live_key(lp, mob) == Some(mob_key)
+                                        && lp
                                             .common
                                             .lv
-                                            .entities
+                                            .bodies
                                             .mobs
-                                            .iter()
-                                            .find(|m| {
-                                                m.core.id == id && m.core.join == join && !m.removed
-                                            })
+                                            .get(mob_key)
                                             .is_some_and(|m| m.species() == Species::Enderman)
-                                        {
-                                            // Enderman.projectileReceivesSideEffectsOnHit(wasHurt) == wasHurt.
-                                            dodged = true;
-                                        }
+                                    {
+                                        // Enderman.projectileReceivesSideEffectsOnHit(wasHurt) == wasHurt.
+                                        dodged = true;
                                     }
-                                    if owner_who.is_some() {
-                                        self.thrower_dealt_absorbed(lp, t.guest);
-                                    }
-                                    self.settle_mob_hurt(lp, id);
-                                    let _ = self.settle_hurt_teleports(lp);
+                                }
+                                if owner_who.is_some() {
+                                    self.thrower_dealt_absorbed(lp, t.guest);
+                                }
+                                self.settle_mob_hurt(lp, mob);
+                                let _ = self.settle_hurt_teleports(lp);
+                            } else {
+                                if owner_who.is_some() {
+                                    self.thrower_dealt_absorbed(lp, t.guest);
+                                }
+                                if let Some(conn) = self.trident_guest_conn(mob) {
+                                    self.trident_hits_guest(lp, &t, conn, damage, attack.clone());
                                 } else {
-                                    if owner_who.is_some() {
-                                        self.thrower_dealt_absorbed(lp, t.guest);
-                                    }
-                                    if let Some(conn) = self.trident_guest_conn(id) {
-                                        self.trident_hits_guest(
-                                            lp,
-                                            &t,
-                                            conn,
-                                            damage,
-                                            attack.clone(),
-                                        );
-                                    } else {
-                                        let stand_pos = lp
-                                            .common
-                                            .lv
-                                            .entities
-                                            .armor_stands
-                                            .iter()
-                                            .find(|a| a.core.id == id)
-                                            .map(|a| a.core.position.components());
-                                        let info = sunrise_gameplay_common::game::creatures::projectile_targets::ProjectileHitInfo {
-                                            direct_id: t.core.id,
-                                            owner: owner_who,
-                                            guest: t.guest,
-                                            damage_type: "minecraft:trident",
-                                            amount: damage,
-                                            velocity: t.core.velocity,
-                                            position: t.previous,
-                                            is_arrow: true,
-                                            burning_arrow: false,
-                                            ignite_seconds: None,
-                                        };
-                                        if self.projectile_hurts_non_mob(lp, &info, id)
-                                            == sunrise_gameplay_common::game::creatures::projectile_targets::NonMobHit::Hurt
-                                            && let Some(pos) = stand_pos
-                                        {
-                                            hurt_stand = Some((id, pos));
-                                        }
+                                    let stand_pos = Self::live_key(lp, mob)
+                                        .filter(|k| lp.common.lv.bodies.armor_stands.contains(*k))
+                                        .and_then(|k| lp.common.lv.store.base(k))
+                                        .map(|b| b.position().components());
+                                    let info = sunrise_gameplay_common::game::creatures::projectile_targets::ProjectileHitInfo {
+                                        direct_id: id,
+                                        owner: owner_who,
+                                        guest: t.guest,
+                                        damage_type: "minecraft:trident",
+                                        amount: damage,
+                                        velocity: vel,
+                                        position: t.previous,
+                                        is_arrow: true,
+                                        burning_arrow: false,
+                                        ignite_seconds: None,
+                                    };
+                                    if self.projectile_hurts_non_mob(lp, &info, mob)
+                                        == sunrise_gameplay_common::game::creatures::projectile_targets::NonMobHit::Hurt
+                                        && let Some(stand_at) = stand_pos
+                                    {
+                                        hurt_stand = Some((mob, stand_at));
                                     }
                                 }
                             }
                         }
-                        // `doPostAttackEffectsWithItemSourceOnBreak`: the victim's equipment,
-                        // then the trident's own effects, Channeling's among them. A guest
-                        // player's continuation ran inside the hit, in their own turn.
-                        let source = sunrise_sim::health::HurtSource {
-                            damage_type: "minecraft:trident",
-                            causing,
-                            direct: t.core.id as i32,
-                            direct_type: Some("minecraft:trident"),
-                            position: Some([t.previous.x, t.previous.y, t.previous.z]),
-                        };
-                        let hurt_living = hurt_mob
-                            .map(|(id, _)| (id, victim.clone()))
-                            .or_else(|| {
-                                hurt_stand
-                                    .map(|(id, _)| (id, Some("minecraft:armor_stand".to_owned())))
-                            })
-                            .or_else(|| {
-                                hurt_player.then(|| {
-                                    (
-                                        self.own_entity_id(lp) as u32,
-                                        Some("minecraft:player".to_owned()),
-                                    )
-                                })
-                            });
-                        if let Some((id, Some(kind))) = hurt_living {
-                            self.post_attack(lp, id, &kind, &attack, source, Some(&t.stack), true);
-                        }
-                        if owner_who.is_some()
-                            && let Some((id, join)) = hurt_mob
-                            && let Some(m) = lp
-                                .common
-                                .lv
-                                .entities
-                                .mobs
-                                .iter()
-                                .find(|m| m.core.id == id && m.core.join == join && !m.removed)
-                        {
-                            // LivingEntity.hurtServer: PLAYER_HURT_ENTITY.
-                            let victim = self.mob_entity(lp, m);
-                            let direct = sunrise_sim::advancements::EntityView {
-                                kind: "minecraft:trident".into(),
-                                position: [t.core.position.x, t.core.position.y, t.core.position.z],
-                                ..Default::default()
-                            };
-                            self.thrower_hit(lp, t.guest, &victim, direct, damage);
-                        }
-                        // ThrownTrident.onHitEntity: REVERSE deflection (RNG draw + yaw) and sound
-                        // run before Projectile.onHit posts PROJECTILE_LAND.
-                        if !dodged {
-                            let rot = 170.0 + t.random.next_float() * 20.0;
-                            t.yaw += rot;
-                            t.core.velocity = Vec3::new(
-                                t.core.velocity.x * (-0.5 * 0.02),
-                                t.core.velocity.y * (-0.5 * 0.2),
-                                t.core.velocity.z * (-0.5 * 0.02),
-                            );
-                            self.server_play_sound(
-                                "minecraft:item.trident.hit",
-                                [t.core.position.x, t.core.position.y, t.core.position.z],
-                                1.0,
-                                1.0,
-                            );
-                        }
-                        self.projectile_landed_event(
-                            lp,
-                            t.core.id,
-                            owner_who,
-                            [t.core.position.x, t.core.position.y, t.core.position.z],
-                        );
                     }
-                } else {
-                    // Move to contact and apply block effects before ProjectileImpactEvent or onHitBlock.
-                    let contact = clip.map_or(from.add_vector(flight), |(at, _, _)| at);
-                    t.core.position = contact;
-                    self.trident_block_effects(lp, &mut t, from, contact);
-                    // Only onHitBlock backs away from the clipped point.
-                    let refused_block = if let Some((at, block, face)) = clip {
-                        let hit = Hit::Block {
-                            pos: [block.x, block.y, block.z],
-                            face,
-                            at,
-                        };
-                        let Some((live, refused)) =
-                            self.trident_impact(lp, &mut i, t, hit, &mut through, transaction)
-                        else {
-                            continue;
-                        };
-                        t = live;
-                        refused
-                    } else {
-                        false
+                    // `doPostAttackEffectsWithItemSourceOnBreak`: the victim's equipment, then the trident's own effects.
+                    let source = sunrise_sim::health::HurtSource {
+                        damage_type: "minecraft:trident",
+                        causing,
+                        direct: id as i32,
+                        direct_type: Some("minecraft:trident"),
+                        position: Some([t.previous.x, t.previous.y, t.previous.z]),
                     };
-                    if !refused_block && let Some((at, block, _)) = clip {
-                        let stop = back_off(at, flight);
-                        // 0.05 back along signum(movement), stopped, stuck, shaking.
-                        t.core.position = stop;
-                        t.core.velocity = Vec3::ZERO;
-                        // Projectile.onHit on a block: PROJECTILE_LAND at block center with post-callback state.
-                        self.projectile_block_landed_event(
-                            lp,
-                            t.core.id,
-                            owner_who,
-                            [block.x, block.y, block.z],
-                        );
-                        t.in_ground = true;
-                        t.last_state = Some(lp.common.lv.world.block(block.x, block.y, block.z));
-                        t.shake = 7;
-                        let sound = t.hit_ground_sound();
-                        self.server_play_sound(&sound, [stop.x, stop.y, stop.z], 1.0, 1.0);
-                        let (id, join) = (t.core.id, t.core.join);
-                        let holder = owner_who.and_then(|owner| match owner {
-                            Who::Player => self
-                                .player_entity_id_by_connection(lp, t.guest)
-                                .map(|id| id as u32),
-                            Who::Mob(id) => Some(id),
+                    let hurt_living = hurt_mob
+                        .map(|(hit, _)| (hit, victim.clone()))
+                        .or_else(|| {
+                            hurt_stand
+                                .map(|(hit, _)| (hit, Some("minecraft:armor_stand".to_owned())))
+                        })
+                        .or_else(|| {
+                            hurt_player.then(|| {
+                                (
+                                    self.own_entity_id(lp) as u32,
+                                    Some("minecraft:player".to_owned()),
+                                )
+                            })
                         });
-                        let stack = t.stack.clone();
-                        if transaction.is_some() {
-                            lp.common.lv.entities.tridents.put_back(i, t);
-                        } else {
-                            lp.common.lv.entities.tridents.insert(i, t);
-                        }
-                        self.hit_block_enchantment_effects(
-                            lp,
-                            &stack,
-                            holder,
-                            id,
-                            "minecraft:trident",
-                            at,
-                            [block.x, block.y, block.z],
+                    if let Some((hit, Some(kind))) = hurt_living {
+                        self.post_attack(lp, hit, &kind, &attack, source, Some(&t.stack), true);
+                    }
+                    if owner_who.is_some()
+                        && let Some((hit, hit_key)) = hurt_mob
+                        && Self::live_key(lp, hit) == Some(hit_key)
+                        && let Some(m) = lp.common.lv.bodies.mobs.get(hit_key)
+                        && let Some(base) = lp.common.lv.store.base(hit_key)
+                    {
+                        // LivingEntity.hurtServer: PLAYER_HURT_ENTITY.
+                        let victim = self.mob_entity(lp, m, base);
+                        let direct = sunrise_sim::advancements::EntityView {
+                            kind: "minecraft:trident".into(),
+                            position: [pos.x, pos.y, pos.z],
+                            ..Default::default()
+                        };
+                        self.thrower_hit(lp, t.guest, &victim, direct, damage);
+                    }
+                    // ThrownTrident.onHitEntity: REVERSE deflection (RNG draw + yaw) and sound run before PROJECTILE_LAND.
+                    if !dodged {
+                        let rot = 170.0 + trident_random(lp, key).next_float() * 20.0;
+                        t.yaw += rot;
+                        vel = Vec3::new(
+                            vel.x * (-0.5 * 0.02),
+                            vel.y * (-0.5 * 0.2),
+                            vel.z * (-0.5 * 0.02),
                         );
-                        let Some(row) = lp.common.lv.entities.tridents.locate(join) else {
-                            if let Some(frame) = transaction.take() {
-                                self.close_storage_frame(lp, frame, true);
-                            }
-                            continue;
-                        };
-                        i = row;
-                        t = if transaction.is_some() {
-                            lp.common
-                                .lv
-                                .entities
-                                .tridents
-                                .extract(join)
-                                .expect("the trident was located")
-                        } else {
-                            lp.common.lv.entities.tridents.remove(row)
-                        };
+                        self.server_play_sound(
+                            "minecraft:item.trident.hit",
+                            [pos.x, pos.y, pos.z],
+                            1.0,
+                            1.0,
+                        );
                     }
+                    self.projectile_landed_event(lp, id, owner_who, [pos.x, pos.y, pos.z]);
                 }
-                if !t.in_ground {
-                    // AbstractArrow.tick scales by 0.99f then applyGravity adds (0, -0.05, 0).
-                    let drag = f64::from(0.99f32);
-                    t.core.velocity = t.core.velocity.scale(drag);
-                    if !t.no_gravity {
-                        t.core.velocity = t.core.velocity.add_vector(Vec3::new(0.0, -0.05, 0.0));
-                    }
-                }
-            }
-            if !t.no_physics {
-                let half = 0.25;
-                let bounds = Aabb::new(
-                    t.core.position.add_vector(Vec3::new(-half, 0.0, -half)),
-                    t.core.position.add_vector(Vec3::new(half, 0.5, half)),
-                );
-                self.entity_powder_snow_particles(
-                    lp,
-                    t.previous,
-                    t.core.position,
-                    bounds,
-                    t.core.velocity,
-                    false,
-                );
-            }
-            // The stuck branch returns before Entity.baseTick. A flight that
-            // just hit a block still reaches it, as does a noPhysics return.
-            if !stuck_tick {
-                t.has_been_shot = true;
-                let rain = self.arrow_rain(lp);
-                t.was_touching_water = crate::game::server_side::ServerAtRef {
-                    g: &*self,
-                    lp: &*lp,
-                }
-                .arrow_scene(&rain)
-                .in_water(t.core.position);
-                // Entity.updateInWaterStateAndDoFluidPushing: resetFallDistance in water.
-                if t.was_touching_water {
-                    t.fall_distance = 0.0;
-                }
-                if t.fire_ticks > 0 {
-                    t.fire_ticks -= 1;
-                }
-            }
-            // playerTouch: stuck or returning tridents go back to a player.
-            // ThrownTrident.playerTouch: only its owner takes it, or anyone
-            // once the owner is not in this level (`getOwner() == null`), and
-            // not while `AbstractArrow.shakeTime` still runs.
-            if (t.in_ground || t.no_physics) && t.shake <= 0 {
-                let near = |c: &&Catcher| {
-                    c.touches
-                        && (owner_who.is_none() || c.uuid == t.owner_uuid)
-                        && (t.core.position.x - c.feet.x).abs() < 1.0
-                        && (t.core.position.z - c.feet.z).abs() < 1.0
-                        && t.core.position.y > c.feet.y - 1.0
-                        && t.core.position.y < c.feet.y + 2.5
+            } else {
+                // Move to contact and apply block effects before ProjectileImpactEvent or onHitBlock.
+                let contact = clip.map_or(from.add_vector(flight), |(at, _, _)| at);
+                pos = contact;
+                self.trident_block_effects(lp, key, &mut t, from, contact);
+                // Only onHitBlock backs away from the clipped point.
+                let refused_block = if let Some((at, block, face)) = clip {
+                    let hit = Hit::Block {
+                        pos: [block.x, block.y, block.z],
+                        face,
+                        at,
+                    };
+                    let Some((live, refused)) =
+                        self.trident_impact(lp, key, t, (&mut pos, &mut vel), hit, transaction)
+                    else {
+                        return;
+                    };
+                    t = live;
+                    refused
+                } else {
+                    false
                 };
-                if let Some(by) = catchers.iter().find(near)
-                    && self.trident_taken(lp, &t, by)
-                {
-                    crate::game::record_departure!(
-                        lp.common.lv.dim(),
-                        t.core.id,
-                        "minecraft:trident",
-                        Some("discarded")
+                if !refused_block && let Some((at, block, _)) = clip {
+                    let stop = back_off(at, flight);
+                    // 0.05 back along signum(movement), stopped, stuck, shaking.
+                    pos = stop;
+                    vel = Vec3::ZERO;
+                    // Projectile.onHit on a block: PROJECTILE_LAND at block center with post-callback state.
+                    self.projectile_block_landed_event(
+                        lp,
+                        id,
+                        owner_who,
+                        [block.x, block.y, block.z],
                     );
-                    if let Some(frame) = transaction.take() {
+                    t.in_ground = true;
+                    t.last_state = Some(lp.common.lv.world.block(block.x, block.y, block.z));
+                    t.shake = 7;
+                    let sound = t.hit_ground_sound();
+                    self.server_play_sound(&sound, [stop.x, stop.y, stop.z], 1.0, 1.0);
+                    let holder = owner_who.and_then(|owner| match owner {
+                        Who::Player => self
+                            .player_entity_id_by_connection(lp, t.guest)
+                            .map(|id| id as u32),
+                        Who::Mob(id) => Some(id),
+                    });
+                    let stack = t.stack.clone();
+                    let rotation = (t.yaw, t.pitch);
+                    lp.common.lv.bodies.tridents.insert(key, t);
+                    self.sync_trident_pose(lp, key, (pos, vel), rotation);
+                    self.hit_block_enchantment_effects(
+                        lp,
+                        &stack,
+                        holder,
+                        id,
+                        "minecraft:trident",
+                        at,
+                        [block.x, block.y, block.z],
+                    );
+                    let live = lp.common.lv.bodies.tridents.remove(key).filter(|_| {
                         lp.common
                             .lv
-                            .entities
-                            .tridents
-                            .retire_extracted(t.core.id, t.core.join);
-                        self.close_storage_frame(lp, frame, true);
-                    }
-                    continue;
+                            .store
+                            .base(key)
+                            .is_some_and(|base| !base.is_removed())
+                    });
+                    let Some(live) = live else {
+                        return;
+                    };
+                    t = live;
+                    (pos, vel) = stored_pose(lp, key).unwrap_or((pos, vel));
                 }
             }
-            let (id, from, to) = (t.core.id, t.previous, t.core.position);
-            if transaction.is_some() {
-                lp.common.lv.entities.tridents.put_back(i, t);
-            } else {
-                lp.common.lv.entities.tridents.insert(i, t);
+            if !t.in_ground {
+                // AbstractArrow.tick scales by 0.99f then applyGravity adds (0, -0.05, 0).
+                let drag = f64::from(0.99f32);
+                vel = vel.scale(drag);
+                if !t.no_gravity {
+                    vel = vel.add_vector(Vec3::new(0.0, -0.05, 0.0));
+                }
             }
-            self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
-            if let Some(frame) = transaction.take() {
-                self.close_storage_frame(lp, frame, true);
+        }
+        if !t.no_physics {
+            let bounds = t.bounds_at(pos);
+            self.entity_powder_snow_particles(lp, t.previous, pos, bounds, vel, false);
+        }
+        // The stuck branch returns before Entity.baseTick; a flight that hit a block, and a noPhysics return, reach it.
+        if !stuck_tick {
+            t.has_been_shot = true;
+            let rain = self.arrow_rain(lp);
+            t.was_touching_water = crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
             }
-            i += 1;
+            .arrow_scene(&rain)
+            .in_water(pos);
+            // Entity.updateInWaterStateAndDoFluidPushing: resetFallDistance in water.
+            if t.was_touching_water {
+                t.fall_distance = 0.0;
+            }
+            if t.fire_ticks > 0 {
+                t.fire_ticks -= 1;
+            }
         }
-        if let Some(id) = told {
-            self.native_tick_post_one(lp, &round, id, "minecraft:trident");
+        // ThrownTrident.playerTouch: its owner takes a stuck or returning trident, anyone once the owner is not here, never while shaking.
+        if (t.in_ground || t.no_physics) && t.shake <= 0 {
+            let owner_uuid = t.owner_uuid();
+            let near = |c: &&Catcher| {
+                c.touches
+                    && (owner_who.is_none() || c.uuid == owner_uuid)
+                    && (pos.x - c.feet.x).abs() < 1.0
+                    && (pos.z - c.feet.z).abs() < 1.0
+                    && pos.y > c.feet.y - 1.0
+                    && pos.y < c.feet.y + 2.5
+            };
+            if let Some(by) = catchers.iter().find(near)
+                && self.trident_taken(lp, &t, (id, pos), by)
+            {
+                self.discard_trident(lp, key, id);
+                return;
+            }
         }
+        let rotation = (t.yaw, t.pitch);
+        lp.common.lv.bodies.tridents.insert(key, t);
+        self.sync_trident_pose(lp, key, (pos, vel), rotation);
     }
     /// Apply the environment before impact callbacks can change the world.
     pub(in crate::game::server_side) fn trident_block_effects(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
         t: &mut ThrownTrident,
         from: Vec3,
         to: Vec3,
@@ -1285,7 +1210,8 @@ impl crate::game::ServerGame<'_> {
             extinguished
         };
         if extinguished {
-            let pitch = 1.6 + (t.random.next_float() - t.random.next_float()) * 0.4;
+            let random = trident_random(lp, key);
+            let pitch = 1.6 + (random.next_float() - random.next_float()) * 0.4;
             self.server_play_sound(
                 "minecraft:entity.generic.extinguish_fire",
                 [to.x, to.y, to.z],
@@ -1294,18 +1220,17 @@ impl crate::game::ServerGame<'_> {
             );
         }
     }
-    /// `ThrownTrident.tryPickup` for a trident that has landed or is
-    /// returning: the player takes the item (a creative thrower's trident is
-    /// only removed) and the rest that does not fit drops at their feet.
-    /// False when it could not be given.
+    /// `ThrownTrident.tryPickup` of trident `id` at `at`; false when the item could not be given.
     pub(in crate::game::server_side) fn trident_taken(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         t: &ThrownTrident,
+        (id, at): (u32, Vec3),
         by: &Catcher,
     ) -> bool {
+        let owner_uuid = t.owner_uuid();
         let creative_pickup = t.pickup == Pickup::CreativeOnly && by.creative;
-        let returning_to_owner = t.no_physics && t.owner_uuid.is_some() && t.owner_uuid == by.uuid;
+        let returning_to_owner = t.no_physics && owner_uuid.is_some() && owner_uuid == by.uuid;
         if !creative_pickup {
             if t.pickup != Pickup::Allowed && !returning_to_owner {
                 return false;
@@ -1331,18 +1256,18 @@ impl crate::game::ServerGame<'_> {
         if by.guest.is_some()
             && let Some(host) = self.server.lan.as_ref()
         {
-            let at = [t.core.position.x, t.core.position.y, t.core.position.z];
+            let at = [at.x, at.y, at.z];
             let records = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
                 &lp.pl,
             );
             host.hub
-                .take_item(lp.lv.hub_level(), t.core.id as i32, by.id, 1, at, &records);
+                .take_item(lp.lv.hub_level(), id as i32, by.id, 1, at, &records);
         }
         if by.guest.is_none() {
-            let pitch = ((lp.common.lv.world.random.next_float()
-                - lp.common.lv.world.random.next_float())
+            let pitch = ((lp.common.lv.world.random.get_mut().next_float()
+                - lp.common.lv.world.random.get_mut().next_float())
                 * 0.7
                 + 1.0)
                 * 2.0;
@@ -1362,13 +1287,9 @@ use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt 
 
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 
-use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
-
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1 as _;
 

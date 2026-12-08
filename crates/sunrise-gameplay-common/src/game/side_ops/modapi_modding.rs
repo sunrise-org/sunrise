@@ -6,7 +6,7 @@ use mod_api::{
     BlockCapabilitySite, BlockEntityRef, BlockFace, BlockSide, CollisionFlags, Compound,
     DatapackRegistrySet, DimensionKey, EntityReadError, EntityRef, EntityResidency, EntityTypeKey,
     EquipmentSlot, Hand, ItemEntityRef, LevelReadError, LevelRef, LivingRef, MainHand, MenuRef,
-    PlayerRef, SupportType, WorldEpoch,
+    PlayerBodyRef, PlayerRef, SupportType, WorldEpoch,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use sunrise_assets::resource_source::ResourceSource;
 use sunrise_core::identifier::Identifier;
 use sunrise_items::items::{ItemStack, Items};
 use sunrise_level::world::World;
+use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 use sunrise_sim::{lan::PlayerSender, mobs::finalize::EquipmentRead, motion::PlayerMotion};
 use sunrise_world::{native_load_context::LoopContext, registry::BlockStateId};
 
@@ -41,6 +42,51 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         target: Target,
     ) -> Option<&'__side_g PlayerMotion> {
         <Self::State as SideOps>::side_native_player_body(lp, self, target)
+    }
+
+    #[inline(always)]
+    fn side_entity_key(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<EntityKey> {
+        <Self::State as SideOps>::side_entity_key(lp, self, entity)
+    }
+
+    #[inline(always)]
+    fn side_mint_entity(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        wire: u32,
+    ) -> Option<EntityRef> {
+        <Self::State as SideOps>::side_mint_entity(lp, self, wire)
+    }
+
+    #[inline(always)]
+    fn side_entity_ref(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        key: EntityKey,
+    ) -> Option<EntityRef> {
+        <Self::State as SideOps>::side_entity_ref(lp, self, key)
+    }
+
+    #[inline(always)]
+    fn side_entity_base<'__side_g>(
+        &'__side_g self,
+        lp: &'__side_g crate::game::Turn<Self::TurnSide>,
+        key: EntityKey,
+    ) -> Option<&'__side_g EntityBase> {
+        <Self::State as SideOps>::side_entity_base(lp, self, key)
+    }
+
+    #[inline(always)]
+    fn side_player_body(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+    ) -> Option<PlayerBodyRef> {
+        <Self::State as SideOps>::side_player_body(lp, self, player)
     }
 
     #[inline(always)]
@@ -696,6 +742,36 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &'a Self::Game<'_>,
         target: Target,
     ) -> Option<&'a PlayerMotion>;
+    /// Exact resolve: `None` for another epoch or a replaced incarnation.
+    fn side_entity_key(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        entity: EntityRef,
+    ) -> Option<EntityKey>;
+    /// Mints the exact handle of whatever holds wire id `wire` now (minting only, never a resolve).
+    fn side_mint_entity(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        wire: u32,
+    ) -> Option<EntityRef>;
+    /// Mints the exact handle of the live entity at `key` in the acting level.
+    fn side_entity_ref(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<EntityRef>;
+    /// The K4 base of `key` in this side's store (server `lv.store`, client replica store).
+    fn side_entity_base<'a>(
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<&'a EntityBase>;
+    /// `EntitiesBackend::player_body`: the record's current exact body, `None` when stale or bodyless.
+    fn side_player_body(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        player: PlayerRef,
+    ) -> Option<PlayerBodyRef>;
     fn side_native_client_tracked<'g>(
         game: &'g Self::Game<'_>,
         entity: EntityRef,

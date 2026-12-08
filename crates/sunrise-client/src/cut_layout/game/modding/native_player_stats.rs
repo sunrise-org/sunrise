@@ -119,7 +119,8 @@ mod tests {
                     let empty = json!({"DataVersion": version, "stats": {}});
                     let player = game.player(lp, 12).unwrap();
                     let other = game.player(lp, 13).unwrap();
-                    let stale = mod_api::__private::game::player_ref(player.entity(), 999);
+                    let stale =
+                        mod_api::__private::game::player_ref(player.epoch(), player.record(), 999);
                     assert!(
                         stale
                             .statistics(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -544,8 +545,8 @@ mod tests {
     #[ignore = "daily"]
     fn player_advancement_progress_reads_live_state_and_refuses_unavailable() {
         use mod_api::{
-            CriterionContext, CriterionTest, CriterionTestError, EntityRef,
-            PlayerAdvancementDoneEvent, PlayerAdvancementProgressEvent, ProgressType, WorldEpoch,
+            CriterionContext, CriterionTest, CriterionTestError, PlayerAdvancementDoneEvent,
+            PlayerAdvancementProgressEvent, ProgressType, WorldEpoch,
         };
         use std::sync::Mutex;
         use sunrise_sim::advancements::{Advancement, Criterion, Tree};
@@ -865,15 +866,17 @@ mod tests {
 
                     // Stale handles, client role, and offline players answer None.
                     let stale_epoch = mod_api::__private::game::player_ref(
-                        EntityRef::new(
-                            WorldEpoch::new(player.entity().epoch().get() + 1),
-                            player.entity().id(),
-                        ),
+                        WorldEpoch::new(player.epoch().get() + 1),
+                        player.record(),
                         player.uuid(),
                     );
-                    let wrong_uuid = mod_api::__private::game::player_ref(player.entity(), 999);
-                    let wrong_entity =
-                        mod_api::__private::game::player_ref(other.entity(), player.uuid());
+                    let wrong_uuid =
+                        mod_api::__private::game::player_ref(player.epoch(), player.record(), 999);
+                    let wrong_entity = mod_api::__private::game::player_ref(
+                        other.epoch(),
+                        other.record(),
+                        player.uuid(),
+                    );
                     for stale in [stale_epoch, wrong_uuid, wrong_entity] {
                         assert_eq!(
                             stale.advancement_progress(
@@ -1393,7 +1396,8 @@ mod tests {
                     .unwrap();
 
                     // Stale handles, client role, and offline players are refused.
-                    let wrong_uuid = mod_api::__private::game::player_ref(player.entity(), 999);
+                    let wrong_uuid =
+                        mod_api::__private::game::player_ref(player.epoch(), player.record(), 999);
                     assert_eq!(
                         wrong_uuid.award_advancement(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

@@ -1115,14 +1115,14 @@ fn a_throw_repeat_sees_the_previous_notice_and_oversized_swap_delivers_after_it(
             assert_eq!(in_pot(game, lp, 0), 1);
             assert_eq!(held(game, 0).0, 63);
             assert_eq!(record(game).common.inventory[8], stone(5));
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
 
             set(game, lp, &[(0, stone(2))], &[], None);
             SCRIPT.set(TakeScript::RefillThenPanic);
             click(game, lp, 0, 1, 4);
             assert_eq!(heard(), [took(0, 2, 0), took(0, 2, 0)]);
             assert_eq!(in_pot(game, lp, 0), 2);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
         });
     });
 }
@@ -1157,7 +1157,7 @@ fn an_oversized_swap_delivers_the_displaced_stack_even_when_the_holder_is_remove
             let guest = &record(game).common;
             assert_eq!(guest.inventory[0], item(dirt, 63));
             assert_eq!(guest.inventory[8], stone(64));
-            let spawned = lp.common.lv.entities.dropped.iter().map(|e| &e.stack);
+            let spawned = lp.common.lv.bodies.items.iter().map(|(_, e)| &e.stack);
             let queued = game.server.spill.0.spawns.iter().map(|e| &e.stack);
             assert_eq!(
                 spawned
@@ -1191,7 +1191,7 @@ fn replacing_the_detached_holder_spills_only_the_contents_after_the_take() {
             // A live close returns the stack just taken from the cursor to the inventory.
             assert_eq!(guest.carried, None);
             assert_eq!(guest.inventory[0], stone(5));
-            let spawned = lp.common.lv.entities.dropped.iter().map(|e| &e.stack);
+            let spawned = lp.common.lv.bodies.items.iter().map(|(_, e)| &e.stack);
             let queued = game.server.spill.0.spawns.iter().map(|e| &e.stack);
             assert_eq!(
                 spawned
@@ -1516,10 +1516,10 @@ fn a_partial_mod_craft_keeps_crafting_bookkeeping_but_not_item_crafted() {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .map(|e| e.stack.count)
+                        .map(|(_, e)| e.stack.count)
                         .sum::<u32>(),
                     if success { 2 } else { 0 }
                 );

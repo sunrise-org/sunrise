@@ -4,6 +4,7 @@
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay::game::game_tests::tests::server_game;
 use sunrise_sim::mobs::Species;
+use sunrise_sim::store::key::EntityKey;
 
 #[test]
 #[ignore = "daily"]
@@ -36,7 +37,7 @@ fn a_cat_spawner_cat_faces_south_without_a_level_draw() {
             .collect();
         assert_eq!(sounds, ["minecraft:classic", "minecraft:royal"]);
         let sound_count = sounds.len() as i32;
-        let mut level = lp.common.lv.world.random.clone();
+        let mut level = lp.common.lv.world.random.get().clone();
         for _ in 0..8 {
             // Mob.finalizeSpawn: triangle follow-range bonus and left hand;
             // Cat.finalizeSpawn: variant and sound. A lone cat has no baby
@@ -46,15 +47,34 @@ fn a_cat_spawner_cat_faces_south_without_a_level_draw() {
             level.next_float();
             let coat = level.next_int_bound(coats.len() as i32).unwrap() as usize;
             let sound = level.next_int_bound(sound_count).unwrap() as usize;
-            let before = lp.common.lv.entities.mobs.len();
+            let before: Vec<EntityKey> = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .iter()
+                .map(|(key, _)| key)
+                .collect();
             sunrise_gameplay::cat_spawner::spawn_cat(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                 [4, 100, 8],
                 false,
             );
-            assert_eq!(lp.common.lv.entities.mobs.len(), before + 1, "one cat");
+            assert_eq!(
+                lp.common.lv.bodies.mobs.iter().len(),
+                before.len() + 1,
+                "one cat"
+            );
             let variants = game.world_variants();
-            let cat = lp.common.lv.entities.mobs.last().expect("cat");
+            let (key, cat) = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .iter()
+                .find(|(key, _)| !before.contains(key))
+                .expect("cat");
+            let base = lp.common.lv.store.base(key).expect("cat base");
             assert_eq!(cat.species(), Species::Cat);
             assert_eq!(
                 cat.cat_variant(&variants.cat)
@@ -66,20 +86,14 @@ fn a_cat_spawner_cat_faces_south_without_a_level_draw() {
                     .and_then(|r| variants.cat_sound.id(r)),
                 Some(sounds[sound].as_str())
             );
-            assert_eq!(cat.yaw, 0.0);
+            assert_eq!(base.yaw, 0.0);
             assert_eq!(cat.body_yaw, 0.0);
             assert_eq!(cat.head_yaw, 0.0);
             // `snapTo(BlockPos, ..)` is `Vec3.atBottomCenterOf`: x + 0.5, y, z + 0.5.
-            assert_eq!(
-                [
-                    cat.core.position.x,
-                    cat.core.position.y,
-                    cat.core.position.z
-                ],
-                [4.5, 100.0, 8.5]
-            );
+            let at = base.position();
+            assert_eq!([at.x, at.y, at.z], [4.5, 100.0, 8.5]);
         }
         // Finalization draws remain, but the fixed facing adds none.
-        assert_eq!(lp.common.lv.world.random.state(), level.state());
+        assert_eq!(lp.common.lv.world.random.get().state(), level.state());
     });
 }

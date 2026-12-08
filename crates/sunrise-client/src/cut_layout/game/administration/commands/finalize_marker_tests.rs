@@ -66,10 +66,19 @@ fn with_game(f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
 fn zombie(lp: &sunrise_gameplay::game::server_side::ServerTurn, x: f64) -> &Mob {
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .find(|m| m.species() == Species::Zombie && m.core.position.x == x)
+        .find(|(key, m)| {
+            m.species() == Species::Zombie
+                && lp
+                    .common
+                    .lv
+                    .store
+                    .base(*key)
+                    .is_some_and(|b| b.position().x == x)
+        })
+        .map(|(_, m)| m)
         .unwrap_or_else(|| panic!("no zombie at x={x}"))
 }
 
@@ -116,9 +125,10 @@ fn a_summoned_mob_ignores_a_typed_finalize_marker() {
             let passenger = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
+                .map(|(_, m)| m)
                 .find(|m| m.extra.mount.is_some())
                 .expect("the passenger did not ride");
             assert!(

@@ -10,6 +10,25 @@ pub(crate) mod tests {
         sunrise_gameplay_common::game::native_state_shapes::BlockShapeKind,
     };
 
+    fn admit_stand(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        at: sunrise_core::geometry::Vec3,
+        marker: bool,
+    ) -> sunrise_sim::store::key::EntityKey {
+        let mut stand = sunrise_sim::entities::ArmorStand::new(at, 0.0);
+        stand.marker = marker;
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::__private::entity_types::ARMOR_STAND,
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        game.admit_new_armor_stand(lp, base, sunrise_sim::store::cold::ColdBase::new(), stand)
+    }
+
     /// `BlockState.getVisualShape`: nothing for glass, iron bars and powder snow, a full
     /// block for soul sand and mud, the outline for a snow layer and a fence, the collision
     /// shape for any other block.
@@ -147,15 +166,7 @@ pub(crate) mod tests {
                     );
                 }
                 // Feet at y 64.6: above the slab's top (64.5), inside the full block.
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(
-                        9101,
-                        Vec3::new(0.5, 64.6, 0.5),
-                        0.0,
-                    ));
+                admit_stand(game, lp, 9101, Vec3::new(0.5, 64.6, 0.5), false);
                 assert_eq!(
                     level.is_unobstructed(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -189,16 +200,8 @@ pub(crate) mod tests {
                     Ok(true)
                 );
                 // Feet at y 64.4: inside the slab's shape too.
-                lp.common.lv.entities.armor_stands.clear();
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(
-                        9102,
-                        Vec3::new(0.5, 64.4, 0.5),
-                        0.0,
-                    ));
+                lp.common.lv.bodies.armor_stands = Default::default();
+                admit_stand(game, lp, 9102, Vec3::new(0.5, 64.4, 0.5), false);
                 assert_eq!(
                     level.is_unobstructed(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -208,11 +211,8 @@ pub(crate) mod tests {
                     Ok(false)
                 );
                 // `Entity.blocksBuilding` is false for a marker armor stand.
-                lp.common.lv.entities.armor_stands.clear();
-                let mut marker =
-                    sunrise_sim::entities::ArmorStand::new(9103, Vec3::new(0.5, 64.4, 0.5), 0.0);
-                marker.marker = true;
-                lp.common.lv.entities.armor_stands.push(marker);
+                lp.common.lv.bodies.armor_stands = Default::default();
+                admit_stand(game, lp, 9103, Vec3::new(0.5, 64.4, 0.5), true);
                 assert_eq!(
                     level.is_unobstructed(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -221,7 +221,7 @@ pub(crate) mod tests {
                     ),
                     Ok(true)
                 );
-                lp.common.lv.entities.armor_stands.clear();
+                lp.common.lv.bodies.armor_stands = Default::default();
 
                 let stale = mod_api::LevelRef::new(
                     mod_api::WorldEpoch::new(level.epoch().get() + 1),
@@ -236,15 +236,7 @@ pub(crate) mod tests {
                     Err(LevelReadError::Stale)
                 );
                 // The Overworld stays readable while parked, its blockers with it.
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(
-                        9104,
-                        Vec3::new(0.5, 64.6, 0.5),
-                        0.0,
-                    ));
+                admit_stand(game, lp, 9104, Vec3::new(0.5, 64.6, 0.5), false);
                 game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
                 assert_eq!(

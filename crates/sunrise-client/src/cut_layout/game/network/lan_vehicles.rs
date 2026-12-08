@@ -8,6 +8,7 @@ pub(crate) mod controller_tests {
     use sunrise_level::chunk::Chunk;
     use sunrise_protocol::packets::{configuration::ClientInformation, play};
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
+    use sunrise_sim::store::{base::EntityBase, key::EntityKey};
     use {
         crate::game::load_resources, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -42,6 +43,24 @@ pub(crate) mod controller_tests {
         let body = game.server.players.get_mut(key).unwrap().body_parts();
         *body.vehicle = vehicle;
         body.presence.vehicle_order = order;
+    }
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    fn base_of(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> &EntityBase {
+        lp.common.lv.store.base(key).unwrap()
     }
 
     fn rider_health(game: &sunrise_gameplay::game::ServerGame<'_>, index: usize) -> f32 {
@@ -153,8 +172,9 @@ pub(crate) mod controller_tests {
                 .unwrap();
             assert!(game.run_command(lp, "forceload add 0 0"));
             assert!(game.run_command(lp, "summon minecraft:oak_boat 4.5 200 4.5"));
-            let boat = lp.common.lv.entities.boats[0].core.id;
-            let start = lp.common.lv.entities.boats[0].core.position;
+            let boat_key = lp.common.lv.bodies.boats.iter().next().unwrap().0;
+            let boat = base_of(lp, boat_key).id.get();
+            let start = base_of(lp, boat_key).position();
             game.lan_host(
                 lp,
                 sunrise_gameplay::game::server_side::lan::LanSettings {
@@ -224,26 +244,30 @@ pub(crate) mod controller_tests {
             game.server.lan = Some(host);
             game.guest_move_vehicle(lp, 2, &move_to(start.x + 0.3));
             assert_eq!(
-                lp.common.lv.entities.boats[0].core.position, start,
+                base_of(lp, boat_key).position(),
+                start,
                 "the second seat moves nothing"
             );
             game.guest_move_vehicle(lp, 3, &move_to(start.x + 0.3));
             assert!(
-                (lp.common.lv.entities.boats[0].core.position.x - (start.x + 0.3)).abs() < 1.0e-9,
+                (base_of(lp, boat_key).position().x - (start.x + 0.3)).abs() < 1.0e-9,
                 "the driver moves the boat: {:?}",
-                lp.common.lv.entities.boats[0].core.position
+                base_of(lp, boat_key).position()
             );
             // handleMoveVehicle's `vehicle.move` runs AbstractBoat.checkFallDamage:
             // a boat that lands on the ground (a fall loaded from its save, here)
             // has no fall left.
             lp.common
                 .lv
-                .entities
+                .bodies
                 .boats
-                .update(0, |b| b.fall_distance = 5.0);
+                .get_mut(boat_key)
+                .unwrap()
+                .fall_distance = 5.0;
             game.guest_move_vehicle(lp, 3, &move_to(start.x + 0.6));
             assert_eq!(
-                lp.common.lv.entities.boats[0].fall_distance, 0.0,
+                base_of(lp, boat_key).fall_distance,
+                0.0,
                 "a guest's boat on the ground"
             );
             // `AbstractBoat.tick` still runs `applyEffectsFromBlocks` on the server
@@ -255,7 +279,7 @@ pub(crate) mod controller_tests {
                 .registry
                 .default_state("minecraft:cobweb")
                 .unwrap();
-            let p = lp.common.lv.entities.boats[0].core.position;
+            let p = base_of(lp, boat_key).position();
             lp.common
                 .lv
                 .world
@@ -268,9 +292,11 @@ pub(crate) mod controller_tests {
                 .unwrap();
             lp.common
                 .lv
-                .entities
+                .bodies
                 .boats
-                .update(0, |b| b.fall_distance = 4.0);
+                .get_mut(boat_key)
+                .unwrap()
+                .fall_distance = 4.0;
             game.guest_move_vehicle(
                 lp,
                 3,
@@ -281,13 +307,11 @@ pub(crate) mod controller_tests {
                     on_ground: false,
                 },
             );
+            assert_eq!(base_of(lp, boat_key).fall_distance, 4.0, "still falling");
+            game.tick_boat_body(lp, boat_key).unwrap();
             assert_eq!(
-                lp.common.lv.entities.boats[0].fall_distance, 4.0,
-                "still falling"
-            );
-            game.tick_boats(lp);
-            assert_eq!(
-                lp.common.lv.entities.boats[0].fall_distance, 0.0,
+                base_of(lp, boat_key).fall_distance,
+                0.0,
                 "a cobweb resets the fall of a boat its guest drives"
             );
 
@@ -302,7 +326,7 @@ pub(crate) mod controller_tests {
             }
             let mut me = sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
-                lp.common.lv.entities.boats[0].core.position,
+                base_of(lp, boat_key).position(),
             );
             me.entity_id = 900;
             lp.common.pl.player.set_live(me);
@@ -350,14 +374,16 @@ pub(crate) mod controller_tests {
                 [900, driver_id as u32],
                 "the guest gets in behind this game's player"
             );
-            let at = lp.common.lv.entities.boats[0].core.position;
+            let at = base_of(lp, boat_key).position();
             assert_eq!(
-                lp.common.lv.entities.boats[0].yaw, 0.0,
+                base_of(lp, boat_key).yaw,
+                0.0,
                 "the seats below are for a boat facing south"
             );
             game.guest_move_vehicle(lp, 3, &move_to(at.x + 0.3));
             assert_eq!(
-                lp.common.lv.entities.boats[0].core.position, at,
+                base_of(lp, boat_key).position(),
+                at,
                 "behind this game's player, the guest moves nothing"
             );
             // Its rider tick (`positionRider`) puts it on the back seat: -0.6 along the boat's facing
@@ -394,7 +420,7 @@ pub(crate) mod controller_tests {
             // `absSnapTo`).
             let request = move_to(at.x + 0.3);
             game.guest_move_vehicle(lp, 3, &request);
-            let moved = lp.common.lv.entities.boats[0].core.position;
+            let moved = base_of(lp, boat_key).position();
             assert_eq!(
                 [moved.x, moved.y, moved.z],
                 request.position,
@@ -413,16 +439,16 @@ pub(crate) mod controller_tests {
             let key = game.server.lan.as_ref().unwrap().hub.guests[driver_at].player;
             seat(game, key, None, 0);
             assert!(game.run_command(lp, "summon minecraft:oak_chest_boat 4.5 200 6.5"));
-            let chest = lp
+            let chest_key = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .boats
                 .iter()
-                .find(|b| b.chest)
-                .unwrap()
-                .core
-                .id;
+                .find(|(_, b)| b.chest)
+                .map(|(key, _)| key)
+                .unwrap();
+            let chest = base_of(lp, chest_key).id.get();
             game.start_riding(lp, chest);
             game.lan_guest_packet(lp, 3, interact(chest));
             assert_eq!(
@@ -474,9 +500,11 @@ pub(crate) mod controller_tests {
             .unwrap();
         assert!(game.run_command(lp, "forceload add 0 0"));
         assert!(game.run_command(lp, "summon minecraft:horse 4.5 210 4.5 {NoAI:1b,Tame:1b}"));
-        let horse = lp.common.lv.entities.mobs[0].core.id;
-        lp.common.lv.entities.mobs[0].extra.set_saddled(true);
-        lp.common.lv.entities.mobs[0].rider = Some(sunrise_sim::mobs::equine::Rider {
+        let horse_key = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+        let horse = base_of(lp, horse_key).id.get();
+        let mob = lp.common.lv.bodies.mobs.get_mut(horse_key).unwrap();
+        mob.extra.set_saddled(true);
+        mob.rider = Some(sunrise_sim::mobs::equine::Rider {
             client: true,
             ..Default::default()
         });
@@ -530,15 +558,20 @@ pub(crate) mod controller_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (horse, _packets) = guest_horse_at_start_of_fall(game, lp);
-                lp.common.lv.entities.mobs.update(0, |mob| {
-                    mob.health = 1.0;
-                    mob.add_effect("minecraft:poison", 25, 0);
-                    mob.extra
-                        .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(
-                            "minecraft:totem_of_undying",
-                            1,
-                        )));
-                });
+                let mob = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(entity_key(lp, horse).unwrap())
+                    .unwrap();
+                mob.health = 1.0;
+                mob.add_effect("minecraft:poison", 25, 0);
+                mob.extra
+                    .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(
+                        "minecraft:totem_of_undying",
+                        1,
+                    )));
                 for (y, on_ground) in [
                     (209.0, false),
                     (207.0, false),
@@ -559,10 +592,9 @@ pub(crate) mod controller_tests {
                 let mob = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == horse)
+                    .get(entity_key(lp, horse).unwrap())
                     .unwrap();
                 assert!(mob.alive());
                 assert!(mob.extra.main_hand_stack().is_none());
@@ -613,10 +645,13 @@ pub(crate) mod controller_tests {
         )
         .unwrap();
         game.with_turn(|game, lp| {
-            let (_, packets) = guest_horse_at_start_of_fall(game, lp);
+            let (horse, packets) = guest_horse_at_start_of_fall(game, lp);
+            let horse_key = entity_key(lp, horse).unwrap();
             // What the landing should do: the horse's own fall damage for the whole drop.
-            let mut twin = lp.common.lv.entities.mobs[0].clone();
+            let mut twin = lp.common.lv.bodies.mobs.get(horse_key).unwrap().clone();
+            let mut twin_base = *base_of(lp, horse_key);
             twin.cause_fall_damage_from(
+                &mut twin_base,
                 &game.loop_context,
                 &mut sunrise_sim::health::TestLevel::new(0).level(),
                 10.0,
@@ -624,7 +659,7 @@ pub(crate) mod controller_tests {
                 &mut Vec::new(),
             );
             assert!(
-                twin.health < lp.common.lv.entities.mobs[0].health,
+                twin.health < lp.common.lv.bodies.mobs.get(horse_key).unwrap().health,
                 "a 10-block fall hurts a horse"
             );
 
@@ -638,20 +673,36 @@ pub(crate) mod controller_tests {
                 game.guest_move_vehicle(lp, 2, &move_to(y, false));
             }
             assert_eq!(
-                lp.common.lv.entities.mobs[0].core.position.y, 204.0,
+                base_of(lp, horse_key).position().y,
+                204.0,
                 "the guest moves the horse"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].fall_distance, 6.0,
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(horse_key)
+                    .unwrap()
+                    .fall_distance,
+                6.0,
                 "each drop adds to the fall"
             );
             game.guest_move_vehicle(lp, 2, &move_to(200.0, true));
             assert_eq!(
-                lp.common.lv.entities.mobs[0].fall_distance, 0.0,
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(horse_key)
+                    .unwrap()
+                    .fall_distance,
+                0.0,
                 "the landing ends the fall"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].health, twin.health,
+                lp.common.lv.bodies.mobs.get(horse_key).unwrap().health,
+                twin.health,
                 "the landing hurts as the fall does"
             );
             // propagateFallToPassengers: the rider's own causeFallDamage of the fall,
@@ -677,10 +728,17 @@ pub(crate) mod controller_tests {
             // the fall (a fall loaded from its save, here) before the move counts.
             game.guest_move_vehicle(lp, 2, &move_to(205.5, false));
             assert_eq!(
-                lp.common.lv.entities.mobs[0].core.position.y, 205.5,
+                base_of(lp, horse_key).position().y,
+                205.5,
                 "the guest lifts the horse"
             );
-            lp.common.lv.entities.mobs[0].fall_distance = 4.0;
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(horse_key)
+                .unwrap()
+                .fall_distance = 4.0;
             game.guest_move_vehicle(
                 lp,
                 2,
@@ -692,16 +750,30 @@ pub(crate) mod controller_tests {
                 },
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].core.position.x, 6.5,
+                base_of(lp, horse_key).position().x,
+                6.5,
                 "the guest moves the horse on"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].fall_distance, 0.0,
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(horse_key)
+                    .unwrap()
+                    .fall_distance,
+                0.0,
                 "a long move through a cobweb resets the fall"
             );
             // handleMoveVehicle moves the horse before it checks the move: one
             // into a wall is put back (moved wrongly), and keeps the reset.
-            lp.common.lv.entities.mobs[0].fall_distance = 4.0;
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(horse_key)
+                .unwrap()
+                .fall_distance = 4.0;
             game.guest_move_vehicle(
                 lp,
                 2,
@@ -713,11 +785,19 @@ pub(crate) mod controller_tests {
                 },
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].core.position.x, 6.5,
+                base_of(lp, horse_key).position().x,
+                6.5,
                 "the move is put back"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].fall_distance, 0.0,
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(horse_key)
+                    .unwrap()
+                    .fall_distance,
+                0.0,
                 "a move put back keeps the cobweb's reset"
             );
         });

@@ -9,19 +9,27 @@ pub(in crate::game) mod tests {
         transactions::TransactionsGameExt as _,
     };
     use sunrise_items::items::ItemStack;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     #[test]
     #[ignore = "daily"]
     fn stand_equipment_effects_wait_for_root_commit() {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                let mut stand = sunrise_sim::entities::ArmorStand::new(
-                    40,
-                    sunrise_core::geometry::Vec3::ZERO,
-                    0.0,
-                );
+                let mut stand =
+                    sunrise_sim::entities::ArmorStand::new(sunrise_core::geometry::Vec3::ZERO, 0.0);
                 stand.first_tick = false;
-                lp.common.lv.entities.armor_stands.push(stand);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(40).unwrap(),
+                    mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap(),
+                    [0, 0, 0, 40],
+                    sunrise_core::geometry::Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let stand_key = game.admit_new_armor_stand(lp, base, ColdBase::new(), stand);
                 game.start_audio_capture();
                 let items = game
                     .entity(lp, 40)
@@ -40,7 +48,12 @@ pub(in crate::game) mod tests {
                 });
                 assert_eq!(result, Err(()));
                 assert!(
-                    lp.common.lv.entities.armor_stands[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .armor_stands
+                        .get(stand_key)
+                        .unwrap()
                         .equipment
                         .get(4)
                         .is_none()
@@ -62,7 +75,12 @@ pub(in crate::game) mod tests {
                 });
                 assert_eq!(result, Err(()));
                 assert!(
-                    lp.common.lv.entities.armor_stands[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .armor_stands
+                        .get(stand_key)
+                        .unwrap()
                         .equipment
                         .get(4)
                         .is_none()
@@ -90,7 +108,12 @@ pub(in crate::game) mod tests {
                 });
                 assert_eq!(result, Ok(()));
                 assert_eq!(
-                    lp.common.lv.entities.armor_stands[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .armor_stands
+                        .get(stand_key)
+                        .unwrap()
                         .equipment
                         .get(4)
                         .unwrap()

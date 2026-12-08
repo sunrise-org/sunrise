@@ -177,10 +177,10 @@ fn a_block_part_hears_a_piston_destroy_it_before_the_move_overwrites_its_cells()
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .filter(|d| &*d.stack.item == "minecraft:torch")
+                            .filter(|(_, d)| &*d.stack.item == "minecraft:torch")
                             .count()
                     };
                 // Heard once, with the torch's cell and the push direction; the torch has dropped

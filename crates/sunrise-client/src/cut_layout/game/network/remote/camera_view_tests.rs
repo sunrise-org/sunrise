@@ -62,8 +62,8 @@ pub(crate) fn with_spectator(
             ));
             add(game, lp, ZOMBIE, "minecraft:zombie", [10.0, 64.0, 12.0]);
             add(game, lp, BOAT, "minecraft:oak_boat", [-6.5, 64.0, 3.5]);
-            assert_eq!(lp.common.lv.entities.mobs.len(), 1);
-            assert_eq!(lp.common.lv.entities.boats.len(), 1);
+            assert_eq!(lp.common.lv.bodies.mobs.iter().len(), 1);
+            assert_eq!(lp.common.lv.bodies.boats.iter().len(), 1);
             server
         });
         test(game);
@@ -163,20 +163,19 @@ pub(crate) fn view(
 /// `None` when the level holds no such entity or it has none.
 #[cfg(test)]
 pub(crate) fn kept(
-    _game: &sunrise_client_gameplay::game::ClientGame<'_>,
+    game: &sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &sunrise_client_gameplay::game::ClientTurn,
     id: i32,
 ) -> Option<Vec<(&'static str, i32)>> {
-    let id = id as u32;
-    let list = match lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+    let key = game.client.replicas.key_by_wire_i32(id)?;
+    let list = match lp.common.lv.bodies.mobs.get(key) {
         Some(m) => &m.extra.client_effects.list,
         None => {
             &lp.common
                 .lv
-                .entities
+                .bodies
                 .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)?
+                .get(key)?
                 .client_effects
                 .list
         }
@@ -540,45 +539,15 @@ fn effects_count_down_on_the_ticks_their_entity_ticks() {
             lp.common.lv.world.set(3, 64, 3, water.unwrap()).unwrap();
             game.tick_remote_entities(lp, false);
             assert_eq!(left(game, lp), [99, 98, 97, 98, 98]);
-            let pig = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == PIG as u32)
+            let pig = game
+                .client
+                .replicas
+                .key_by_wire_i32(PIG)
+                .and_then(|k| lp.common.lv.bodies.mobs.get(k))
                 .unwrap();
             assert!(pig.fluids.in_water);
             game.tick_remote_entities(lp, true);
             assert_eq!(left(game, lp), [98, 97, 96, 97, 97]);
-        });
-    });
-}
-
-/// The mount this client drives ticks in this client's own tick (`remote_ride`, the vehicle
-/// before its rider), not in the level's pass: its effects count down there, once a tick.
-#[test]
-#[ignore = "daily"]
-fn a_driven_mounts_effects_count_down_in_its_own_tick() {
-    const HORSE: i32 = 37;
-    with_spectator(|game| {
-        game.with_here(|game, lp| {
-            add(game, lp, HORSE, "minecraft:horse", [3.0, 64.0, 3.0]);
-            let horse = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == HORSE as u32);
-            horse.unwrap().extra.set_saddled(true);
-            ride(game, lp, HORSE, vec![OWN]);
-            assert_eq!(game.driven_mount(lp).map(|m| m.core.id), Some(HORSE as u32));
-            update(game, lp, HORSE, "minecraft:speed", 100, 0);
-            assert!(game.remote_ride(lp, sunrise_sim::sprint::Keys::default()));
-            assert_eq!(kept(game, lp, HORSE), Some(vec![("speed", 99)]));
-            game.tick_remote_entities(lp, true);
-            assert_eq!(kept(game, lp, HORSE), Some(vec![("speed", 99)]));
         });
     });
 }

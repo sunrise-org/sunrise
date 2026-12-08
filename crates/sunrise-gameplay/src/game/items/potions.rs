@@ -13,6 +13,7 @@ pub(crate) mod tests {
     use sunrise_sim::{
         health::source_damage_type,
         mobs::{Damage, NamedDamage},
+        store::{column::SlotColumn, key::EntityKey},
     };
 
     use sunrise_gameplay_common::game::dragon_common::Breath;
@@ -91,7 +92,7 @@ pub(crate) mod tests {
             ) {
                 let effect = event.new_effect;
                 self.0.lock().unwrap().push((
-                    event.entity.entity().id(),
+                    event.entity.entity().id().get(),
                     effect.id.id(host).map(str::to_owned),
                     effect.duration,
                     effect.visible,
@@ -198,7 +199,12 @@ pub(crate) mod tests {
                     "cloud-doses",
                     Box::new(ObserveDoses(doses.clone())),
                 )];
-                mod_platform::testing::with_mods(Arc::from(mods), || game.tick_potion_clouds(lp));
+                let keys: Vec<_> = lp.common.lv.bodies.clouds.iter().map(|(key, _)| key).collect();
+                mod_platform::testing::with_mods(Arc::from(mods), || {
+                    for key in keys {
+                        game.tick_potion_cloud_body(lp, key).unwrap();
+                    }
+                });
                 let expected: Vec<Dose> = [player, cow]
                     .into_iter()
                     .flat_map(|id| {
@@ -223,8 +229,6 @@ pub(crate) mod tests {
     fn cloud_without_a_potion_saves_vanilla_defaults() {
         let cloud = Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 0,
             at: [0.0, 64.0, 0.0],
             motion: [-0.0, 0.0, 0.0],
             fall_distance: -0.0,
@@ -300,8 +304,6 @@ pub(crate) mod tests {
     fn a_lingering_cloud_survives_a_save() {
         let cloud = Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 7,
             at: [1.5, 64.0, -2.5],
             motion: [0.6, 0.0, 0.0],
             fall_distance: 0.0,
@@ -423,7 +425,7 @@ pub(crate) mod tests {
             self.asked
                 .lock()
                 .unwrap()
-                .push((event.entity.entity().id(), id.map(str::to_owned)));
+                .push((event.entity.entity().id().get(), id.map(str::to_owned)));
             denied.then_some(mod_api::EffectApplicable::Deny)
         }
     }
@@ -431,8 +433,6 @@ pub(crate) mod tests {
     fn cloud_ready_to_use(at: [f64; 3], effects: Vec<EffectInstance>) -> Breath {
         Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 0,
             at,
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -459,18 +459,28 @@ pub(crate) mod tests {
             )),
         }
     }
-    /// Runs one `AreaEffectCloud.serverTick` with the level's live non-spectator players.
+    /// A one-cloud column under a fixed key.
+    fn column(cloud: Breath) -> SlotColumn<Breath> {
+        let mut column = SlotColumn::new();
+        column.insert(EntityKey::from_parts(0, 0), cloud);
+        column
+    }
+    /// The radius of the column's only cloud.
+    fn radius(column: &SlotColumn<Breath>) -> f32 {
+        column.iter().next().map(|(_, cloud)| cloud.radius).unwrap()
+    }
+    /// Runs one `AreaEffectCloud.serverTick` under a store row spawned at the cloud's position.
     fn tick_cloud(
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,
         cloud: &mut Breath,
     ) -> bool {
-        let players: Vec<_> = game
-            .fight_players(lp)
-            .into_iter()
-            .filter(|p| p.alive && !p.spectator)
-            .collect();
-        game.tick_potion_cloud(lp, cloud, &players)
+        let stand_in = cloud_ready_to_use(cloud.at, Vec::new());
+        let (_, key) = game
+            .spawn_cloud_body(lp, stand_in)
+            .expect("the cloud row spawns");
+        lp.common.lv.bodies.clouds.remove(key);
+        game.tick_potion_cloud(lp, key, cloud)
     }
     /// A player denied every cloud effect is skipped without recording a victim or spending cloud use (#6852).
     #[test]
@@ -642,10 +652,8 @@ pub(crate) mod tests {
     #[test]
     fn glass_bottle_collects_dragon_breath_from_dragon_cloud() {
         let player_box = Aabb::new(Vec3::new(-0.3, 64.0, -0.3), Vec3::new(0.3, 65.8, 0.3));
-        let mut clouds = [Breath {
+        let mut clouds = column(Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 1,
             at: [1.0, 64.0, 0.0],
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -657,13 +665,11 @@ pub(crate) mod tests {
             from_dragon: true,
             victims: Vec::new(),
             potion: None,
-        }]
-        .into_iter()
-        .collect();
+        });
         assert!(collect_dragon_breath(player_box, &mut clouds).is_some());
-        assert_eq!(clouds[0].radius, 4.5);
+        assert_eq!(radius(&clouds), 4.5);
         assert!(collect_dragon_breath(player_box, &mut clouds).is_some());
-        assert_eq!(clouds[0].radius, 4.0);
+        assert_eq!(radius(&clouds), 4.0);
     }
     /// `BottleItem.use`: clouds that are expired, non-dragon, lingering potions,
     /// or out of reach cannot be bottled (#8054).
@@ -671,10 +677,8 @@ pub(crate) mod tests {
     fn glass_bottle_ignores_non_dragon_or_expired_or_out_of_range_clouds() {
         let player_box = Aabb::new(Vec3::new(-0.3, 64.0, -0.3), Vec3::new(0.3, 65.8, 0.3));
         // Non-dragon cloud (`from_dragon: false`).
-        let mut non_dragon = [Breath {
+        let mut non_dragon = column(Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 1,
             at: [0.0, 64.0, 0.0],
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -686,17 +690,13 @@ pub(crate) mod tests {
             from_dragon: false,
             victims: Vec::new(),
             potion: None,
-        }]
-        .into_iter()
-        .collect();
+        });
         assert!(collect_dragon_breath(player_box, &mut non_dragon).is_none());
-        assert_eq!(non_dragon[0].radius, 3.0);
+        assert_eq!(radius(&non_dragon), 3.0);
 
         // Lingering potion cloud (`potion: Some(...)`).
-        let mut lingering = [Breath {
+        let mut lingering = column(Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 2,
             at: [0.0, 64.0, 0.0],
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -712,18 +712,14 @@ pub(crate) mod tests {
                 CloudSettings::lingering(),
                 -3.0 / 600.0,
             )),
-        }]
-        .into_iter()
-        .collect();
+        });
         assert!(collect_dragon_breath(player_box, &mut lingering).is_none());
-        assert_eq!(lingering[0].radius, 3.0);
+        assert_eq!(radius(&lingering), 3.0);
 
         // Its last tick before the wait-shifted end still holds breath
         // (`tickCount - waitTime < duration`).
-        let mut last = [Breath {
+        let mut last = column(Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 3,
             at: [0.0, 64.0, 0.0],
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -735,17 +731,13 @@ pub(crate) mod tests {
             from_dragon: true,
             victims: Vec::new(),
             potion: None,
-        }]
-        .into_iter()
-        .collect();
+        });
         assert!(collect_dragon_breath(player_box, &mut last).is_some());
-        assert_eq!(last[0].radius, 4.5);
+        assert_eq!(radius(&last), 4.5);
 
         // Expired cloud (`tickCount - waitTime >= duration`).
-        let mut expired = [Breath {
+        let mut expired = column(Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 3,
             at: [0.0, 64.0, 0.0],
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -757,18 +749,14 @@ pub(crate) mod tests {
             from_dragon: true,
             victims: Vec::new(),
             potion: None,
-        }]
-        .into_iter()
-        .collect();
+        });
         assert!(collect_dragon_breath(player_box, &mut expired).is_none());
-        assert_eq!(expired[0].radius, 5.0);
+        assert_eq!(radius(&expired), 5.0);
 
         // Out of horizontal reach: cloud at 10 blocks away with radius 1:
         // cloud X range [9.0, 11.0], player inflated X range [-2.3, 2.3] -> no overlap.
-        let mut far = [Breath {
+        let mut far = column(Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 4,
             at: [10.0, 64.0, 0.0],
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -780,19 +768,15 @@ pub(crate) mod tests {
             from_dragon: true,
             victims: Vec::new(),
             potion: None,
-        }]
-        .into_iter()
-        .collect();
+        });
         assert!(collect_dragon_breath(player_box, &mut far).is_none());
-        assert_eq!(far[0].radius, 1.0);
+        assert_eq!(radius(&far), 1.0);
 
         // Out of vertical reach: cloud at Y=64.0 (Y bounds [64.0, 64.5]),
         // player at Y=67.0 (inflated Y bounds [65.0, 70.8] does not reach 64.5).
         let high_player = Aabb::new(Vec3::new(-0.3, 67.0, -0.3), Vec3::new(0.3, 68.8, 0.3));
-        let mut ground_cloud = [Breath {
+        let mut ground_cloud = column(Breath {
             attachment_lifetime: Default::default(),
-            join: Default::default(),
-            id: 5,
             at: [0.0, 64.0, 0.0],
             motion: [0.0; 3],
             fall_distance: 0.0,
@@ -804,10 +788,8 @@ pub(crate) mod tests {
             from_dragon: true,
             victims: Vec::new(),
             potion: None,
-        }]
-        .into_iter()
-        .collect();
+        });
         assert!(collect_dragon_breath(high_player, &mut ground_cloud).is_none());
-        assert_eq!(ground_cloud[0].radius, 1.0);
+        assert_eq!(radius(&ground_cloud), 1.0);
     }
 }

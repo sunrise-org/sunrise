@@ -614,10 +614,10 @@ impl BlockLandingWorld for MotionWorld<'_, '_, '_> {
         Ok(self.player.client_side)
     }
     fn random_float(&mut self) -> Result<f32> {
-        Ok(self.scene.random.next_float())
+        Ok(self.scene.random.get_mut().next_float())
     }
     fn random_int(&mut self, bound: i32) -> Result<i32> {
-        Ok(self.scene.random.next_int_bound(bound)?)
+        Ok(self.scene.random.get_mut().next_int_bound(bound)?)
     }
     fn under_spawn_protection(&mut self, _: BlockPos) -> Result<bool> {
         Ok(false)

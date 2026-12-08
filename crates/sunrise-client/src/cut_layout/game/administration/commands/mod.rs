@@ -74,17 +74,17 @@ pub(crate) mod peaceful_tests {
                     );
                 }
             }
-            assert!(lp.common.lv.entities.mobs.is_empty());
+            assert!(lp.common.lv.bodies.mobs.iter().len() == 0);
             assert_eq!(
                 game.cmd_summon(lp, &context("peaceful_test:zombie", Some("{UUID:[I;1,2,3,4]}"))),
                 Ok(1)
             );
             assert!(
                 lp.common.lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .any(|mob| mob.kind.id == "peaceful_test:zombie")
+                    .any(|(_, mob)| mob.kind.id == "peaceful_test:zombie")
             );
             for uuid in ["", ",UUID:[I;1,2,3,4]"] {
                 // The already loaded zombie owns the second rider's UUID.
@@ -92,13 +92,22 @@ pub(crate) mod peaceful_tests {
                 let nbt = format!(
                     "{{Passengers:[{{id:\"{TRADER}\"{uuid},Passengers:[{{id:\"minecraft:pig\"}}]}}]}}"
                 );
-                let before = lp.common.lv.entities.mobs.len();
+                let before = lp.common.lv.bodies.mobs.iter().len();
                 assert_eq!(
                     game.cmd_summon(lp, &context("minecraft:cow", Some(&nbt))),
                     Ok(1)
                 );
-                assert_eq!(lp.common.lv.entities.mobs.len(), before + 1);
-                let cow = &lp.common.lv.entities.mobs[before];
+                assert_eq!(lp.common.lv.bodies.mobs.iter().len(), before + 1);
+                let cow_key = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .iter()
+                    .map(|(key, _)| key)
+                    .max_by_key(|&key| lp.common.lv.store.base(key).map(|base| base.id.get()))
+                    .unwrap();
+                let cow = lp.common.lv.bodies.mobs.get(cow_key).unwrap();
                 assert_eq!(cow.kind.id, "minecraft:cow");
                 assert!(cow.extra.rider.is_none());
             }
@@ -127,6 +136,10 @@ pub(crate) mod teleport_player_rider_tests;
 pub(crate) mod selector_bounds_tests {
     use crate::game::server_side::commands::*;
     use sunrise_core::geometry::Vec3;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     use sunrise_sim::{entities::ArmorStand, mobs::Mob};
     use {
         crate::game::load_resources, crate::settings::Settings,
@@ -173,11 +186,15 @@ pub(crate) mod selector_bounds_tests {
         game.with_turn(|game, lp| {
             game.build_registries();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(30, kind, Vec3::new(10.5, 220.0, 10.5), 0.0));
+            let mob = Mob::new(kind, 0.0);
+            let base = EntityBase::new(
+                mod_api::EntityId::new(30).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 30],
+                Vec3::new(10.5, 220.0, 10.5),
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), mob);
             let target = Target::Mob(30);
             let mut selector = Selector {
                 kind: 'e',
@@ -207,11 +224,19 @@ pub(crate) mod selector_bounds_tests {
                     .len(),
                 1
             );
-            lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                31,
+            let stand_base = EntityBase::new(
+                mod_api::EntityId::new(31).unwrap(),
+                mod_api::__private::entity_types::ARMOR_STAND,
+                [0, 0, 0, 31],
                 Vec3::new(30.5, 220.0, 10.5),
-                0.0,
-            ));
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_armor_stand(
+                lp,
+                stand_base,
+                ColdBase::new(),
+                ArmorStand::new(Vec3::new(30.5, 220.0, 10.5), 0.0),
+            );
             selector.delta = [Some(0.0); 3];
             for (x, count) in [(29.5, 1), (29.25, 0), (30.75, 0), (29.250000000000004, 1)] {
                 assert_eq!(
@@ -716,13 +741,11 @@ pub(crate) mod vehicle_kill_tests;
 
 #[cfg(test)]
 pub(crate) mod global_selector_order_tests {
-    use sunrise_command::args::Sort;
+    use sunrise_command::args::{Selector, Sort};
     use sunrise_core::nbt::Tag;
     use sunrise_core::position::ChunkPos;
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2;
-    use sunrise_sim::join_seq::Joined;
-    use {sunrise_command::args::Selector, sunrise_gameplay_common::game::commands_common::Target};
 
     #[test]
     #[ignore = "daily"]
@@ -760,7 +783,6 @@ pub(crate) mod global_selector_order_tests {
                 ("item", 11, [14.0, 200.0, 16.75]),
             ];
             let mut targets = Vec::new();
-            let mut last_join = 0;
             for (i, (kind, uuid, pos)) in actors.iter().enumerate() {
                 let extra = match *kind {
                     "pig" => ",NoAI:1b,Health:10f,PersistenceRequired:1b",
@@ -777,35 +799,6 @@ pub(crate) mod global_selector_order_tests {
                 assert_eq!(game.target_type(lp, target), format!("minecraft:{kind}"));
                 assert_eq!(game.target_position(lp, target), Some(*pos));
                 assert!(lp.common.lv.world.loaded(pos[0] as i32, pos[2] as i32));
-                let join = match target {
-                    Target::Mob(id) => lp.common.lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap()
-                        .join_seq(),
-                    Target::Stand(id) => lp.common.lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap()
-                        .join_seq(),
-                    Target::Item(id) => lp.common.lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap()
-                        .join_seq(),
-                    _ => panic!("actual admitted family"),
-                };
-                assert!(
-                    join.is_joined() && join.get() > last_join,
-                    "actual registered creation chronology {i}"
-                );
-                last_join = join.get();
                 targets.push(target);
                 assert!(game.run_command(lp, "scoreboard players set #r h268 91"));
                 assert!(game.run_command(

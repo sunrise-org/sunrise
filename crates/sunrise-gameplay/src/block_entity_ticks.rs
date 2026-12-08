@@ -1,4 +1,5 @@
 //! `Level.tickBlockEntities` helpers: the ticker name a sample is attributed to and the block-ticking test.
+use sunrise_level::block_entity_ticks::AnimTickerKind;
 use sunrise_level::containers::BlockEntity;
 
 /// Shared decision for a borrowed position read and an owned tick-phase snapshot.
@@ -9,6 +10,16 @@ pub fn block_ticking_at(
     z: i32,
 ) -> bool {
     levels.block_ticking_at(x, z) && !pending.contains(&(x >> 4, z >> 4))
+}
+
+/// The block entity type a sample is attributed to while an animated-kind ticker runs.
+pub fn anim_ticker_name(kind: AnimTickerKind) -> &'static str {
+    match kind {
+        AnimTickerKind::Shulker => "shulker_box",
+        AnimTickerKind::Bell => "bell",
+        AnimTickerKind::EndGateway => "end_gateway",
+        AnimTickerKind::Conduit => "conduit",
+    }
 }
 
 /// The block entity type a sample is attributed to while its ticker runs.

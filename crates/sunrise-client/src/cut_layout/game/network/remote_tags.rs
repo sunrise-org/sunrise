@@ -13,6 +13,59 @@ pub(crate) mod tests {
         registry::Builtin,
     };
 
+    struct NoSources;
+
+    impl sunrise_world::rows::RegistryRows for NoSources {
+        fn row(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> Option<u32> {
+            None
+        }
+        fn has_tag(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+            _: u32,
+        ) -> bool {
+            false
+        }
+    }
+
+    impl sunrise_world::loot::bind::GenerationSources for NoSources {
+        fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+            self
+        }
+        fn has_entry(
+            &self,
+            _: sunrise_world::loot::kinds::RegistryKind,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_tag(
+            &self,
+            _: sunrise_world::loot::kinds::RegistryKind,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_row_tag(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+            None
+        }
+    }
+
     pub(crate) fn update(builtin: &Builtin, tags: &[(&str, &str, &[&str])]) -> UpdateTags {
         let mut registries = std::collections::BTreeMap::<_, Vec<_>>::new();
         for &(registry, tag, members) in tags {
@@ -229,6 +282,8 @@ pub(crate) mod tests {
                             &game.res.core.item_data,
                             GameItems::items(game),
                             &game.pack_files(),
+                            &GameItems::items(game).loot_generation_arc(),
+                            &NoSources,
                         )
                         .unwrap()
                         .tags
@@ -392,6 +447,8 @@ pub(crate) mod tests {
                         &overlay,
                         item_data.defaults(),
                         &sources,
+                        server_items.loot_generation_arc(),
+                        &NoSources,
                     )
                     .unwrap();
                     // Deliver just the item table: the block/fluid snapshots above are independent.
@@ -818,14 +875,16 @@ pub(crate) mod tests {
             |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
              lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                 let hooks = game.damage_hooks.client_side();
-                let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world);
+                let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world)
+                    .ok()
+                    .expect("the level random is not lent");
                 let seen = {
                     let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                         game.predicting_damage_level(lp, &mut lent, &hooks),
                     );
                     reads(hit.tags())
                 };
-                lent.give_back(&mut lp.common.lv.world);
+                assert!(lent.give_back(&mut lp.common.lv.world).is_ok());
                 seen
             };
         let seen = Arc::new(Mutex::new(Vec::new()));

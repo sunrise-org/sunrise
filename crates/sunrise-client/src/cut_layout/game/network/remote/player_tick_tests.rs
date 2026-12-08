@@ -37,7 +37,7 @@ impl Log {
             HostSide::Client(host) => {
                 if host.local_player() != Some(player) {
                     assert_eq!(player.uuid(), 789);
-                    assert_eq!(player.entity().id(), 66);
+                    assert_eq!(player.body(host).unwrap().id().get(), 66);
                     assert_eq!(player.with_inventory(host, |_| ()), None);
                 }
                 (host, "client", None)
@@ -295,7 +295,7 @@ fn guest_tick_brackets_sleep_cooldowns_pickups_and_death() {
                     }
                 );
                 assert_eq!(observations.len(), 4);
-                assert_eq!(lp.common.lv.entities.dropped.len(), 1);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), 1);
             });
         })
     });
@@ -338,12 +338,12 @@ pub(crate) fn tags_over_steve(mods: mod_api::Mods) -> Vec<String> {
                 remote.level_players.insert(66, 789);
                 remote.level_player_names.insert(66, "Steve".into());
                 let kind = remote.player_type.as_ref().unwrap().clone();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    66,
-                    kind,
-                    sunrise_core::geometry::Vec3::new(0.0, 64.0, 2.0),
-                    0.0,
-                ));
+                let at = sunrise_core::geometry::Vec3::new(0.0, 64.0, 2.0);
+                let mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
+                let bounds = mob.bounds_at(at);
+                let mob_key =
+                    game.admit_object_replica(lp, 66, kind.type_key, at, [0.0, 0.0], bounds);
+                lp.common.lv.bodies.mobs.insert(mob_key, mob);
                 shown = game.shown_name_tags(lp, glam::DVec3::new(0.0, 64.0, 0.0));
             });
         });

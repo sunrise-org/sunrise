@@ -5,10 +5,16 @@
 //! sets the owner), so a ghast it meets dies of it (`Ghast.isReflectedFireball`).
 //! The tag is read as bound, so a data pack's change to it applies.
 use crate::game::ServerGame;
-use sunrise_core::geometry::Vec3;
+use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_sim::{
     mobs::Who,
     projectiles::{Projectile, ProjectileKind, Turn},
+    store::{
+        base::{u128_to_uuid, uuid_to_u128},
+        key::EntityKey,
+        occupant::ServerOccupant,
+        owner::EntityOwner,
+    },
 };
 
 /// `Projectile.onRedirectProjectile`: another projectile hit `p`, which turns
@@ -20,15 +26,17 @@ use sunrise_sim::{
 /// nothing changes.
 pub(in crate::game::server_side) fn aim_deflect(
     p: &mut Projectile,
+    (vel, random): (&mut Vec3, &mut impl RandomSource),
     look: Option<Vec3>,
-    owner: Option<Who>,
-    owner_uuid: Option<[i32; 4]>,
+    owner: (Option<Who>, Option<EntityOwner>),
     guest: Option<u32>,
 ) -> bool {
     p.deflect(
+        vel,
+        random,
         Turn::Direction(look),
         [1.0; 3],
-        (owner, owner_uuid, guest),
+        (owner.0, owner.1, guest),
         true,
     )
 }
@@ -38,26 +46,40 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn redirectable_hit(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Option<(usize, f64)> {
+    ) -> Option<(EntityKey, f64)> {
         let (eye, dir) = self.aim(lp)?;
         let reach = lp.common.pl.entity_reach;
         let (from, to) = super::pick_ray::pick_ray_segment(eye, dir, reach);
         let mut pick = super::pick_ray::PickAccumulator::new(reach * reach);
         let mut best = None;
-        for i in 0..lp.common.lv.entities.projectiles.len() {
-            let p = &lp.common.lv.entities.projectiles[i];
+        let keys: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .projectiles
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in keys {
+            let (Some(p), Some(base)) = (
+                lp.common.lv.bodies.projectiles.get(key),
+                lp.common.lv.store.base(key),
+            ) else {
+                continue;
+            };
             if !self.projectile_is_pickable(p) {
                 continue;
             }
             let radius = self.projectile_pick_radius(p);
+            let bounds = p.bounds_at(base.position());
             let bb = if radius == 0.0 {
-                p.bounds()
+                bounds
             } else {
-                p.bounds().inflate(Vec3::new(radius, radius, radius))
+                bounds.inflate(Vec3::new(radius, radius, radius))
             };
-            let id = p.core.id;
+            let id = base.id.get();
             if pick.consider_box(lp, self, id, from, to, bb) {
-                best = Some((i, pick.hovered.unwrap().distance_sq.sqrt()));
+                best = Some((key, pick.hovered.unwrap().distance_sq.sqrt()));
             }
         }
         best
@@ -72,7 +94,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> bool {
-        let Some((i, t)) = self.redirectable_hit(lp) else {
+        let Some((key, t)) = self.redirectable_hit(lp) else {
             return false;
         };
         if self.mob_hit(lp).is_some_and(|(_, d, _)| d < t) {
@@ -83,13 +105,15 @@ impl ServerGame<'_> {
         }
         // Player.attack tries `deflectProjectile` (the tag alone) before any damage, so a
         // shulker bullet a data pack adds to the tag is turned, not hurt.
-        let p = &lp.common.lv.entities.projectiles[i];
+        let Some(p) = lp.common.lv.bodies.projectiles.get(key) else {
+            return false;
+        };
         if !self.projectile_redirectable(p)
             && matches!(p.kind, ProjectileKind::ShulkerBullet { .. })
         {
-            self.hit_shulker_bullet(lp, i);
+            self.hit_shulker_bullet(lp, key);
         } else {
-            self.deflect(lp, i);
+            self.deflect(lp, key);
         }
         true
     }
@@ -100,17 +124,23 @@ impl ServerGame<'_> {
     pub(in crate::game) fn hit_shulker_bullet(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
     ) {
-        let ((_, _, _, magic), admitted) = self.melee_damage_with_admission(
-            lp,
-            "minecraft:shulker_bullet",
-            false,
-            Some(lp.common.lv.entities.projectiles[i].core.id),
-        );
+        let Some((id, bounds)) = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(|base| base.id.get())
+            .zip(lp.common.lv.store.bounds(key))
+        else {
+            return;
+        };
+        let ((_, _, _, magic), admitted) =
+            self.melee_damage_with_admission(lp, "minecraft:shulker_bullet", false, Some(id));
         let sweep = self.sweep_before_hit(lp, "minecraft:shulker_bullet", false);
-        let p = self.destroy_shulker_bullet(lp, i);
-        self.vehicle_attack_sounds(lp, p.aabb(), sweep, magic.then_some(p.core.id as i32));
+        self.destroy_shulker_bullet(lp, key);
+        self.vehicle_attack_sounds(lp, bounds, sweep, magic.then_some(id as i32));
         if admitted {
             self.remember_player_target(lp, None);
         }
@@ -124,25 +154,24 @@ impl ServerGame<'_> {
     pub fn destroy_shulker_bullet(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
-    ) -> Projectile {
-        let (id, at, owner, owner_uuid, silent) = {
-            let p = &lp.common.lv.entities.projectiles[i];
-            (
-                p.core.id,
-                [p.core.position.x, p.core.position.y, p.core.position.z],
-                p.owner,
-                p.owner_uuid,
-                self.entity_silent(lp, p.core.id),
-            )
-        };
+        key: EntityKey,
+    ) -> Option<Projectile> {
+        let base = lp.common.lv.store.base(key)?;
+        let (id, position) = (base.id.get(), base.position());
+        let p = lp.common.lv.bodies.projectiles.get(key)?;
+        let (owner, owner_uuid) = (p.owner, p.owner_ref.map(|owner| u128_to_uuid(owner.uuid())));
+        let at = [position.x, position.y, position.z];
+        let silent = self.entity_silent(lp, id);
         let ctx = sunrise_level::sculk::Context {
             owner,
             owner_uuid,
             ..self.entity_event_context(lp, id, None)
         };
         self.shulker_bullet_hurt(lp, at, silent);
-        let p = self.remove_projectile_at(lp, i);
+        let mut edit = self.edit_server(lp);
+        edit.remove(key, sunrise_sim::store::base::RemovalReason::Discarded);
+        drop(edit);
+        let p = lp.common.lv.bodies.projectiles.remove(key);
         self.post_game_event(lp, "minecraft:entity_damage", at, ctx);
         p
     }
@@ -152,15 +181,14 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn within_interaction_range(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
     ) -> bool {
-        let (Some(eye), Some(p)) = (
+        let (Some(eye), Some(b)) = (
             self.common.eye_position(&lp.common),
-            lp.common.lv.entities.projectiles.get(i),
+            lp.common.lv.store.bounds(key),
         ) else {
             return false;
         };
-        let b = p.bounds();
         let (lo, hi) = (b.min_position(), b.max_position());
         let (lo, hi) = ([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]);
         let d2: f64 = (0..3)
@@ -194,14 +222,9 @@ impl ServerGame<'_> {
                 (lp.common.pl.pitch, lp.common.pl.yaw)
             }
             (Who::Mob(id), _) => {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?;
-                (m.head_pitch, m.yaw)
+                let key = Self::live_key(lp, id)?;
+                let m = lp.common.lv.bodies.mobs.get(key)?;
+                (m.head_pitch, lp.common.lv.store.base(key)?.yaw)
             }
         };
         Some(sunrise_world::view_direction::view_vector(pitch, yaw))
@@ -212,18 +235,32 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn turn_projectile(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
+        key: EntityKey,
     ) -> bool {
         let (pitch, yaw) = (lp.common.pl.pitch, lp.common.pl.yaw);
         let (guest, owner_uuid) = (
             self.server.players.actor_conn(),
-            Some(self.acting_player_uuid(lp)),
+            self.acting_player_uuid(lp),
         );
-        lp.common
-            .lv
-            .entities
-            .projectiles
-            .update(i, |p| attack_deflect(p, pitch, yaw, owner_uuid, guest))
+        let lv = &mut lp.common.lv;
+        let Some(mut vel) = lv.store.base(key).map(|base| base.velocity) else {
+            return false;
+        };
+        let (Some(random), Some(p)) =
+            (lv.store.random_mut(key), lv.bodies.projectiles.get_mut(key))
+        else {
+            return false;
+        };
+        if !attack_deflect(p, (&mut vel, random), (pitch, yaw), owner_uuid, guest) {
+            return false;
+        }
+        let rotation = (p.yaw, p.pitch);
+        let mut edit = self.edit_server(lp);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_velocity(vel);
+            actor.set_rotation(rotation.0, rotation.1);
+        }
+        true
     }
 }
 
@@ -232,13 +269,20 @@ impl ServerGame<'_> {
 /// turned to it. False, and nothing changes, when the projectile refuses.
 pub(in crate::game::server_side) fn attack_deflect(
     p: &mut Projectile,
-    pitch: f32,
-    yaw: f32,
-    owner_uuid: Option<[i32; 4]>,
+    motion: (&mut Vec3, &mut impl RandomSource),
+    (pitch, yaw): (f32, f32),
+    owner_uuid: [i32; 4],
     guest: Option<u32>,
 ) -> bool {
     let look = sunrise_world::view_direction::view_vector(pitch, yaw);
-    if !aim_deflect(p, Some(look), Some(Who::Player), owner_uuid, guest) {
+    let owner = EntityOwner::new(uuid_to_u128(owner_uuid));
+    if !aim_deflect(
+        p,
+        motion,
+        Some(look),
+        (Some(Who::Player), Some(owner)),
+        guest,
+    ) {
         return false;
     }
     // As Projectile.updateRotation turns it: Mth.atan2 times the folded 180F / (float)PI.
@@ -256,9 +300,13 @@ impl ServerGame<'_> {
     /// ticks) the blow goes on as an ordinary attack, which a projectile does
     /// not take: `hurtOrSimulate` fails and `PLAYER_ATTACK_NODAMAGE` plays,
     /// the same sound. Either way the swing follows. True when it turned.
-    pub fn deflect(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) -> bool {
+    pub fn deflect(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> bool {
         self.reset_attack_strength(lp);
-        let turned = self.turn_projectile(lp, i);
+        let turned = self.turn_projectile(lp, key);
         self.swing_arm(lp);
         let from = lp
             .common
@@ -295,6 +343,37 @@ impl ServerGame<'_> {
     }
 }
 
+/// `AbstractArrow.onSyncedDataUpdated`: a newly set in-ground flag on a live, ticked arrow starts its seven-tick shake.
+pub(in crate::game) fn arrow_sync_in_ground_shake(
+    store: &mut sunrise_sim::store::entity_store::EntityStore<ServerOccupant>,
+    bodies: &mut sunrise_gameplay_common::game::resident_state::LevelBodies,
+    at: ServerOccupant,
+) {
+    let ServerOccupant::Entity(key) = at else {
+        return;
+    };
+    let Some(base) = store.base(key) else {
+        return;
+    };
+    if base.tick_count == 0 {
+        return;
+    }
+    if let Some(arrow) = bodies
+        .projectiles
+        .get_mut(key)
+        .and_then(|p| p.arrow.as_mut())
+    {
+        if arrow.shake <= 0 && arrow.in_ground {
+            arrow.shake = 7;
+        }
+    } else if let Some(trident) = bodies.tridents.get_mut(key)
+        && trident.shake <= 0
+        && trident.in_ground
+    {
+        trident.shake = 7;
+    }
+}
+
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
@@ -307,12 +386,13 @@ pub(in crate::game) mod tests {
     use sunrise_core::geometry::Aabb;
     use sunrise_gameplay_common::game::deflect_common::PICK_RADIUS;
     use sunrise_gameplay_common::game::tables::GameItems as _;
+    use sunrise_level::random_source::fresh_entity_random;
 
     /// Its box for the crosshair: the entity's box inflated by `Projectile.getPickRadius`
     /// (`isPickable() ? 1.0F : 0.0F`, which `ShulkerBullet` inherits).
-    fn pick_box(p: &Projectile, pickable: bool) -> Aabb {
+    fn pick_box(p: &Projectile, at: Vec3, pickable: bool) -> Aabb {
         let radius = if pickable { PICK_RADIUS } else { 0.0 };
-        p.bounds().inflate(Vec3::new(radius, radius, radius))
+        p.bounds_at(at).inflate(Vec3::new(radius, radius, radius))
     }
 
     /// Which projectiles are pickable is the tag's answer (`projectile_is_pickable`); the
@@ -320,11 +400,13 @@ pub(in crate::game) mod tests {
     #[test]
     fn a_pickable_projectiles_box_grows_by_a_block() {
         let at = Vec3::new(0.0, 64.0, 0.0);
+        let mut velocity = Vec3::ZERO;
         let large = Projectile::fireball(
             ProjectileKind::LargeFireball { power: 1 },
             at,
             None,
             [1.0, 0.0, 0.0],
+            &mut velocity,
         );
         // A shulker bullet is pickable (`ShulkerBullet.isPickable`) and inherits `Projectile.getPickRadius` (1.0).
         let bullet = Projectile::new(
@@ -333,80 +415,96 @@ pub(in crate::game) mod tests {
                 dir: None,
                 steps: 0,
                 delta: [0.0; 3],
-                seed: 0,
             },
             at,
             None,
         );
-        let b = pick_box(&bullet, true);
+        let b = pick_box(&bullet, at, true);
         assert_eq!(b.min_position().y, 63.0);
         assert_eq!(b.max_position().y, 65.3125);
         // The pick box: a block round the fireball's 1 x 1 box.
-        let b = pick_box(&large, true);
+        let b = pick_box(&large, at, true);
         assert_eq!(b.min_position().x, -1.5);
         assert_eq!(b.max_position().y, 66.0);
         // Not pickable: its own box.
-        assert_eq!(pick_box(&large, false), large.bounds());
+        assert_eq!(pick_box(&large, at, false), large.bounds_at(at));
     }
 
-    /// A wind charge past its first five ticks (`noDeflectTicks` run out).
-    fn wind_charge() -> Projectile {
+    /// A wind charge past its first five ticks (`noDeflectTicks` run out), flying up at 1.5.
+    fn wind_charge() -> (Projectile, Vec3) {
         let mut p = Projectile::new(
             ProjectileKind::WindCharge,
             Vec3::new(0.0, 70.0, 0.0),
             Some(Who::Mob(7)),
         );
-        p.core.velocity = Vec3::new(0.0, 1.5, 0.0);
         // Past `WindCharge.noDeflectTicks`.
         p.no_deflect_ticks = 0;
-        p
+        (p, Vec3::new(0.0, 1.5, 0.0))
+    }
+
+    fn owner_of(uuid: [i32; 4]) -> EntityOwner {
+        EntityOwner::new(uuid_to_u128(uuid))
     }
 
     #[test]
     fn a_new_wind_charge_refuses_a_redirect_for_five_ticks() {
-        let mut p = wind_charge();
+        let (mut p, mut vel) = wind_charge();
+        let mut random = fresh_entity_random();
         p.no_deflect_ticks = 5;
         let look = Vec3::new(0.0, -1.0, 0.0);
+        let by = (Some(Who::Player), None);
         assert!(!aim_deflect(
             &mut p,
+            (&mut vel, &mut random),
             Some(look),
-            Some(Who::Player),
-            None,
+            by,
             None
         ));
-        assert_eq!(p.core.velocity, Vec3::new(0.0, 1.5, 0.0));
+        assert_eq!(vel, Vec3::new(0.0, 1.5, 0.0));
         assert_eq!(p.owner, Some(Who::Mob(7)));
         assert!(!p.needs_sync);
         p.no_deflect_ticks = 0;
         assert!(aim_deflect(
             &mut p,
+            (&mut vel, &mut random),
             Some(look),
-            Some(Who::Player),
-            None,
+            by,
             None
         ));
-        assert_eq!(p.core.velocity, look);
+        assert_eq!(vel, look);
     }
 
     /// A player's blow sends it along `Entity.calculateViewVector(0, 0.001)`, on HotSpot 25.0.4.1
     /// (0.0, -0.0, 1.0) as double bits: `Mth.sin`'s table leaves no x at that yaw.
     #[test]
     fn a_blow_turns_it_along_vanillas_look() {
-        let mut p = wind_charge();
-        assert!(attack_deflect(&mut p, 0.0, 0.001, None, None));
+        let (mut p, mut vel) = wind_charge();
+        let mut random = fresh_entity_random();
+        assert!(attack_deflect(
+            &mut p,
+            (&mut vel, &mut random),
+            (0.0, 0.001),
+            [0; 4],
+            None
+        ));
         assert_eq!(
-            [p.core.velocity.x, p.core.velocity.y, p.core.velocity.z].map(f64::to_bits),
+            [vel.x, vel.y, vel.z].map(f64::to_bits),
             [0, 0x8000_0000_0000_0000, 0x3ff0_0000_0000_0000]
         );
     }
 
     #[test]
     fn a_redirected_wind_charge_flies_along_the_new_owners_look() {
-        let mut p = wind_charge();
+        let (mut p, mut vel) = wind_charge();
+        let mut random = fresh_entity_random();
         let look = Vec3::new(0.0, -1.0, 0.0);
-        aim_deflect(&mut p, Some(look), Some(Who::Player), Some([4; 4]), Some(3));
-        assert_eq!(p.core.velocity, look);
-        assert_eq!((p.owner, p.owner_uuid), (Some(Who::Player), Some([4; 4])));
+        let by = (Some(Who::Player), Some(owner_of([4; 4])));
+        aim_deflect(&mut p, (&mut vel, &mut random), Some(look), by, Some(3));
+        assert_eq!(vel, look);
+        assert_eq!(
+            (p.owner, p.owner_ref),
+            (Some(Who::Player), Some(owner_of([4; 4])))
+        );
         assert_eq!(p.guest, Some(3));
         assert_eq!(p.acceleration, 0.1);
         assert!(p.needs_sync);
@@ -440,7 +538,7 @@ pub(in crate::game) mod tests {
             "game::server_side::deflect::tests::the_bound_tag_decides_what_a_blow_turns_and_what_is_picked",
             || {
                 crate::game::native_entity_refs::tests::with_game(|game| {
-                    let wind = wind_charge();
+                    let (wind, _) = wind_charge();
                     let arrow = Projectile::new(
                         ProjectileKind::Arrow {
                             base_damage: 2.0,
@@ -458,7 +556,6 @@ pub(in crate::game) mod tests {
                             dir: None,
                             steps: 0,
                             delta: [0.0; 3],
-                            seed: 0,
                         },
                         Vec3::new(0.0, 70.0, 0.0),
                         None,
@@ -515,21 +612,58 @@ pub(in crate::game) mod tests {
                 crate::game::native_guest_turn_tests::with_guests(|game| {
                     game.with_turn(|game, lp| {
                         use sunrise_protocol::packets::play::{Serverbound, SpectatorAction};
+                        use sunrise_sim::store::{
+                            base::{DEFAULT_MAX_AIR, EntityBase},
+                            cold::ColdBase,
+                            entity_store::FamilyBody,
+                        };
                         let (trident, rocket) = (5001, 5002);
                         // Beside the guest at (3, 64, 5), inside entity interaction range.
                         let at = Vec3::new(3.0, 65.0, 6.5);
                         game.server.next_entity = game.server.next_entity.max(rocket);
-                        lp.common.lv.entities.tridents.push(
-                            sunrise_sim::thrown_trident::ThrownTrident::remote(
-                                trident, at, 0.0, 0.0,
-                            ),
+                        let t = sunrise_sim::thrown_trident::ThrownTrident::remote(at, 0.0, 0.0);
+                        let base = EntityBase::new(
+                            mod_api::EntityId::new(trident).unwrap(),
+                            mod_api::__private::entity_types::TRIDENT,
+                            [1, 2, 3, 4],
+                            at,
+                            DEFAULT_MAX_AIR,
                         );
-                        lp.common.lv.entities.rockets.push(
-                            sunrise_gameplay_common::game::fireworks::Rocket::remote(
-                                rocket,
-                                at,
-                                Vec3::ZERO,
-                            ),
+                        let (bounds, body) = (t.bounds_at(at), FamilyBody::for_kind(base.kind));
+                        crate::game::server_side::entity_io::admit_loaded_body(
+                            game,
+                            lp,
+                            base,
+                            ColdBase::new(),
+                            bounds,
+                            body,
+                            &[],
+                            true,
+                            |bodies, key| {
+                                bodies.tridents.insert(key, t);
+                            },
+                        );
+                        let r = sunrise_gameplay_common::game::fireworks::Rocket::remote(at);
+                        let base = EntityBase::new(
+                            mod_api::EntityId::new(rocket).unwrap(),
+                            mod_api::__private::entity_types::FIREWORK_ROCKET,
+                            [5, 6, 7, 8],
+                            at,
+                            DEFAULT_MAX_AIR,
+                        );
+                        let (bounds, body) = (r.bounds_of(at), FamilyBody::for_kind(base.kind));
+                        crate::game::server_side::entity_io::admit_loaded_body(
+                            game,
+                            lp,
+                            base,
+                            ColdBase::new(),
+                            bounds,
+                            body,
+                            &[],
+                            true,
+                            |bodies, key| {
+                                bodies.rockets.insert(key, r);
+                            },
                         );
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.loaded = true;
@@ -573,11 +707,12 @@ pub(in crate::game) mod tests {
 
     #[test]
     fn with_no_owner_here_it_keeps_its_movement_but_changes_hands() {
-        let mut p = wind_charge();
-        p.owner_uuid = Some([7; 4]);
-        aim_deflect(&mut p, None, None, None, None);
-        assert_eq!(p.core.velocity, Vec3::new(0.0, 1.5, 0.0));
-        assert_eq!((p.owner, p.owner_uuid), (None, None));
+        let (mut p, mut vel) = wind_charge();
+        let mut random = fresh_entity_random();
+        p.owner_ref = Some(owner_of([7; 4]));
+        aim_deflect(&mut p, (&mut vel, &mut random), None, (None, None), None);
+        assert_eq!(vel, Vec3::new(0.0, 1.5, 0.0));
+        assert_eq!((p.owner, p.owner_ref), (None, None));
         assert_eq!(p.acceleration, 0.1);
         assert!(!p.needs_sync);
     }

@@ -109,7 +109,7 @@ impl ServerGame<'_> {
             &*name,
             "minecraft:anvil" | "minecraft:chipped_anvil" | "minecraft:damaged_anvil"
         );
-        if !creative && anvil && lp.common.lv.world.random.next_float() < 0.12 {
+        if !creative && anvil && lp.common.lv.world.random.get_mut().next_float() < 0.12 {
             match &*name {
                 "minecraft:anvil" => {
                     let _ = self.set_state_named(lp, pos, "minecraft:chipped_anvil", &["facing"]);
@@ -168,7 +168,7 @@ impl ServerGame<'_> {
         pos: [i32; 3],
         amount: i32,
     ) {
-        let xp = stations::grindstone_xp_roll(amount, &mut lp.common.lv.world.random);
+        let xp = stations::grindstone_xp_roll(amount, lp.common.lv.world.random.get_mut());
         self.grindstone_award(lp, pos, xp);
     }
 

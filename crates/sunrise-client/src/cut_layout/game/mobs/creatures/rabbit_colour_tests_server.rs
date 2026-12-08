@@ -1,5 +1,15 @@
+use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 /// `Rabbit.getBreedOffspring`: the baby starts as a fresh biome variant
 /// (`Rabbit.getRandomRabbitVariant`: the level's `nextInt(100)`), and unless
@@ -44,17 +54,26 @@ fn a_baby_rabbit_takes_a_parents_colour_or_a_fresh_biome_variant() {
                 1_000_003 + 7_919 * i64::from(i),
                 4_242 + 104_729 * i64::from(i),
             );
-            lp.common.lv.world.random = LevelRandom::for_level(LegacyRandom::new(level_seed));
-            lp.common.lv.entities.mobs.clear();
-            lp.common.lv.entities.orbs.clear();
+            *lp.common.lv.world.random.get_mut() =
+                LevelRandom::for_level(LegacyRandom::new(level_seed));
+            sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(
+                game, lp,
+            );
             // Ids the spawner hands out stay clear of the pair's.
             game.server.next_entity = 10_000 + 4 * i;
             for (id, variant) in [(part, 0u8), (mate_id, 1)] {
-                let mut m = Mob::new(id, kind.clone(), Vec3::new(8.5, 64.0, 8.5), 0.0);
+                let mut m = Mob::new(kind.clone(), 0.0);
                 m.random = LegacyRandom::new(parent_seed + i64::from(id));
                 m.extra.variant = variant;
                 m.extra.in_love = 600;
-                lp.common.lv.entities.mobs.push(m);
+                let base = EntityBase::new(
+                    EntityId::new(id).unwrap(),
+                    m.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(8.5, 64.0, 8.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), m);
             }
             game.breed(
                 lp,
@@ -69,10 +88,17 @@ fn a_baby_rabbit_takes_a_parents_colour_or_a_fresh_biome_variant() {
             let child = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.core.id != part && m.core.id != mate_id)
+                .find(|(key, _)| {
+                    lp.common
+                        .lv
+                        .store
+                        .base(*key)
+                        .is_some_and(|b| b.id.get() != part && b.id.get() != mate_id)
+                })
+                .map(|(_, m)| m)
                 .expect("a baby rabbit");
             assert_eq!(child.extra.age, -24000, "{i}: a baby");
             // What vanilla's draws answer, in vanilla's order: the level's roll,
@@ -101,13 +127,13 @@ fn a_baby_rabbit_takes_a_parents_colour_or_a_fresh_biome_variant() {
             {
                 let _ = parent.next_int_bound(7);
             }
+            let part_key = entity_key(lp, part).unwrap();
             let mut drawn = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter()
-                .find(|m| m.core.id == part)
+                .get(part_key)
                 .expect("the parent")
                 .random
                 .clone();

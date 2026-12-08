@@ -132,7 +132,7 @@ mod tests {
                 game.storage_scope(lp, |game, lp, _| {
                     assert_eq!(
                         game.level_find_or_create_portal_exit(lp, overworld, ENTRY, SIZE),
-                        Err(PortalError::InTransaction)
+                        Err(PortalError::Unsettled)
                     );
                     ((), false)
                 });

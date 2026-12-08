@@ -150,13 +150,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<ItemStack> {
         use sunrise_items::equipment::{MAINHAND, OFFHAND};
         let slot = if off_hand { OFFHAND } else { MAINHAND };
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)?;
+        let (mob, _) = crate::game::server_side::trading::mob_ref(lp, id)?;
         mob.extra.slot_stack(slot).cloned()
     }
     /// `ItemStack.causeUseVibration` for `stack` used by mob `id`.
@@ -170,14 +164,8 @@ impl crate::game::ServerGame<'_> {
         if !self.use_vibrates(stack) {
             return;
         }
-        let Some(p) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-            .map(|m| m.core.position)
+        let Some(p) =
+            crate::game::server_side::trading::mob_ref(lp, id).map(|(_, base)| base.position())
         else {
             return;
         };
@@ -198,14 +186,7 @@ impl crate::game::ServerGame<'_> {
         let free = |m: &sunrise_sim::mobs::Mob| {
             !spear_use::is_using_item(m) && !spear_use::counts_own_timer(m)
         };
-        if !lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .any(|m| m.core.id == id && free(m))
-        {
+        if !crate::game::server_side::trading::mob_ref(lp, id).is_some_and(|(m, _)| free(m)) {
             return false;
         }
         let Some(stack) = self.mob_hand_stack(lp, id, off_hand) else {
@@ -226,13 +207,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // The hook may have changed the mob: the same checks again.
-        let started = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        let started = crate::game::server_side::trading::mob_key(lp, id)
+            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
             .is_some_and(|m| free(m) && spear_use::start_using_item(m, off_hand));
         if started {
             self.mob_use_vibration(lp, id, &stack, "minecraft:item_interact_start");
@@ -247,13 +223,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<i32> {
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)?;
+        let (mob, _) = crate::game::server_side::trading::mob_ref(lp, id)?;
         if !spear_use::is_using_item(mob) {
             return Some(0);
         }
@@ -274,7 +244,9 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         remaining: i32,
     ) -> bool {
-        let Some(mob) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some((key, mob)) = crate::game::server_side::trading::mob_key(lp, id)
+            .and_then(|key| Some((key, lp.common.lv.bodies.mobs.get(key)?)))
+        else {
             return false;
         };
         if !spear_use::is_using_item(mob) {
@@ -284,14 +256,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let counter = use_counter_leaving(self.use_duration(lp, &stack), remaining);
-        if let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        {
+        if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
             mob.extra.using_item = counter;
         }
         true
@@ -305,13 +270,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> bool {
-        let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
+        let Some(mob) = crate::game::server_side::trading::mob_key(lp, id)
+            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
         else {
             return false;
         };

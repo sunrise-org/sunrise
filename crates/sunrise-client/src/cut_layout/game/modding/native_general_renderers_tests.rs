@@ -505,11 +505,17 @@ fn general_submission_keeps_lookup_order_across_removal_and_reentry() {
                 passengers: vec![12],
             }))
             .unwrap();
-            use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;
-            game.position_riders(lp);
+            game.client_position_riders(lp);
+            let rider = game.client.replicas.key_by_wire_i32(12).unwrap();
+            let vehicle = game.client.replicas.key_by_wire_i32(42).unwrap();
             assert_eq!(
-                game.client.remote.as_ref().unwrap().passenger_vehicle(12),
-                Some(42)
+                game.client
+                    .replica_store
+                    .view()
+                    .riding()
+                    .vehicle_of(sunrise_sim::store::occupant::ClientOccupant(rider))
+                    .map(|occupant| occupant.0),
+                Some(vehicle)
             );
             assert_eq!(submitted(game, lp), [5, 71, 12, 42, 8]);
             game.handle_packet(lp, C::RemoveEntities(play::RemoveEntities { ids: vec![12] }))

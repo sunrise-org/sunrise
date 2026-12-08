@@ -8,6 +8,8 @@ use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 #[test]
 #[ignore = "daily"]
@@ -51,12 +53,16 @@ fn a_mob_presses_a_plate_only_inside_the_simulation_distance() {
                 lp.common.load_ticking_neighbourhood(cx, 0);
                 lp.common.lv.world.set(x, 63, 8, stone).unwrap();
                 lp.common.lv.world.set(x, 64, 8, plate).unwrap();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    id,
-                    zombie.clone(),
-                    Vec3::new(f64::from(x) + 0.5, 64.0, 8.5),
-                    0.0,
-                ));
+                let mob = Mob::new(zombie.clone(), 0.0);
+                let at = Vec3::new(f64::from(x) + 0.5, 64.0, 8.5);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
             }
             game.update_chunk_tickets(lp);
             let ticking = game.entity_ticking_area(lp);

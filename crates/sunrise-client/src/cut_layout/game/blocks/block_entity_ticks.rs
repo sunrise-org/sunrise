@@ -1017,7 +1017,7 @@ pub(crate) mod slot_mutation_tests {
                         Some(BlockEntity::Furnace(_))
                     ));
                     assert_eq!(
-                        lp.common.lv.entities.dropped.len(),
+                        lp.common.lv.bodies.items.iter().len(),
                         1,
                         "no hopper tick took the item"
                     );
@@ -1088,7 +1088,7 @@ pub(crate) mod slot_mutation_tests {
                         1,
                         "the outer pass's hopper took the item"
                     );
-                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
                     assert_eq!(game.spawner_tick_positions, [B]);
                     assert!(game.server.item_columns.is_none());
                 });
@@ -1120,10 +1120,6 @@ pub(crate) mod slot_mutation_tests {
                     assert!(
                         tick.game.server.item_columns.is_some(),
                         "the outer pass's columns"
-                    );
-                    assert!(
-                        tick.game.server.pass_mobs.is_some(),
-                        "the outer pass's mobs"
                     );
                     stone_above(tick.game, tick.lp, C);
                 }

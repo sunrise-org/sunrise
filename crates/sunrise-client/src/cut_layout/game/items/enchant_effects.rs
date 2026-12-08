@@ -4,6 +4,7 @@ pub(crate) mod tests {
 
     use super::super::native_entity_refs::tests::with_game;
     use crate::game::server_side::damage_item_tests::{Rule, with_wear_part};
+    use mod_api::EntityId;
     use sunrise_command::args::GameMode;
     use sunrise_core::{
         geometry::Vec3,
@@ -12,12 +13,18 @@ pub(crate) mod tests {
     use sunrise_gameplay::game::native_entity_refs::tests::{
         bind_local_player, fixture_resident_column, run_fresh_cases, run_with_game_stack,
     };
-    use sunrise_gameplay_common::game::tables::GameItems;
+    use sunrise_gameplay_common::game::{
+        native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _, tables::GameItems,
+    };
     use sunrise_items::items::ItemStack;
     use sunrise_sim::{
         mobs::{Mob, Who, finalize},
         motion::PlayerMotion,
         projectiles::{Hit, Projectile, ProjectileKind},
+        store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+        },
     };
 
     #[test]
@@ -48,7 +55,6 @@ pub(crate) mod tests {
                             dir: None,
                             steps: 0,
                             delta: [0.0; 3],
-                            seed: 1,
                         },
                         ProjectileKind::WindCharge,
                         ProjectileKind::BreezeWindCharge,
@@ -63,14 +69,29 @@ pub(crate) mod tests {
                         let mut chest = ItemStack::new("minecraft:diamond_chestplate", 1);
                         chest.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
                         lp.common.pl.armor[1] = Some(chest);
-                        let mob = Mob::new(41, cow.clone(), shooter, 0.0);
+                        let mob = Mob::new(cow.clone(), 0.0);
                         let before = mob.health;
-                        lp.common.lv.entities.mobs.push(mob);
+                        let base = EntityBase::new(
+                            EntityId::new(41).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, 41],
+                            shooter,
+                            DEFAULT_MAX_AIR,
+                        );
+                        let shooter = game.admit_new_mob(lp, base, ColdBase::new(), mob);
                         let mut shot = Projectile::new(kind, victim, Some(Who::Mob(41)));
-                        shot.core.id = 90;
                         shot.previous = victim.add_vector(Vec3::new(1.0, 1.0, 0.0));
+                        let (key, _) = game
+                            .add_projectile(
+                                lp,
+                                shot.clone(),
+                                Vec3::ZERO,
+                                sunrise_core::random::EntityRandom::own(LegacyRandom::new(0)),
+                            )
+                            .unwrap();
                         game.projectile_hit(
                             lp,
+                            key,
                             &shot,
                             Hit::Entity {
                                 who: Who::Player,
@@ -80,12 +101,13 @@ pub(crate) mod tests {
                         .unwrap();
                         // The shooter is out of blast range, so only the victim's enchantment
                         // can have hurt it. Thorns' level makes the trigger deterministic.
-                        let mob = lp.common.lv.entities.mobs.pop().unwrap();
                         assert!(
-                            mob.health < before,
+                            lp.common.lv.bodies.mobs.get(shooter).unwrap().health < before,
                             "{:?} did not trigger Thorns",
                             shot.kind
                         );
+                        let shooter_ref = game.entity(lp, 41).unwrap();
+                        assert!(game.entity_discard(lp, shooter_ref));
                     }
                 })
             });
@@ -113,10 +135,17 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut mob = Mob::new(41, zombie, at, 0.0);
+                let mut mob = Mob::new(zombie, 0.0);
                 mob.random.set_seed(42);
                 mob.silent = true;
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    EntityId::new(41).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 41],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 game.start_audio_capture();
                 let effect = serde_json::json!({
                     "sound": "minecraft:entity.zombie.ambient", "volume": 0.75,
@@ -126,11 +155,11 @@ pub(crate) mod tests {
                 assert!(game.server.pending_sounds.is_empty());
                 let mut expected = LegacyRandom::new(42);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].random.next_int(),
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().random.next_int(),
                     expected.next_int()
                 );
 
-                lp.common.lv.entities.mobs[0].silent = false;
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().silent = false;
                 game.play_enchantment_sound(lp, &effect, 1, 41, at.components());
                 let [heard] = game.server.pending_sounds.as_slice() else {
                     panic!("expected one sound from the audible actor");
@@ -138,7 +167,7 @@ pub(crate) mod tests {
                 assert_eq!(heard.source, mod_api::SoundSource::Hostile.index());
                 assert_eq!(heard.pitch, expected.next_float() + 0.5);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].random.next_int(),
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().random.next_int(),
                     expected.next_int()
                 );
             });
@@ -169,7 +198,7 @@ pub(crate) mod tests {
                     self.0
                         .lock()
                         .unwrap()
-                        .push(event.source.map(|source| source.id()));
+                        .push(event.source.map(|source| source.id().get()));
                 }
             }
             let seen = Arc::new(Mutex::new(Vec::new()));
@@ -218,14 +247,21 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut mob = Mob::new(901, kind, Vec3::ZERO, 0.0);
+                let mut mob = Mob::new(kind, 0.0);
                 finalize::set_item_stack(&mut mob, 5, ItemStack::new("minecraft:iron_helmet", 1));
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    EntityId::new(901).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 901],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 for rule in [Rule::Set(i32::MIN), Rule::Cancel] {
                     wear.set(rule);
                     game.wear_mob_piece(lp, 901, 5, 1);
                     assert_eq!(
-                        finalize::item_stack(lp.common.lv.entities.mobs.last().unwrap(), 5)
+                        finalize::item_stack(lp.common.lv.bodies.mobs.get(key).unwrap(), 5)
                             .unwrap()
                             .damage,
                         0
@@ -235,7 +271,7 @@ pub(crate) mod tests {
                 wear.set(Rule::Set(164));
                 game.wear_mob_piece(lp, 901, 5, 1);
                 assert_eq!(
-                    finalize::item_stack(lp.common.lv.entities.mobs.last().unwrap(), 5)
+                    finalize::item_stack(lp.common.lv.bodies.mobs.get(key).unwrap(), 5)
                         .unwrap()
                         .damage,
                     164
@@ -243,7 +279,7 @@ pub(crate) mod tests {
                 wear.set(Rule::Set(i32::MAX));
                 game.wear_mob_piece(lp, 901, 5, 1);
                 assert!(
-                    finalize::item_stack(lp.common.lv.entities.mobs.last().unwrap(), 5).is_none()
+                    finalize::item_stack(lp.common.lv.bodies.mobs.get(key).unwrap(), 5).is_none()
                 );
                 assert_eq!(wear.take_asked(), [1, 1]);
                 game.wear_mob_piece(lp, 901, 5, 1);
@@ -274,11 +310,15 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(2, kind, Vec3::ZERO, 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(2).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 2],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 game.thorns(lp, 2);
                 assert!(lp.common.pl.armor[1].is_none());
                 let mut boots = ItemStack::new("minecraft:diamond_boots", 1);

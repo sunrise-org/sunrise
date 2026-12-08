@@ -130,40 +130,12 @@ impl SideOps for crate::game::client_side::ClientState {
 #[cfg(feature = "client")]
 fn client_fishing_hook_by_id<'a>(
     lp: &'a crate::game::ClientTurn,
-    game: &'a crate::game::ClientGame<'_>,
+    game: &crate::game::ClientGame<'_>,
     id: u32,
 ) -> Option<&'a sunrise_gameplay_common::game::fishing_common::Hook> {
-    use sunrise_sim::join_seq::{
-        Joined as _,
-        residency::{
-            Kind, Source,
-            table::{EntityLookup, SourceEntity},
-        },
-    };
-    let found = game
-        .resident_entities
-        .table
-        .borrow_mut()
-        .server_entity_lookup(id, |at| {
-            if at.owner.kind != Kind::Hook || !matches!(at.source, Source::Hook { caster: None }) {
-                return None;
-            }
-            let hook = lp.common.pl.hook.as_ref()?;
-            if hook.caster_generation != game.resident_entities.local_player.join()
-                || hook.join_seq() != at.join
-                || hook.caster.is_some()
-            {
-                return None;
-            }
-            Some(SourceEntity {
-                id: hook.id(),
-                value: hook,
-            })
-        });
-    match found {
-        EntityLookup::Found { value, .. } => Some(value),
-        EntityLookup::Taken | EntityLookup::Missing => None,
-    }
+    let owner = game.client_own_profile_uuid()?;
+    let (key, hook) = game.common.own_hook(&lp.common, owner)?;
+    (game.client.replica_store.view().base(key)?.id.get() == id).then_some(hook)
 }
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::Hit;

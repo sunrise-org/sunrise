@@ -50,7 +50,13 @@ impl crate::game::ServerGame<'_> {
                 falling.drop_item,
                 damage,
             )
-            .map(|id| mod_api::EntityRef::new(level.epoch(), id))
+            .and_then(|id| {
+                Some(mod_api::EntityRef::new(
+                    level.epoch(),
+                    mod_api::EntityId::new(id)?,
+                    mod_api::Incarnation::ENTITY,
+                ))
+            })
         });
         spawned.map_err(|_| mod_api::LevelWriteError::Stale)
     }
@@ -60,11 +66,98 @@ impl crate::game::ServerGame<'_> {
 mod tests {
     use super::*;
 
+    use super::super::commands::entity_key_of;
+    use mod_api::EntityId;
     use std::sync::{Arc, Mutex};
     use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_mod_runtime::attachments::{
         AttachmentType, Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,
     };
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        cold::ColdBase,
+        family::Family,
+        key::EntityKey,
+    };
+
+    fn falling_count(lp: &crate::game::server_side::ServerTurn) -> usize {
+        lp.common.lv.bodies.falling.iter().len()
+    }
+
+    fn falling_ids(lp: &crate::game::server_side::ServerTurn) -> Vec<(EntityKey, u32)> {
+        let lv = &lp.common.lv;
+        let keyed = lv.bodies.falling.iter();
+        keyed
+            .map(|(key, _)| (key, lv.store.base(key).unwrap().id.get()))
+            .collect()
+    }
+
+    fn falling_nth(
+        lp: &crate::game::server_side::ServerTurn,
+        n: usize,
+    ) -> (EntityKey, &FallingBlock, &EntityBase) {
+        let lv = &lp.common.lv;
+        let (key, body) = lv.bodies.falling.iter().nth(n).unwrap();
+        (key, body, lv.store.base(key).unwrap())
+    }
+
+    fn falling_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+        let lv = &lp.common.lv;
+        entity_key_of(&lv.store, id).filter(|&key| lv.bodies.falling.contains(key))
+    }
+
+    fn falling_row(
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<(&FallingBlock, &EntityBase)> {
+        let lv = &lp.common.lv;
+        let key = falling_key(lp, id)?;
+        Some((lv.bodies.falling.get(key)?, lv.store.base(key)?))
+    }
+
+    fn clear_falling(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let keys: Vec<_> = falling_ids(lp).into_iter().map(|(key, _)| key).collect();
+        let pin = game
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .unwrap();
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server(game.server.levels.0.directory_mut(), pin);
+        for &key in &keys {
+            edit.remove(key, RemovalReason::Discarded);
+        }
+        edit.commit();
+        for key in keys {
+            lp.common.lv.bodies.remove(Family::Falling, key);
+        }
+    }
+
+    fn admit_falling(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        at: Vec3,
+        velocity: Vec3,
+        body: FallingBlock,
+    ) -> EntityKey {
+        let mut base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mod_api::__private::entity_types::FALLING_BLOCK,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        base.velocity = velocity;
+        game.admit_new_falling(lp, base, ColdBase::new(), body)
+    }
 
     static VALUE: AttachmentType<i32> = AttachmentType {
         namespace: "test",
@@ -80,75 +173,33 @@ mod tests {
     fn falling_tick_preserves_its_owner_on_success_and_collision_error() {
         bound_falling_server(|game, lp, _| {
             let at = Vec3::new(4.5, 70.0, 0.5);
-            let second = FallingBlock {
+            let (first, body, velocity) = {
+                let (key, body, base) = falling_nth(lp, 0);
+                (key, body.clone(), base.velocity)
+            };
+            let second_body = FallingBlock {
                 attachment_lifetime: Default::default(),
-                core: sunrise_sim::entity_core::EntityCore::new(
-                    mod_api::__private::entity_types::FALLING_BLOCK,
-                    72,
-                    at,
-                    lp.common.lv.entities.falling[0].core.velocity,
-                ),
                 start_pos: BlockPos::new(4, 70, 0),
                 previous: at,
-                ..lp.common.lv.entities.falling[0].clone()
+                ..body
             };
-            lp.common.lv.entities.falling.push(second);
-            let expected: Vec<_> = lp
-                .common
-                .lv
-                .entities
-                .falling
-                .iter()
-                .map(|f| (f.core.id, f.core.join))
-                .collect();
-            game.tick_one_falling(lp, 0, &[]).unwrap();
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .map(|f| (f.core.id, f.core.join))
-                    .collect::<Vec<_>>(),
-                expected
-            );
-            assert_eq!(lp.common.lv.entities.falling[0].age, 1);
-            assert!(lp.common.lv.entities.falling[0].core.position.y < 70.0);
-            game.tick_one_falling(lp, 1, &[]).unwrap();
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .map(|f| (f.core.id, f.core.join))
-                    .collect::<Vec<_>>(),
-                expected
-            );
-            assert_eq!(
-                [
-                    lp.common.lv.entities.falling[0].age,
-                    lp.common.lv.entities.falling[1].age
-                ],
-                [1, 1]
-            );
+            let second = admit_falling(game, lp, 72, at, velocity, second_body);
+            let expected = falling_ids(lp);
+            game.tick_falling_body(lp, first).unwrap();
+            assert_eq!(falling_ids(lp), expected);
+            assert_eq!(falling_nth(lp, 0).1.age, 1);
+            assert!(falling_nth(lp, 0).2.position().y < 70.0);
+            game.tick_falling_body(lp, second).unwrap();
+            assert_eq!(falling_ids(lp), expected);
+            assert_eq!([falling_nth(lp, 0).1.age, falling_nth(lp, 1).1.age], [1, 1]);
             // A corrupt resident palette makes the real collision lookup fail.
             Arc::make_mut(lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap())
                 .set(0, 69, 0, 65_535);
-            let position = lp.common.lv.entities.falling[0].core.position;
-            assert!(game.tick_one_falling(lp, 0, &[]).is_err());
-            assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .map(|f| (f.core.id, f.core.join))
-                    .collect::<Vec<_>>(),
-                expected
-            );
-            assert_eq!(lp.common.lv.entities.falling[0].core.position, position);
-            assert_eq!(lp.common.lv.entities.falling[0].age, 1);
+            let position = falling_nth(lp, 0).2.position();
+            assert!(game.tick_falling_body(lp, first).is_err());
+            assert_eq!(falling_ids(lp), expected);
+            assert_eq!(falling_nth(lp, 0).2.position(), position);
+            assert_eq!(falling_nth(lp, 0).1.age, 1);
         });
     }
 
@@ -157,10 +208,11 @@ mod tests {
     fn falling_parked_swap_preserves_state_and_owner_until_discard() {
         bound_falling_server(|game, lp, index| {
             let home = lp.common.lv.dim();
-            game.tick_one_falling(lp, 0, &[]).unwrap();
-            let position = lp.common.lv.entities.falling[0].core.position;
+            let key = falling_nth(lp, 0).0;
+            game.tick_falling_body(lp, key).unwrap();
+            let position = falling_nth(lp, 0).2.position();
             game.set_root_dim(lp, super::super::Dim::Nether).unwrap();
-            assert!(lp.common.lv.entities.falling.is_empty());
+            assert_eq!(falling_count(lp), 0);
             assert_eq!(
                 index
                     .lock()
@@ -170,10 +222,10 @@ mod tests {
                 1
             );
             game.set_root_dim(lp, home).unwrap();
-            assert_eq!(lp.common.lv.entities.falling.len(), 1);
-            assert_eq!(lp.common.lv.entities.falling[0].core.id, 71);
-            assert_eq!(lp.common.lv.entities.falling[0].age, 1);
-            assert_eq!(lp.common.lv.entities.falling[0].core.position, position);
+            assert_eq!(falling_count(lp), 1);
+            assert_eq!(falling_nth(lp, 0).2.id.get(), 71);
+            assert_eq!(falling_nth(lp, 0).1.age, 1);
+            assert_eq!(falling_nth(lp, 0).2.position(), position);
         });
     }
 
@@ -199,41 +251,47 @@ mod tests {
             .default_state("minecraft:sand")
             .unwrap();
         let at = Vec3::new(0.5, 70.0, 0.5);
-        lp.common.lv.entities.falling.push(FallingBlock {
-            size_answer: None,
-            ground: Default::default(),
-            fire_ticks: 0,
-            sync_velocity: false,
-            attachment_lifetime: Default::default(),
-            rotation: [0.0; 2],
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::FALLING_BLOCK,
-                71,
-                at,
-                Vec3::ZERO,
-            ),
-            state,
-            blocks_building: true,
-            start_pos: BlockPos::new(0, 70, 0),
-            previous: at,
-            age: 0,
-            no_gravity: false,
-            portal: Default::default(),
-            drop_item: false,
-            fall_distance: 0.0,
-            stuck: Vec3::ZERO,
-            damage: Default::default(),
-            saved: None,
-        });
-        let id = lp.common.lv.entities.falling[0].core.id;
-        let holder = mod_api::EntityRef::new(game.native_lifecycle.epoch().unwrap(), id);
+        let key_of = admit_falling(
+            game,
+            lp,
+            71,
+            at,
+            Vec3::ZERO,
+            FallingBlock {
+                size_answer: None,
+                ground: Default::default(),
+                fire_ticks: 0,
+                sync_velocity: false,
+                attachment_lifetime: Default::default(),
+                rotation: [0.0; 2],
+                state,
+                blocks_building: true,
+                start_pos: BlockPos::new(0, 70, 0),
+                previous: at,
+                age: 0,
+                no_gravity: false,
+                portal: Default::default(),
+                drop_item: false,
+                fall_distance: 0.0,
+                stuck: Vec3::ZERO,
+                damage: Default::default(),
+                saved: None,
+            },
+        );
+        let id = falling_nth(lp, 0).2.id.get();
+        let holder = mod_api::EntityRef::new(
+            game.native_lifecycle.epoch().unwrap(),
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::Incarnation::ENTITY,
+        );
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
         let mut values = Attachments::default();
         VALUE.set(&mut values, Holder::Entity(id), 10).unwrap();
-        let original = lp.common.lv.entities.falling.update(0, |f| {
+        let original = {
+            let f = lp.common.lv.bodies.falling.get_mut(key_of).unwrap();
             f.attachment_lifetime().bind(&mut values, &index, holder);
             f.attachment_lifetime().registration().unwrap()
-        });
+        };
         let key = ("test".into(), "falling_lifetime".into());
         let before = index.lock().unwrap().snapshot(&key);
         assert_eq!(before.len(), 1);
@@ -241,15 +299,19 @@ mod tests {
         let current = lp
             .common
             .lv
-            .entities
+            .bodies
             .falling
-            .update(0, |f| f.attachment_lifetime().registration().unwrap());
+            .get_mut(key_of)
+            .unwrap()
+            .attachment_lifetime()
+            .registration()
+            .unwrap();
         assert!(original.same_registration(&current));
         assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
         assert_eq!(VALUE.get(&mut values, Holder::Entity(id)), Ok(10));
         // Exercise the production clear before any fixture cleanup can mask it.
         clear(game, lp);
-        assert!(lp.common.lv.entities.falling.is_empty());
+        assert_eq!(falling_count(lp), 0);
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
         assert_eq!(before[0].entry.read(&VALUE), Ok(&10));
     }
@@ -263,9 +325,7 @@ mod tests {
     ) {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                run_bound_falling(game, lp, exercise, |_, lp| {
-                    lp.common.lv.entities.falling.clear()
-                });
+                run_bound_falling(game, lp, exercise, clear_falling);
             });
         });
     }
@@ -357,17 +417,10 @@ mod tests {
                             game.entity_delta_movement(lp, thrown),
                             Some([0.5, 9.0, -9.0])
                         );
-                        let block = lp
-                            .common
-                            .lv
-                            .entities
-                            .falling
-                            .iter()
-                            .find(|f| f.core.id == thrown.id())
-                            .unwrap();
+                        let (block, block_base) = falling_row(lp, thrown.id().get()).unwrap();
                         assert_eq!(block.state, sand);
                         assert_eq!(block.start_pos, BlockPos::new(1, 70, 2));
-                        assert_eq!(block.core.velocity, Vec3::new(0.5, 9.0, -9.0));
+                        assert_eq!(block_base.velocity, Vec3::new(0.5, 9.0, -9.0));
                         assert!(!block.drop_item);
                         assert!(block.damage.hurt_entities);
                         assert_eq!(block.damage.per_distance, 2.0);
@@ -384,14 +437,7 @@ mod tests {
                             )
                             .unwrap()
                             .unwrap();
-                        let anvil_row = lp
-                            .common
-                            .lv
-                            .entities
-                            .falling
-                            .iter()
-                            .find(|f| f.core.id == anvil_ref.id())
-                            .unwrap();
+                        let (anvil_row, _) = falling_row(lp, anvil_ref.id().get()).unwrap();
                         assert!(anvil_row.drop_item);
                         assert!(anvil_row.damage.hurt_entities);
                         assert_eq!(anvil_row.damage.per_distance, 2.0);
@@ -408,24 +454,10 @@ mod tests {
                             )
                             .unwrap()
                             .unwrap();
-                        let air_index = lp
-                            .common
-                            .lv
-                            .entities
-                            .falling
-                            .iter()
-                            .position(|f| f.core.id == air_ref.id())
-                            .unwrap();
-                        assert_eq!(lp.common.lv.entities.falling[air_index].state, air);
-                        game.tick_one_falling(lp, air_index, &[]).unwrap();
-                        assert!(
-                            !lp.common
-                                .lv
-                                .entities
-                                .falling
-                                .iter()
-                                .any(|f| f.core.id == air_ref.id())
-                        );
+                        let air_key = falling_key(lp, air_ref.id().get()).unwrap();
+                        assert_eq!(lp.common.lv.bodies.falling.get(air_key).unwrap().state, air);
+                        game.tick_falling_body(lp, air_key).unwrap();
+                        assert!(falling_row(lp, air_ref.id().get()).is_none());
 
                         // No 1,024 per-level quota.
                         for i in 0..1030 {
@@ -441,10 +473,10 @@ mod tests {
                                 .unwrap();
                             assert!(spawned.is_some(), "falling block {i} should spawn");
                         }
-                        assert!(lp.common.lv.entities.falling.len() >= 1030);
+                        assert!(falling_count(lp) >= 1030);
 
                         // Stale handles and non-finite coordinates or velocity leave no new entity.
-                        let count = lp.common.lv.entities.falling.len();
+                        let count = falling_count(lp);
                         let stale = LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
                         assert_eq!(
                             stale.spawn_falling_block(
@@ -474,7 +506,7 @@ mod tests {
                                 "pos={pos:?} vel={vel:?}"
                             );
                         }
-                        assert_eq!(lp.common.lv.entities.falling.len(), count);
+                        assert_eq!(falling_count(lp), count);
                     })
                 });
                 // Client side refuses statically: ClientGame has no level_spawn_falling_block.
@@ -492,7 +524,6 @@ mod tests {
                     collect_game_all_entities, collect_game_entities_in,
                 };
                 use mod_api::{EntityUuid, Falling};
-                use sunrise_sim::join_seq::JoinSeq;
 
                 super::super::native_guest_turn_tests::with_guests(|game| {
                     game.with_turn(|game, lp| {
@@ -528,7 +559,7 @@ mod tests {
 
                         // Hidden sections are excluded from level lookup, spatial queries,
                         // ray traces, tracking, and ticking.
-                        assert_eq!(game.entity(lp, hidden.id()), None);
+                        assert_eq!(game.entity(lp, hidden.id().get()), None);
                         assert_eq!(
                             game.level_entity_by_uuid(
                                 lp,
@@ -566,23 +597,10 @@ mod tests {
                             .is_empty()
                         );
                         let mut tracked = sunrise_sim::lan::entity::States::default();
-                        game.lan_entities(lp, &mut tracked, false, 0, None);
-                        assert!(
-                            !tracked
-                                .as_slice()
-                                .iter()
-                                .any(|e| e.id == hidden.id() as i32)
-                        );
-                        game.begin_ordered_ticks(lp);
-                        game.run_ordered_ticks(lp, JoinSeq::MAX, true).unwrap();
-                        let row = lp
-                            .common
-                            .lv
-                            .entities
-                            .falling
-                            .iter()
-                            .find(|f| f.core.id == hidden.id())
-                            .unwrap();
+                        game.lan_entities(lp, &mut tracked, false, 0);
+                        assert!(!tracked.as_slice().iter().any(|e| e.id == hidden.wire_id()));
+                        game.tick_mobs(lp).unwrap();
+                        let (row, _) = falling_row(lp, hidden.id().get()).unwrap();
                         assert_eq!(
                             row.age, 0,
                             "an admitted entity in a non-ticking section does not tick"
@@ -606,7 +624,7 @@ mod tests {
                             .unwrap()
                             .unwrap();
                         assert_eq!(game.entity_position(lp, high), Some(above_summon_bounds));
-                        assert_eq!(game.entity(lp, high.id()), Some(high));
+                        assert_eq!(game.entity(lp, high.id().get()), Some(high));
 
                         // Once the column becomes accessible, the same admitted entity is
                         // discoverable through every lookup, query, and tracking pass.
@@ -617,7 +635,7 @@ mod tests {
                                 unloaded_chunk.1,
                             )),
                         );
-                        assert_eq!(game.entity(lp, hidden.id()), Some(hidden));
+                        assert_eq!(game.entity(lp, hidden.id().get()), Some(hidden));
                         assert_eq!(
                             game.level_entity_by_uuid(
                                 lp,
@@ -655,14 +673,9 @@ mod tests {
                             .len(),
                             1
                         );
-                        game.lan_entities(lp, &mut tracked, false, 0, None);
-                        assert!(
-                            tracked
-                                .as_slice()
-                                .iter()
-                                .any(|e| e.id == hidden.id() as i32)
-                        );
-                        assert!(tracked.as_slice().iter().any(|e| e.id == high.id() as i32));
+                        game.lan_entities(lp, &mut tracked, false, 0);
+                        assert!(tracked.as_slice().iter().any(|e| e.id == hidden.wire_id()));
+                        assert!(tracked.as_slice().iter().any(|e| e.id == high.wire_id()));
                     })
                 });
             },
@@ -754,7 +767,7 @@ mod tests {
                             .unwrap();
                         game.save_entities(lp, true).unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs.len(),
+                            lp.common.lv.bodies.mobs.len(),
                             1,
                             "saving admitted the prior section records"
                         );
@@ -798,9 +811,9 @@ mod tests {
                         }
                         game.spawn_loaded_entities(lp);
                         game.native_removals_flush(lp);
-                        assert_eq!(lp.common.lv.entities.falling.len(), 1);
+                        assert_eq!(falling_count(lp), 1);
                         assert_eq!(game.entity_position(lp, hidden), Some(moved_pos));
-                        assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+                        assert_eq!(lp.common.lv.bodies.mobs.len(), 1);
                     })
                 });
 
@@ -819,10 +832,14 @@ mod tests {
                             lp.common.lv.world.queue_entity_nbt(key, tags);
                         }
                         game.spawn_loaded_entities(lp);
-                        assert_eq!(lp.common.lv.entities.mobs.len(), 1);
-                        let mob_id = lp.common.lv.entities.mobs[0].core.id;
+                        assert_eq!(lp.common.lv.bodies.mobs.len(), 1);
+                        let mob_id = {
+                            let lv = &lp.common.lv;
+                            let (key, _) = lv.bodies.mobs.iter().next().unwrap();
+                            lv.store.base(key).unwrap().id.get()
+                        };
                         assert_eq!(game.uuid_for(lp, mob_id), existing_uuid);
-                        assert_eq!(lp.common.lv.entities.falling.len(), 1);
+                        assert_eq!(falling_count(lp), 1);
                         let sand = game
                             .pack
                             .assets
@@ -830,27 +847,19 @@ mod tests {
                             .default_state("minecraft:sand")
                             .unwrap();
                         let restored_id = {
-                            let restored = &lp.common.lv.entities.falling[0];
+                            let (_, restored, base) = falling_nth(lp, 0);
                             assert_eq!(restored.state, sand);
                             assert_eq!(
-                                [
-                                    restored.core.position.x,
-                                    restored.core.position.y,
-                                    restored.core.position.z
-                                ],
+                                [base.position().x, base.position().y, base.position().z],
                                 moved_pos
                             );
                             assert_eq!(
-                                [
-                                    restored.core.velocity.x,
-                                    restored.core.velocity.y,
-                                    restored.core.velocity.z
-                                ],
+                                [base.velocity.x, base.velocity.y, base.velocity.z],
                                 velocity
                             );
                             assert!(!restored.drop_item);
                             assert!(restored.damage.hurt_entities);
-                            restored.core.id
+                            base.id.get()
                         };
                         assert_eq!(game.uuid_for(lp, restored_id), saved_fall_uuid.unwrap());
                     })
@@ -881,7 +890,7 @@ mod tests {
                         event: &mut EntityJoinLevelEvent<'_>,
                     ) -> Flow {
                         if event.kind == "minecraft:falling_block" {
-                            self.joins.lock().unwrap().push(event.subject.id());
+                            self.joins.lock().unwrap().push(event.subject.id().get());
                         }
                         Flow::Continue
                     }
@@ -931,17 +940,10 @@ mod tests {
                                 .unwrap()
                                 .unwrap();
                             assert!(first.discard(&mut game.at(lp)));
-                            // Deferred removal keeps the row in `self.entities.falling` until the
+                            // Deferred removal keeps the row in `the falling column` until the
                             // sweep; a join flush or another spawn before that sweep must
                             // never re-announce the discarded entity.
-                            assert!(
-                                lp.common
-                                    .lv
-                                    .entities
-                                    .falling
-                                    .iter()
-                                    .any(|f| f.core.id == first.id())
-                            );
+                            assert!(falling_row(lp, first.id().get()).is_some());
                             game.native_joins_flush(lp, false, 0);
                             let second = level
                                 .spawn_falling_block(
@@ -957,10 +959,13 @@ mod tests {
                             game.native_joins_skip(lp);
                             game.native_leaves_flush(lp);
 
-                            assert_eq!(*joins.lock().unwrap(), vec![first.id(), second.id()]);
-                            assert_eq!(*leaves.lock().unwrap(), vec![first.id()]);
-                            assert_eq!(lp.common.lv.entities.falling.len(), 1);
-                            assert_eq!(lp.common.lv.entities.falling[0].core.id, second.id());
+                            assert_eq!(
+                                *joins.lock().unwrap(),
+                                vec![first.id().get(), second.id().get()]
+                            );
+                            assert_eq!(*leaves.lock().unwrap(), vec![first.id().get()]);
+                            assert_eq!(falling_count(lp), 1);
+                            assert_eq!(falling_nth(lp, 0).2.id.get(), second.id().get());
                         });
                     })
                 });
@@ -1023,13 +1028,13 @@ mod tests {
                                     .unwrap()
                                     .unwrap();
                                 assert_eq!(lp.common.lv.dim(), Dim::Nether);
-                                assert!(lp.common.lv.entities.falling.is_empty());
+                                assert_eq!(falling_count(lp), 0);
                                 assert!(heard.lock().unwrap().is_empty());
                                 game.set_root_dim(lp, home).unwrap();
                                 assert_eq!(game.entity_position(lp, pending), Some(at));
                                 ((), false)
                             });
-                            assert!(lp.common.lv.entities.falling.is_empty());
+                            assert_eq!(falling_count(lp), 0);
 
                             game.set_root_dim(lp, Dim::Nether).unwrap();
                             let joined = game.storage_scope(lp, |game, lp, _| {
@@ -1044,13 +1049,13 @@ mod tests {
                                     .unwrap()
                                     .unwrap();
                                 assert_eq!(lp.common.lv.dim(), Dim::Nether);
-                                assert!(lp.common.lv.entities.falling.is_empty());
+                                assert_eq!(falling_count(lp), 0);
                                 assert_eq!(*heard.lock().unwrap(), [home.id()]);
                                 (joined, false)
                             });
                             game.set_root_dim(lp, home).unwrap();
                             assert_eq!(game.entity_position(lp, joined), Some(at));
-                            assert_eq!(lp.common.lv.entities.falling.len(), 1);
+                            assert_eq!(falling_count(lp), 1);
                         });
                     })
                 });
@@ -1079,7 +1084,7 @@ mod tests {
                         if event.kind == "minecraft:falling_block" {
                             let host: &dyn Host = host;
                             self.0.lock().unwrap().push((
-                                host.entity(event.subject.id()).is_some(),
+                                host.entity(event.subject.id().get()).is_some(),
                                 event.subject.position(host),
                             ));
                         }
@@ -1268,7 +1273,7 @@ mod tests {
                                 lp.common.lv.world.block(SECOND.x, SECOND.y - 1, SECOND.z),
                                 stone
                             );
-                            assert!(lp.common.lv.entities.falling.is_empty());
+                            assert_eq!(falling_count(lp), 0);
                             game.native_joins_flush(lp, false, 0);
                             assert_eq!(*joins.lock().unwrap(), [[1.5, 70.0, 1.5]]);
                         });
@@ -1338,7 +1343,7 @@ mod tests {
                             let item = sunrise_items::items::ItemStack::new("minecraft:dirt", 1);
                             let tossed = game.toss_item(lp, item, [0.5, 70.0, 0.5], [0.0; 3], None);
                             assert!(tossed.is_some());
-                            assert!(lp.common.lv.entities.falling.is_empty());
+                            assert_eq!(falling_count(lp), 0);
                             game.native_joins_flush(lp, false, 0);
                             assert_eq!(
                                 *order.lock().unwrap(),
@@ -1437,14 +1442,7 @@ mod tests {
                                 )
                                 .unwrap()
                                 .unwrap();
-                            assert!(
-                                lp.common
-                                    .lv
-                                    .entities
-                                    .falling
-                                    .iter()
-                                    .any(|f| f.core.id == kept.id())
-                            );
+                            assert!(falling_row(lp, kept.id().get()).is_some());
                             game.native_joins_flush(lp, false, 0);
                             assert_eq!(
                                 *heard.lock().unwrap(),
@@ -1457,7 +1455,7 @@ mod tests {
 
                             // Cancelled join removes the falling block and returns Ok(None).
                             cancel.store(true, Ordering::Relaxed);
-                            let count = lp.common.lv.entities.falling.len();
+                            let count = falling_count(lp);
                             assert_eq!(
                                 game.level_spawn_falling_block(
                                     lp,
@@ -1469,7 +1467,7 @@ mod tests {
                                 ),
                                 Ok(None)
                             );
-                            assert_eq!(lp.common.lv.entities.falling.len(), count);
+                            assert_eq!(falling_count(lp), count);
                             assert_eq!(
                                 *heard.lock().unwrap(),
                                 [
@@ -1493,28 +1491,14 @@ mod tests {
                                     )
                                     .unwrap()
                                     .unwrap();
-                                assert!(
-                                    lp.common
-                                        .lv
-                                        .entities
-                                        .falling
-                                        .iter()
-                                        .any(|f| f.core.id == aborted.id())
-                                );
+                                assert!(falling_row(lp, aborted.id().get()).is_some());
                                 assert_eq!(
                                     *heard.lock().unwrap(),
                                     ["construct minecraft:falling_block"]
                                 );
                                 (aborted, false)
                             });
-                            assert!(
-                                !lp.common
-                                    .lv
-                                    .entities
-                                    .falling
-                                    .iter()
-                                    .any(|f| f.core.id == aborted.id())
-                            );
+                            assert!(falling_row(lp, aborted.id().get()).is_none());
                             assert_eq!(
                                 *heard.lock().unwrap(),
                                 ["construct minecraft:falling_block"]
@@ -1540,14 +1524,7 @@ mod tests {
                                 );
                                 (committed, true)
                             });
-                            assert!(
-                                lp.common
-                                    .lv
-                                    .entities
-                                    .falling
-                                    .iter()
-                                    .any(|f| f.core.id == committed.id())
-                            );
+                            assert!(falling_row(lp, committed.id().get()).is_some());
                             assert_eq!(
                                 *heard.lock().unwrap(),
                                 [

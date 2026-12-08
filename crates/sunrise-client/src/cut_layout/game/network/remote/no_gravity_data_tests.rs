@@ -82,36 +82,28 @@ fn a_client_follows_an_items_and_a_mobs_no_gravity() {
                 .unwrap();
             game.handle_packet(lp, data(31, vec![no_gravity(true)]))
                 .unwrap();
-            let item = |_game: &sunrise_client_gameplay::game::ClientGame<'_>,
-                        lp: &sunrise_client_gameplay::game::ClientTurn| {
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|d| d.core.id == 30)
-                    .expect("the item was made")
-                    .no_gravity
+            let no_gravity_of = |game: &sunrise_client_gameplay::game::ClientGame<'_>, id: i32| {
+                let key = game
+                    .client
+                    .replicas
+                    .key_by_wire_i32(id)
+                    .expect("the entity was made");
+                game.client
+                    .replica_store
+                    .view()
+                    .base(key)
+                    .expect("the entity was made")
+                    .synced()
+                    .no_gravity()
             };
-            let pig = |_game: &sunrise_client_gameplay::game::ClientGame<'_>,
-                       lp: &sunrise_client_gameplay::game::ClientTurn| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 31)
-                    .expect("the pig")
-                    .no_gravity
-            };
-            assert!(item(game, lp) && pig(game, lp));
+            assert!(no_gravity_of(game, 30) && no_gravity_of(game, 31));
 
             // The flag taken away.
             game.handle_packet(lp, data(30, vec![no_gravity(false)]))
                 .unwrap();
             game.handle_packet(lp, data(31, vec![no_gravity(false)]))
                 .unwrap();
-            assert!(!item(game, lp) && !pig(game, lp));
+            assert!(!no_gravity_of(game, 30) && !no_gravity_of(game, 31));
         });
     });
 }

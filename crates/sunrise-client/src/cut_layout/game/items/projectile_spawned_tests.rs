@@ -2,13 +2,22 @@
 //! the mod host, with enchantments from a world datapack. Expected values come
 //! from vanilla's formulas run on copies of the randoms involved.
 #![cfg(test)]
-use mod_api::Identifier;
+use mod_api::{EntityId, Identifier};
 use serde_json::{Value, json};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::tables::GameItems;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 /// A world whose datapack defines `spawn_test:<name>` for each
 /// `(name, projectile_spawned effects)`.
@@ -133,11 +142,15 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(21, kind, Vec3::new(0.0, 64.0, 0.0), 0.0));
+            let mob = Mob::new(kind, 0.0);
+            let base = EntityBase::new(
+                EntityId::new(21).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 21],
+                Vec3::new(0.0, 64.0, 0.0),
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), mob);
             let source = game.entity(lp, 21).unwrap();
             let owner = game.living(lp, source).unwrap();
             let snowball = Identifier::parse("minecraft:snowball").unwrap();
@@ -148,35 +161,40 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
             let p = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .projectiles
-                .iter()
-                .find(|p| p.core.id == shot.entity().id())
+                .get(entity_key(lp, shot.entity().id().get()).unwrap())
                 .unwrap();
             // Ignite(4): 80 ticks, once for the stack, not per item in it.
             assert_eq!(p.fire_ticks, 80);
             assert_eq!(p.item.as_ref().unwrap().count, 1);
             assert_eq!(stack.count, 16);
             let boom = enchanted("minecraft:snowball", 1, &[("spawn_test:boom", 1)]);
-            let count = lp.common.lv.entities.projectiles.len();
-            let mut before = lp.common.lv.world.random.clone();
+            let count = lp.common.lv.bodies.projectiles.iter().len();
+            let mut before = lp.common.lv.world.random.get().clone();
             assert!(
                 game.spawn_projectile_from_rotation(lp, owner, &snowball, &boom, 0.0, 1.5, 1.0)
                     .is_none()
             );
-            assert_eq!(lp.common.lv.entities.projectiles.len(), count);
-            assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+            assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), count);
+            assert_eq!(
+                lp.common.lv.world.random.get_mut().next_long(),
+                before.next_long()
+            );
             for enchantment in ["spawn_test:flags", "spawn_test:bad_clamp"] {
                 let invalid = enchanted("minecraft:snowball", 1, &[(enchantment, 1)]);
-                let mut before = lp.common.lv.world.random.clone();
+                let mut before = lp.common.lv.world.random.get().clone();
                 assert!(
                     game.spawn_projectile_from_rotation(
                         lp, owner, &snowball, &invalid, 0.0, 1.5, 1.0
                     )
                     .is_none()
                 );
-                assert_eq!(lp.common.lv.entities.projectiles.len(), count);
-                assert_eq!(lp.common.lv.world.random.next_long(), before.next_long());
+                assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), count);
+                assert_eq!(
+                    lp.common.lv.world.random.get_mut().next_long(),
+                    before.next_long()
+                );
             }
         })
     });

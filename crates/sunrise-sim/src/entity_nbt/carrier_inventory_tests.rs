@@ -58,7 +58,8 @@ fn carrier_inventory_is_adopted_and_saved_from_the_model() {
                 put(&mut raw, "PatrolLeader", Tag::Byte(1));
                 put(&mut raw, "CanJoinRaid", Tag::Byte(0));
             }
-            let mut mob = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            let (mut base, mut mob) = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            base.uuid = [137, 0, 0, 1];
             let has_stack = matches!(&input, Some(Tag::List(v)) if !v.is_empty());
             assert_eq!(
                 mob.extra.inventory.len(),
@@ -79,17 +80,10 @@ fn carrier_inventory_is_adopted_and_saved_from_the_model() {
                     ("count", Tag::Int(2)),
                 ])]),
             );
-            for base in [None, Some(&raw), Some(&stale)] {
-                let saved = mob_to_nbt(
-                    &mob,
-                    [137, 0, 0, 1],
-                    base,
-                    None,
-                    |_| None,
-                    &Default::default(),
-                );
+            for source in [None, Some(&raw), Some(&stale)] {
+                let saved = mob_to_nbt(&mob, &base, source, None, |_| None, &Default::default());
                 assert_eq!(saved.get("Inventory"), Some(&expected), "{id} save");
-                if base.is_some() {
+                if source.is_some() {
                     assert_eq!(saved.get("CustomName"), raw.get("CustomName"));
                     assert_eq!(saved.get("Tags"), raw.get("Tags"));
                 }
@@ -107,15 +101,8 @@ fn carrier_inventory_is_adopted_and_saved_from_the_model() {
                 let mut changed = stack.clone();
                 put(&mut changed, "count", Tag::Int(4));
                 assert_eq!(
-                    mob_to_nbt(
-                        &mob,
-                        [137, 0, 0, 1],
-                        Some(&raw),
-                        None,
-                        |_| None,
-                        &Default::default()
-                    )
-                    .get("Inventory"),
+                    mob_to_nbt(&mob, &base, Some(&raw), None, |_| None, &Default::default())
+                        .get("Inventory"),
                     Some(&Tag::List(vec![changed]))
                 );
             }
@@ -123,7 +110,7 @@ fn carrier_inventory_is_adopted_and_saved_from_the_model() {
             assert_eq!(
                 mob_to_nbt(
                     &mob,
-                    [137, 0, 0, 1],
+                    &base,
                     Some(&stale),
                     None,
                     |_| None,
@@ -138,20 +125,15 @@ fn carrier_inventory_is_adopted_and_saved_from_the_model() {
     let mut kind = crate::mobs::sensor_scan_tests::kind();
     Arc::make_mut(&mut kind).id = "minecraft:pig".into();
     Arc::make_mut(&mut kind).species = Species::Pig;
-    let mut pig = Mob::new(2, kind, Vec3::ZERO, 0.0);
+    let mut pig = Mob::new(kind, 0.0);
+    let mut pig_base = crate::mobs::living::test_base(&pig, 2, Vec3::ZERO);
+    pig_base.uuid = [137, 0, 0, 2];
     pig.extra
         .inventory
         .push(crate::save::item_from_nbt(&stack).unwrap());
     assert!(
-        mob_to_nbt(
-            &pig,
-            [137, 0, 0, 2],
-            None,
-            None,
-            |_| None,
-            &Default::default()
-        )
-        .get("Inventory")
-        .is_none()
+        mob_to_nbt(&pig, &pig_base, None, None, |_| None, &Default::default())
+            .get("Inventory")
+            .is_none()
     );
 }

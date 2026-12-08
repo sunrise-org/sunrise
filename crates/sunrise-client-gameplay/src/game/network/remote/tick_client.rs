@@ -1,75 +1,113 @@
 use super::*;
 
 #[cfg(feature = "client")]
+use super::super::replica_facts::{LiveReplicaFactSource, ReplicaFacts};
+#[cfg(feature = "client")]
+use mod_api::EntityId;
+#[cfg(feature = "client")]
+use sunrise_sim::store::{
+    base::EntityBase,
+    classes_generated::EntityC,
+    key::EntityKey,
+    occupant::ClientOccupant,
+    riding_authority::{TickEligibility, client_tick},
+    synced::types::SlotPose,
+};
+
+#[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    /// Whether entity `id` of the client level rides another (`Entity.vehicle`): its tick is a
-    /// ride visit, counted whatever its Pre answers.
+    /// How the client level ticks the replica `key` this tick: skipped, as a root, or at its ride visit.
+    pub(in crate::game) fn client_tick_eligibility(
+        &self,
+        key: EntityKey,
+        frozen: bool,
+    ) -> TickEligibility {
+        let source = LiveReplicaFactSource::new(
+            self.client.replica_store.view(),
+            &self.client.endpoint_facts,
+            frozen,
+        );
+        let facts = ReplicaFacts::new(&self.client.replicas, &source);
+        client_tick(&self.client.riding, key, &facts)
+    }
+    /// The replica store's base row of `key`, copied.
+    fn replica_base(&self, key: EntityKey) -> Option<EntityBase> {
+        self.client.replica_store.view().base(key).copied()
+    }
+    /// Whether entity `id` of the client level rides another: its tick is a ride visit.
     pub(in crate::game) fn client_passenger(&self, id: u32) -> bool {
         self.client
-            .remote
-            .as_ref()
-            .and_then(|r| r.entities.get(&(id as i32)))
-            .is_some_and(|t| t.vehicle.is_some())
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .is_some_and(|key| self.client.riding.is_passenger(key))
     }
-    /// `Entity.commonTick`'s tickCount for an entity of the client level at its own visit: a
-    /// root once its `EntityTickEvent.Pre` let it through (`tickNonPassenger`), a passenger at
-    /// its ride visit whatever that Pre answered (`tickPassenger`).
+    /// `Entity.commonTick`'s tickCount for an entity of the client level at its own visit.
     pub(in crate::game) fn count_client_tick(&mut self, id: u32) {
-        if let Some(t) = self
-            .client
-            .remote
-            .as_mut()
-            .and_then(|r| r.entities.get_mut(&(id as i32)))
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id as i32)
+            && let Some(pose) = self.client.replicas.live_pose_mut(key)
         {
-            t.tick_count = t.tick_count.wrapping_add(1);
+            pose.tick_count = pose.tick_count.wrapping_add(1);
         }
     }
-    /// The visit of each entity of the client level whose kind is told no tick
-    /// (`tick_remote_entities`): its `Entity.commonTick` counts it here. A frozen level visits
-    /// only the players and what carries them.
+    /// Clears the latched display changes of each replica into its text display and render version.
+    fn consume_display_latches(&mut self) {
+        let latched: Vec<(EntityId, EntityKey)> = self
+            .client
+            .replicas
+            .iter_wire()
+            .filter_map(|(wire, key, _)| {
+                self.client
+                    .replicas
+                    .presentation(key)
+                    .is_some_and(|p| p.latches.any())
+                    .then_some((wire, key))
+            })
+            .collect();
+        for (wire, key) in latched {
+            let Some(presentation) = self.client.replicas.presentation_mut(key) else {
+                continue;
+            };
+            let latches = std::mem::take(&mut presentation.latches);
+            presentation.render_version = presentation.render_version.wrapping_add(1);
+            if let Some(display) = self.client.text_displays.0.get_mut(&(wire.get() as i32)) {
+                display.start_dirty |= latches.update_start_tick;
+                display.duration_dirty |= latches.update_interpolation_duration;
+                display.dirty |= latches.update_render_state;
+            }
+        }
+    }
+    /// The visit of each entity of the client level whose kind is told no tick: its `Entity.commonTick` counts it here.
     pub(in crate::game::client_side) fn count_untold_client_ticks(
         &mut self,
-        lp: &mut crate::game::ClientTurn,
+        lp: &crate::game::ClientTurn,
         running: bool,
-        frozen_ticking: &[i32],
+        frozen_ticking: &[(EntityKey, EntityId)],
     ) {
-        let Some(mut r) = self.client.remote.take() else {
-            return;
-        };
-        let flying: sunrise_level::fast_hash::FxHashSet<u32> = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .map(|p| p.core.id)
-            .chain(lp.common.lv.entities.tridents.iter().map(|t| t.core.id))
+        let local = self.client.replicas.local().map(|(key, _)| key);
+        let bodies = &lp.common.lv.bodies;
+        let counted: Vec<EntityKey> = self
+            .client
+            .replicas
+            .iter_wire()
+            .filter_map(|(wire, key, _)| {
+                (Some(key) != local
+                    && bodies.mobs.get(key).is_none()
+                    && bodies.projectiles.get(key).is_none()
+                    && bodies.tridents.get(key).is_none()
+                    && !self
+                        .client
+                        .text_displays
+                        .0
+                        .contains_key(&(wire.get() as i32))
+                    && (running || frozen_ticking.iter().any(|&(ticking, _)| ticking == key)))
+                .then_some(key)
+            })
             .collect();
-        let told = |id: i32| {
-            let id = id as u32;
-            self.common
-                .mob_index
-                .get_ref(&lp.common.lv.entities.mobs, id)
-                .is_some()
-                || self.client.text_displays.0.contains_key(&(id as i32))
-                || flying.contains(&id)
-        };
-        if running {
-            for (&id, t) in r.entities.iter_mut() {
-                if !told(id) {
-                    t.tick_count = t.tick_count.wrapping_add(1);
-                }
-            }
-        } else {
-            for &id in frozen_ticking {
-                if !told(id)
-                    && let Some(t) = r.entities.get_mut(&id)
-                {
-                    t.tick_count = t.tick_count.wrapping_add(1);
-                }
+        for key in counted {
+            if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                pose.tick_count = pose.tick_count.wrapping_add(1);
             }
         }
-        self.client.remote = Some(r);
     }
     #[inline(always)]
     /// `ClientClockManager.tick`: the clock moves on by the game time that
@@ -278,33 +316,28 @@ impl crate::game::ClientGame<'_> {
             .riding
             .filter(|_| self.client.screen != Screen::Dead)
             .and_then(|_| lp.common.pl.player.as_ref().map(|p| p.position));
-        // LocalPlayer.aiStep: on a tick without a vehicle that can jump now, the riding jump's
-        // scale drops to 0 (the `else` of `jumpableVehicle != null && getJumpCooldown() == 0`),
-        // so a charge left when the rider got off is not kept.
-        if self.jumpable_mount(lp).is_none() {
-            lp.common.pl.mount.jump_scale = 0.0;
-        }
-        let riding = self.client.screen != Screen::Dead && self.remote_ride(lp, keys);
+        let riding = !matches!(self.client.screen, Screen::Dead) && self.remote_riding();
         let mut rider_movement = None;
         // LocalPlayer.isShiftKeyDown is the input's sneak, riding or not: the tick after a
         // dismount crouches (a passenger never does) on the sneak held to get off.
         if riding && let Some(p) = lp.common.pl.player.as_mut() {
             p.shift_key_down = keys.shift;
         }
-        // The server sends no passenger's position: they sit where their
-        // vehicles are now.
-        self.position_riders(lp);
-        // Entity.getFluidInteractionBox asks the vehicle: a boat afloat shelters
-        // its passenger's eyes (AbstractBoat.modifyPassengerFluidInteractionBox).
-        let boat = lp
-            .common
-            .pl
-            .riding
-            .and_then(|id| lp.common.lv.entities.boats.iter().find(|b| b.core.id == id))
-            .map(|b| sunrise_sim::motion::RiddenBoat {
-                under_water: b.under_water(),
-                max_y: b.bounds().max_position().y,
-            });
+        if riding {
+            self.remote_charge_jump(lp, keys);
+        }
+        // The server sends no passenger's position: they sit where their vehicles are now.
+        self.client_position_riders(lp);
+        // A boat afloat shelters its passenger's eyes (AbstractBoat.modifyPassengerFluidInteractionBox).
+        let boat = lp.common.pl.riding.and_then(|id| {
+            let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+            let boat = lp.common.lv.bodies.boats.get(key)?;
+            let bounds = self.client.replica_store.view().bounds(key)?;
+            Some(sunrise_sim::motion::RiddenBoat {
+                under_water: boat.under_water(),
+                max_y: bounds.max_position().y,
+            })
+        });
         let Some(player) = lp.common.pl.player.as_mut() else {
             return Ok(None);
         };
@@ -387,11 +420,15 @@ impl crate::game::ClientGame<'_> {
                 player.spin_targets.extend(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .filter(|m| !m.removed)
-                        .map(|m| (m.core.id, m.bounds())),
+                        .filter(|(_, m)| !m.removed)
+                        .filter_map(|(key, _)| {
+                            let wire = self.client.replicas.wire_of_key(key)?;
+                            let bounds = self.client.replica_store.view().bounds(key)?;
+                            Some((wire.get(), bounds))
+                        }),
                 );
             }
             let mut motion = motion_world!(side, &mut *player);
@@ -625,11 +662,11 @@ impl crate::game::ClientGame<'_> {
         // the full pass only when something rides this player.
         if self
             .client
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.has_passengers(r.entity_id as u32))
+            .replicas
+            .local()
+            .is_some_and(|(key, _)| self.client.riding.has_passengers(key))
         {
-            self.position_riders(lp);
+            self.client_position_riders(lp);
         }
         // The server owns health and hunger.
         self.apply_remote_health(lp);
@@ -712,8 +749,21 @@ impl crate::game::ClientGame<'_> {
     /// Humanoid held arm poses, selected at the frame's extraction from the equipment and use state
     /// the tick set (`AvatarRenderer.extractRenderState` → `getArmPose`).
     pub fn extract_remote_arm_poses(&mut self, lp: &mut crate::game::ClientTurn) {
-        for i in 0..lp.common.lv.entities.mobs.len() {
-            let m = &lp.common.lv.entities.mobs[i];
+        let keys: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in keys {
+            let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                continue;
+            };
+            let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                continue;
+            };
             if !sunrise_sim::mobs::anim::extracts_humanoid(m) {
                 continue;
             }
@@ -729,10 +779,14 @@ impl crate::game::ClientGame<'_> {
                     .then(|| m.extra.slot_stack(slot))
                     .flatten()
                     .map_or_else(Default::default, |stack| self.item_use_animation(lp, stack));
-                lp.common.lv.entities.mobs[i].extra.use_animation = animation;
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    m.extra.use_animation = animation;
+                }
             }
-            let m = &lp.common.lv.entities.mobs[i];
-            let poses = self.held_arm_poses(lp, m.core.id, m);
+            let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                continue;
+            };
+            let poses = self.held_arm_poses(lp, wire.get(), m);
             let charge_duration = (&*m.kind.id != "minecraft:player").then(|| {
                 let using_slot = if m.extra.using_off_hand {
                     sunrise_items::equipment::OFFHAND
@@ -743,9 +797,11 @@ impl crate::game::ClientGame<'_> {
                     sunrise_gameplay_common::game::CommonGame::charge_ticks(stack).max(1)
                 }) as i32
             });
-            lp.common.lv.entities.mobs[i].extra.held_arm_pose = poses;
-            if let Some(duration) = charge_duration {
-                lp.common.lv.entities.mobs[i].extra.ints[5] = duration;
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                m.extra.held_arm_pose = poses;
+                if let Some(duration) = charge_duration {
+                    m.extra.ints[5] = duration;
+                }
             }
         }
     }
@@ -764,17 +820,7 @@ impl crate::game::ClientGame<'_> {
     /// (`TickRateManager.isEntityFrozen`); the section index takes each crossing at its entity's
     /// turn.
     pub fn tick_remote_entities(&mut self, lp: &mut crate::game::ClientTurn, running: bool) {
-        self.client
-            .client_pick
-            .sections
-            .get_mut()
-            .begin_entity_ticks();
         self.tick_remote_entity_turns(lp, running);
-        self.client
-            .client_pick
-            .sections
-            .get_mut()
-            .end_entity_ticks();
     }
     pub(in crate::game::client_side) fn tick_remote_entity_turns(
         &mut self,
@@ -783,70 +829,71 @@ impl crate::game::ClientGame<'_> {
     ) {
         use sunrise_gameplay_common::game::native_ticks::{PLAYER, TickKind};
 
-        let frozen_ticking: Vec<i32> = if running {
+        let frozen_ticking: Vec<(EntityKey, EntityId)> = if running {
             Vec::new()
         } else {
             self.client
                 .remote
                 .as_ref()
                 .map(|r| {
-                    r.entities
-                        .keys()
-                        .copied()
-                        .filter(|&id| self.entity_ticks_while_frozen(lp, r, id as u32))
+                    self.client
+                        .replicas
+                        .iter_wire()
+                        .filter_map(|(wire, key, _)| {
+                            self.entity_ticks_while_frozen(lp, r, wire.get())
+                                .then_some((key, wire))
+                        })
                         .collect()
                 })
                 .unwrap_or_default()
         };
-        // Entity.commonTick's tickCount, at each entity's own visit. The kinds a client tells
-        // their tick (mobs and players, projectiles, tridents, text displays) count in their own
-        // loops (`count_client_tick`): a root once its Pre let it through, a passenger at its
-        // ride visit whatever either Pre answers. The others are visited here, where their
-        // setOldPosAndRot runs.
+        // Mobs, players, projectiles, tridents and text displays count in their own loops; the rest here.
         self.count_untold_client_ticks(lp, running, &frozen_ticking);
+        self.consume_display_latches();
         self.tick_text_displays(lp, running);
         if running {
-            // Entity.commonTick's setOldPosAndRot for each entity the level ticks.
-            if let Some(r) = self.client.remote.as_mut() {
-                for t in r.entities.values_mut() {
-                    t.previous = t.position;
-                    t.previous_yaw = t.yaw;
-                    t.previous_pitch = t.pitch;
-                }
-            }
+            self.client
+                .replicas
+                .advance_old_poses(&self.client.replica_store.view());
             for i in self.client.interactions.values_mut() {
                 crate::game::client_side::interactions::snapshot_previous(i);
             }
             self.tick_remote_ominous_item_spawners(lp);
         } else {
             // ClientLevel.tickPassenger: non-players in a player-bearing passenger tree still tick.
-            if let Some(r) = self.client.remote.as_mut() {
-                for &id in &frozen_ticking {
-                    if let Some(t) = r.entities.get_mut(&id) {
-                        t.previous = t.position;
-                        t.previous_yaw = t.yaw;
-                        t.previous_pitch = t.pitch;
-                    }
+            for &(key, wire) in &frozen_ticking {
+                if let Some(base) = self.replica_base(key)
+                    && let Some(pose) = self.client.replicas.live_pose_mut(key)
+                {
+                    pose.advance_old(&base);
                 }
-            }
-            for &id in &frozen_ticking {
-                if let Some(i) = self.client.interactions.get_mut(&id) {
+                if let Some(i) = self.client.interactions.get_mut(&(wire.get() as i32)) {
                     crate::game::client_side::interactions::snapshot_previous(i);
                 }
             }
         }
-        // EntityTickEvent.Pre and .Post bracket each mob and remote player individually right
-        // before and right after its own turn below.
+        // EntityTickEvent.Pre and .Post bracket each mob and remote player right around its own turn below.
         let mut round = self.native_tick_round(lp);
-        // The mount this client moves ticks in `remote_ride` instead, as its
-        // authoritative side (LivingEntity.tick with travelRidden).
-        let driven = self.driven_mount(lp).map(|m| m.core.id);
+        // The mount this client drives ticks in `remote_riding` instead, as its authoritative side.
+        let driven = self
+            .client
+            .replicas
+            .local()
+            .and_then(|(local, _)| {
+                let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
+                self.client.riding.direct_controlled_vehicle(local, &facts)
+            })
+            .filter(|&vehicle| self.controls_vehicle(vehicle));
         let told = round.told_listening();
-        // EntityFluidInteraction.update for the entities this window only displays: the
-        // server never sends the fluid contact, and the renderers read it (cod, salmon and
-        // tropical fish lie on their side without `in_water`, #1591).
-        // A frozen level ticks only the players, as below.
-        // Entity.isInRain for the wolves, which dry off by their own `Wolf.tick`.
+        let mob_keys: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        // Fluid contact of the displayed entities (#1591), `Entity.isInRain` for wolves, and the block under each mob.
         let (mut fluids, mut rain, mut standings, mut water_fx) = {
             let r = self
                 .client
@@ -862,50 +909,68 @@ impl crate::game::ClientGame<'_> {
         };
         let thundering = {
             let side = self.client_mob_side(lp);
-            let w = self.client_mob_world_base(lp, &[], &side);
+            let actors = crate::game::client_side::scoreboard_client::ClientActors::new(
+                &self.client,
+                &lp.common.lv,
+            );
+            let w = self.client_mob_world_base(lp, &[], &side, &actors);
             let players = self.client.remote.as_ref().map(|r| &r.level_players);
             fluids.clear();
-            fluids.extend(lp.common.lv.entities.mobs.iter().map(|m| {
-                (running
-                    || players.is_some_and(|p| p.contains_key(&(m.core.id as i32)))
+            fluids.extend(lp.common.lv.bodies.mobs.iter().map(|(key, m)| {
+                let wire = self.client.replicas.wire_of_key(key)?;
+                let ticks = running
+                    || players.is_some_and(|p| p.contains_key(&(wire.get() as i32)))
                     || self
                         .client
                         .remote
                         .as_ref()
-                        .is_some_and(|r| self.entity_ticks_while_frozen(lp, r, m.core.id)))
-                .then(|| w.fluids(m.bounds(), m.eye_y()))
+                        .is_some_and(|r| self.entity_ticks_while_frozen(lp, r, wire.get()));
+                if !ticks {
+                    return None;
+                }
+                let base = self.replica_base(key)?;
+                Some(w.fluids(m.bounds(&base), m.eye_y(&base)))
             }));
             rain.clear();
-            rain.extend(lp.common.lv.entities.mobs.iter().map(|m| {
+            rain.extend(lp.common.lv.bodies.mobs.iter().map(|(key, m)| {
                 m.species() == sunrise_sim::mobs::Species::Wolf
-                    && sunrise_sim::mobs::tame::in_rain(m, &w)
+                    && self
+                        .replica_base(key)
+                        .is_some_and(|base| sunrise_sim::mobs::tame::in_rain(m, &base, &w))
             }));
-            // The block under each mob the packs' random-model rules read (a grazing
-            // cow), one hair below the feet like `Entity.getBlockStateOn`; nothing
-            // without rules.
             standings.clear();
-            standings.extend(lp.common.lv.entities.mobs.iter().map(|m| {
-                sunrise_client::mobs::cem::tracks_standing(&m.kind.id).then(|| {
-                    let (x, y, z) = (
-                        m.core.position.x.floor() as i32,
-                        (m.core.position.y - 0.0001).floor() as i32,
-                        m.core.position.z.floor() as i32,
-                    );
-                    w.block_name(x, y, z).to_owned()
-                })
+            standings.extend(lp.common.lv.bodies.mobs.iter().map(|(key, m)| {
+                sunrise_client::mobs::cem::tracks_standing(&m.kind.id)
+                    .then(|| {
+                        let base = self.replica_base(key)?;
+                        let at = base.position();
+                        let (x, y, z) = (
+                            at.x.floor() as i32,
+                            (at.y - 0.0001).floor() as i32,
+                            at.z.floor() as i32,
+                        );
+                        Some(w.block_name(x, y, z).to_owned())
+                    })
+                    .flatten()
             }));
             w.thundering
         };
         // The window's own player already splashes from its motion tick.
         let own = self.client.remote.as_ref().map(|r| r.entity_id);
-        for i in 0..lp.common.lv.entities.mobs.len() {
-            let id = lp.common.lv.entities.mobs[i].core.id;
+        for (i, &key) in mob_keys.iter().enumerate() {
             // When Pre is subscribed, each entity takes its fluid step in its own turn after Pre.
-            if round.pre() && fluids[i].is_some() && driven != Some(id) {
+            if round.pre() && fluids[i].is_some() && driven != Some(key) {
                 continue;
             }
+            let Some(base) = self.replica_base(key) else {
+                continue;
+            };
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                continue;
+            };
             client_fluid_step(
-                &mut lp.common.lv.entities.mobs[i],
+                m,
+                &base,
                 fluids[i].take(),
                 standings[i].take(),
                 own,
@@ -915,15 +980,14 @@ impl crate::game::ClientGame<'_> {
         let game_time = self.level_data.game_time;
         // `AbstractPiglin.isConverting`: the dimension is not piglin safe.
         let nether = !self.dimension_type(lp).piglins_zombify;
-        // What a wither's side heads can look at, by network entity id: the
-        // mobs and the player (position and eye height).
+        // What a wither's side heads can look at, by network entity id: the mobs and the player.
         let wither_targets: Vec<(i32, [f64; 3], f64)> = if lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .any(|m| m.species() == sunrise_sim::mobs::Species::Wither)
+            .any(|(_, m)| m.species() == sunrise_sim::mobs::Species::Wither)
         {
             let own = self
                 .client
@@ -933,15 +997,17 @@ impl crate::game::ClientGame<'_> {
                 .map(|(r, eye)| (r.entity_id, eye, eye[1]));
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .map(|m| {
-                    (
-                        m.core.id as i32,
-                        [m.core.position.x, m.core.position.y, m.core.position.z],
-                        m.eye_y(),
-                    )
+                .filter_map(|(key, m)| {
+                    let wire = self.client.replicas.wire_of_key(key)?;
+                    let base = self.replica_base(key)?;
+                    Some((
+                        wire.get() as i32,
+                        base.position().components(),
+                        m.eye_y(&base),
+                    ))
                 })
                 .chain(own)
                 .collect()
@@ -962,28 +1028,28 @@ impl crate::game::ClientGame<'_> {
                     let eye = f64::from(p.dimensions.eye_height);
                     (feet, [feet[0], feet[1] + eye / 2.0, feet[2]])
                 });
-            let others = self.client.remote.as_ref().into_iter().flat_map(|r| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .filter(move |m| m.alive() && r.level_players.contains_key(&(m.core.id as i32)))
-                    .filter(move |m| {
-                        r.remote_player_info_game_mode(m.core.id as i32) != Some(SPECTATOR)
-                    })
-                    .map(|m| {
-                        let feet = [m.core.position.x, m.core.position.y, m.core.position.z];
-                        (
-                            feet,
-                            [feet[0], feet[1] + (m.eye_y() - feet[1]) / 2.0, feet[2]],
-                        )
-                    })
+            let this = &*self;
+            let others = this.client.remote.as_ref().into_iter().flat_map(|r| {
+                lp.common.lv.bodies.mobs.iter().filter_map(move |(key, m)| {
+                    let wire = this.client.replicas.wire_of_key(key)?;
+                    let id = wire.get() as i32;
+                    if !m.alive()
+                        || !r.level_players.contains_key(&id)
+                        || r.remote_player_info_game_mode(id) == Some(SPECTATOR)
+                    {
+                        return None;
+                    }
+                    let base = this.replica_base(key)?;
+                    let feet = base.position().components();
+                    Some((
+                        feet,
+                        [feet[0], feet[1] + (m.eye_y(&base) - feet[1]) / 2.0, feet[2]],
+                    ))
+                })
             });
             own.into_iter().chain(others).collect()
         };
-        // Cat.handleLieDown: the sleeping players (another's, drawn lying in
-        // a bed, and this client's own) a lying cat can lie on top of.
+        // Cat.handleLieDown: the sleeping players a lying cat can lie on top of.
         let sleepers: Vec<sunrise_core::geometry::Aabb> = self
             .client
             .remote
@@ -991,14 +1057,17 @@ impl crate::game::ClientGame<'_> {
             .map(|r| {
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .filter(|m| {
-                        r.level_players.contains_key(&(m.core.id as i32)) && m.extra.ints[1] != 0
+                    .filter_map(|(key, m)| {
+                        let wire = self.client.replicas.wire_of_key(key)?;
+                        (r.level_players.contains_key(&(wire.get() as i32)) && m.extra.ints[1] != 0)
+                            .then(|| self.replica_base(key))
+                            .flatten()
                     })
-                    .map(|m| {
-                        let p = m.core.position;
+                    .map(|base| {
+                        let p = base.position();
                         sunrise_core::geometry::Aabb::new(
                             sunrise_core::geometry::Vec3::new(p.x - 0.1, p.y, p.z - 0.1),
                             sunrise_core::geometry::Vec3::new(p.x + 0.1, p.y + 0.2, p.z + 0.1),
@@ -1025,27 +1094,15 @@ impl crate::game::ClientGame<'_> {
         let mut mob_fx = water_fx;
         let tick_listened = mod_api::__private::listened(mod_api::HookId::PlayerTickPre)
             || mod_api::__private::listened(mod_api::HookId::PlayerTickPost);
-        // When tick hooks are subscribed, each entity hears them with the list in place: keep
-        // each slot's id so row shifts during hooks still resolve the remaining slots.
-        let slots: Vec<u32> = if told {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .map(|m| m.core.id)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let mut places = None;
         for (slot, rain) in rain.iter().copied().enumerate() {
-            let Some(mut i) =
-                sunrise_gameplay_common::game::native_ticks::slot_place(&places, &slots, slot)
-            else {
+            let key = mob_keys[slot];
+            let Some(wire) = self.client.replicas.wire_of_key(key) else {
                 continue;
             };
-            let id = lp.common.lv.entities.mobs[i].core.id;
+            if lp.common.lv.bodies.mobs.get(key).is_none() {
+                continue;
+            }
+            let id = wire.get();
             let player = self
                 .client
                 .remote
@@ -1053,86 +1110,86 @@ impl crate::game::ClientGame<'_> {
                 .unwrap()
                 .level_players
                 .contains_key(&(id as i32));
-            let ticks_frozen = !running
-                && (player
-                    || self
-                        .client
-                        .remote
-                        .as_ref()
-                        .is_some_and(|r| self.entity_ticks_while_frozen(lp, r, id)));
-            if !running && !ticks_frozen {
-                continue;
-            }
-            // The mount this client drives ticks in `remote_ride`, told nothing: its visit.
-            if driven == Some(id) {
+            let eligibility = self.client_tick_eligibility(key, !running);
+            let ticks_frozen = running
+                || player
+                || self
+                    .client
+                    .remote
+                    .as_ref()
+                    .is_some_and(|r| self.entity_ticks_while_frozen(lp, r, id));
+            let passenger = match eligibility {
+                TickEligibility::Skip => continue,
+                TickEligibility::Root => false,
+                TickEligibility::Passenger if ticks_frozen => true,
+                TickEligibility::Passenger => continue,
+            };
+            // The mount this client drives ticks in `remote_riding`, told nothing: its visit.
+            if driven == Some(key) {
                 self.count_client_tick(id);
                 continue;
             }
             // A passenger's ride visit counts it before its own Pre is told, whatever it answers.
-            let passenger = self.client_passenger(id);
             if passenger {
                 self.count_client_tick(id);
             }
             if round.canceled(id) {
                 continue;
             }
-            // Its own Pre, then its fluid step and its tick.
             let kind = told.then(|| {
                 if player {
                     TickKind::Fixed(PLAYER)
                 } else {
-                    TickKind::Mob(lp.common.lv.entities.mobs[i].kind.clone())
+                    TickKind::Mob(lp.common.lv.bodies.mobs.get(key).unwrap().kind.clone())
                 }
             });
             if let Some(kind) = &kind
                 && round.pre()
             {
-                let stamp = lp.common.lv.entities.mobs.stamp();
                 let ticks = self.native_tick_pre_one(lp, &mut round, id, kind.id());
-                if lp.common.lv.entities.mobs.stamp() != stamp {
-                    places = Some(sunrise_gameplay_common::game::native_ticks::places_of(
-                        lp.common.lv.entities.mobs.iter().map(|m| m.core.id),
-                    ));
+                if !ticks || lp.common.lv.bodies.mobs.get(key).is_none() {
+                    continue;
                 }
-                match sunrise_gameplay_common::game::native_ticks::slot_place(&places, &slots, slot)
+                if let Some(base) = self.replica_base(key)
+                    && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                 {
-                    Some(at) if ticks => i = at,
-                    _ => continue,
+                    client_fluid_step(
+                        m,
+                        &base,
+                        fluids[slot].take(),
+                        standings[slot].take(),
+                        own,
+                        &mut mob_fx,
+                    );
                 }
-                client_fluid_step(
-                    &mut lp.common.lv.entities.mobs[i],
-                    fluids[slot].take(),
-                    standings[slot].take(),
-                    own,
-                    &mut mob_fx,
-                );
             }
             // A root's own visit, once its Pre let it through.
             if !passenger {
                 self.count_client_tick(id);
             }
-            let animation = if player && lp.common.lv.entities.mobs[i].extra.using_item > 0 {
-                let extra = &lp.common.lv.entities.mobs[i].extra;
-                let slot = if extra.using_off_hand {
-                    sunrise_items::equipment::OFFHAND
+            let animation =
+                if player && lp.common.lv.bodies.mobs.get(key).unwrap().extra.using_item > 0 {
+                    let extra = &lp.common.lv.bodies.mobs.get(key).unwrap().extra;
+                    let slot = if extra.using_off_hand {
+                        sunrise_items::equipment::OFFHAND
+                    } else {
+                        sunrise_items::equipment::MAINHAND
+                    };
+                    extra
+                        .slot_stack(slot)
+                        .map_or_else(Default::default, |stack| self.item_use_animation(lp, stack))
                 } else {
-                    sunrise_items::equipment::MAINHAND
+                    Default::default()
                 };
-                extra
-                    .slot_stack(slot)
-                    .map_or_else(Default::default, |stack| self.item_use_animation(lp, stack))
-            } else {
-                Default::default()
-            };
             let player_ref = tick_listened
                 .then(|| {
-                    self.client.remote.as_ref().and_then(|r| {
-                        let uuid = *r.level_players.get(&(id as i32))?;
-                        Some(mod_api::__private::game::player_ref(
-                            mod_api::EntityRef::new(self.common.native_lifecycle.epoch()?, id),
-                            uuid,
-                        ))
-                    })
+                    let uuid = *self
+                        .client
+                        .remote
+                        .as_ref()?
+                        .level_players
+                        .get(&(id as i32))?;
+                    self.client_player_ref(uuid)
                 })
                 .flatten();
             let spectator_player =
@@ -1140,19 +1197,20 @@ impl crate::game::ClientGame<'_> {
                     && self.client.remote.as_ref().is_some_and(|r| {
                         r.remote_player_info_game_mode(id as i32) == Some(SPECTATOR)
                     });
-            let r = self.client.remote.as_mut().unwrap();
-            let stepped = &mut r.stepped;
-            let m = &mut lp.common.lv.entities.mobs[i];
-            let section_from = m.core.position;
+            let Some(mut base) = self.replica_base(key) else {
+                continue;
+            };
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                continue;
+            };
+            let section_from = base.position();
+            let previous_position = base.position();
             if player {
                 // AvatarRenderer.extractRenderState: isSpectator, from the player list.
                 m.extra.spectator = spectator_player;
             }
-            m.previous = m.core.position;
-            // `Entity.deltaMovementOnPreviousTick`: the elytra's flight yaw
-            // lerps from it, so another player's model does not snap when a
-            // new tick's velocity arrives.
-            m.extra.previous_velocity = m.core.velocity;
+            // `Entity.deltaMovementOnPreviousTick`: the elytra's flight yaw lerps from it.
+            m.extra.previous_velocity = base.velocity;
             m.previous_yaw = m.yaw;
             m.previous_body_yaw = m.body_yaw;
             m.previous_head_yaw = m.head_yaw;
@@ -1160,7 +1218,7 @@ impl crate::game::ClientGame<'_> {
             m.previous_limb_speed = m.limb_speed;
             m.age += 1;
             if m.species() == sunrise_sim::mobs::Species::Rabbit {
-                sunrise_sim::mobs::rabbit::base_tick(m);
+                sunrise_sim::mobs::rabbit::base_tick(m, &base);
             }
             if matches!(
                 m.species(),
@@ -1191,19 +1249,21 @@ impl crate::game::ClientGame<'_> {
                     Species as S, cube, illager, illusioner, nautilus, tame, wither,
                 };
                 match m.species() {
-                    S::Wolf => tame::client_tick(m, rain, &mut mob_fx),
-                    S::Slime | S::MagmaCube | S::SulfurCube => cube::client_tick(m, &mut mob_fx),
-                    S::Nautilus | S::ZombieNautilus => nautilus::client_tick(m, &mut mob_fx),
-                    S::Illusioner => {
-                        illusioner::client_tick(m, &mut mob_fx);
-                        illager::cast_particles(m, &mut mob_fx);
+                    S::Wolf => tame::client_tick(m, &base, rain, &mut mob_fx),
+                    S::Slime | S::MagmaCube | S::SulfurCube => {
+                        cube::client_tick(m, &base, &mut mob_fx)
                     }
-                    S::Evoker => illager::cast_particles(m, &mut mob_fx),
+                    S::Nautilus | S::ZombieNautilus => nautilus::client_tick(m, &base, &mut mob_fx),
+                    S::Illusioner => {
+                        illusioner::client_tick(m, &base, &mut mob_fx);
+                        illager::cast_particles(m, &base, &mut mob_fx);
+                    }
+                    S::Evoker => illager::cast_particles(m, &base, &mut mob_fx),
                     S::Wither => {
-                        wither::client_smoke(m, &mut mob_fx);
+                        wither::client_smoke(m, &base, &mut mob_fx);
                         // `getInvulnerableTicks() > 0`: the charge's cloud,
                         // after the heads' smoke as in `aiStep`.
-                        wither::charging_particles(m, &mut mob_fx);
+                        wither::charging_particles(m, &base, &mut mob_fx);
                     }
                     _ => {}
                 }
@@ -1225,19 +1285,35 @@ impl crate::game::ClientGame<'_> {
             m.anim.attack_anim_o = m.anim.attack_anim;
             sunrise_sim::mobs::ai::tick_swing(m);
             // Entity.tick: the SteppedInterpolationHandler's step.
-            if let Some(at) = stepped
-                .get_mut(&(m.core.id as i32))
-                .and_then(|h| h.interpolate())
+            if let Some(at) = self
+                .client
+                .replicas
+                .live_pose_mut(key)
+                .and_then(|p| p.stepped.as_mut())
+                .and_then(|s| s.interpolate())
             {
-                place_interpolated(m, at);
+                let pos = Vec3::new(at.position[0], at.position[1], at.position[2]);
+                m.yaw = at.yaw;
+                m.head_pitch = at.pitch;
+                {
+                    let mut edit = self.client.replica_store.edit();
+                    edit.set_position(ClientOccupant(key), pos);
+                    if let Some((mut live, _)) = edit.turn_view(key) {
+                        live.set_rotation(at.yaw, at.pitch);
+                    }
+                }
+                if let Some(stepped) = self.replica_base(key) {
+                    base = stepped;
+                }
             }
             // `ClientLevel.tickNonPassenger`'s `commonTick` interpolated the
             // entity before `Player.tick`, which `Pre` precedes.
             if let Some(player) = player_ref {
                 self.native_player_tick_pre(lp, mod_api::__private::PlayerTickPreCall { player });
             }
-            let head_lerps = &mut self.client.remote.as_mut().unwrap().head_lerps;
-            let m = &mut lp.common.lv.entities.mobs[i];
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                continue;
+            };
             // LivingEntity.baseTick's tickEffects, inside this tick (after its Pre, and a
             // player's tick Pre): its effects count down and fade.
             super::super::potions::client_tick_effects(
@@ -1245,11 +1321,12 @@ impl crate::game::ClientGame<'_> {
                 &mut m.extra.darkness_blend,
             );
             // LivingEntity.aiStep: the head's own interpolation.
-            if let Some((yaw, steps)) = head_lerps.get_mut(&(m.core.id as i32))
-                && *steps > 0
+            if let Some(pose) = self.client.replicas.live_pose_mut(key)
+                && let Some(interp) = pose.interp.as_mut()
             {
-                m.head_yaw += wrap_degrees(*yaw - m.head_yaw) / *steps as f32;
-                *steps -= 1;
+                let next = interp.step_head(pose.head_yaw);
+                pose.head_yaw = next;
+                m.head_yaw = next;
             }
             // Fox.tick: the head tilt and crouch follow the synched flags.
             if m.species() == sunrise_sim::mobs::Species::Fox {
@@ -1259,7 +1336,7 @@ impl crate::game::ClientGame<'_> {
             if m.species() == sunrise_sim::mobs::Species::Cat {
                 m.anim.vo = m.anim.v;
                 sunrise_sim::mobs::tame::cat_amounts(m);
-                sunrise_sim::mobs::tame::cat_lying_on_sleeper(m, &sleepers);
+                sunrise_sim::mobs::tame::cat_lying_on_sleeper(m, &base, &sleepers);
             }
             // Chicken.aiStep: the wings follow the server's on-ground flag.
             if m.species() == sunrise_sim::mobs::Species::Chicken {
@@ -1289,7 +1366,7 @@ impl crate::game::ClientGame<'_> {
                     .map(|s| s.item.clone());
                     if let Some(item) = item {
                         let eye = m.eye_height();
-                        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+                        let at = base.position().components();
                         using.push((
                             item,
                             m.extra.using_item as u32 - 1,
@@ -1305,22 +1382,22 @@ impl crate::game::ClientGame<'_> {
             // LivingEntity.tick's tickHeadTurn: a mob's BodyRotationControl,
             // a player's body following its walk and look.
             if player {
-                remote_player_head_turn(m);
+                remote_player_head_turn(m, &base);
                 // LivingEntity.tick: the glide count, wings and swim amount.
-                m.tick_avatar_pose(m.fluids.in_water);
+                m.tick_avatar_pose(&base, m.fluids.in_water);
                 // LivingEntity.tick: a sleeper's xRot is 0.
                 if m.extra.ints[1] != 0 {
                     m.head_pitch = 0.0;
                     m.previous_head_pitch = 0.0;
                 }
             } else if m.alive() {
-                m.body_rotation_tick();
+                m.body_rotation_tick(&base);
             }
             // Squid.aiStep; WalkAnimationState.update from the horizontal distance.
-            sunrise_sim::mobs::aquatic::squid_client_step(m, &mut mob_fx);
+            sunrise_sim::mobs::aquatic::squid_client_step(m, &mut base, &mut mob_fx);
             let d = sunrise_core::geometry::length(
-                m.core.position.x - m.previous.x,
-                m.core.position.z - m.previous.z,
+                base.position().x - previous_position.x,
+                base.position().z - previous_position.z,
             ) as f32;
             let (target, factor) = if m.species() == sunrise_sim::mobs::Species::Frog {
                 (sunrise_sim::mobs::frog::walk_target(m, d), 0.4)
@@ -1339,11 +1416,11 @@ impl crate::game::ClientGame<'_> {
             }
             // The animation states a server computes in its own `ai_step`,
             // and the particles vanilla draws on the client.
-            sunrise_sim::mobs::sync::client_tick(m, game_time, &mut mob_fx);
+            sunrise_sim::mobs::sync::client_tick(m, &base, game_time, &mut mob_fx);
             match m.species() {
                 // WitherBoss.aiStep: the side heads turn toward their targets.
                 sunrise_sim::mobs::Species::Wither => {
-                    sunrise_sim::mobs::wither::client_tick(m, |id| {
+                    sunrise_sim::mobs::wither::client_tick(m, &base, |id| {
                         wither_targets
                             .iter()
                             .find(|t| t.0 == id)
@@ -1357,17 +1434,25 @@ impl crate::game::ClientGame<'_> {
                     sunrise_sim::mobs::piglin::client_converting(m, nether);
                 }
                 sunrise_sim::mobs::Species::Panda => {
-                    sunrise_sim::mobs::panda::client_tick(m, thundering);
+                    sunrise_sim::mobs::panda::client_tick(m, &mut base, thundering);
                 }
                 // Shulker.tick's onPeekAmountChange: the lid moves this
                 // client's player, whose movement is its own.
                 sunrise_sim::mobs::Species::Shulker => {
-                    sunrise_sim::mobs::shulker::client_push(m, &mut mob_fx);
+                    sunrise_sim::mobs::shulker::client_push(m, &base, &mut mob_fx);
                 }
                 _ => {}
             }
-            let section_id = m.core.id;
-            let section_to = m.core.position;
+            let section_id = id;
+            let section_to = base.position();
+            {
+                let mut edit = self.client.replica_store.edit();
+                edit.set_position(ClientOccupant(key), base.position());
+                if let Some((mut live, _)) = edit.turn_view(key) {
+                    live.set_velocity(base.velocity);
+                    live.set_rotation(base.yaw, base.pitch);
+                }
+            }
             // The committed body is where the index finds it before any hook reads it; the
             // section events stay at their own turn below.
             self.pick_section_move(section_id, section_to.components());
@@ -1384,13 +1469,7 @@ impl crate::game::ClientGame<'_> {
             if let Some(kind) = &kind
                 && round.post()
             {
-                let stamp = lp.common.lv.entities.mobs.stamp();
                 self.native_tick_post_one(lp, &round, id, kind.id());
-                if lp.common.lv.entities.mobs.stamp() != stamp {
-                    places = Some(sunrise_gameplay_common::game::native_ticks::places_of(
-                        lp.common.lv.entities.mobs.iter().map(|m| m.core.id),
-                    ));
-                }
             }
         }
         // ExperienceOrb.tick runs on a client too (all but the merges and the
@@ -1412,12 +1491,36 @@ impl crate::game::ClientGame<'_> {
         if running {
             let side_server = self.client_side_meta(&lp.common, &lp.pl);
             let dim = lp.common.lv.dim();
-            let sections = self.client.client_pick.sections.get_mut();
-            lp.common.lv.entities.orbs.retain_mut(|o| {
+            let orb_keys: Vec<EntityKey> = lp
+                .common
+                .lv
+                .bodies
+                .orbs
+                .iter()
+                .map(|(key, _)| key)
+                .collect();
+            let mut retired = Vec::new();
+            for key in orb_keys {
+                let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                    continue;
+                };
+                let wire_id = wire.get();
+                let Some(orb_base) = self.replica_base(key) else {
+                    continue;
+                };
+                let mut pos = orb_base.position();
+                let mut vel = orb_base.velocity;
+                let mut fall = orb_base.fall_distance;
+                let mut fire = orb_base.fire_ticks;
+                let mut ticks = orb_base.tick_count;
+                let Some(o) = lp.common.lv.bodies.orbs.get_mut(key) else {
+                    continue;
+                };
+                let sections = self.client.client_pick.sections.get_mut();
                 let distance = |feet: &[f64; 3]| -> f64 {
-                    (feet[0] - o.core.position.x).powi(2)
-                        + (feet[1] - o.core.position.y).powi(2)
-                        + (feet[2] - o.core.position.z).powi(2)
+                    (feet[0] - pos.x).powi(2)
+                        + (feet[1] - pos.y).powi(2)
+                        + (feet[2] - pos.z).powi(2)
                 };
                 let target = followed
                     .iter()
@@ -1428,26 +1531,34 @@ impl crate::game::ClientGame<'_> {
                 // LinearInterpolationHandler.doInterpolate moves 1/remaining of
                 // the way to the server's position, so the frame draws the step
                 // from the old position.
-                let old = o.core.position;
+                let old = pos;
                 if let Some(l) = self
                     .client
                     .remote
                     .as_mut()
-                    .and_then(|r| r.lerps.get_mut(&(o.core.id as i32)))
+                    .and_then(|r| r.lerps.get_mut(&(wire_id as i32)))
                     .filter(|l| l.steps > 0)
                 {
                     let alpha = 1.0 / f64::from(l.steps);
-                    o.core.position = Vec3::new(
-                        o.core.position.x + (l.target[0] - o.core.position.x) * alpha,
-                        o.core.position.y + (l.target[1] - o.core.position.y) * alpha,
-                        o.core.position.z + (l.target[2] - o.core.position.z) * alpha,
+                    pos = Vec3::new(
+                        pos.x + (l.target[0] - pos.x) * alpha,
+                        pos.y + (l.target[1] - pos.y) * alpha,
+                        pos.z + (l.target[2] - pos.z) * alpha,
                     );
                     l.steps -= 1;
-                    sections.move_id(o.core.id, o.core.position.components());
+                    sections.move_id(wire_id, pos.components());
                 }
-                let before = o.core.position;
+                let before = pos;
                 let side = client_game_side!(lp; self, side_server; dim);
                 let kept = o.tick(
+                    sunrise_sim::entities::OrbBase {
+                        id: wire_id,
+                        pos: &mut pos,
+                        vel: &mut vel,
+                        fall_distance: &mut fall,
+                        fire_ticks: &mut fire,
+                        tick_count: &mut ticks,
+                    },
                     world,
                     facts,
                     collision,
@@ -1464,6 +1575,16 @@ impl crate::game::ClientGame<'_> {
                 // `tick` set `previous` to the stepped position: keep the
                 // pre-step one, as `xo` is in vanilla.
                 o.previous = old;
+                {
+                    let mut edit = self.client.replica_store.edit();
+                    edit.set_position(ClientOccupant(key), pos);
+                    if let Some((mut live, _)) = edit.turn_view(key) {
+                        live.set_velocity(vel);
+                        live.set_fall_distance(fall);
+                        live.set_fire_ticks(fire);
+                        *live.tick_count_mut() = ticks;
+                    }
+                }
                 // AbstractInterpolationHandler.applyPredictedMovement: the orb's
                 // own move carries the target along (vanilla also checks the
                 // moved target for collisions; that check is left out here).
@@ -1471,31 +1592,25 @@ impl crate::game::ClientGame<'_> {
                     .client
                     .remote
                     .as_mut()
-                    .and_then(|r| r.lerps.get_mut(&(o.core.id as i32)))
+                    .and_then(|r| r.lerps.get_mut(&(wire_id as i32)))
                     .filter(|l| l.steps > 0)
                 {
-                    l.target[0] += o.core.position.x - before.x;
-                    l.target[1] += o.core.position.y - before.y;
-                    l.target[2] += o.core.position.z - before.z;
+                    l.target[0] += pos.x - before.x;
+                    l.target[1] += pos.y - before.y;
+                    l.target[2] += pos.z - before.z;
                 }
                 if kept {
-                    sections.move_id(o.core.id, o.core.position.components());
+                    sections.move_id(wire_id, pos.components());
                 } else {
-                    sections.remove(o.core.id);
+                    sections.remove(wire_id);
+                    retired.push(wire);
                 }
-                kept
-            });
+            }
+            for wire in retired {
+                self.retire_replica(lp, wire.get() as i32);
+            }
         }
-        // ItemEntity.tick runs on a client too: gravity, collisions and
-        // friction move the item between the server's updates (every 20
-        // ticks). Ordinary removal remains server-authoritative. Mods can opt
-        // into predicting consumption at block contact.
-        self.client
-            .remote
-            .as_mut()
-            .unwrap()
-            .head_lerps
-            .retain(|_, (_, steps)| *steps > 0);
+        // ItemEntity.tick runs on a client too; ordinary removal stays server-authoritative.
         let mut entered = Vec::new();
         if running {
             entity_section_steps::tick_items(lp, self, &mut entered);
@@ -1528,13 +1643,16 @@ impl crate::game::ClientGame<'_> {
         if running {
             self.guardian_bubbles(lp);
             // The dragon: LivingEntity's interpolation, inside its aiStep.
-            let dragon_lerp = lp
+            let dragon = lp
                 .common
                 .lv
-                .entities
-                .dragon
-                .as_ref()
-                .and_then(|d| lerps.get_mut(&(d.id as i32)))
+                .bodies
+                .dragons
+                .iter()
+                .next()
+                .and_then(|(key, _)| Some((key, self.client.replicas.wire_of_key(key)?)));
+            let dragon_lerp = dragon
+                .and_then(|(_, wire)| lerps.get_mut(&(wire.get() as i32)))
                 .filter(|l| l.steps > 0)
                 .map(|l| {
                     let steps = l.steps;
@@ -1542,14 +1660,48 @@ impl crate::game::ClientGame<'_> {
                     (l.target, l.rotation.map(|r| r.0), steps)
                 });
             self.tick_remote_dragon(lp, dragon_lerp);
-            if let Some(dragon) = lp.common.lv.entities.dragon.as_ref() {
-                self.pick_section_move(dragon.id, dragon.position.components());
+            if let Some((key, wire)) = dragon
+                && let Some(base) = self.replica_base(key)
+            {
+                self.pick_section_move(wire.get(), base.position().components());
             }
             // A mod's general rows: the non-living interpolation, and no mod code.
             if let Some(r) = self.client.remote.as_mut() {
                 general::tick_remote_general(&mut r.general.rows, &mut lerps);
             }
             self.tick_remote_armor_stands(lp, |_| true);
+            let cart_keys: Vec<EntityKey> = lp
+                .common
+                .lv
+                .bodies
+                .carts
+                .iter()
+                .map(|(key, _)| key)
+                .collect();
+            let mut stepped_carts: std::collections::HashSet<EntityKey> =
+                std::collections::HashSet::new();
+            for key in cart_keys {
+                let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                    continue;
+                };
+                let Some(base) = self.replica_base(key) else {
+                    continue;
+                };
+                let Some(l) = cart_lerps.get_mut(&(wire.get() as i32)) else {
+                    continue;
+                };
+                if let Some((pos, vel, yaw, pitch)) =
+                    l.tick_pose(base.position(), base.velocity, base.yaw, base.pitch)
+                {
+                    let mut edit = self.client.replica_store.edit();
+                    edit.set_position(ClientOccupant(key), pos);
+                    if let Some((mut live, _)) = edit.turn_view(key) {
+                        live.set_velocity(vel);
+                        live.set_rotation(yaw, pitch);
+                    }
+                    stepped_carts.insert(key);
+                }
+            }
             // The yaw of a boat eases toward the server's over the same steps
             // as its position, read before `step` counts one off.
             let turns: HashMap<i32, (f32, u32)> = lerps
@@ -1579,19 +1731,15 @@ impl crate::game::ClientGame<'_> {
                         super::super::remote_objects::lerp_yaw_step(yaw, target, steps)
                     })
                 },
-                |c| {
-                    cart_lerps
-                        .get_mut(&(c.core.id as i32))
-                        .is_some_and(|l| l.tick(c))
-                },
+                |key, _| stepped_carts.contains(&key),
             );
             self.tick_remote_projectiles(lp, &mut step);
             // LightningBolt.tick on a client.
             self.client_tick_bolts(lp);
         } else if !frozen_ticking.is_empty() {
-            let ticking_set: sunrise_level::fast_hash::FxHashSet<u32> =
-                frozen_ticking.iter().map(|&id| id as u32).collect();
-            self.tick_remote_armor_stands(lp, |id| ticking_set.contains(&id));
+            self.tick_remote_armor_stands(lp, |key| {
+                frozen_ticking.iter().any(|&(ticking, _)| ticking == key)
+            });
         }
         lerps.retain(|_, l| l.steps > 0);
         if let Some(r) = self.client.remote.as_mut() {
@@ -1608,33 +1756,65 @@ impl crate::game::ClientGame<'_> {
     fn tick_remote_armor_stands(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        ticks: impl Fn(u32) -> bool,
+        ticks: impl Fn(EntityKey) -> bool,
     ) {
-        let Some(r) = self.client.remote.as_mut() else {
-            return;
-        };
-        for a in &mut lp.common.lv.entities.armor_stands {
-            if !ticks(a.core.id) {
+        let keys: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .armor_stands
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in keys {
+            if !ticks(key) {
                 continue;
             }
-            let step = r
-                .stepped
-                .get_mut(&(a.core.id as i32))
-                .and_then(|h| h.interpolate());
-            a.interpolate(step.map(|at| {
-                let p = at.position;
-                (Vec3::new(p[0], p[1], p[2]), at.yaw, at.pitch)
-            }));
+            let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                continue;
+            };
+            let step = self
+                .client
+                .replicas
+                .live_pose_mut(key)
+                .and_then(|p| p.stepped.as_mut())
+                .and_then(|s| s.interpolate());
+            let Some(base) = self.replica_base(key) else {
+                continue;
+            };
+            let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) else {
+                continue;
+            };
+            let (mut pos, mut yaw, mut pitch) = (base.position(), base.yaw, base.pitch);
+            let stepped = step.is_some();
+            a.interpolate(
+                &mut pos,
+                &mut yaw,
+                &mut pitch,
+                step.map(|at| {
+                    let p = at.position;
+                    (Vec3::new(p[0], p[1], p[2]), at.yaw, at.pitch)
+                }),
+            );
+            if stepped {
+                let mut edit = self.client.replica_store.edit();
+                edit.set_position(ClientOccupant(key), pos);
+                if let Some((mut live, _)) = edit.turn_view(key) {
+                    live.set_rotation(yaw, pitch);
+                }
+            }
             // LivingEntity.baseTick's tickEffects.
             super::super::potions::client_tick_effects(
                 &mut a.client_effects,
                 &mut a.darkness_blend,
             );
-            self.client
-                .client_pick
-                .sections
-                .get_mut()
-                .move_id(a.core.id, a.core.position.components());
+            if let Some(base) = self.replica_base(key) {
+                self.client
+                    .client_pick
+                    .sections
+                    .get_mut()
+                    .move_id(wire.get(), base.position().components());
+            }
         }
     }
     /// `GuardianRenderer.getEntityToLookAt`: a guardian's eye follows its
@@ -1654,30 +1834,31 @@ impl crate::game::ClientGame<'_> {
         looks.extend(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .enumerate()
                 .filter(|(_, m)| {
                     matches!(m.species(), Species::Guardian | Species::ElderGuardian) && m.alive()
                 })
-                .filter_map(|(i, m)| {
+                .filter_map(|(key, m)| {
                     let look = match m.ai.target.filter(|_| m.extra.flag) {
-                        Some(Who::Mob(id)) => lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|t| t.core.id == id)
-                            .map(|t| [t.core.position.x, t.eye_y(), t.core.position.z]),
+                        Some(Who::Mob(id)) => {
+                            let target = self.client.replicas.key_by_wire_i32(id as i32)?;
+                            let t = lp.common.lv.bodies.mobs.get(target)?;
+                            let base = self.replica_base(target)?;
+                            Some([base.position().x, t.eye_y(&base), base.position().z])
+                        }
                         _ => camera,
                     };
-                    look.map(|look| (i, look))
+                    look.map(|look| (key, look))
                 }),
         );
-        for &(i, look) in &looks {
-            guardian::look_at(&mut lp.common.lv.entities.mobs[i], look);
+        for &(key, look) in &looks {
+            if let Some(base) = self.replica_base(key)
+                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+            {
+                guardian::look_at(m, &base, look);
+            }
         }
         self.client.guardian_look_scratch = looks;
     }
@@ -1751,6 +1932,7 @@ impl crate::game::ClientGame<'_> {
                 sprint_window,
                 Some(fall_flying_before_hooks),
             );
+            self.mirror_local_player_pose(lp);
             // `EntityEvent.Size` for the pose the tick set.
             self.native_local_player_size(lp);
             if let Some(player) = player {
@@ -1775,8 +1957,33 @@ impl crate::game::ClientGame<'_> {
         }
         result
     }
+    /// Writes the local player's position, look, velocity and pose into its replica row.
+    fn mirror_local_player_pose(&mut self, lp: &crate::game::ClientTurn) {
+        let Some((local, _)) = self.client.replicas.local() else {
+            return;
+        };
+        let Some(player) = lp.common.pl.player.as_ref() else {
+            return;
+        };
+        let mut edit = self.client.replica_store.edit();
+        edit.set_position(ClientOccupant(local), player.position);
+        if let Some((mut turn, _)) = edit.turn_view(local) {
+            turn.set_rotation(lp.common.pl.yaw, lp.common.pl.pitch);
+            turn.set_velocity(player.velocity);
+        }
+        if let Some(mut synced) = edit.synced(ClientOccupant(local))
+            && let Some(mut view) = synced.view::<EntityC>()
+        {
+            view.set(EntityC::DATA_POSE, SlotPose(player.pose.id()));
+        }
+    }
     /// `Entity.commonTick`'s tickCount for the local player.
     fn count_own_tick(&mut self) {
+        if let Some((local, _)) = self.client.replicas.local()
+            && let Some(pose) = self.client.replicas.live_pose_mut(local)
+        {
+            pose.tick_count = pose.tick_count.wrapping_add(1);
+        }
         if let Some(r) = self.client.remote.as_mut() {
             r.own_tick_count = r.own_tick_count.wrapping_add(1);
         }
@@ -1871,8 +2078,6 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::can_start_swimming::GameHooks as _;
 
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
-
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1 as _;
 

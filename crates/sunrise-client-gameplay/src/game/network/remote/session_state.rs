@@ -21,17 +21,16 @@ use sunrise_protocol::{
     text::Language,
 };
 use sunrise_server_files::profiles::ServicesKeySet;
-use sunrise_sim::{first_person_sim::Hand, join_seq::JoinSeq, mobs::MobType};
-use sunrise_world::stepped_interpolation::SteppedInterpolation;
+use sunrise_sim::{first_person_sim::Hand, mobs::MobType};
 use {
     crate::game::client_side::raw_backlog::Received,
     crate::game::client_side::remote_chunks::ChunkDecoder,
     crate::game::client_side::remote_chunks::ChunkFormat,
-    crate::game::client_side::remote_chunks::RemoteLight, sunrise_gameplay_common::game::Dim,
+    crate::game::client_side::remote_chunks::RemoteLight,
+    crate::game::client_side::replicas::DetachedCamera, sunrise_gameplay_common::game::Dim,
     sunrise_gameplay_common::game::Hit, sunrise_gameplay_common::game::remote::Lerp,
     sunrise_gameplay_common::game::remote::chat_received::QueuedChat,
     sunrise_gameplay_common::game::remote::minecarts::CartLerp,
-    sunrise_gameplay_common::game::remote::passengers::PassengerSeat,
 };
 
 /// Streaming needs a generator; a server world never generates.
@@ -72,8 +71,6 @@ pub struct Tracked {
     pub custom_name: Option<sunrise_core::nbt::Tag>,
     pub custom_name_visible: bool,
     pub ticks_frozen: i32,
-    /// `Entity.vehicle`: the entity it rides (`SetPassengers`), whatever either one's type.
-    pub vehicle: Option<u32>,
     /// `Entity.tickCount` of this client's copy: the ticks the client level gave it since the
     /// server added it (`Entity.commonTick`), counted in `tick_remote_entities`.
     pub tick_count: i32,
@@ -101,7 +98,6 @@ impl Tracked {
             custom_name: None,
             custom_name_visible: false,
             ticks_frozen: 0,
-            vehicle: None,
             tick_count: 0,
             size_answer: None,
         }
@@ -110,25 +106,10 @@ impl Tracked {
 
 /// An item has joined the client level, but has no stack to draw yet.
 pub(in crate::game) struct PendingItem {
-    pub(in crate::game) join: JoinSeq,
     pub(in crate::game) position: [f64; 3],
     pub(in crate::game) velocity: Vec3,
 }
 
-/// `Entity.startRiding` / `removePassenger` for a `SetPassengers` packet: the
-/// listed entities ride `vehicle`, the ones that rode it and are no longer
-/// listed got off. Every tracked entity counts, whatever its type, so a
-/// server's item display or marker on a player hides that player's name tag
-/// as vanilla's `isVehicle` does (#5666).
-pub fn seat_passengers(entities: &mut HashMap<i32, Tracked>, vehicle: u32, passengers: &[i32]) {
-    for (id, t) in entities.iter_mut() {
-        if passengers.contains(id) {
-            t.vehicle = Some(vehicle);
-        } else if t.vehicle == Some(vehicle) {
-            t.vehicle = None;
-        }
-    }
-}
 /// `Minecraft.services()` trust keys, fetched once per connection off the game thread.
 pub enum ServicesKeys {
     Pending,
@@ -282,6 +263,8 @@ pub struct Remote {
     /// Detached camera snapshot retained after `RemoveEntities` until `SetCamera` replaces it.
     pub(in crate::game) detached_camera:
         Option<Box<crate::game::client_side::remote_camera::ResolvedCameraEntity>>,
+    /// The owned pose of the camera subject's replica, kept when it was retired.
+    pub(in crate::game) detached_camera_pose: Option<DetachedCamera>,
     pub(in crate::game) dimension: DimensionType,
     /// The level's name (`minecraft:overworld`).
     pub level: String,
@@ -428,29 +411,15 @@ pub struct Remote {
     pub(in crate::game) tick_rain: Vec<bool>,
     pub(in crate::game) tick_standings: Vec<Option<String>>,
     pub(in crate::game) tick_water_fx: Vec<sunrise_sim::mobs::MobEvent>,
-    /// Complete network riding graph, including invisible plugin seat entities.
-    pub passenger_vehicles: HashMap<u32, PassengerSeat>,
     pub(in crate::game) lerps: HashMap<i32, Lerp>,
     /// A native mod's general rows the server shows the window (`general.rs`).
     pub general: general::RemoteGenerals,
     /// The minecarts the server moves with `ClientboundMoveMinecartPacket`
     /// (`NewMinecartBehavior`), which have no interpolation handler.
     pub(in crate::game) cart_lerps: HashMap<i32, CartLerp>,
-    /// Living entities' `SteppedInterpolationHandler`s.
-    pub(in crate::game) stepped: HashMap<i32, SteppedInterpolation>,
-    /// `LivingEntity.lerpHeadTo`: the head yaw and the ticks left to reach it.
-    pub(in crate::game) head_lerps: HashMap<i32, (f32, u32)>,
-    /// The happy ghast the player just got off, until the server's teleport
-    /// puts the player on top of it (`place_ghast_under`).
-    pub ghast_dismount: Option<u32>,
-    /// Whether the player is the first passenger of its vehicle, the one
-    /// `getControllingPassenger` names.
-    pub first_passenger: bool,
     /// `Entity.tickCount` of the local player: its ticks in the client level since the player
     /// was made (Login or Respawn, then the server's first teleport).
     pub(in crate::game) own_tick_count: i32,
-    /// The player's place in its vehicle's `getPassengers`.
-    pub(in crate::game) passenger_index: usize,
     /// Item entities waiting for their item data: where they are and their motion.
     pub(in crate::game) pending_items: HashMap<i32, PendingItem>,
     pub health: (f32, i32, f32),
@@ -790,29 +759,20 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         id: i32,
     ) -> Option<(String, bool)> {
-        let id = id as u32;
-        if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
+        let key = self.client.replicas.key_by_wire_i32(id)?;
+        let bodies = &lp.common.lv.bodies;
+        if let Some(b) = bodies.boats.get(key) {
             return Some((b.entity_type(), false));
         }
-        if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
+        if let Some(c) = bodies.carts.get(key) {
             return Some((c.kind.id().to_owned(), false));
         }
-        if lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .any(|a| a.core.id == id)
-        {
+        if bodies.armor_stands.contains(key) {
             return Some(("minecraft:armor_stand".to_owned(), true));
         }
-        lp.common
-            .lv
-            .entities
+        bodies
             .crystals
-            .iter()
-            .any(|c| c.id == id)
+            .contains(key)
             .then(|| ("minecraft:end_crystal".to_owned(), false))
     }
 

@@ -4,7 +4,7 @@
 #[ignore = "daily"]
 fn client_player_reads_answer_from_the_local_players_copy() {
     use crate::game::server_side::native_entity_refs::tests::with_client_game;
-    use mod_api::{EntityRef, GameMode};
+    use mod_api::GameMode;
     use sunrise_client::level_loading::Reason;
     use sunrise_client_gameplay::game::client_side::remote_client::session_state::RemoteDimensionEntry;
     use sunrise_core::geometry::Vec3;
@@ -349,8 +349,11 @@ fn client_player_reads_answer_from_the_local_players_copy() {
                 .unwrap();
 
             // Another player: the client isn't sent their state.
-            let epoch = player.entity().epoch();
-            let other = mod_api::__private::game::player_ref(EntityRef::new(epoch, 8), 43);
+            let other = mod_api::__private::game::player_ref(
+                player.epoch(),
+                mod_api::PlayerRecord::new(8).unwrap(),
+                43,
+            );
             assert_eq!(
                 other.game_mode(&sunrise_client_gameplay::game::client_side::ClientAtRef {
                     g: game,

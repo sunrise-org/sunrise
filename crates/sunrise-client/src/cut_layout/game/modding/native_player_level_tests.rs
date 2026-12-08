@@ -25,9 +25,9 @@ pub(crate) fn dropped(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) -> [usize; 2] {
     let here = lp.common.lv.dim();
-    let overworld = lp.common.lv.entities.dropped.len();
+    let overworld = lp.common.lv.bodies.items.iter().len();
     game.set_root_dim(lp, Dim::Nether).unwrap();
-    let nether = lp.common.lv.entities.dropped.len();
+    let nether = lp.common.lv.bodies.items.iter().len();
     game.set_root_dim(lp, here).unwrap();
     [overworld, nether]
 }
@@ -173,7 +173,7 @@ fn a_give_that_fits_plays_pickup_in_the_players_level() {
             .unwrap();
             assert_eq!(dropped(game, lp), [0, 1]);
             game.set_root_dim(lp, Dim::Nether).unwrap();
-            let fake = lp.common.lv.entities.dropped.last().unwrap();
+            let (_, fake) = lp.common.lv.bodies.items.iter().last().unwrap();
             assert_eq!(
                 (&*fake.stack.item, fake.stack.count),
                 ("minecraft:diamond", 1)
@@ -291,22 +291,19 @@ fn a_give_to_a_player_in_another_level_drops_overflow_there() {
                 }
                 assert_eq!(dropped(game, lp), [before[0], before[1] + 5], "{case}");
                 game.set_root_dim(lp, Dim::Nether).unwrap();
-                for (item, count) in lp
+                for ((key, item), count) in lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
                     .skip(before[1] + 2)
                     .zip([1, 2, 2])
                 {
+                    let at = lp.common.lv.store.base(key).unwrap().position();
                     assert_eq!(&*item.stack.item, "minecraft:diamond", "{case}");
                     assert_eq!(item.stack.count, count, "{case}");
-                    assert_eq!(
-                        [item.core.position.x, item.core.position.z],
-                        [3.0, 5.0],
-                        "{case}"
-                    );
+                    assert_eq!([at.x, at.z], [3.0, 5.0], "{case}");
                     assert_eq!(item.pickup_delay, 0, "{case}");
                     assert_eq!(
                         item.target,
@@ -337,11 +334,11 @@ impl mod_api::Hooks for GiveJoin {
         if event.kind == "minecraft:item" && !event.loaded_from_disk {
             assert_eq!(event.dimension, NETHER);
             let item = host
-                .item_entity(host.entity(event.subject.id()).unwrap())
+                .item_entity(host.entity(event.subject.id().get()).unwrap())
                 .unwrap();
             assert_eq!(item.pickup_delay(host), Some(0));
             assert_eq!(item.target(host), Some(13));
-            self.0.lock().unwrap().push(event.subject.id());
+            self.0.lock().unwrap().push(event.subject.id().get());
         }
         mod_api::Flow::Continue
     }
@@ -365,10 +362,10 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
             let diamond = in_the_nether(game, lp);
             record_of(game, 13).common.inventory[8] = Some(ItemStack::new("minecraft:stone", 64));
             let player = game.player(lp, 13).unwrap();
-            let overworld_before = lp.common.lv.entities.dropped.len();
+            let overworld_before = lp.common.lv.bodies.items.iter().len();
             game.set_root_dim(lp, Dim::Nether).unwrap();
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-            let nether_before = lp.common.lv.entities.dropped.len();
+            let nether_before = lp.common.lv.bodies.items.iter().len();
             game.set_root_dim(lp, Dim::Overworld).unwrap();
             let joined = GiveJoin::default();
             let mods = vec![mod_api::ModEntry::new(
@@ -391,12 +388,15 @@ fn a_give_to_a_borrowed_player_drops_in_their_level() {
                 assert_eq!(dropped(game, lp), [overworld_before, nether_before + 1]);
             });
             game.set_root_dim(lp, Dim::Nether).unwrap();
-            let item = lp.common.lv.entities.dropped.last().unwrap();
+            let (item_key, item) = lp.common.lv.bodies.items.iter().last().unwrap();
             assert_eq!(
                 (&*item.stack.item, item.stack.count),
                 ("minecraft:diamond", 1)
             );
-            assert_eq!(*joined.0.lock().unwrap(), [item.core.id]);
+            assert_eq!(
+                *joined.0.lock().unwrap(),
+                [lp.common.lv.store.base(item_key).unwrap().id.get()]
+            );
         });
     });
 }
@@ -436,7 +436,8 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                             assert!(ok, "{}", result.feedback.join("|"));
                             assert_eq!(host.dimension(), "minecraft:overworld");
                             if dies {
-                                let living = host.living(player.entity()).unwrap();
+                                let living =
+                                    host.living(player.body(&*host).unwrap().entity()).unwrap();
                                 assert!(living.set_health(host, 0.0));
                             }
                             if commit { Ok(ok) } else { Err(ok) }
@@ -455,14 +456,11 @@ fn a_give_command_in_a_transaction_for_a_borrowed_player_lands_in_their_level() 
                 if commit {
                     assert_eq!(dropped(game, lp), [before[0], before[1] + 1], "{case}");
                     game.set_root_dim(lp, Dim::Nether).unwrap();
-                    let lying = lp.common.lv.entities.dropped.iter().next().unwrap();
+                    let (lying_key, lying) = lp.common.lv.bodies.items.iter().next().unwrap();
+                    let at = lp.common.lv.store.base(lying_key).unwrap().position();
                     assert_eq!(&*lying.stack.item, "minecraft:diamond", "{case}");
-                    assert_eq!(
-                        [lying.core.position.x, lying.core.position.z],
-                        [3.0, 5.0],
-                        "{case}"
-                    );
-                    lp.common.lv.entities.dropped.clear();
+                    assert_eq!([at.x, at.z], [3.0, 5.0], "{case}");
+                    lp.common.lv.bodies.items = Default::default();
                     game.set_root_dim(lp, Dim::Overworld).unwrap();
                 } else {
                     assert_eq!(dropped(game, lp), before, "{case}");
@@ -650,9 +648,9 @@ fn an_inventory_reward_for_a_player_in_another_level_waits_for_their_own_tick() 
                 "{case}: the reward drops in their level"
             );
             game.set_root_dim(lp, Dim::Nether).unwrap();
-            let reward = lp.common.lv.entities.dropped.last().unwrap();
+            let (_, reward) = lp.common.lv.bodies.items.iter().last().unwrap();
             assert_eq!(&*reward.stack.item, "minecraft:emerald");
-            lp.common.lv.entities.dropped.clear();
+            lp.common.lv.bodies.items = Default::default();
             game.set_root_dim(lp, Dim::Overworld).unwrap();
         }
     })
@@ -699,12 +697,10 @@ fn give_to_oneself_under_execute_in_another_level_drops_in_the_players_level() {
             );
             assert_eq!(diamonds(game, 13), 0);
             assert_eq!(dropped(game, lp), [before[0] + 1, before[1]]);
-            let lying = lp.common.lv.entities.dropped.iter().next().unwrap();
+            let (lying_key, lying) = lp.common.lv.bodies.items.iter().next().unwrap();
+            let at = lp.common.lv.store.base(lying_key).unwrap().position();
             assert_eq!(&*lying.stack.item, "minecraft:diamond");
-            assert!(
-                (lying.core.position.x - 3.0).abs() < 3.0
-                    && (lying.core.position.z - 5.0).abs() < 3.0
-            );
+            assert!((at.x - 3.0).abs() < 3.0 && (at.z - 5.0).abs() < 3.0);
         });
     });
 }

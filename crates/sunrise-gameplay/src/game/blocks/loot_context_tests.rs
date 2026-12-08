@@ -10,6 +10,7 @@ use sunrise_gameplay_common::game::{
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
 };
 use sunrise_level::chunk::Chunk;
+use sunrise_world::loot::access::LootLevelReads as _;
 
 /// Runs `test` in a game whose world pack adds `tables` (`namespace/path` and JSON), with
 /// the chunk at the origin loaded and a stone floor at y 99.
@@ -247,9 +248,68 @@ fn location_check_reads_the_offset_block_entitys_full_data() {
     );
 }
 
-/// A `LootData` whose `minecraft:weather_check` table is `table`, read through the
-/// same loader a world's tables go through (no pack stack).
-fn weather_loot_data(table: &str) -> sunrise_world::loot::LootData {
+/// Reads whose weather is `weather`, over the proof reads' level, clocks and blocks.
+struct WeatherReads {
+    inner: sunrise_world::proof::k_p1::ProofReads,
+    weather: sunrise_world::loot::access::WeatherFacts,
+}
+
+impl sunrise_world::loot::access::LootLevelReads for WeatherReads {
+    fn level(&self) -> sunrise_world::loot::access::LevelFacts<'_> {
+        self.inner.level()
+    }
+    fn clocks(&self) -> &sunrise_world::loot::access::ClockValues {
+        self.inner.clocks()
+    }
+    fn weather(&self) -> sunrise_world::loot::access::WeatherFacts {
+        self.weather
+    }
+    fn block(
+        &self,
+        at: sunrise_core::position::BlockPos,
+    ) -> sunrise_world::loot::access::BlockFacts<'_> {
+        self.inner.block(at)
+    }
+    fn biome_in(
+        &self,
+        at: sunrise_core::position::BlockPos,
+        set: sunrise_world::loot::access::HolderSetRef,
+    ) -> bool {
+        self.inner.biome_in(at, set)
+    }
+    fn env(
+        &self,
+        attr: sunrise_world::loot::access::EnvAttr,
+        at: sunrise_core::geometry::Vec3,
+    ) -> sunrise_world::loot::access::EnvValue {
+        self.inner.env(attr, at)
+    }
+    fn storage(
+        &self,
+        id: &sunrise_core::identifier::Identifier,
+    ) -> Option<&dyn sunrise_world::loot::access::LootNbtRead> {
+        self.inner.storage(id)
+    }
+    fn score(&self, holder: &str, objective: &str) -> Option<i32> {
+        self.inner.score(holder, objective)
+    }
+}
+
+/// Rolls the `minecraft:weather_check` table `table` once, as a level whose weather is `weather` reads it.
+fn roll_weather_table(
+    table: &str,
+    weather: sunrise_world::loot::access::WeatherFacts,
+) -> Vec<ItemStack> {
+    use sunrise_core::identifier::Identifier;
+    use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
+    use sunrise_items::loot_caps::{ItemCaps, ItemRegistries};
+    use sunrise_world::loot::access::{
+        ClockLayout, ClockValues, LootFacts, LootOps, LootStreams, ParamSet,
+    };
+    use sunrise_world::loot::{LootData, PackOverlay, eval};
+    use sunrise_world::proof::k_p1::{ProofEffects, ProofReads};
+    use sunrise_world::rows::RowRegistry;
+
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path();
     let dir = root.join("data/minecraft/loot_table");
@@ -257,86 +317,114 @@ fn weather_loot_data(table: &str) -> sunrise_world::loot::LootData {
     std::fs::write(dir.join("weather_check.json"), table).unwrap();
     std::fs::write(root.join("items.json"), "{}").unwrap();
     let defaults = sunrise_world::item_defaults::read(root).unwrap();
-    sunrise_world::loot::LootData::load_table_data(
+    let ids = ["minecraft:diamond", "minecraft:gold_ingot"];
+    let sources = TagSources {
+        item: RegistrySource {
+            ids: ids.map(|id| Identifier::parse(id).unwrap()).to_vec(),
+            tags: Vec::new(),
+        },
+        ..Default::default()
+    };
+    let tags = TagGeneration::bind_with_rows(
+        ids.into_iter()
+            .zip(0..)
+            .map(|(id, row)| (RowRegistry::ITEM, id, row)),
+        &sources,
+    );
+    let loot = LootData::load(
         root,
-        &sunrise_world::loot::PackOverlay::NONE,
+        &PackOverlay::NONE,
         &defaults,
+        |_| {},
+        &crate::game::loot_facts::generation_sources(&tags),
+    )
+    .unwrap();
+    let id = loot
+        .table_id(&Identifier::parse("minecraft:weather_check").unwrap())
+        .unwrap();
+    let items = sunrise_items::items::Items::for_tests(Default::default());
+    let registries = ItemRegistries::bind(&tags);
+    let caps = ItemCaps::new(&items, &registries);
+    let layout = ClockLayout::builtin();
+    let totals: std::sync::Arc<[i64]> = layout.ids().map(|_| 0).collect();
+    let reads = WeatherReads {
+        inner: ProofReads::new(ClockValues::new(layout, totals).unwrap()),
+        weather,
+    };
+    let facts = LootFacts {
+        set: ParamSet::default(),
+        origin: None,
+        this: None,
+        interacting: None,
+        attacker: None,
+        direct_attacker: None,
+        last_damage_player: None,
+        damage: None,
+        tool: None,
+        explosion_radius: None,
+        block: None,
+        enchantment_level: None,
+        luck: 0.0,
+    };
+    let mut effects = ProofEffects::default();
+    let mut random = sunrise_core::random::LegacyRandom::new(1);
+    eval::roll_root(
+        loot.generation(),
+        id,
+        LootStreams::Given(&mut random),
+        LootOps {
+            facts: &facts,
+            reads: &reads,
+            items: &caps,
+            dynamic: None,
+            effects: &mut effects,
+        },
     )
     .unwrap()
+    .stacks
 }
 
-/// `WeatherCheck` reads the level a roll is in, which `loot_place_at` fills from
-/// `loot_weather`: at exactly `0.2_f32` the widened compare says raining, so the table's
-/// rainy pool is the one that drops. A plain `f32` comparison picks the dry pool instead.
+const WEATHER_TABLE: &str = r#"{"pools":[
+    {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}],
+     "condition":{"type":"minecraft:weather_check","raining":true}},
+    {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:gold_ingot"}],
+     "condition":{"type":"minecraft:weather_check","raining":false}}
+]}"#;
+
+/// At exactly `0.2_f32` the widened compare of `loot_weather` says raining, so the rainy pool drops.
 #[test]
 fn weather_check_at_exact_f32_threshold_picks_the_vanilla_drop() {
-    const TABLE: &str = r#"{"pools":[
-        {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}],
-         "condition":{"type":"minecraft:weather_check","raining":true}},
-        {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:gold_ingot"}],
-         "condition":{"type":"minecraft:weather_check","raining":false}}
-    ]}"#;
-    let loot = weather_loot_data(TABLE);
     let (raining, thundering) =
         sunrise_gameplay_common::game::weather::loot_weather((0.2_f32, 0.9_f32), true);
     assert_eq!((raining, thundering), (true, false));
-    let place = sunrise_world::loot::LootPlace {
-        origin: Some([2.5, 100.5, 2.5]),
-        level: Some(sunrise_world::loot::LootLevel {
-            raining,
-            thundering,
-            ..Default::default()
-        }),
-        ..Default::default()
+    let weather = sunrise_world::loot::access::WeatherFacts {
+        raining,
+        thundering,
     };
-    let mut random = sunrise_core::random::LegacyRandom::new(1);
-    let drops = sunrise_world::loot::with_native_loot_place(place, || {
-        loot.roll_split("minecraft:weather_check", &mut random)
-    });
-    let names: Vec<&str> = drops.iter().map(|stack| &*stack.item).collect();
-    assert_eq!(names, ["minecraft:diamond"]);
+    let drops = roll_weather_table(WEATHER_TABLE, weather);
+    assert_eq!(names(&drops), ["minecraft:diamond"]);
 }
 
-/// `WeatherCheck` rolls the drop from the level's weather as `Level.isRaining` reads it: the
-/// `f32` rain level widened to `f64` before comparing with 0.2 (vanilla 26.3
-/// `Level.isRaining`). At exactly `0.2_f32` the widening puts it above 0.2, where a plain
-/// `f32` comparison wrongly picks the dry drop.
+/// The game's roll reads the level's `f32` rain level widened to `f64` against 0.2, as `Level.isRaining` does.
 #[test]
 #[ignore = "daily"]
-fn weather_check_through_loot_place_at_picks_the_vanilla_drop() {
-    use crate::game::native_entity_refs::tests::{run_fresh_cases, with_game};
+fn weather_check_through_the_game_roll_picks_the_vanilla_drop() {
+    use crate::game::native_entity_refs::tests::run_fresh_cases;
 
     // Game setup touches process-wide save metadata; leave the test runner's state alone.
     if run_fresh_cases(
-        "game::server_side::spill::loot_context_tests::weather_check_through_loot_place_at_picks_the_vanilla_drop",
+        "game::server_side::spill::loot_context_tests::weather_check_through_the_game_roll_picks_the_vanilla_drop",
         "SUNRISE_WEATHER_LOOT_CONTEXT_CHILD",
         &["weather_check"],
     ) {
         return;
     }
 
-    const TABLE: &str = r#"{"pools":[
-        {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}],
-         "condition":{"type":"minecraft:weather_check","raining":true}},
-        {"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:gold_ingot"}],
-         "condition":{"type":"minecraft:weather_check","raining":false}}
-    ]}"#;
-    // The loot data loads before `with_game`, which also installs the test platform.
-    mod_platform::__private::test_platform::install();
-    let loot = weather_loot_data(TABLE);
-    with_game(|game| {
-        game.with_turn(|game, lp| {
-            lp.common.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
-            let place = game
-                .common
-                .loot_place_at(&lp.common, [2.5, 100.5, 2.5], None);
-            assert_eq!(place.level.as_ref().map(|level| level.raining), Some(true));
-            let mut random = sunrise_core::random::LegacyRandom::new(1);
-            let drops = sunrise_world::loot::with_native_loot_place(place, || {
-                loot.roll_split("minecraft:weather_check", &mut random)
-            });
-            let names: Vec<&str> = drops.iter().map(|stack| &*stack.item).collect();
-            assert_eq!(names, ["minecraft:diamond"]);
-        });
+    with_tables("weather", &[("test/weather", WEATHER_TABLE)], |game, lp| {
+        lp.common.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
+        let drops = game
+            .roll_table_at(lp, "test:weather", Some([2.5, 100.5, 2.5]), None, None)
+            .unwrap();
+        assert_eq!(names(&drops), ["minecraft:diamond"]);
     });
 }

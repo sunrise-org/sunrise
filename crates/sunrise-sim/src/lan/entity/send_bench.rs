@@ -30,11 +30,10 @@ impl Scene {
                     id: i as i32 + 1,
                     uuid: i as u128 + 1,
                     kind: if i < viewers {
-                        "minecraft:player"
+                        entity_types::PLAYER
                     } else {
-                        "minecraft:zombie"
-                    }
-                    .into(),
+                        entity_types::ZOMBIE
+                    },
                     position: [(i % 8) as f64, 64.0, ((i / 8) % 8) as f64],
                     on_ground: true,
                     ..EntityState::default()
@@ -63,7 +62,6 @@ impl Scene {
         for out in &mut self.out {
             out.clear();
         }
-        let refs: Vec<_> = self.entities.iter().collect();
         let mut viewers: Vec<_> = self
             .trackers
             .iter_mut()
@@ -89,29 +87,28 @@ impl Scene {
         let riding = Riding::default();
         let codec_context = sunrise_mod_runtime::attachments::SharedCodecContext::empty();
         let started = Instant::now();
+        let rows = Rows {
+            guests: &[],
+            world: &self.entities,
+        };
         if !send_only {
             self.level.tick_with_context(
-                &refs,
+                &[],
+                &self.entities,
                 &riding,
                 &[],
                 &codec_context,
                 &mut viewers,
                 None,
-                |_| Some(5),
+                |_, _| Some(5),
             );
         } else if self.level.send_apart_always == Some(true) {
-            self.level.send_on_threads(
-                &refs,
-                &riding,
-                &[],
-                &codec_context,
-                &mut viewers,
-                &self.active,
-                None,
-            );
+            let now = self.level.ticks();
+            self.level
+                .send_on_threads(rows, &riding, &[], &codec_context, &mut viewers, now, None);
         } else {
             self.level.send_in_order(
-                &refs,
+                rows,
                 &riding,
                 &[],
                 &codec_context,

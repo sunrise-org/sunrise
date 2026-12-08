@@ -204,24 +204,15 @@ fn targets_guest(
         assert!(game.run_command(lp, "tick step 1"));
         game.tick_server(lp, false).unwrap();
     }
-    let id = lp
+    let (key, golem) = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .find(|m| m.species() == sunrise_sim::mobs::Species::IronGolem)
-        .expect("the golem")
-        .core
-        .id;
-    let golem = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap();
+        .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::IronGolem)
+        .expect("the golem");
+    let id = lp.common.lv.store.base(key).unwrap().id.get();
     golem.ai.target == Some(sunrise_sim::mobs::Who::Player)
         && game.server.lan.as_ref().unwrap().mob_players.get(&id) == Some(&2)
 }
@@ -301,13 +292,15 @@ fn control_a_hated_host_does_not_turn_the_golem_on_the_selected_guest() {
     // the target goes (`TargetGoal.canContinueToUse`) and what follows depends
     // on those rolls, not on whom it chose.
     let golem_of = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-        lp.common.lv
-            .entities
+        let (key, m) = lp
+            .common
+            .lv
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.species() == sunrise_sim::mobs::Species::IronGolem)
-            .map(|m| (m.core.id, m.ai.target))
-            .unwrap()
+            .find(|(_, m)| m.species() == sunrise_sim::mobs::Species::IronGolem)
+            .unwrap();
+        (lp.common.lv.store.base(key).unwrap().id.get(), m.ai.target)
     };
     for _ in 0..40 {
         assert!(game.run_command(lp, "tick step 1"));

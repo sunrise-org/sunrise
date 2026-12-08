@@ -73,9 +73,10 @@ fn a_brewed_remainder_ignores_the_block_drops_rule() {
         let bottle = lp
             .common
             .lv
-            .entities
-            .dropped
+            .bodies
+            .items
             .iter()
+            .map(|(_, i)| i)
             .find(|i| &*i.stack.item == "minecraft:glass_bottle")
             .expect("the dragon's breath left its bottle");
         assert_eq!(bottle.pickup_delay, 0, "Containers.dropItemStack has none");

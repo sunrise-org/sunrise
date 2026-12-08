@@ -1,107 +1,63 @@
 use std::sync::Mutex;
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::game::minecarts::{
-    Arc, CartKind, InteractTarget, Keys, Minecart, Vec3, player_cart_seat,
+    Arc, CartKind, InteractTarget, Keys, Minecart, Vec3, cart_key, player_cart_seat,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_mod_runtime::attachments::{
     AttachmentType, Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,
 };
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    column::OccupantKey,
+    key::EntityKey,
+};
 
-#[cfg(feature = "client")]
-#[test]
-#[ignore = "daily"]
-fn lifecycle_carts_keep_registrations_through_commands_unload_park_and_remote() {
-    use crate::game::server_side::entity_server::taken_pass_tests::{
-        LifecycleFixture, RemoteLifecycle, SlotIdentities, run_remote_lifecycle,
-    };
-    use sunrise_protocol::{
-        connection::Pipe,
-        entity_data::{Value, serializer},
-    };
-    let mut identities = SlotIdentities::default();
-    LifecycleFixture {
-        seed: |_, lp, entries| {
-            lp.common.lv.entities.carts.clear();
-            for &(id, at) in entries {
-                lp.common.lv.entities.carts.push(Minecart::new(
-                    id,
-                    CartKind::Rideable,
-                    Vec3::new(at[0], at[1], at[2]),
-                ));
-            }
-        },
-        ids: |_, lp| {
-            lp.common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .map(|cart| cart.core.id)
-                .collect()
-        },
-        target: sunrise_gameplay_common::game::commands_common::Target::Cart,
-        unloads_with_chunk: true,
-        remote: None,
-    }
-    .run_with(|game, lp| {
-        let epoch = game.native_lifecycle.epoch().unwrap();
-        identities.observe(&mut lp.common.lv.entities.carts, epoch, |cart| cart.core.id)
-    });
-    run_remote_lifecycle(
-        |game, entries| {
-            game.with_here(|_game, lp| {
-                lp.common.lv.entities.carts.clear();
-                for &(id, at) in entries {
-                    lp.common.lv.entities.carts.push(Minecart::new(
-                        id,
-                        CartKind::Rideable,
-                        Vec3::new(at[0], at[1], at[2]),
-                    ));
-                }
-            })
-        },
-        |game| {
-            game.with_here(|_game, lp| {
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .map(|cart| cart.core.id)
-                    .collect()
-            })
-        },
-        RemoteLifecycle {
-            prepare: |game| {
-                game.with_here(|game, lp| {
-                    let (client, _server) = Pipe::pair();
-                    game.connect_local(lp, client, "Lifecycle").unwrap();
-                })
-            },
-            apply: |game, remove, update| {
-                game.with_here(|game, lp| {
-                    game.remote_object_data(
-                        lp,
-                        update as i32,
-                        &[(12, serializer::INT, Value::Int(19))],
-                    );
-                    assert_eq!(
-                        lp.common
-                            .lv
-                            .entities
-                            .carts
-                            .iter()
-                            .find(|cart| cart.core.id == update)
-                            .unwrap()
-                            .custom_offset,
-                        Some(19)
-                    );
-                    game.remove_remote_object(lp, remove);
-                })
-            },
-        },
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn cart(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Minecart {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.carts.get(key).unwrap()
+}
+
+fn cart_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Minecart {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.carts.get_mut(key).unwrap()
+}
+
+fn cart_ids(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<u32> {
+    lp.common
+        .lv
+        .bodies
+        .carts
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .collect()
+}
+
+fn admit_cart(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    cart: Minecart,
+    velocity: Vec3,
+) -> EntityKey {
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        cart_key(cart.kind),
+        [0, 0, 0, id as i32],
+        cart.previous,
+        DEFAULT_MAX_AIR,
     );
+    base.velocity = velocity;
+    game.admit_new_cart(lp, base, ColdBase::new(), cart)
 }
 
 #[cfg(feature = "client")]
@@ -111,16 +67,24 @@ fn connecting_to_a_remote_level_clears_the_existing_cart_list() {
     use sunrise_protocol::connection::Pipe;
     sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
         game.with_here(|game, lp| {
-            lp.common.lv.entities.carts.push(Minecart::new(
+            let at = Vec3::new(0.5, 70.0, 0.5);
+            let key = game.admit_object_replica(
+                lp,
                 71,
-                CartKind::Rideable,
-                Vec3::new(0.5, 70.0, 0.5),
-            ));
-            assert_eq!(lp.common.lv.entities.carts.len(), 1);
+                cart_key(CartKind::Rideable),
+                at,
+                [0.0; 2],
+                sunrise_core::geometry::Aabb::new(at, at),
+            );
+            lp.common
+                .lv
+                .bodies
+                .carts
+                .insert(key, Minecart::new(CartKind::Rideable, at));
+            assert_eq!(lp.common.lv.bodies.carts.iter().len(), 1);
             let (client, _server) = Pipe::pair();
             game.connect_local(lp, client, "Cart reset").unwrap();
-            // Observe the production reset before any fixture reseeding or cleanup.
-            assert!(lp.common.lv.entities.carts.is_empty());
+            assert!(lp.common.lv.bodies.carts.iter().next().is_none());
         });
     });
 }
@@ -129,32 +93,25 @@ fn connecting_to_a_remote_level_clears_the_existing_cart_list() {
 #[ignore = "daily"]
 fn exploding_a_cart_removes_only_its_owner_and_keeps_a_bound_survivor() {
     bound_cart_case(CartKind::Rideable, |game, lp| {
-        lp.common.lv.entities.carts.push(Minecart::new(
+        let owner = admit_cart(
+            game,
+            lp,
             72,
-            CartKind::Tnt,
-            Vec3::new(40.5, 70.0, 0.5),
-        ));
-        let mut doomed = lp.common.lv.entities.carts[1].clone();
+            Minecart::new(CartKind::Tnt, Vec3::new(40.5, 70.0, 0.5)),
+            Vec3::ZERO,
+        );
+        let mut doomed = lp.common.lv.bodies.carts.get(owner).unwrap().clone();
         let index = Arc::new(Mutex::new(AttachmentIndex::default()));
         let mut values = Attachments::default();
         VALUE.set(&mut values, Holder::Entity(72), 99).unwrap();
-        lp.common.lv.entities.carts.update(1, |cart| {
-            cart.attachment_lifetime().bind(&mut values, &index, 72u32);
-        });
+        cart_mut(lp, 72)
+            .attachment_lifetime()
+            .bind(&mut values, &index, 72u32);
         let key = ("test".into(), "cart_lifetime".into());
         let retained = index.lock().unwrap().snapshot(&key);
         assert_eq!(retained.len(), 1);
-        game.explode_cart(lp, &mut doomed, 0.0);
-        assert_eq!(
-            lp.common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .map(|cart| cart.core.id)
-                .collect::<Vec<_>>(),
-            [71]
-        );
+        game.explode_cart(lp, owner, &mut doomed, 0.0);
+        assert_eq!(cart_ids(lp), [71]);
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
         VALUE.set(&mut values, Holder::Entity(72), 100).unwrap();
         assert!(index.lock().unwrap().snapshot(&key).is_empty());
@@ -171,43 +128,6 @@ pub(crate) static VALUE: AttachmentType<i32> = AttachmentType {
     copy_on_death: false,
     sync_codec: None,
 };
-
-pub(crate) struct CancelCartDismount {
-    pub(crate) calls: Arc<std::sync::atomic::AtomicUsize>,
-    pub(crate) index: Arc<Mutex<AttachmentIndex<mod_api::EntityRef>>>,
-}
-
-#[mod_api::__subscriptions]
-impl mod_api::Hooks for CancelCartDismount {
-    fn entity_mount(
-        &self,
-        host: &mut dyn mod_api::ServerHost,
-        event: &mut mod_api::EntityMountEvent<'_>,
-    ) -> mod_api::Flow {
-        if !event.mounting && event.entity == 72 {
-            self.calls
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            // Destruction is visible before the callback, but the hook can
-            // still mutate other resident entities and thus the cart list.
-            assert!(host.entity(event.vehicle).is_none());
-            assert!(
-                self.index
-                    .lock()
-                    .unwrap()
-                    .snapshot(&("test".into(), "cart_lifetime".into()))
-                    .is_empty()
-            );
-            assert!(
-                host.entity(73)
-                    .unwrap()
-                    .set_delta_movement(host, [7.0, 8.0, 9.0])
-                    .is_ok()
-            );
-            return mod_api::Flow::Cancel;
-        }
-        mod_api::Flow::Continue
-    }
-}
 
 pub(crate) struct TeleportPlayerOnCartDismount(pub(crate) Arc<std::sync::atomic::AtomicUsize>);
 #[mod_api::__subscriptions]
@@ -250,10 +170,10 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 70, 70,
                 );
-                let mut cart = Minecart::new(71, CartKind::Tnt, Vec3::new(0.5, 200.0, 0.5));
+                let mut cart = Minecart::new(CartKind::Tnt, Vec3::new(0.5, 200.0, 0.5));
                 cart.no_gravity = true;
                 cart.fuse = 0;
-                lp.common.lv.entities.carts.push(cart);
+                admit_cart(game, lp, 71, cart, Vec3::ZERO);
                 lp.common.pl.riding = Some(71);
                 assert!(game.tick_cart_riding(lp, Keys::default()));
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
@@ -262,7 +182,6 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
                     lp.common.pl.player.as_ref().unwrap().position,
                     Vec3::new(30.5, 210.0, 40.5)
                 );
-                assert!(lp.common.lv.persist.removed_vehicles.contains_key(&71));
             });
         });
     });
@@ -317,14 +236,14 @@ fn activator_respects_canceled_player_dismount() {
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 70, 70,
                 );
-                let mut cart = Minecart::new(71, CartKind::Rideable, Vec3::ZERO);
-                lp.common.lv.entities.carts.push(cart.clone());
+                let mut cart = Minecart::new(CartKind::Rideable, Vec3::ZERO);
+                let key = admit_cart(game, lp, 71, cart.clone(), Vec3::ZERO);
                 lp.common.pl.riding = Some(71);
-                game.activate_cart(lp, &mut cart, true);
+                game.activate_cart(lp, key, &mut cart, true);
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
                 assert_eq!(lp.common.pl.riding, Some(71));
                 cancel.store(false, std::sync::atomic::Ordering::Relaxed);
-                game.activate_cart(lp, &mut cart, true);
+                game.activate_cart(lp, key, &mut cart, true);
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
                 assert_eq!(lp.common.pl.riding, None);
             });
@@ -336,10 +255,10 @@ fn activator_respects_canceled_player_dismount() {
 #[ignore = "daily"]
 fn a_bound_cart_commits_the_normal_server_tick() {
     bound_cart_case(CartKind::Furnace, |game, lp| {
-        lp.common.lv.entities.carts.update(0, |cart| cart.fuel = 6);
-        game.tick_carts(lp);
-        assert_eq!(lp.common.lv.entities.carts[0].fuel, 5);
-        assert_eq!(lp.common.lv.entities.carts[0].tick_count, 1);
+        cart_mut(lp, 71).fuel = 6;
+        crate::game::minecarts::tick_all_carts(game, lp);
+        assert_eq!(cart(lp, 71).fuel, 5);
+        assert_eq!(cart(lp, 71).tick_count, 1);
     });
 }
 
@@ -347,11 +266,7 @@ fn a_bound_cart_commits_the_normal_server_tick() {
 #[ignore = "daily"]
 fn a_bound_cart_commits_the_ridden_tick() {
     bound_cart_case(CartKind::Rideable, |game, lp| {
-        lp.common
-            .lv
-            .entities
-            .carts
-            .update(0, |cart| cart.in_water = true);
+        cart_mut(lp, 71).in_water = true;
         lp.common
             .pl
             .player
@@ -361,8 +276,8 @@ fn a_bound_cart_commits_the_ridden_tick() {
             ));
         lp.common.pl.riding = Some(71);
         assert!(game.tick_cart_riding(lp, Keys::default()));
-        assert!(!lp.common.lv.entities.carts[0].in_water);
-        assert_eq!(lp.common.lv.entities.carts[0].tick_count, 1);
+        assert!(!cart(lp, 71).in_water);
+        assert_eq!(cart(lp, 71).tick_count, 1);
     });
 }
 
@@ -370,21 +285,32 @@ fn a_bound_cart_commits_the_ridden_tick() {
 #[ignore = "daily"]
 fn a_bound_ticked_cart_publishes_its_moved_position_before_pushing() {
     bound_cart_case(CartKind::Rideable, |game, lp| {
-        lp.common
-            .lv
-            .entities
-            .carts
-            .update(0, |cart| cart.core.velocity.x = 0.4);
-        lp.common.lv.entities.carts.push(Minecart::new(
+        let bound = entity_key(lp, 71).unwrap();
+        crate::game::minecarts::set_velocity(game, lp, bound, Vec3::new(0.4, 0.0, 0.0));
+        admit_cart(
+            game,
+            lp,
             72,
-            CartKind::Rideable,
-            Vec3::new(1.75, 70.0, 0.5),
-        ));
+            Minecart::new(CartKind::Rideable, Vec3::new(1.75, 70.0, 0.5)),
+            Vec3::ZERO,
+        );
         // Keep the other cart's own tick from masking the first cart's push.
         lp.common.pl.riding = Some(72);
-        game.tick_carts(lp);
-        assert!(lp.common.lv.entities.carts[0].core.position.x > 0.5);
-        assert!(lp.common.lv.entities.carts[1].core.velocity.x > 0.0);
+        crate::game::minecarts::tick_all_carts(game, lp);
+        let moved = lp
+            .common
+            .lv
+            .store
+            .base(entity_key(lp, 71).unwrap())
+            .unwrap();
+        assert!(moved.position().x > 0.5);
+        let pushed = lp
+            .common
+            .lv
+            .store
+            .base(entity_key(lp, 72).unwrap())
+            .unwrap();
+        assert!(pushed.velocity.x > 0.0);
     });
 }
 
@@ -402,7 +328,7 @@ fn a_bound_tnt_cart_passes_interaction_without_priming() {
                 location: [0.5, 70.0, 0.5],
             })
         ));
-        assert_eq!(lp.common.lv.entities.carts[0].fuse, -1);
+        assert_eq!(cart(lp, 71).fuse, -1);
         assert_eq!(
             lp.common.pl.inventory[lp.common.pl.selected],
             Some(ItemStack::new("minecraft:fire_charge", 1))
@@ -415,86 +341,30 @@ fn a_bound_tnt_cart_passes_interaction_without_priming() {
 fn a_bound_cart_commits_valid_nbt_and_refuses_an_invalid_load() {
     bound_cart_case(CartKind::Furnace, |game, lp| {
         let target = sunrise_gameplay_common::game::commands_common::Target::Cart(71);
-        lp.common.lv.entities.carts.update(0, |cart| cart.fuel = 6);
+        cart_mut(lp, 71).fuel = 6;
         let uuid = game.uuid_for(lp, 71);
         assert!(
             game.apply_entity_nbt(lp, target, Tag::Compound(Default::default()))
                 .is_err()
         );
-        assert_eq!(lp.common.lv.entities.carts[0].fuel, 6);
+        assert_eq!(cart(lp, 71).fuel, 6);
         let (tag, _) = sunrise_core::nbt::parse_snbt(
             "{Pos:[0.5d,70.0d,0.5d],Fuel:13s,UUID:[I;9,8,7,6],DisplayState:{Name:\"test:missing\"}}",
         ).unwrap();
         game.apply_entity_nbt(lp, target, tag).unwrap();
-        assert_eq!(lp.common.lv.entities.carts[0].fuel, 13);
+        assert_eq!(cart(lp, 71).fuel, 13);
         assert_eq!(game.uuid_for(lp, 71), uuid);
-        assert!(lp.common.lv.entities.carts[0].custom_display.is_none());
+        assert!(cart(lp, 71).custom_display.is_none());
     });
 }
 
 #[allow(unused_imports)]
 pub(crate) use crate::game::server_side::minecarts_server::lifetime_tests::bound_cart_case;
 
-#[test]
-#[ignore = "daily"]
-fn a_bound_tnt_cart_keeps_its_join_when_damage_primes_it() {
-    bound_cart_case(CartKind::Tnt, |game, lp| {
-        lp.common.lv.entities.carts.push(Minecart::new(
-            72,
-            CartKind::Rideable,
-            Vec3::new(4.5, 70.0, 0.5),
-        ));
-        let expected: Vec<_> = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .map(|c| (c.core.id, c.core.join))
-            .collect();
-        let join = lp.common.lv.entities.carts[0].core.join;
-        game.hurt_cart(
-            lp,
-            0,
-            5.0,
-            false,
-            true,
-            sunrise_gameplay::game::server_side::minecarts_server::CartHit::default(),
-        );
-        assert_eq!(
-            lp.common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .map(|c| (c.core.id, c.core.join))
-                .collect::<Vec<_>>(),
-            expected
-        );
-        assert_eq!(lp.common.lv.entities.carts[0].core.join, join);
-        assert_eq!(lp.common.lv.entities.carts.locate(join), Some(0));
-        assert!((0..=38).contains(&lp.common.lv.entities.carts[0].fuse));
-        assert_eq!(game.resident_entities.table.get_mut().end_tick(), Ok(()));
-    });
-}
-
-// A public entity lookup also hides a temporarily extracted row. Check the
-// residency journal itself so a terminal path cannot leave a permanent Taken
-// record that poisons later level queries (#2855).
+// The retired vehicle's EntityId must be gone from the store.
 pub(crate) fn assert_vehicle_residency_retired(
-    game: &mut sunrise_gameplay::game::ServerGame<'_>,
-    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) {
-    use sunrise_gameplay::game::entity_residency::SlotAccess;
-    assert_eq!(
-        game.with_resident_slot(
-            lp,
-            &mod_api::DimensionKey::OVERWORLD,
-            std::num::NonZeroU32::new(id).unwrap(),
-            |_| panic!("removed vehicle still occupies a resident slot"),
-        ),
-        SlotAccess::<()>::Missing,
-    );
-    assert_eq!(game.resident_entities.table.get_mut().end_tick(), Ok(()));
+    assert!(entity_key(lp, id).is_none());
 }

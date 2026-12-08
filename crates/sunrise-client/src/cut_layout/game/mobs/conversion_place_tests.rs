@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_sim::mobs::Species;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
@@ -49,38 +50,45 @@ fn converted_place(
                     assert!(game.run_command(lp, command), "{command}");
                 }
                 lp.common.pl.creative = false;
-                let m = lp
+                let key = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter_mut()
-                    .find(|m| m.species() != into)
+                    .iter()
+                    .find(|(_, m)| m.species() != into)
+                    .map(|(key, _)| key)
                     .expect("the mob was summoned");
-                let id = m.core.id;
-                m.core.velocity = Vec3::new(0.3, 0.0, 0.0);
+                let id = lp.common.lv.store.base(key).unwrap().id;
+                game.entity(lp, id.get())
+                    .unwrap()
+                    .set_delta_movement(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [0.3, 0.0, 0.0],
+                    )
+                    .unwrap();
+                let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 setup(m);
-                let at = m.core.position;
+                let at = lp.common.lv.store.base(key).unwrap().position();
                 assert!(game.run_command(lp, "tick step 1"));
                 game.tick_server(lp, false).unwrap();
                 assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|m| m.core.id == id && !m.removed),
+                    !lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
+                        lp.common.lv.store.base(key).is_some_and(|b| b.id == id) && !m.removed
+                    }),
                     "the mob converted"
                 );
                 let new = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .find(|m| m.species() == into)
+                    .find(|(_, m)| m.species() == into)
+                    .map(|(key, _)| key)
                     .expect("the new mob joined");
-                outcome = Some((at, new.core.position));
+                let new_at = lp.common.lv.store.base(new).unwrap().position();
+                outcome = Some((at, new_at));
             });
         })
     });

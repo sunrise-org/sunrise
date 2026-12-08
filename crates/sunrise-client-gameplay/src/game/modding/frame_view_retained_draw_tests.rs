@@ -21,7 +21,6 @@ use sunrise_client_render::{block_entity_render::diffuse_lights, hud::HudBatch};
 use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
 use sunrise_level::containers::{BlockEntity, ModBlockEntity};
-use sunrise_sim::mobs::Mob;
 
 fn test_camera(position: [f64; 3], yaw: f32, pitch: f32, roll: f32) -> Camera {
     let view = if roll == 0.0 {
@@ -281,19 +280,23 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                         Ok(())
                     }
                 }
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                let mut mob = Mob::new(
+                super::native_render_pair_tests::spawn_entity(
+                    game,
+                    lp,
+                    "minecraft:zombie",
                     77,
-                    kind,
-                    sunrise_core::geometry::Vec3::new(10.0, 64.0, 10.0),
-                    0.0,
+                    [10.0, 64.0, 10.0],
+                    0,
                 );
-                mob.previous = sunrise_core::geometry::Vec3::new(6.0, 64.0, 10.0);
+                let key = game
+                    .client
+                    .replicas
+                    .key_by_wire(mod_api::EntityId::new(77).unwrap())
+                    .unwrap();
+                game.client.replicas.live_pose_mut(key).unwrap().old_pos =
+                    sunrise_core::geometry::Vec3::new(6.0, 64.0, 10.0);
+                let mob = super::native_render_pair_tests::mob_body(game, lp, 77).unwrap();
+                let pose = game.replica_owned_pose(key, mob).unwrap();
                 let renderer = RegisteredEntityRenderer::new(
                     Arc::new(MobObserver {
                         log: entity_observations.clone(),
@@ -302,8 +305,9 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                 );
                 for (cam, view) in [(&cam_a, &view_a), (&cam_b, &view_b)] {
                     let state = entity_render_state(
-                        &mob,
-                        mob.core.id,
+                        mob,
+                        77,
+                        &pose,
                         view.partial_tick,
                         DVec3::from(cam.position),
                     );
@@ -413,19 +417,22 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                     game.resolve_entity_renderers(lp);
 
                     // 1. World draw in two views via registered_layer_geometry_with_view.
-                    let kind = game
-                        .res
-                        .mob_types()
-                        .get("minecraft:zombie")
-                        .unwrap()
-                        .clone();
-                    let mob = Mob::new(
+                    super::native_render_pair_tests::spawn_entity(
+                        game,
+                        lp,
+                        "minecraft:zombie",
                         88,
-                        kind,
-                        sunrise_core::geometry::Vec3::new(3.0, 64.0, 4.0),
-                        0.0,
+                        [3.0, 64.0, 4.0],
+                        0,
                     );
-                    let layers = game.mod_layers(&mob).expect("zombie layer resolved");
+                    let key = game
+                        .client
+                        .replicas
+                        .key_by_wire(mod_api::EntityId::new(88).unwrap())
+                        .unwrap();
+                    let mob = super::native_render_pair_tests::mob_body(game, lp, 88).unwrap();
+                    let pose = game.replica_owned_pose(key, mob).unwrap();
+                    let layers = game.mod_layers(mob).expect("zombie layer resolved");
                     let cam_1 = test_camera([0.0, 64.0, 0.0], 0.0, 0.0, 0.0);
                     let view_1 = WorldRenderView::new(
                         &cam_1,
@@ -445,8 +452,9 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                     game.registered_layer_geometry_with_view(
                         lp,
                         super::native_entity_layers::RegisteredLayerDraw {
-                            mob: &mob,
-                            id: mob.core.id,
+                            mob,
+                            id: 88,
+                            pose: &pose,
                             layers: &layers,
                             model: None,
                             stock_ctx: &stock_ctx,

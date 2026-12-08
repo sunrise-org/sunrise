@@ -1,5 +1,6 @@
 use crate::game::client_side::native_hotbar_slot::hotbar_slot_tests::{logged_in, sent};
 use crate::game::server_side::native_entity_refs::tests::with_client_game;
+use mod_api::__private::entity_types as vt;
 use std::sync::Arc;
 use sunrise_client_gameplay::game::remote::gamemode_actions_tests::add_entity;
 use sunrise_core::geometry::Vec3;
@@ -48,16 +49,21 @@ fn client_critical_hit_isolated() {
                 let mut reader = logged_in(game, lp);
                 let at = Vec3::new(0.5, 65.0, 2.5);
                 add_entity(game, lp, 201, "minecraft:zombie", [at.x, at.y, at.z]);
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(202, at, 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .push(Boat::new(203, Arc::from("oak"), at, 0.0));
+                let stand = ArmorStand::new(at, 0.0);
+                let bounds = stand.bounds_at(at);
+                let key =
+                    game.admit_object_replica(lp, 202, vt::ARMOR_STAND, at, [0.0, 0.0], bounds);
+                lp.common.lv.bodies.armor_stands.insert(key, stand);
+                let boat = Boat::new(Arc::from("oak"), at, 0.0);
+                let key = game.admit_object_replica(
+                    lp,
+                    203,
+                    boat.kind(),
+                    at,
+                    [0.0, 0.0],
+                    boat.bounds_at(at),
+                );
+                lp.common.lv.bodies.boats.insert(key, boat);
                 for (id, falling, heard) in [
                     (201, true, Some(("minecraft:zombie", true))),
                     (201, false, Some(("minecraft:zombie", false))),

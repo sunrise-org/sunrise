@@ -60,15 +60,15 @@ pub(crate) mod part_remainder_tests {
                         .world
                         .block_entities
                         .insert((0, 100, 0), BlockEntity::Crafter(crafter));
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     game.crafter_dispense(lp, pos, state).unwrap();
                     let output: Vec<_> = lp
                         .common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .map(|e| (e.stack.item.to_string(), e.stack.count))
+                        .map(|(_, e)| (e.stack.item.to_string(), e.stack.count))
                         .collect();
                     assert_eq!(
                         output,

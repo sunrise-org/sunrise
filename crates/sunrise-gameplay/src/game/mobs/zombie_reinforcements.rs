@@ -1,7 +1,8 @@
 //! `Zombie.hurtServer`'s reinforcements: a hurt zombie on Hard may call
 //! another of its kind from 7 to 40 blocks away to fight its target.
+use super::spawner::{open_level_random, settle_level_random};
 use crate::game::ServerGame;
-use sunrise_core::random::{LegacyRandom, RandomSource};
+use sunrise_core::random::{LegacyRandom, LevelRandom, RandomSource};
 use sunrise_sim::mobs::{
     MobType, Species, Who,
     finalize::{self, Attr, Op},
@@ -35,20 +36,15 @@ impl ServerGame<'_> {
         caller: u32,
         target: Who,
     ) {
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == caller)
-        else {
+        let Some(key) = self.mob_key_by_id(lp, caller) else {
             return;
         };
         if self.level_data.health_rules.difficulty != Difficulty::Hard {
             return;
         }
-        let zombie = &mut lp.common.lv.entities.mobs[index];
+        let Some(zombie) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
         if f64::from(zombie.random.next_float()) >= zombie.attrs.spawn_reinforcements {
             return;
         }
@@ -67,21 +63,30 @@ impl ServerGame<'_> {
             return;
         }
         let kind = zombie.kind.clone();
-        let from = [
-            zombie.core.position.x.floor() as i32,
-            zombie.core.position.y.floor() as i32,
-            zombie.core.position.z.floor() as i32,
-        ];
+        let Some(base) = lp.common.lv.store.base(key) else {
+            return;
+        };
+        let from = base.position().components().map(|v| v.floor() as i32);
         let mut own = std::mem::replace(&mut zombie.random, LegacyRandom::new(0));
-        let mut rules = std::mem::replace(
-            &mut lp.common.lv.world.random,
-            crate::rng_count::placeholder_level(LegacyRandom::new(0)),
-        );
-        let lent = crate::game::server_side::native_level_spawning::LevelRandomLent::start();
-        let spot = self.reinforcement_spot(lp, &kind, from, &mut own, &mut rules);
-        lp.common.lv.entities.mobs[index].random = own;
-        drop(lent);
-        lp.common.lv.world.random = rules;
+        let ran = match open_level_random(self, lp) {
+            Ok(mut scope) => {
+                let ran = scope.run(|game, lp, loan| {
+                    game.reinforcement_spot(lp, &kind, from, &mut own, &mut loan.random)
+                });
+                settle_level_random(scope, ran)
+            }
+            Err(error) => Err(error),
+        };
+        if let Some(zombie) = lp.common.lv.bodies.mobs.get_mut(key) {
+            zombie.random = own;
+        }
+        let spot = match ran {
+            Ok(spot) => spot,
+            Err(error) => {
+                log::error!("zombie reinforcements skipped: {error}");
+                return;
+            }
+        };
         let Some(spot) = spot else {
             return;
         };
@@ -103,14 +108,7 @@ impl ServerGame<'_> {
             .and_then(|host| host.mob_players.get(&caller).copied())
             .or(self.server.players.actor_conn());
         self.set_event_ai_target(lp, id, Some(target), player);
-        if let Some(reinforcement) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        {
+        if let Some(reinforcement) = self.mob_object_mut(lp, id) {
             // ZOMBIE_REINFORCEMENT_CALLEE_CHARGE.
             finalize::add_modifier(
                 reinforcement,
@@ -121,7 +119,9 @@ impl ServerGame<'_> {
             );
         }
         // The caller's charge grows by 0.05 each time it calls.
-        let caller = &mut lp.common.lv.entities.mobs[index];
+        let Some(caller) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
         let charged = finalize::modifier_amount(
             caller,
             Attr::SpawnReinforcements,
@@ -141,13 +141,13 @@ impl ServerGame<'_> {
     /// 7 blocks, and room for the zombie standing on the block's corner.
     fn reinforcement_spot(
         &self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        lp: &crate::game::server_side::ServerTurn,
         kind: &MobType,
         from: [i32; 3],
         own: &mut LegacyRandom,
-        rules: &mut LegacyRandom,
+        rules: &mut LevelRandom,
     ) -> Option<[i32; 3]> {
-        let view = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
+        let view = crate::game::server_side::ServerAtRef { g: self, lp };
         view.with_natural_level(|level| {
             let (width, height) = (kind.width as f32, kind.height as f32);
             for _ in 0..ATTEMPTS {

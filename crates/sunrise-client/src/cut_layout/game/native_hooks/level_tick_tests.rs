@@ -23,9 +23,13 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn server_hook_resolves_uuid_only_while_the_entity_is_in_its_active_level() {
-        use mod_api::EntityUuid;
+        use mod_api::{EntityId, EntityUuid};
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::Mob;
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+        };
         use {
             sunrise_gameplay::game::native_entity_refs::tests::with_resident_game,
             sunrise_gameplay_common::game::Dim,
@@ -47,7 +51,7 @@ mod tests {
                 assert_eq!(level.entity_by_uuid(host, EntityUuid(u128::MAX)), None);
                 let hit = level
                     .entity_by_uuid(host, UUID)
-                    .map(|entity| (entity.id(), entity.position(host).unwrap()));
+                    .map(|entity| (entity.id().get(), entity.position(host).unwrap()));
                 self.0.lock().unwrap().push(hit);
             }
         }
@@ -62,17 +66,17 @@ mod tests {
             with_resident_game(|game| {
                 game.with_turn(|game, lp| {
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        91,
-                        kind.clone(),
-                        Vec3::new(3.5, 70.0, 5.5),
-                        0.0,
-                    ));
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(92, kind, Vec3::ZERO, 0.0));
+                    for (id, pos) in [(91, Vec3::new(3.5, 70.0, 5.5)), (92, Vec3::ZERO)] {
+                        let mob = Mob::new(kind.clone(), 0.0);
+                        let base = EntityBase::new(
+                            EntityId::new(id).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, id as i32],
+                            pos,
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    }
                     lp.common
                         .lv
                         .persist
@@ -92,13 +96,19 @@ mod tests {
                     assert_eq!(*lp.common.lv.persist.uuids, uuids_before);
 
                     game.set_root_dim(lp, Dim::Overworld).unwrap();
-                    use sunrise_sim::join_seq::Joined;
-                    let join = lp.common.lv.entities.mobs[0].join_seq();
-                    let taken = lp.common.lv.entities.mobs.extract(join).unwrap();
+                    let key = lp
+                        .common
+                        .lv
+                        .store
+                        .by_id(EntityId::new(91).unwrap())
+                        .unwrap()
+                        .entity_key()
+                        .unwrap();
+                    let taken = lp.common.lv.bodies.mobs.remove(key).unwrap();
                     game.native_level_tick_pre(lp, home);
-                    lp.common.lv.entities.mobs.put_back(0, taken);
+                    lp.common.lv.bodies.mobs.insert(key, taken);
                     game.native_level_tick_pre(lp, home);
-                    lp.common.lv.entities.mobs.retain(|mob| mob.core.id != 91);
+                    lp.common.lv.bodies.mobs.remove(key);
                     let uuids_before = lp.common.lv.persist.uuids.clone();
                     game.native_level_tick_pre(lp, home);
                     assert_eq!(*lp.common.lv.persist.uuids, uuids_before);

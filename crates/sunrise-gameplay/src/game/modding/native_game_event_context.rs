@@ -55,7 +55,10 @@ impl crate::game::ServerGame<'_> {
                 self.deferred_player_source(lp),
             ),
             Target::Mob(id) => (self.mob_context(lp, id, state), None),
-            _ => (self.entity_event_context(lp, entity.id(), state), None),
+            _ => (
+                self.entity_event_context(lp, entity.id().get(), state),
+                None,
+            ),
         };
         self.deliver_game_event(lp, event, at, context, player);
         true

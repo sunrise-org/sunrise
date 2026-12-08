@@ -2,21 +2,17 @@
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::Write,
-    sync::{
-        Mutex, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Mutex, OnceLock},
     time::Instant,
 };
 use sunrise_core::{geometry::Vec3, random::LegacyRandom};
 use sunrise_gameplay_common::game::{
-    Dim, FallingBlock,
-    boats_common::Boat,
-    entity::{Entity as _, EntityHandle, entity_lists_of, with_entity},
-    fireworks, general, minecarts,
-    tnt_common::PrimedTnt,
+    Dim, FallingBlock, boats_common::Boat, fireworks, general, minecarts, tnt_common::PrimedTnt,
 };
-use sunrise_sim::{join_seq::JoinSeq, thrown_trident::ThrownTrident};
+use sunrise_sim::{
+    store::{classes_generated::kind_spec, column::SlotColumn, family::Family, key::EntityKey},
+    thrown_trident::ThrownTrident,
+};
 
 #[path = "state_digest_groups.rs"]
 mod groups;
@@ -42,13 +38,6 @@ fn sink() -> Option<&'static Mutex<Sink>> {
         }))
     })
     .as_ref()
-}
-
-/// `JoinSeq::upcoming()` at `digest-sync`: join numbers are hashed relative to it, as the counter is process-wide.
-static JOIN_BASE: AtomicU64 = AtomicU64::new(0);
-
-fn relative(seq: u64) -> u64 {
-    seq.wrapping_sub(JOIN_BASE.load(Ordering::Relaxed))
 }
 
 fn hasher() -> DefaultHasher {
@@ -149,6 +138,75 @@ impl DigestParts for ThrownTrident {
     }
 }
 
+struct Walk<'a, 'g> {
+    game: &'a crate::game::ServerGame<'g>,
+    lp: &'a crate::game::server_side::ServerTurn,
+    detail: bool,
+    details: &'a mut String,
+    entities: DefaultHasher,
+    randoms: DefaultHasher,
+    shared: groups::EntityGroups,
+    count: u64,
+    with_random: u64,
+}
+
+impl Walk<'_, '_> {
+    fn column<E>(&mut self, family: Family, column: &SlotColumn<E>)
+    where
+        E: groups::SharedParts + DigestParts + groups::BodyDigest,
+    {
+        for (key, e) in column.iter() {
+            self.body(family, key, e);
+        }
+    }
+
+    fn body<E>(&mut self, family: Family, key: EntityKey, e: &E)
+    where
+        E: groups::SharedParts + DigestParts + groups::BodyDigest,
+    {
+        let Some(base) = self.lp.common.lv.store.base(key) else {
+            return;
+        };
+        let id = base.id.get();
+        let kind = u32::from(&base.kind);
+        groups::typed_shared(self.game, self.lp, &mut self.shared, e);
+        let mut one = hasher();
+        family.hash(&mut one);
+        kind.hash(&mut one);
+        id.hash(&mut one);
+        vec3(&mut one, base.position());
+        vec3(&mut one, base.velocity);
+        base.yaw.to_bits().hash(&mut one);
+        base.pitch.to_bits().hash(&mut one);
+        e.health_bits().hash(&mut one);
+        base.is_removed().hash(&mut one);
+        e.extra().hash(&mut one);
+        e.hash_body(&mut one, self.game.common.res.items());
+        one.finish().hash(&mut self.entities);
+        self.count += 1;
+        let random = e.own_random().map(random_words);
+        if let Some(words) = random {
+            id.hash(&mut self.randoms);
+            words.hash(&mut self.randoms);
+            self.with_random += 1;
+        }
+        if self.detail {
+            let (p, v) = (base.position(), base.velocity);
+            self.details.push_str(&format!(
+                "  e {} {} id={id} pos={:?} vel={:?} rot={:?} health={:?} removed={} extra={} random={random:?}\n",
+                self.count - 1,
+                kind_spec(base.kind).map_or("?", |spec| spec.id),
+                [p.x, p.y, p.z],
+                [v.x, v.y, v.z],
+                [base.yaw, base.pitch],
+                e.health_bits(),
+                base.is_removed(),
+                e.extra(),
+            ));
+        }
+    }
+}
+
 impl crate::game::ServerGame<'_> {
     /// The end of one level's tick: append its digest line.
     pub(in crate::game::server_side) fn state_digest_tick(
@@ -165,62 +223,38 @@ impl crate::game::ServerGame<'_> {
         let detail = sink.detail;
         let mut details = String::new();
 
-        let (mut entities, mut randoms) = (hasher(), hasher());
-        let mut shared = groups::EntityGroups::default();
-        let (mut count, mut with_random) = (0u64, 0u64);
-        let mut visit = |handle: EntityHandle, seq: JoinSeq| {
-            with_entity!(lp.common, handle, e => {
-                groups::typed_shared(self, lp, &mut shared, e);
-                let mut one = hasher();
-                std::mem::discriminant(&handle).hash(&mut one);
-                e.native_type().hash(&mut one);
-                e.id().hash(&mut one);
-                relative(seq.get()).hash(&mut one);
-                vec3(&mut one, e.position());
-                vec3(&mut one, e.velocity());
-                let [yaw, pitch] = e.rotation();
-                yaw.to_bits().hash(&mut one);
-                pitch.to_bits().hash(&mut one);
-                e.health_bits().hash(&mut one);
-                e.is_removed().hash(&mut one);
-                e.extra().hash(&mut one);
-                e.hash_body(&mut one, self.common.res.items());
-                let one = one.finish();
-                one.hash(&mut entities);
-                count += 1;
-                let random = e.own_random().map(random_words);
-                if let Some(words) = random {
-                    e.id().hash(&mut randoms);
-                    words.hash(&mut randoms);
-                    with_random += 1;
-                }
-                if detail {
-                    let (p, v) = (e.position(), e.velocity());
-                    details.push_str(&format!(
-                        "  e {} {} id={} join={} pos={:?} vel={:?} rot={:?} health={:?} removed={} extra={} random={:?}\n",
-                        count - 1,
-                        e.native_type(),
-                        e.id(),
-                        relative(seq.get()),
-                        [p.x, p.y, p.z],
-                        [v.x, v.y, v.z],
-                        e.rotation(),
-                        e.health_bits(),
-                        e.is_removed(),
-                        e.extra(),
-                        random,
-                    ));
-                }
-            })
+        let mut walk = Walk {
+            game: self,
+            lp,
+            detail,
+            details: &mut details,
+            entities: hasher(),
+            randoms: hasher(),
+            shared: groups::EntityGroups::default(),
+            count: 0,
+            with_random: 0,
         };
-        let walk = entity_lists_of!(lp.common).walk_in_join_order(&mut visit);
-        let walk_error = walk.err().map(|e| format!("{e:?}"));
-        if walk_error.is_some() {
-            // The join-order walk refused the lists; hash them list by list instead.
-            for handle in self.common.entity_handles(&lp.common) {
-                visit(handle, JoinSeq::UNJOINED);
-            }
-        }
+        let bodies = &lp.common.lv.bodies;
+        walk.column(Family::Mob, &bodies.mobs);
+        walk.column(Family::Item, &bodies.items);
+        walk.column(Family::Boat, &bodies.boats);
+        walk.column(Family::Cart, &bodies.carts);
+        walk.column(Family::ArmorStand, &bodies.armor_stands);
+        walk.column(Family::Tnt, &bodies.tnts);
+        walk.column(Family::Falling, &bodies.falling);
+        walk.column(Family::Orb, &bodies.orbs);
+        walk.column(Family::Projectile, &bodies.projectiles);
+        walk.column(Family::Rocket, &bodies.rockets);
+        walk.column(Family::Trident, &bodies.tridents);
+        walk.column(Family::General, &bodies.general);
+        let Walk {
+            entities,
+            randoms,
+            mut shared,
+            count,
+            with_random,
+            ..
+        } = walk;
 
         let extra = groups::level(self, lp, &mut shared, detail.then_some(&mut details));
         let mut block_entities = hasher();
@@ -252,8 +286,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
 
-        let level_random = random_words(&lp.common.lv.world.random);
-        let next_join = relative(JoinSeq::upcoming().get());
+        let level_random = random_words(lp.common.lv.world.random.get());
         let mut ticks = hasher();
         let block_ticks = sorted_ticks(&lp.common.lv.block_ticks.blocks);
         let fluid_ticks = sorted_ticks(&lp.common.lv.block_ticks.fluids);
@@ -262,8 +295,8 @@ impl crate::game::ServerGame<'_> {
 
         let line = format!(
             "tick={} dim={} run={} entities={count}:{:016x} randoms={with_random}:{:016x} {extra} entity_identity={:016x} entity_shared={:016x} \
-             block_entities={be_count}:{:016x} level_random={:012x}/{:?}/{} counters={}/{} \
-             scheduled={}/{}:{:016x}{}\n",
+             block_entities={be_count}:{:016x} level_random={:012x}/{:?}/{} counters={} \
+             scheduled={}/{}:{:016x}\n",
             self.level_data.game_time,
             dim.id(),
             match running {
@@ -280,11 +313,9 @@ impl crate::game::ServerGame<'_> {
             level_random.1,
             lp.common.lv.block_ticks.random_tick_value,
             self.server.next_entity,
-            next_join,
             block_ticks.len(),
             fluid_ticks.len(),
             ticks.finish(),
-            walk_error.map_or(String::new(), |e| format!(" walk_error={e}")),
         );
         sink.nanos += start.elapsed().as_nanos();
         sink.lines += 1;
@@ -308,8 +339,7 @@ impl crate::game::ServerGame<'_> {
         let (u, e, s) = (num(u)?, num(e)?, num(s)?);
         sunrise_level::random_source::set_thread_uniquifier(u)?;
         self.server.next_entity = u32::try_from(e).map_err(|err| err.to_string())?;
-        sunrise_core::random::RandomSource::set_seed(&mut lp.common.lv.world.random, s);
-        JOIN_BASE.store(JoinSeq::upcoming().get(), Ordering::Relaxed);
+        sunrise_core::random::RandomSource::set_seed(lp.common.lv.world.random.get_mut(), s);
         Ok(())
     }
 }

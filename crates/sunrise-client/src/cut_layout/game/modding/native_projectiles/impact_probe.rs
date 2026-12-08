@@ -182,7 +182,7 @@ impl Hooks for Probe {
         host: mod_api::HostSide<'_>,
         event: &mut mod_api::EntityEnteringSectionEvent,
     ) {
-        if matches!(self.action, Action::ReadSectionPosition) && event.entity.id() == 71 {
+        if matches!(self.action, Action::ReadSectionPosition) && event.entity.id().get() == 71 {
             let position = match host {
                 mod_api::HostSide::Server(host) => event.entity.position(host),
                 mod_api::HostSide::Client(host) => event.entity.position(host),
@@ -194,7 +194,7 @@ impl Hooks for Probe {
                 .push(position);
         }
         self.observed.sections.lock().unwrap().push((
-            event.entity.id(),
+            event.entity.id().get(),
             event.old_section,
             event.new_section,
         ));

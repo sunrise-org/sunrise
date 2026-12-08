@@ -12,15 +12,13 @@ use std::collections::HashMap;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::general::general_type_catalog;
+use sunrise_gameplay_common::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
 use sunrise_mod_runtime::attachments::{Attachments, Holder};
 use sunrise_protocol::general_entity::{self, Message};
-use sunrise_sim::join_seq::JoinSeq;
 
 /// One general row the server shows the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemoteGeneral {
-    /// Admission to the level, even if the first attachment snapshot has yet to arrive.
-    pub join: JoinSeq,
     /// The client's frozen catalog slot for the row's type.
     pub type_slot: usize,
     pub uuid: u128,
@@ -186,38 +184,46 @@ impl crate::game::ClientGame<'_> {
         self.pick_section_sync_id(lp, id as u32);
     }
 
-    /// `ClientLevel.tickPassenger` for the general rows in an applied passenger
-    /// list. Seat a nested general vehicle before its own general passengers.
+    /// `ClientLevel.tickPassenger` for general rows, seating a nested general vehicle before its passengers.
     pub(in crate::game) fn position_remote_general_passengers(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        mob_index: &HashMap<u32, usize>,
         mob_backed: bool,
     ) {
         let Some(remote) = self.client.remote.as_mut() else {
             return;
         };
-        if remote.general.rows.is_empty() || remote.passenger_vehicles.is_empty() {
+        if remote.general.rows.is_empty() {
             return;
         }
         let mut riders = std::mem::take(&mut remote.general.riders);
         riders.clear();
-        riders.extend(remote.passenger_vehicles.iter().filter_map(|(&id, seat)| {
-            let id = id as i32;
-            if !remote.general.rows.contains_key(&id) {
-                return None;
-            }
-            let (depth, has_mob_ancestor) =
-                std::iter::successors(Some(seat.vehicle), |&v| remote.passenger_vehicle(v))
-                    .take(remote.passenger_vehicles.len() + 1)
-                    .fold((0, false), |(depth, has_mob), ancestor| {
-                        (depth + 1, has_mob || mob_index.contains_key(&ancestor))
-                    });
-            (has_mob_ancestor == mob_backed).then_some((depth, id, seat.vehicle, seat.index))
-        }));
+        let client = &self.client;
+        let mobs = &lp.common.lv.bodies.mobs;
+        if let Some(remote) = client.remote.as_ref() {
+            riders.extend(remote.general.rows.keys().filter_map(|&id| {
+                let key = client.replicas.key_by_wire_i32(id)?;
+                let vehicle = client.riding.vehicle_of(key)?;
+                let vehicle_wire = client.replicas.wire_of_key(vehicle)?.get();
+                let seat = client.riding.seat_of(key)?;
+                let (depth, has_mob_ancestor) =
+                    std::iter::successors(Some(vehicle), |&v| client.riding.vehicle_of(v)).fold(
+                        (0usize, false),
+                        |(depth, has_mob), ancestor| {
+                            (depth + 1, has_mob || mobs.contains(ancestor))
+                        },
+                    );
+                (has_mob_ancestor == mob_backed).then_some((
+                    depth,
+                    id,
+                    vehicle_wire,
+                    usize::from(seat),
+                ))
+            }));
+        }
         riders.sort_unstable();
         for &(_, id, vehicle, _) in &riders {
-            if let Some(at) = self.general_passenger_position(lp, vehicle, id as u32)
+            if let Some(at) = self.side_general_passenger_position(lp, vehicle, id as u32)
                 && let Some(remote) = self.client.remote.as_mut()
                 && let Some(row) = remote.general.rows.get_mut(&id)
             {
@@ -239,7 +245,6 @@ impl RemoteGeneral {
         render_attachments: mod_api::EntityRenderAttachments,
     ) -> Self {
         Self {
-            join: JoinSeq::next(),
             type_slot,
             uuid,
             position,
@@ -283,5 +288,3 @@ impl RemoteGenerals {
         self.rows.clear();
     }
 }
-
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;

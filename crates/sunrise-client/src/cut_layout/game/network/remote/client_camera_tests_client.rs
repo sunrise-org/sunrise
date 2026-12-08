@@ -57,7 +57,7 @@ fn client_camera_entity_returns_to_player_after_removal() {
                 .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
             let local = camera(game, lp).unwrap();
             assert_eq!(
-                local.id(),
+                local.id().get(),
                 7,
                 "use the remote identity, not PlayerMotion's default"
             );
@@ -105,7 +105,7 @@ fn client_camera_entity_returns_to_player_after_removal() {
             )
             .unwrap();
             assert_eq!(camera(game, lp), Some(attached));
-            assert_eq!(attached.id(), 31);
+            assert_eq!(attached.id().get(), 31);
             assert_eq!(
                 attached.position(&sunrise_client_gameplay::game::client_side::ClientAtRef {
                     g: game,
@@ -271,16 +271,17 @@ pub(crate) fn run_a_named_mob_the_server_camera_is_attached_to_shows_no_name_tag
                     }),
                 )
                 .unwrap();
-                let at = lp
+                let key = lp
                     .common
                     .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id == id as u32)
+                    .store
+                    .by_id(mod_api::EntityId::new(id as u32).unwrap())
+                    .unwrap()
+                    .entity_key()
                     .unwrap();
-                lp.common.lv.entities.mobs[at].custom_name = Some(name.into());
-                lp.common.lv.entities.mobs[at].name_visible = true;
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                mob.custom_name = Some(name.into());
+                mob.name_visible = true;
             }
             let eye = glam::DVec3::new(11.0, 65.0, 10.0);
             let mut expected = Vec::new();

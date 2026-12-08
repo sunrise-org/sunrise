@@ -10,6 +10,20 @@ use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_sim::entities::ArmorStand;
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::nether_portal::ENTITY_DELAY;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
+
+fn stand_base(id: u32, at: Vec3) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::ARMOR_STAND,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    )
+}
 
 /// `ArmorStand`'s portal: stone at `y`, nether portal blocks at `y + 1` and
 /// `y + 2` in the column of `(x, z)`.
@@ -46,17 +60,21 @@ fn armor_stands_in_a_nether_portal_go_through_and_cool_down() {
         put_portal(game, lp, 4, 4);
         put_portal(game, lp, 8, 8);
         put_portal(game, lp, 12, 12);
-        lp.common
-            .lv
-            .entities
-            .armor_stands
-            .push(ArmorStand::new(1, Vec3::new(4.5, 64.0, 4.5), 0.0));
-        let mut marker = ArmorStand::new(2, Vec3::new(8.5, 64.0, 8.5), 0.0);
+        let at = Vec3::new(4.5, 64.0, 4.5);
+        game.admit_new_armor_stand(
+            lp,
+            stand_base(1, at),
+            ColdBase::new(),
+            ArmorStand::new(at, 0.0),
+        );
+        let at = Vec3::new(8.5, 64.0, 8.5);
+        let mut marker = ArmorStand::new(at, 0.0);
         marker.marker = true;
-        lp.common.lv.entities.armor_stands.push(marker);
-        let mut floating = ArmorStand::new(3, Vec3::new(12.5, 64.0, 12.5), 0.0);
+        game.admit_new_armor_stand(lp, stand_base(2, at), ColdBase::new(), marker);
+        let at = Vec3::new(12.5, 64.0, 12.5);
+        let mut floating = ArmorStand::new(at, 0.0);
         floating.no_gravity = true;
-        lp.common.lv.entities.armor_stands.push(floating);
+        game.admit_new_armor_stand(lp, stand_base(3, at), ColdBase::new(), floating);
         game.update_chunk_tickets(lp);
         assert!(
             game.entity_ticking_area(lp)(4, 4),
@@ -71,27 +89,23 @@ fn armor_stands_in_a_nether_portal_go_through_and_cool_down() {
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .armor_stands
                 .iter()
-                .map(|a| a.core.id)
+                .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
                 .collect::<Vec<_>>(),
             vec![2, 3],
             "the stand in the portal crossed, the marker and the NoGravity stand did not"
         );
-        let arrival = game
-            .server
-            .portals
-            .arrivals
-            .iter()
-            .find(|a| {
-                sunrise_sim::save::text(a.tag.get("id")).as_deref() == Some("minecraft:armor_stand")
-            })
-            .expect("the stand waits for its exit to load");
+        assert_eq!(
+            game.server.portals.pending.len(),
+            1,
+            "the stand waits for its exit to load"
+        );
         // `Entity.setPortalCooldown` gives it `getDimensionChangingDelay`.
         assert_eq!(
-            sunrise_sim::save::number(arrival.tag.get("PortalCooldown")),
-            Some(i64::from(ENTITY_DELAY))
+            game.server.portals.carried_cooldown.get(&1),
+            Some(&ENTITY_DELAY)
         );
     });
 }

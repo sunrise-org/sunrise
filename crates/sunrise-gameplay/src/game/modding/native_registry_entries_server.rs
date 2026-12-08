@@ -12,11 +12,14 @@ impl ServerGame<'_> {
             .or_else(|| {
                 // The same lazy, frozen/current table the server's next connection receives. Never
                 // reconstruct a dynamic registry from the prepared files at a mod call boundary.
+                let tags = self.server.world_tables.0.as_ref()?.tag_generation();
                 sunrise_gameplay_common::game::lan_common::sync::sync_data(
                     &self.common.options.resources,
                     &self.common.res.core.item_data,
                     self.items(),
                     &self.pack_files(),
+                    &self.items().loot_generation_arc(),
+                    &crate::game::loot_facts::generation_sources(tags),
                 )
                 .ok()
             })
@@ -50,13 +53,23 @@ impl ServerGame<'_> {
             .as_ref()
             .map(|tables| tables.items.clone())
             .unwrap_or_else(|| self.common.res.shared_items());
-        let lazy = sync.is_none().then(|| {
-            LazyServerSync::new(
-                self.common.options.resources.clone(),
-                self.common.res.core.item_data.clone(),
-                items.clone(),
-            )
-        });
+        let lazy = self
+            .server
+            .world_tables
+            .0
+            .as_ref()
+            .filter(|_| sync.is_none())
+            .map(|tables| {
+                LazyServerSync::new(
+                    self.common.options.resources.clone(),
+                    self.common.res.core.item_data.clone(),
+                    items.clone(),
+                    items.loot_generation_arc(),
+                    crate::game::loot_facts::owned_generation_sources(Arc::clone(
+                        tables.tag_generation(),
+                    )),
+                )
+            });
         codec_context_from_snapshot(Arc::new(CodecRegistrySnapshot {
             is_client: false,
             block_registry: self.common.pack.assets.registry,

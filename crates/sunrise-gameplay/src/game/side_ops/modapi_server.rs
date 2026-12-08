@@ -18,11 +18,11 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         holder: mod_api::EntityRef,
     ) -> Residence {
-        use sunrise_sim::join_seq::residency::table::EntityLookup;
-        match self.server_resident_entity(lp, holder.id()) {
-            EntityLookup::Taken => Residence::Taken,
-            EntityLookup::Found { .. } => Residence::Found,
-            EntityLookup::Missing => Residence::Missing,
+        use mod_api::EntityResidency;
+        match self.server_entity_residency(lp, holder) {
+            EntityResidency::InPlace | EntityResidency::OtherLevel => Residence::Found,
+            EntityResidency::Busy => Residence::Taken,
+            _ => Residence::Missing,
         }
     }
 }

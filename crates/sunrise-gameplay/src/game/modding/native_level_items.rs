@@ -5,9 +5,10 @@
 //! the world is simulated, in the level in place: on the server thread, for a
 //! server's players, and in-frame on the window's own level. Clients get the
 //! new entities through the tracker, as any other.
+use super::commands::entity_key_of;
 use crate::game::ServerGame;
 use crate::game::server_side::lan_entities::candidate_entity_id;
-use mod_api::{EntityRef, LevelRef};
+use mod_api::{EntityId, EntityRef, Incarnation, LevelRef};
 pub use sunrise_gameplay_common::game::spill_common as spill;
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_items::items::ItemStack;
@@ -35,14 +36,14 @@ impl ServerGame<'_> {
         // `spawn_item` takes the next id.
         let id = candidate_entity_id(self.server.next_entity);
         self.add_item_entity(lp, stack, at, motion, pickup_delay);
-        lp.common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .rev()
-            .any(|d| d.core.id == id)
-            .then(|| EntityRef::new(level.epoch(), id))
+        let key = entity_key_of(&lp.common.lv.store, id)?;
+        lp.common.lv.bodies.items.contains(key).then(|| {
+            EntityRef::new(
+                level.epoch(),
+                EntityId::new(id).expect("non-zero entity id"),
+                Incarnation::ENTITY,
+            )
+        })
     }
     /// Drops `stack` as a broken block drops it (`Block.popResource`): an
     /// item entity at a random point within a quarter block of the middle of
@@ -64,7 +65,7 @@ impl ServerGame<'_> {
         }
         self.in_handle_level(lp, level, (), (), |game, lp| {
             game.journal_level_random(lp);
-            let at = spill::pop_position(&mut lp.common.lv.world.random, pos);
+            let at = spill::pop_position(lp.common.lv.world.random.get_mut(), pos);
             // Block.popResource's private overload checks these after the draws.
             if !game.stack_spawns(&stack)
                 || !game

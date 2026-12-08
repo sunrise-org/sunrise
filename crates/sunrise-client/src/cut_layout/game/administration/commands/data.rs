@@ -5,49 +5,6 @@ use sunrise_core::nbt::parse_snbt;
 #[cfg(test)]
 use sunrise_gameplay_common::game::commands_common::Target;
 #[cfg(test)]
-pub(crate) mod tests {
-    use sunrise_gameplay::game::native_entity_refs::tests::with_game;
-
-    /// `lan_guest_joined`'s placement-only pass, between a forced write and
-    /// the tracker pass, must not spend the marks in either dimension.
-    #[test]
-    #[ignore = "daily"]
-    fn guest_placement_keeps_forced_metadata_in_each_dimension() {
-        use sunrise_sim::lan::entity::{EntityState, States};
-        with_game(|game| {
-            game.with_turn(|game, lp| {
-                for elsewhere in [false, true] {
-                    lp.common.lv.persist.force_meta(12, 8);
-                    let mut parked = elsewhere.then(|| std::mem::take(&mut lp.common.lv.persist));
-                    let mut placement = States::default();
-                    placement.push(EntityState {
-                        id: 12,
-                        ..Default::default()
-                    });
-                    game.lan_entity_uuids(lp, &mut placement);
-                    if let Some(ref mut saved) = parked {
-                        std::mem::swap(&mut lp.common.lv.persist, saved);
-                    }
-                    assert_eq!(
-                        lp.common.lv.persist.forced_meta.get(&12),
-                        Some(&[1 << 8, 0, 0, 0])
-                    );
-                    let mut snapshot = States::default();
-                    snapshot.push(EntityState {
-                        id: 12,
-                        ..Default::default()
-                    });
-                    game.lan_entity_uuids(lp, &mut snapshot);
-                    assert_eq!(snapshot.as_slice()[0].forced_meta, [1 << 8, 0, 0, 0]);
-                    game.spend_forced_meta(lp);
-                    assert!(lp.common.lv.persist.forced_meta.is_empty());
-                }
-            })
-        });
-    }
-}
-
-#[cfg(test)]
 #[path = "data/orb_uuid_tests.rs"]
 pub(crate) mod orb_uuid_tests;
 
@@ -64,6 +21,17 @@ pub(crate) mod wolf_live_anger_tests {
         crate::game::load_resources, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
     };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -101,7 +69,7 @@ pub(crate) mod wolf_live_anger_tests {
             game.level_data.game_time = 12_345;
             // Bee's independently modeled end is the first control, before the Wolf regression.
             for (kind, health, number) in [("bee", 10.0_f32, 1), ("wolf", 8.0, 2)] {
-                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.bodies.mobs = Default::default();
                 let tag = Tag::Compound(
                     [
                         (
@@ -128,26 +96,20 @@ pub(crate) mod wolf_live_anger_tests {
                     .collect(),
                 );
                 let id = game.load_mob(lp, tag, None).unwrap();
-                let i = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id == id)
-                    .unwrap();
-                lp.common.lv.entities.mobs[i].invulnerable = 17;
-                lp.common.lv.entities.mobs[i].last_hurt = 2.0;
-                lp.common.lv.entities.mobs[i].age = 6;
-                lp.common.lv.entities.mobs[i].in_powder_snow = true;
+                let key = entity_key(lp, id).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                mob.invulnerable = 17;
+                mob.last_hurt = 2.0;
+                mob.age = 6;
+                mob.in_powder_snow = true;
                 for end in [12_395, 12_395, 12_420, -1] {
-                    let mut tag = game.mob_tree_nbt(lp, i);
+                    let mut tag = game.mob_tree_nbt(lp, key);
                     let Tag::Compound(fields) = &mut tag else {
                         panic!("mob compound")
                     };
                     fields.insert("anger_end_time".into(), Tag::Long(end));
                     game.apply_entity_nbt(lp, Target::Mob(id), tag).unwrap();
-                    let saved = game.mob_tree_nbt(lp, i);
+                    let saved = game.mob_tree_nbt(lp, key);
                     assert_eq!(
                         saved.get("anger_end_time"),
                         Some(&Tag::Long(end)),
@@ -158,18 +120,18 @@ pub(crate) mod wolf_live_anger_tests {
                         lp.common.lv.persist.uuids.get(&id),
                         Some(&[316, 1, 0, number])
                     );
-                    assert_eq!(lp.common.lv.entities.mobs[i].health, health);
-                    assert!(lp.common.lv.entities.mobs[i].no_ai);
+                    assert_eq!(lp.common.lv.bodies.mobs.get(key).unwrap().health, health);
+                    assert!(lp.common.lv.bodies.mobs.get(key).unwrap().no_ai);
                     assert_eq!(
                         (
-                            lp.common.lv.entities.mobs[i].invulnerable,
-                            lp.common.lv.entities.mobs[i].last_hurt,
-                            lp.common.lv.entities.mobs[i].age
+                            lp.common.lv.bodies.mobs.get(key).unwrap().invulnerable,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().last_hurt,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().age
                         ),
                         (17, 2.0, 6)
                     );
                     assert!(
-                        lp.common.lv.entities.mobs[i].in_powder_snow,
+                        lp.common.lv.bodies.mobs.get(key).unwrap().in_powder_snow,
                         "{kind} end={end}"
                     );
                 }
@@ -182,6 +144,18 @@ pub(crate) mod wolf_live_anger_tests {
 pub(crate) mod boat_passenger_tree_tests {
     use super::*;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn actual_boat_getter_projects_runtime_children_and_existing_bookkeeping() {
@@ -198,13 +172,16 @@ pub(crate) mod boat_passenger_tree_tests {
             assert!(lp.common.lv.world.loaded(8, 8));
             assert!(game.run_command(lp, "setblock 8 199 8 stone"));
             assert!(game.run_command(lp, "summon oak_boat 8.5 200 8.5 {UUID:[I;7,151,1,1],NoGravity:1b,Silent:1b,CustomName:\"Hull\"}"));
-            let bi = lp.common.lv
-                .entities
+            let bkey = lp
+                .common
+                .lv
+                .bodies
                 .boats
                 .iter()
-                .position(|b| b.core.position.x == 8.5)
+                .map(|(key, _)| key)
+                .find(|&key| lp.common.lv.store.base(key).unwrap().position().x == 8.5)
                 .unwrap();
-            let bid = lp.common.lv.entities.boats[bi].core.id;
+            let bid = lp.common.lv.store.base(bkey).unwrap().id.get();
             let child = game
                 .spawn_mob(
                     lp, "minecraft:cow",
@@ -213,25 +190,20 @@ pub(crate) mod boat_passenger_tree_tests {
                     sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                 )
                 .unwrap();
-            let ci = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == child)
-                .unwrap();
-            lp.common.lv.entities.mobs[ci].no_ai = true;
-            lp.common.lv.entities.mobs[ci].no_gravity = true;
+            let ckey = entity_key(lp, child).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(ckey).unwrap().no_ai = true;
+            lp.common.lv.bodies.mobs.get_mut(ckey).unwrap().no_gravity = true;
             assert!(
                 !lp.common.lv.persist.raw.contains_key(&child),
                 "fresh actual runtime child has no raw NBT"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[ci].extra.anger_end, 0,
+                lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end, 0,
                 "unprimed constructor state"
             );
             game.ride_mount(lp, Target::Mob(child), Target::Boat(bid))
                 .unwrap();
-            assert_eq!(lp.common.lv.entities.mobs[ci].extra.mount, Some(bid));
+            assert_eq!(lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.mount, Some(bid));
             let clock = game.level_data.game_time;
             let chunks = lp.common.lv.world.chunks.len();
             let raw = lp.common.lv.persist.raw.get(&bid).cloned();
@@ -239,15 +211,15 @@ pub(crate) mod boat_passenger_tree_tests {
             let before = (
                 lp.common.lv.persist.uuids.len(),
                 lp.common.lv.persist.uuid_of(child),
-                lp.common.lv.entities.mobs[ci].extra.anger_end,
-                lp.common.lv.entities.mobs[ci].extra.angry_at,
+                lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end,
+                lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.angry_at,
             );
             let first = game.command_target_nbt(lp, Target::Boat(bid)).unwrap();
             let after = (
                 lp.common.lv.persist.uuids.len(),
                 lp.common.lv.persist.uuid_of(child),
-                lp.common.lv.entities.mobs[ci].extra.anger_end,
-                lp.common.lv.entities.mobs[ci].extra.angry_at,
+                lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end,
+                lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.angry_at,
             );
             println!("parent-first bookkeeping before={before:?} after={after:?}");
             let mut failures = Vec::new();
@@ -265,26 +237,21 @@ pub(crate) mod boat_passenger_tree_tests {
                     sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                 )
                 .unwrap();
-            let di = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .position(|m| m.core.id == control)
-                .unwrap();
-            lp.common.lv.entities.mobs[di].no_ai = true;
-            lp.common.lv.entities.mobs[di].no_gravity = true;
+            let dkey = entity_key(lp, control).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(dkey).unwrap().no_ai = true;
+            lp.common.lv.bodies.mobs.get_mut(dkey).unwrap().no_gravity = true;
             assert!(!lp.common.lv.persist.raw.contains_key(&control));
-            assert_eq!(lp.common.lv.entities.mobs[di].extra.anger_end, 0);
+            assert_eq!(lp.common.lv.bodies.mobs.get(dkey).unwrap().extra.anger_end, 0);
             let direct_before = (
                 lp.common.lv.persist.uuids.len(),
                 lp.common.lv.persist.uuid_of(control),
-                lp.common.lv.entities.mobs[di].extra.anger_end,
+                lp.common.lv.bodies.mobs.get(dkey).unwrap().extra.anger_end,
             );
             let direct_control = game.command_target_nbt(lp, Target::Mob(control)).unwrap();
             let direct_after = (
                 lp.common.lv.persist.uuids.len(),
                 lp.common.lv.persist.uuid_of(control),
-                lp.common.lv.entities.mobs[di].extra.anger_end,
+                lp.common.lv.bodies.mobs.get(dkey).unwrap().extra.anger_end,
             );
             println!(
                 "existing child-getter bookkeeping before={direct_before:?} after={direct_after:?}"
@@ -314,8 +281,8 @@ pub(crate) mod boat_passenger_tree_tests {
                     failures.push("repeated parent must keep exactly one actual child".into());
                 }
                 assert_eq!(lp.common.lv.persist.uuids.len(), stable);
-                assert_eq!(lp.common.lv.entities.mobs[ci].extra.anger_end, -1);
-                assert_eq!(lp.common.lv.entities.mobs[ci].extra.mount, Some(bid));
+                assert_eq!(lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end, -1);
+                assert_eq!(lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.mount, Some(bid));
             }
             assert!(game.run_command(lp, "scoreboard objectives add h151 dummy"));
             assert!(game.run_command(lp, "scoreboard players set #r h151 91"));
@@ -325,9 +292,8 @@ pub(crate) mod boat_passenger_tree_tests {
             if (accepted, score("#r"), score("#s")) != (true, 4, 1) {
                 failures.push("registered data command must reach live tree".into());
             }
-            lp.common.lv.entities.boats.update(bi, |boat| {
-                boat.leash = Some(sunrise_sim::mobs::leash::Holder::Mob(control))
-            });
+            lp.common.lv.bodies.boats.get_mut(bkey).unwrap().leash =
+                Some(sunrise_sim::mobs::leash::Holder::Mob(control));
             let leashed = game.command_target_nbt(lp, Target::Boat(bid)).unwrap();
             assert_eq!(
                 leashed.get("leash").and_then(|t| t.get("UUID")),
@@ -560,6 +526,21 @@ pub(crate) mod arrow_owner_tests {
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
     };
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    fn owner_uuid(owner: Option<sunrise_sim::store::owner::EntityOwner>) -> Option<[i32; 4]> {
+        owner.map(|owner| sunrise_sim::store::base::u128_to_uuid(owner.uuid()))
+    }
+
     #[test]
     #[ignore = "daily"]
     fn loaded_arrow_getter_uses_registered_owner_reference_without_raw() {
@@ -626,11 +607,20 @@ pub(crate) mod arrow_owner_tests {
                 if let (Some(owner), Tag::Compound(fields)) = (owner, &mut tag) {
                     fields.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
                 }
-                game.load_arrow(lp, tag, Some(uuid), None);
-                let p = lp.common.lv.entities.projectiles.last().unwrap();
+                game.load_arrow(lp, "minecraft:arrow", tag, Some(uuid), None);
+                let id = lp
+                    .common
+                    .lv
+                    .persist
+                    .uuids
+                    .iter()
+                    .find(|(_, u)| **u == uuid)
+                    .map(|(id, _)| *id)
+                    .unwrap();
+                let key = entity_key(lp, id).unwrap();
+                let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
                 // Prove actual loader adoption before reading any saved NBT.
-                assert_eq!(p.owner_uuid, owner);
-                let id = p.core.id;
+                assert_eq!(owner_uuid(p.owner_ref), owner);
                 assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
                 let expected = owner.map(|u| Tag::IntArray(u.to_vec()));
                 let loaded_raw = lp.common.lv.persist.raw.get(&id).cloned();
@@ -658,7 +648,7 @@ pub(crate) mod arrow_owner_tests {
                         assert_eq!(saved.get("Tags"), raw.get("Tags"));
                     }
                     assert_eq!(
-                        lp.common.lv.entities.projectiles.last().unwrap().owner_uuid,
+                        owner_uuid(lp.common.lv.bodies.projectiles.get(key).unwrap().owner_ref),
                         owner
                     );
                     assert_eq!(lp.common.lv.persist.raw.get(&id), raw.as_ref());
@@ -734,11 +724,20 @@ pub(crate) mod arrow_owner_tests {
                 ("Owner", Tag::IntArray(owner.to_vec())),
                 ("ExplosionPower", Tag::Byte(3)),
             ]);
-            game.load_fireball(lp, tag, Some(uuid), None);
-            let p = lp.common.lv.entities.projectiles.last().unwrap();
+            game.load_fireball(lp, "minecraft:fireball", tag, Some(uuid), None);
+            let id = lp
+                .common
+                .lv
+                .persist
+                .uuids
+                .iter()
+                .find(|(_, u)| **u == uuid)
+                .map(|(id, _)| *id)
+                .unwrap();
+            let key = entity_key(lp, id).unwrap();
+            let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
             // Prove the loader retained the non-player reference.
-            assert_eq!(p.owner_uuid, Some(owner));
-            let id = p.core.id;
+            assert_eq!(owner_uuid(p.owner_ref), Some(owner));
             assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
             // Without the raw compound, only the retained reference can supply Owner.
             lp.common.lv.persist.raw.remove(&id);
@@ -977,6 +976,33 @@ pub(crate) mod falling_live_adoption_tests {
 pub(crate) mod vehicle_container_tests {
     use super::*;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    fn loaded_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        uuid: [i32; 4],
+    ) -> (u32, sunrise_sim::store::key::EntityKey) {
+        let id = lp
+            .common
+            .lv
+            .persist
+            .uuids
+            .iter()
+            .find(|(_, u)| **u == uuid)
+            .map(|(id, _)| *id)
+            .unwrap();
+        (id, entity_key(lp, id).unwrap())
+    }
+
     #[test]
     #[ignore = "daily"]
     fn loaded_vehicle_saves_own_only_their_container_fields() {
@@ -1091,7 +1117,8 @@ pub(crate) mod vehicle_container_tests {
                 let (tag, _) = parse_snbt(&source).unwrap();
                 let target = if kind.contains("boat") {
                     game.load_boat(lp, tag, Some(uuid), kind);
-                    let b = lp.common.lv.entities.boats.last().unwrap();
+                    let (bid, bkey) = loaded_key(lp, uuid);
+                    let b = lp.common.lv.bodies.boats.get(bkey).unwrap();
                     assert_eq!(
                         b.items
                             .first()
@@ -1100,10 +1127,11 @@ pub(crate) mod vehicle_container_tests {
                         if *expected_items == Some(1) { 3 } else { 0 },
                         "{name}: actual boat inventory"
                     );
-                    Target::Boat(b.core.id)
+                    Target::Boat(bid)
                 } else {
                     game.load_cart(lp, tag, Some(uuid), kind);
-                    let c = lp.common.lv.entities.carts.last().unwrap();
+                    let (cid, ckey) = loaded_key(lp, uuid);
+                    let c = lp.common.lv.bodies.carts.get(ckey).unwrap();
                     assert_eq!(
                         c.items
                             .first()
@@ -1112,7 +1140,7 @@ pub(crate) mod vehicle_container_tests {
                         if *expected_items == Some(1) { 3 } else { 0 },
                         "{name}: actual cart inventory"
                     );
-                    Target::Cart(c.core.id)
+                    Target::Cart(cid)
                 };
                 let id = match target {
                     Target::Boat(id) | Target::Cart(id) => id,
@@ -1151,20 +1179,18 @@ pub(crate) mod vehicle_container_tests {
                     // The model, not a stale loaded Items list, owns the inventory.
                     match target {
                         Target::Boat(_) => {
-                            lp.common.lv
-                                .entities
-                                .boats
-                                .update(lp.common.lv.entities.boats.len() - 1, |boat| {
-                                    boat.items[0].as_mut().unwrap().count = 4
-                                });
+                            let key = loaded_key(lp, uuid).1;
+                            lp.common.lv.bodies.boats.get_mut(key).unwrap().items[0]
+                                .as_mut()
+                                .unwrap()
+                                .count = 4;
                         }
                         Target::Cart(_) => {
-                            lp.common.lv
-                                .entities
-                                .carts
-                                .update(lp.common.lv.entities.carts.len() - 1, |cart| {
-                                    cart.items[0].as_mut().unwrap().count = 4
-                                });
+                            let key = loaded_key(lp, uuid).1;
+                            lp.common.lv.bodies.carts.get_mut(key).unwrap().items[0]
+                                .as_mut()
+                                .unwrap()
+                                .count = 4;
                         }
                         _ => unreachable!(),
                     }
@@ -1199,12 +1225,14 @@ pub(crate) mod vehicle_container_tests {
                 let (tag, _) = parse_snbt(source).unwrap();
                 let count = if kind.contains("boat") {
                     game.load_boat(lp, tag, Some([52, 1, 0, 1]), kind);
-                    lp.common.lv.entities.boats.last().unwrap().items[0]
+                    let key = loaded_key(lp, [52, 1, 0, 1]).1;
+                    lp.common.lv.bodies.boats.get(key).unwrap().items[0]
                         .as_ref()
                         .map_or(0, |s| s.count)
                 } else {
                     game.load_cart(lp, tag, Some([52, 1, 0, 2]), kind);
-                    lp.common.lv.entities.carts.last().unwrap().items[0]
+                    let key = loaded_key(lp, [52, 1, 0, 2]).1;
+                    lp.common.lv.bodies.carts.get(key).unwrap().items[0]
                         .as_ref()
                         .map_or(0, |s| s.count)
                 };

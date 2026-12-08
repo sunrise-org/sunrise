@@ -1,7 +1,10 @@
+use mod_api::EntityId;
 use std::sync::{Arc, Mutex};
 use sunrise_core::{geometry::Vec3, position::ChunkPos};
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -56,11 +59,15 @@ fn attachment_instruction_count() {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut holders = Vec::new();
                 for id in 100..400 {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, kind.clone(), Vec3::ZERO, 0.0));
+                    let mob = Mob::new(kind.clone(), 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     holders.push(mod_api::Holder::Entity(id));
                 }
                 for z in (0..40).step_by(2) {

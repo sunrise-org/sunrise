@@ -19,9 +19,14 @@ use sunrise_sim::{
         hub::HubConfig,
     },
     mobs::Mob,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    },
 };
 use {
-    sunrise_gameplay::game::lan::LanSettings, sunrise_gameplay::game::native_entity_refs::tests,
+    mod_api::EntityId, sunrise_gameplay::game::lan::LanSettings,
+    sunrise_gameplay::game::native_entity_refs::tests,
     sunrise_gameplay_common::game::execution_role::ExecutionRole,
 };
 
@@ -51,17 +56,31 @@ fn scene(
 ) -> serde_json::Value {
     let at = Vec3::new(0.5, 100.0, 2.5);
     let mob_type = |id| game.res.mob_types().get(id).unwrap().clone();
-    let mut vehicle = Mob::new(VEHICLE, mob_type(kind), at, 0.0);
+    let mut vehicle = Mob::new(mob_type(kind), 0.0);
     vehicle.set_saddle(saddled.then(|| ItemStack::new("minecraft:saddle", 1)));
     let mob_rider = (passenger == Passenger::Mob).then(|| {
-        let mut rider = Mob::new(MOB_RIDER, mob_type("minecraft:chicken"), at, 0.0);
+        let mut rider = Mob::new(mob_type("minecraft:chicken"), 0.0);
         rider.extra.mount = Some(VEHICLE);
         rider
     });
-    lp.common.lv.entities.mobs.clear();
-    lp.common.lv.entities.mobs.push(vehicle);
+    lp.common.lv.bodies.mobs = Default::default();
+    let vehicle_base = EntityBase::new(
+        EntityId::new(VEHICLE).unwrap(),
+        vehicle.kind.type_key,
+        [0, 0, 0, VEHICLE as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, vehicle_base, ColdBase::new(), vehicle);
     if let Some(rider) = mob_rider {
-        lp.common.lv.entities.mobs.push(rider);
+        let rider_base = EntityBase::new(
+            EntityId::new(MOB_RIDER).unwrap(),
+            rider.kind.type_key,
+            [0, 0, 0, MOB_RIDER as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
     }
 
     let (sender, _packets) = mpsc::channel();
@@ -155,7 +174,6 @@ fn scene(
     if let Some(rider) = guest_rider {
         guests.push(rider, &mut server.players);
     }
-    game.reset_entity_residency(lp);
     assert_eq!(
         game.has_seated_passengers(lp, VEHICLE),
         passenger != Passenger::Empty,
@@ -182,7 +200,7 @@ fn scene(
         .map_or(0, |stack| stack.count);
     json!({"seats": seats, "riding": record.body_view().vehicle == Some(VEHICLE),
            "held": held,
-           "saddled": game.mob_object(&lp.common, VEHICLE).unwrap().saddle_item().is_some()})
+           "saddled": game.mob_object(lp, VEHICLE).unwrap().saddle_item().is_some()})
 }
 
 #[test]

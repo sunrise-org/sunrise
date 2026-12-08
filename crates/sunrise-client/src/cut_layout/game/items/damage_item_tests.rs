@@ -40,7 +40,7 @@ impl ItemPart for Wear {
         event: &mut DamageItemEvent<'_>,
     ) -> Flow {
         self.asked.lock().unwrap().push(event.amount);
-        let entity = event.entity.map(mod_api::LivingRef::id);
+        let entity = event.entity.map(|living| living.id().get());
         self.worn_by.lock().unwrap().push(entity);
         match *self.rule.lock().unwrap() {
             Rule::Halve => event.amount /= 2,
@@ -93,6 +93,17 @@ pub(crate) fn with_wear_part(
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| test(game, &wear));
     });
+}
+
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
 }
 
 /// Uses `tool` once for `points` on the player, and the damage it has afterwards.
@@ -200,7 +211,7 @@ fn part_amount_boundaries_and_threshold_crossing() {
 fn a_part_is_asked_after_unbreaking() {
     with_wear_part("minecraft:iron_pickaxe", Rule::Times(1), |game, wear| {
         game.with_turn(|game, lp| {
-            lp.common.lv.world.random = sunrise_core::random::LevelRandom::for_level(
+            *lp.common.lv.world.random.get_mut() = sunrise_core::random::LevelRandom::for_level(
                 sunrise_core::random::LegacyRandom::new(12345),
             );
             lp.common.pl.creative = false;
@@ -274,7 +285,7 @@ fn a_part_breaks_its_tool_now() {
 #[test]
 #[ignore = "daily"]
 fn a_mob_armour_wear_names_the_mob() {
-    use mod_api::{EntityRef, EquipmentSlot, LivingRef};
+    use mod_api::{EntityId, EntityRef, EquipmentSlot, Incarnation, LivingRef};
     use sunrise_gameplay_common::game::creatures::SpawnSite;
     with_wear_part("minecraft:iron_helmet", Rule::Times(1), |game, wear| {
         game.with_turn(|game, lp| {
@@ -288,17 +299,15 @@ fn a_mob_armour_wear_names_the_mob() {
                 )
                 .unwrap();
             let helmet = Some(ItemStack::new("minecraft:iron_helmet", 1));
-            let mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == zombie)
-                .unwrap();
+            let key = entity_key(lp, zombie).unwrap();
+            let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
             mob.set_equipment_stack(EquipmentSlot::Head as usize, helmet);
             let epoch = game.native_lifecycle.epoch().unwrap();
-            let living = LivingRef::new(EntityRef::new(epoch, zombie));
+            let living = LivingRef::new(EntityRef::new(
+                epoch,
+                EntityId::new(zombie).unwrap(),
+                Incarnation::ENTITY,
+            ));
             game.living_hurt_and_break(lp, living, EquipmentSlot::Head, 1);
             assert_eq!(wear.take_asked(), [1]);
             assert_eq!(wear.take_worn_by(), [Some(zombie)]);
@@ -325,26 +334,13 @@ fn a_part_breaks_a_mobs_glider_now() {
                 )
                 .unwrap();
             let elytra = Some(ItemStack::new("minecraft:elytra", 1));
-            let mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == zombie)
-                .unwrap();
+            let key = entity_key(lp, zombie).unwrap();
+            let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
             mob.set_equipment_stack(EquipmentSlot::Chest as usize, elytra);
             game.wear_mob_glider(lp, zombie, EquipmentSlot::Chest);
             assert_eq!(wear.take_asked(), [1]);
             assert_eq!(wear.take_worn_by(), [Some(zombie)]);
-            let mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == zombie)
-                .unwrap();
+            let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(
                 mob.item_by_slot(EquipmentSlot::Chest),
                 None,
@@ -367,7 +363,7 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
             lp.common.pl.creative = false;
-            lp.common.lv.world.random = sunrise_core::random::LevelRandom::for_level(
+            *lp.common.lv.world.random.get_mut() = sunrise_core::random::LevelRandom::for_level(
                 sunrise_core::random::LegacyRandom::new(12345),
             );
             let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
@@ -456,7 +452,8 @@ fn a_mod_wears_a_stack_nobody_holds_as_vanilla_does() {
                 ),
                 Err(mod_api::StackWriteError::Unavailable)
             );
-            let impostor = mod_api::__private::game::player_ref(game.entity(lp, 20).unwrap(), 999);
+            let impostor =
+                mod_api::__private::game::player_ref(player.epoch(), player.record(), 999);
             assert_eq!(
                 pickaxe.hurt_and_break(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

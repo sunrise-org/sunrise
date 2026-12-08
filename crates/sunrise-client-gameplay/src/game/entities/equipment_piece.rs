@@ -726,7 +726,7 @@ mod material_tests {
                 .get("minecraft:horse")
                 .unwrap()
                 .clone();
-            let mut horse = Mob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+            let mut horse = Mob::new(kind, 0.0);
             let mut armor = ItemStack::new("example:obsidian_horse_armor", 1);
             armor.data_mut().set_other(
                 "minecraft:equippable",

@@ -465,13 +465,13 @@ fn a_reads_calculator_is_the_one_the_blasts_rays_use() {
             let skull = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .projectiles
                 .iter()
-                .find(|p| matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true }))
+                .find(|(_, p)| matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true }))
                 .unwrap()
-                .core
-                .id;
+                .0;
+            let skull = lp.common.lv.store.base(skull).unwrap().id.get();
             let skull = game.entity(lp, skull);
             assert!(game.run_command(lp, "setblock 12 80 12 minecraft:obsidian"));
             read_and_blast(
@@ -485,7 +485,8 @@ fn a_reads_calculator_is_the_one_the_blasts_rays_use() {
             // A primed TNT minecart's blast neither resists on nor breaks a rail; without it the
             // rail resists 0.7 and breaks.
             assert!(game.run_command(lp, "summon minecraft:tnt_minecart 2.5 80 12.5 {fuse:80s}"));
-            let cart = lp.common.lv.entities.carts.iter().next().unwrap().core.id;
+            let cart = lp.common.lv.bodies.carts.iter().next().unwrap().0;
+            let cart = lp.common.lv.store.base(cart).unwrap().id.get();
             let cart = game.entity(lp, cart);
             assert!(game.run_command(lp, "setblock 12 80 4 minecraft:stone"));
             assert!(game.run_command(lp, "setblock 12 81 4 minecraft:rail"));

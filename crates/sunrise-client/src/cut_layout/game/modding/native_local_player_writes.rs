@@ -3,9 +3,10 @@
 #[cfg(test)]
 mod tests {
 
-    use mod_api::{ClientHost, EntityRef, HostSide, LevelRef};
+    use mod_api::{ClientHost, HostSide, LevelRef};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
+    use sunrise_client_gameplay::game::client_side::ClientAtRef;
     use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1;
     use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1;
     use sunrise_gameplay_common::game::test_fixtures::run_fresh_cases;
@@ -14,6 +15,17 @@ mod tests {
         crate::game::server_side::native_entity_refs::tests::with_client_game,
         sunrise_gameplay::game::native_entity_refs::tests::with_game,
     };
+
+    fn entity_key(
+        lp: &sunrise_client_gameplay::game::ClientTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
 
     /// Writes a velocity and a ground flag before the local player's tick, and records what
     /// the tick left of them.
@@ -30,7 +42,7 @@ mod tests {
             if host.local_player() != Some(event.player) {
                 return;
             }
-            let local = event.player.entity();
+            let local = event.player.body(&*host).unwrap().entity();
             let wrote = vec![
                 local.set_delta_movement(host, self.velocity).is_ok(),
                 local.set_on_ground(host, true).is_ok(),
@@ -90,17 +102,26 @@ mod tests {
             ) {
                 let player = host.local_player().unwrap();
                 let stale = mod_api::__private::game::player_ref(
-                    EntityRef::new(
-                        mod_api::WorldEpoch::new(player.entity().epoch().get() + 1),
-                        player.entity().id(),
-                    ),
+                    mod_api::WorldEpoch::new(player.epoch().get() + 1),
+                    mod_api::PlayerRecord::new(42).unwrap(),
                     player.uuid(),
                 );
                 assert_eq!(stale.set_body_yaw(host, -100.0), Ok(false));
-                assert_eq!(stale.entity().body_yaw(host), None);
-                assert_eq!(player.entity().body_yaw(host), Some(0.0));
+                assert_eq!(
+                    stale
+                        .body(&*host)
+                        .and_then(|body| body.entity().body_yaw(&*host)),
+                    None
+                );
+                assert_eq!(
+                    player.body(&*host).unwrap().entity().body_yaw(&*host),
+                    Some(0.0)
+                );
                 assert_eq!(player.set_body_yaw(host, 75.0), Ok(true));
-                assert_eq!(player.entity().body_yaw(host), Some(75.0));
+                assert_eq!(
+                    player.body(&*host).unwrap().entity().body_yaw(&*host),
+                    Some(75.0)
+                );
             }
             fn render_living_pre(
                 &self,
@@ -138,12 +159,10 @@ mod tests {
                     .unwrap();
                     let old = game.local_player().unwrap();
                     assert_eq!(
-                        old.entity().body_yaw(
-                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: game,
-                                lp: &*lp
-                            }
-                        ),
+                        {
+                            let at = ClientAtRef { g: game, lp: &*lp };
+                            old.body(&at).unwrap().entity().body_yaw(&at)
+                        },
                         Some(0.0)
                     );
                     assert_eq!(
@@ -184,15 +203,8 @@ mod tests {
                             .unwrap();
                         };
                     game.spawn_entity(lp, 43, "minecraft:pig", [0.5, 64.0, 0.5], [55.0, 0.0, 55.0]);
-                    let index = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .position(|mob| mob.core.id == 43)
-                        .unwrap();
-                    let mount = &mut lp.common.lv.entities.mobs[index];
+                    let key = entity_key(lp, 43).unwrap();
+                    let mount = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                     mount.previous_body_yaw = 35.0;
                     mount.body_yaw = 55.0;
                     set_passengers(game, lp, 43, vec![42]);
@@ -200,12 +212,10 @@ mod tests {
                     game.prepare_entity_culling(lp);
                     game.player_model_geometry(lp, camera, 0.5, &mut Vec::new());
                     assert_eq!(
-                        old.entity().body_yaw(
-                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: game,
-                                lp: &*lp
-                            }
-                        ),
+                        {
+                            let at = ClientAtRef { g: game, lp: &*lp };
+                            old.body(&at).unwrap().entity().body_yaw(&at)
+                        },
                         Some(75.0)
                     );
                     assert_eq!(*turns.lock().unwrap(), [37.5, 45.0]);
@@ -222,15 +232,20 @@ mod tests {
                         Ok(true)
                     );
                     let before = lp.common.pl.player.as_ref().unwrap().position.z;
-                    let index = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .position(|mob| mob.core.id == 43)
-                        .unwrap();
-                    lp.common.lv.entities.mobs[index].core.position.z += 3.0;
+                    let mount_key = game.client.replicas.key_by_wire_i32(43).unwrap();
+                    let mut mount_at = game
+                        .client
+                        .replica_store
+                        .base(mount_key)
+                        .unwrap()
+                        .position();
+                    mount_at.z += 3.0;
+                    let mut edit = game.client.replica_store.edit();
+                    let _ = edit.set_position(
+                        sunrise_sim::store::occupant::ClientOccupant(mount_key),
+                        mount_at,
+                    );
+                    edit.commit();
                     game.tick_remote_player(lp, false, false).unwrap();
                     assert_eq!(
                         lp.common.pl.player.as_ref().unwrap().position.z,
@@ -239,12 +254,10 @@ mod tests {
                     // No horizontal movement in the rider's own tick. A turn toward the
                     // seat delta would instead blend toward its south-facing course.
                     assert_eq!(
-                        old.entity().body_yaw(
-                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: game,
-                                lp: &*lp
-                            }
-                        ),
+                        {
+                            let at = ClientAtRef { g: game, lp: &*lp };
+                            old.body(&at).unwrap().entity().body_yaw(&at)
+                        },
                         Some(65.0)
                     );
                     set_passengers(game, lp, 43, Vec::new());
@@ -283,20 +296,17 @@ mod tests {
                     game.prepare_entity_culling(lp);
                     game.player_model_geometry(lp, camera, 0.5, &mut Vec::new());
                     assert_eq!(*turns.lock().unwrap(), [37.5, 45.0, 65.0, 45.0]);
-                    let stand = lp
-                        .common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .find(|stand| stand.core.id == 45)
-                        .unwrap();
-                    assert_eq!((stand.yaw, stand.previous_yaw), (0.0, 0.0));
+                    let stand_key = entity_key(lp, 45).unwrap();
+                    let stand = lp.common.lv.bodies.armor_stands.get(stand_key).unwrap();
+                    let stand_yaw = lp.common.lv.store.base(stand_key).unwrap().yaw;
+                    assert_eq!((stand_yaw, stand.previous_yaw), (0.0, 0.0));
 
                     let at = lp.common.pl.player.as_ref().unwrap().position;
-                    lp.common.lv.entities.boats.push(
+                    game.spawn_entity(lp, 44, "minecraft:oak_boat", [at.x, at.y, at.z], [0.0; 3]);
+                    let boat_key = entity_key(lp, 44).unwrap();
+                    lp.common.lv.bodies.boats.insert(
+                        boat_key,
                         sunrise_gameplay_common::game::boats_common::Boat::new(
-                            44,
                             "oak".into(),
                             at,
                             385.0,
@@ -305,12 +315,10 @@ mod tests {
                     lp.common.pl.riding = Some(44);
                     game.tick_player_model(lp);
                     assert_eq!(
-                        old.entity().body_yaw(
-                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: game,
-                                lp: &*lp
-                            }
-                        ),
+                        {
+                            let at = ClientAtRef { g: game, lp: &*lp };
+                            old.body(&at).unwrap().entity().body_yaw(&at)
+                        },
                         Some(385.0)
                     );
                     game.prepare_entity_culling(lp);
@@ -328,22 +336,18 @@ mod tests {
                     );
                     game.turn_player(lp, 1.0, 0.0);
                     assert_eq!(
-                        old.entity().body_yaw(
-                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: game,
-                                lp: &*lp
-                            }
-                        ),
+                        {
+                            let at = ClientAtRef { g: game, lp: &*lp };
+                            old.body(&at).unwrap().entity().body_yaw(&at)
+                        },
                         Some(385.0)
                     );
                     game.remove_local_player_body(lp);
                     assert_eq!(
-                        old.entity().body_yaw(
-                            &sunrise_client_gameplay::game::client_side::ClientAtRef {
-                                g: game,
-                                lp: &*lp
-                            }
-                        ),
+                        {
+                            let at = ClientAtRef { g: game, lp: &*lp };
+                            old.body(&at).unwrap().entity().body_yaw(&at)
+                        },
                         None
                     );
                     assert_eq!(
@@ -509,7 +513,12 @@ mod tests {
             with_client_game(|game| {
                 game.with_here(|game, lp| {
                     loaded_client(game, lp);
-                    let local = game.local_player().unwrap().entity();
+                    let local = game
+                        .local_player()
+                        .unwrap()
+                        .body(&ClientAtRef { g: game, lp: &*lp })
+                        .unwrap()
+                        .entity();
                     // The write itself sets the flag, either way, before any tick can overwrite it.
                     for flag in [true, false, true] {
                         lp.common.pl.player.as_mut().unwrap().ground.on_ground = !flag;
@@ -544,10 +553,9 @@ mod tests {
                 if let HostSide::Client(host) = host
                     && host.local_player() == Some(event.player)
                 {
+                    let local = event.player.body(&*host).unwrap().entity();
                     *self.0.lock().unwrap() = Some(
-                        event
-                            .player
-                            .entity()
+                        local
                             .move_by(host, [3.0, 0.0, 0.0], mod_api::MoveCause::SelfMovement)
                             .unwrap(),
                     );
@@ -597,10 +605,16 @@ mod tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 loaded_client(game, lp);
-                let local = game.local_player().unwrap().entity();
+                let local = game
+                    .local_player()
+                    .unwrap()
+                    .body(&ClientAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .entity();
                 let stale = mod_api::EntityRef::new(
                     mod_api::WorldEpoch::new(local.epoch().get() + 1),
                     local.id(),
+                    mod_api::Incarnation::ENTITY,
                 );
                 assert_eq!(
                     stale.reset_fall_distance(
@@ -698,7 +712,12 @@ mod tests {
                 let start = lp.common.pl.player.as_ref().unwrap().position;
                 let player_id = game.own_entity_id(lp) as u32;
                 let level = game.client_collider_level().unwrap();
-                let local = game.local_player().unwrap().entity();
+                let local = game
+                    .local_player()
+                    .unwrap()
+                    .body(&ClientAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .entity();
                 let mut sweep = |min: Vec3, size: Vec3, sneaking: bool, exempt: bool| {
                     let player = lp.common.pl.player.as_mut().unwrap();
                     player.position = start;
@@ -756,7 +775,7 @@ mod tests {
                 if let HostSide::Client(host) = host
                     && host.local_player() == Some(event.player)
                 {
-                    let local = event.player.entity();
+                    let local = event.player.body(&*host).unwrap().entity();
                     assert_eq!(local.set_on_ground(host, true), Ok(()));
                     assert_eq!(
                         local.move_by(host, [16.0, 0.0, 0.0], mod_api::MoveCause::SelfMovement),
@@ -779,14 +798,20 @@ mod tests {
             ) {
                 if let HostSide::Client(host) = host
                     && let Some(player) = host.local_player()
-                    && player.entity() == event.entity
+                    && player
+                        .body(&*host)
+                        .is_some_and(|body| body.entity() == event.entity)
                 {
                     assert_eq!(
                         event.entity.residency(host),
                         mod_api::EntityResidency::InPlace
                     );
                     assert_eq!(
-                        player.entity().reset_fall_distance(host),
+                        player
+                            .body(&*host)
+                            .unwrap()
+                            .entity()
+                            .reset_fall_distance(host),
                         Err(mod_api::MoveWriteError::Unavailable),
                     );
                     assert!(host.client_executor().is_none());
@@ -832,7 +857,12 @@ mod tests {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 loaded_client(game, lp);
-                let local = game.local_player().unwrap().entity();
+                let local = game
+                    .local_player()
+                    .unwrap()
+                    .body(&ClientAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .entity();
                 lp.common.pl.player.clear();
                 assert_eq!(
                     game.entity_set_delta_movement(lp, local, [0.0; 3]),
@@ -1008,7 +1038,12 @@ mod tests {
         crate::game::server_side::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
                 loaded_client(game, lp);
-                let local = game.local_player().unwrap().entity();
+                let local = game
+                    .local_player()
+                    .unwrap()
+                    .body(&ClientAtRef { g: game, lp: &*lp })
+                    .unwrap()
+                    .entity();
                 let before = lp.common.pl.player.as_ref().unwrap().position;
                 for x in [f64::NAN, f64::INFINITY, -f64::INFINITY] {
                     assert_eq!(
@@ -1073,10 +1108,8 @@ mod tests {
                 let diamond = mod_api::__private::item_key("minecraft:diamond").unwrap();
                 let diamonds = |count| mod_api::ItemStack::new(diamond, count).unwrap();
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        mod_api::WorldEpoch::new(local.entity().epoch().get().wrapping_add(1)),
-                        local.entity().id(),
-                    ),
+                    mod_api::WorldEpoch::new(local.epoch().get().wrapping_add(1)),
+                    mod_api::PlayerRecord::new(42).unwrap(),
                     local.uuid(),
                 );
 

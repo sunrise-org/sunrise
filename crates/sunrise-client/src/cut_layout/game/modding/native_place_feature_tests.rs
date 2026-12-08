@@ -231,7 +231,7 @@ fn a_biome_filter_refuses_only_when_reached() {
             game.with_turn(|game, lp| {
                 ground(game, lp, false);
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
-                *lp.common.lv.world.random = LegacyRandom::new(seed);
+                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(seed);
                 let before = lp.common.lv.world.chunks.clone();
                 assert_eq!(
                     level.place_placed_feature(
@@ -267,7 +267,7 @@ fn a_biome_filter_refuses_only_when_reached() {
                     expected.next_int_bound(16).unwrap();
                 }
                 assert_eq!(
-                    <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                    <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
                     <(u64, Option<f64>)>::from(&expected)
                 );
             });

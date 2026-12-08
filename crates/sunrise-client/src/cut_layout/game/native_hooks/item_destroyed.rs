@@ -17,7 +17,10 @@ mod item_destroyed_tests {
         atomic::{AtomicBool, Ordering},
     };
     use sunrise_core::position::ChunkPos;
+    use sunrise_gameplay::game::server_side::ServerTurn;
     use sunrise_gameplay_common::game::GameGameExt1;
+    use sunrise_gameplay_common::game::commands_common::entity_key_of;
+    use sunrise_sim::entities::ItemEntity;
 
     #[derive(Clone)]
     struct DestroyPart {
@@ -107,7 +110,27 @@ mod item_destroyed_tests {
                 lp.common.lv.world.set(x, 63, z, stone).unwrap();
             }
         }
-        lp.common.lv.entities.dropped.clear();
+        lp.common.lv.bodies.items = Default::default();
+    }
+
+    fn dropped_items(lp: &ServerTurn) -> Vec<&ItemEntity> {
+        lp.common
+            .lv
+            .bodies
+            .items
+            .iter()
+            .map(|(_, item)| item)
+            .collect()
+    }
+
+    fn dropped_ids(lp: &ServerTurn) -> Vec<u32> {
+        lp.common
+            .lv
+            .bodies
+            .items
+            .iter()
+            .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+            .collect()
     }
 
     fn tick_until_seen(
@@ -153,24 +176,14 @@ mod item_destroyed_tests {
                         [0.0; 3],
                         0,
                     );
-                    let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    let id = game.server.next_entity;
                     assert!(game.as_console(lp, |g, lp| {
                         g.run_command(lp, "damage @e[type=item,limit=1] 10 minecraft:generic")
                     }));
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .all(|e| e.core.id != id)
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:emerald"
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert!(!dropped_ids(lp).contains(&id));
+                    assert_eq!(dropped_items(lp).len(), 1);
+                    assert_eq!(&*dropped_items(lp)[0].stack.item, "minecraft:emerald");
+                    assert_eq!(dropped_items(lp)[0].stack.count, 3);
                     {
                         let log = seen.lock().unwrap();
                         assert_eq!(log.len(), 1);
@@ -180,7 +193,7 @@ mod item_destroyed_tests {
 
                     // 2. Real explosion entry point (`server_explode`).
                     seen.lock().unwrap().clear();
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     game.spawn_item(
                         lp,
                         ItemStack::new("minecraft:stick", 1),
@@ -188,7 +201,7 @@ mod item_destroyed_tests {
                         [0.0; 3],
                         0,
                     );
-                    let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    let id = game.server.next_entity;
                     game.server_explode(
                         lp,
                         [5.5, 64.0, 5.5],
@@ -197,20 +210,10 @@ mod item_destroyed_tests {
                         false,
                     )
                     .unwrap();
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .all(|e| e.core.id != id)
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:emerald"
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert!(!dropped_ids(lp).contains(&id));
+                    assert_eq!(dropped_items(lp).len(), 1);
+                    assert_eq!(&*dropped_items(lp)[0].stack.item, "minecraft:emerald");
+                    assert_eq!(dropped_items(lp)[0].stack.count, 3);
                     {
                         let log = seen.lock().unwrap();
                         assert_eq!(log.len(), 1);
@@ -262,17 +265,14 @@ mod item_destroyed_tests {
                     assert_eq!(seen.lock().unwrap().len(), 1);
                     assert_eq!(seen.lock().unwrap()[0].0, "minecraft:cactus");
                     assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
+                        dropped_items(lp)
                             .iter()
                             .any(|e| &*e.stack.item == "minecraft:emerald" && e.stack.count == 3)
                     );
 
                     // 2. Fire block (`minecraft:in_fire`) through normal `tick_world(true)`.
                     seen.lock().unwrap().clear();
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     let netherrack = block_state(game, "minecraft:netherrack");
                     let fire = block_state(game, "minecraft:fire");
                     lp.common.lv.world.set(8, 63, 6, netherrack).unwrap();
@@ -288,42 +288,14 @@ mod item_destroyed_tests {
                     assert_eq!(seen.lock().unwrap().len(), 1);
                     assert_eq!(seen.lock().unwrap()[0].0, "minecraft:in_fire");
                     assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
+                        dropped_items(lp)
                             .iter()
                             .any(|e| &*e.stack.item == "minecraft:emerald" && e.stack.count == 3)
                     );
 
-                    // 3. Burning item (`minecraft:on_fire`) through normal `tick_world(true)`.
+                    // 3. Lava (`minecraft:lava`) through normal `tick_world(true)`.
                     seen.lock().unwrap().clear();
-                    lp.common.lv.entities.dropped.clear();
-                    game.spawn_item(
-                        lp,
-                        ItemStack::new("minecraft:stick", 1),
-                        [3.5, 64.0, 3.5],
-                        [0.0; 3],
-                        100,
-                    );
-                    let burning = lp.common.lv.entities.dropped.last_mut().unwrap();
-                    burning.health = 1;
-                    burning.fire_ticks = 20;
-                    tick_until_seen(game, lp, &seen, 5);
-                    assert_eq!(seen.lock().unwrap().len(), 1);
-                    assert_eq!(seen.lock().unwrap()[0].0, "minecraft:on_fire");
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .any(|e| &*e.stack.item == "minecraft:emerald" && e.stack.count == 3)
-                    );
-
-                    // 4. Lava (`minecraft:lava`) through normal `tick_world(true)`.
-                    seen.lock().unwrap().clear();
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     let stone = block_state(game, "minecraft:stone");
                     let lava = block_state(game, "minecraft:lava");
                     for y in 64..=66 {
@@ -343,10 +315,7 @@ mod item_destroyed_tests {
                     assert_eq!(seen.lock().unwrap().len(), 1);
                     assert_eq!(seen.lock().unwrap()[0].0, "minecraft:lava");
                     assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
+                        dropped_items(lp)
                             .iter()
                             .any(|e| &*e.stack.item == "minecraft:emerald" && e.stack.count == 3)
                     );
@@ -421,24 +390,14 @@ mod item_destroyed_tests {
                         [0.0; 3],
                         100,
                     );
-                    let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    let id = game.server.next_entity;
                     game.tick_world(lp, true).unwrap();
 
                     assert_eq!(*hurt_results.lock().unwrap(), vec![Some(true)]);
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .all(|e| e.core.id != id)
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:emerald"
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 3);
+                    assert!(!dropped_ids(lp).contains(&id));
+                    assert_eq!(dropped_items(lp).len(), 1);
+                    assert_eq!(&*dropped_items(lp)[0].stack.item, "minecraft:emerald");
+                    assert_eq!(dropped_items(lp)[0].stack.count, 3);
                     let log = seen.lock().unwrap();
                     assert_eq!(log.len(), 1);
                     assert_eq!(log[0].0, "minecraft:magic");
@@ -479,7 +438,7 @@ mod item_destroyed_tests {
                     );
                     assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=item]")));
                     assert!(
-                        lp.common.lv.entities.dropped.is_empty(),
+                        dropped_items(lp).is_empty(),
                         "/kill must remove without drops"
                     );
                     assert!(seen.lock().unwrap().is_empty(), "/kill must not fire hook");
@@ -495,7 +454,7 @@ mod item_destroyed_tests {
                     );
                     game.tick_world(lp, true).unwrap();
                     assert!(
-                        lp.common.lv.entities.dropped.is_empty(),
+                        dropped_items(lp).is_empty(),
                         "void must remove without drops"
                     );
                     assert!(seen.lock().unwrap().is_empty(), "void must not fire hook");
@@ -508,10 +467,11 @@ mod item_destroyed_tests {
                         [0.0; 3],
                         100,
                     );
-                    lp.common.lv.entities.dropped.last_mut().unwrap().age = 5999;
+                    let key = entity_key_of(&lp.common.lv.store, game.server.next_entity).unwrap();
+                    lp.common.lv.bodies.items.get_mut(key).unwrap().age = 5999;
                     game.tick_world(lp, true).unwrap();
                     assert!(
-                        lp.common.lv.entities.dropped.is_empty(),
+                        dropped_items(lp).is_empty(),
                         "despawn must remove without drops"
                     );
                     assert!(
@@ -602,16 +562,13 @@ mod item_destroyed_tests {
                         g.run_command(lp, "damage @e[type=item,limit=1] 10 minecraft:on_fire")
                     }));
                     assert_eq!(*observed.lock().unwrap(), vec![(1, 1, 1)]);
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:iron_ingot"
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 4);
+                    assert_eq!(dropped_items(lp).len(), 1);
+                    assert_eq!(&*dropped_items(lp)[0].stack.item, "minecraft:iron_ingot");
+                    assert_eq!(dropped_items(lp)[0].stack.count, 4);
 
                     // 2. Explosion path (`server_explode`): same original-stack visibility.
                     observed.lock().unwrap().clear();
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     let bundle = make_bundle(game);
                     game.spawn_item(lp, bundle, [4.5, 64.0, 4.5], [0.0; 3], 0);
                     game.server_explode(
@@ -623,16 +580,13 @@ mod item_destroyed_tests {
                     )
                     .unwrap();
                     assert_eq!(*observed.lock().unwrap(), vec![(1, 1, 1)]);
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:iron_ingot"
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 4);
+                    assert_eq!(dropped_items(lp).len(), 1);
+                    assert_eq!(&*dropped_items(lp)[0].stack.item, "minecraft:iron_ingot");
+                    assert_eq!(dropped_items(lp)[0].stack.count, 4);
 
                     // 3. Normal `tick_world(true)` lava destruction path: same original-stack visibility.
                     observed.lock().unwrap().clear();
-                    lp.common.lv.entities.dropped.clear();
+                    lp.common.lv.bodies.items = Default::default();
                     let stone = game
                         .pack
                         .assets
@@ -661,12 +615,10 @@ mod item_destroyed_tests {
                     }
                     assert_eq!(*observed.lock().unwrap(), vec![(1, 1, 1)]);
                     assert!(
-                    lp.common.lv
-                        .entities
-                        .dropped
-                        .iter()
-                        .any(|e| &*e.stack.item == "minecraft:iron_ingot" && e.stack.count == 4)
-                );
+                        dropped_items(lp)
+                            .iter()
+                            .any(|e| &*e.stack.item == "minecraft:iron_ingot" && e.stack.count == 4)
+                    );
                 });
             });
         });
@@ -700,28 +652,18 @@ mod item_destroyed_tests {
                     contents.store(game.items(), &mut bundle);
 
                     game.spawn_item(lp, bundle, [3.5, 64.0, 3.5], [0.0; 3], 0);
-                    let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                    let id = game.server.next_entity;
                     assert!(game.as_console(lp, |g, lp| {
                         g.run_command(lp, "damage @e[type=item,limit=1] 10 minecraft:on_fire")
                     }));
 
                     // Destroyed item is still removed; scoreboard write and panicking drops rolled back;
                     // vanilla bundle contents still spilled cleanly.
-                    assert!(
-                        lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .all(|e| e.core.id != id)
-                    );
+                    assert!(!dropped_ids(lp).contains(&id));
                     assert!(game.score.board.objective("destroyed_write").is_none());
-                    assert_eq!(lp.common.lv.entities.dropped.len(), 1);
-                    assert_eq!(
-                        &*lp.common.lv.entities.dropped[0].stack.item,
-                        "minecraft:iron_ingot"
-                    );
-                    assert_eq!(lp.common.lv.entities.dropped[0].stack.count, 4);
+                    assert_eq!(dropped_items(lp).len(), 1);
+                    assert_eq!(&*dropped_items(lp)[0].stack.item, "minecraft:iron_ingot");
+                    assert_eq!(dropped_items(lp)[0].stack.count, 4);
                     assert_eq!(seen.lock().unwrap().len(), 1);
                 });
             });

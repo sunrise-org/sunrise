@@ -58,14 +58,13 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let is_brain = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|mob| mob.core.id == id)
-            .is_some_and(|mob| sunrise_sim::mobs::ai::brain_target(mob).is_some());
+        let is_brain = self
+            .mob_key_by_id(lp, id)
+            .and_then(|key| {
+                let base = lp.common.lv.store.base(key)?;
+                sunrise_sim::mobs::ai::brain_target(lp.common.lv.bodies.mobs.get(key)?, base)
+            })
+            .is_some();
         let mut chosen = target;
         let mut player_id = (target == Some(Who::Player))
             .then(|| self.player_entity_id_by_connection(lp, player))
@@ -78,18 +77,34 @@ impl crate::game::ServerGame<'_> {
             let Some(epoch) = self.common.native_lifecycle.epoch() else {
                 return false;
             };
-            let mob = mod_api::MobRef::new(mod_api::EntityRef::new(epoch, id));
+            let Some(entity) = mod_api::EntityId::new(id) else {
+                return false;
+            };
+            let mob = mod_api::MobRef::new(mod_api::EntityRef::new(
+                epoch,
+                entity,
+                mod_api::Incarnation::ENTITY,
+            ));
             let original = match target {
                 None => None,
-                Some(Who::Mob(target)) => Some(mod_api::LivingRef::new(mod_api::EntityRef::new(
-                    epoch, target,
-                ))),
-                Some(Who::Player) => {
-                    let Some(target) = player_id else {
+                Some(Who::Mob(target)) => {
+                    let Some(target) = mod_api::EntityId::new(target) else {
                         return false;
                     };
                     Some(mod_api::LivingRef::new(mod_api::EntityRef::new(
-                        epoch, target,
+                        epoch,
+                        target,
+                        mod_api::Incarnation::ENTITY,
+                    )))
+                }
+                Some(Who::Player) => {
+                    let Some(target) = player_id.and_then(mod_api::EntityId::new) else {
+                        return false;
+                    };
+                    Some(mod_api::LivingRef::new(mod_api::EntityRef::new(
+                        epoch,
+                        target,
+                        mod_api::Incarnation::ENTITY,
                     )))
                 }
             };
@@ -101,7 +116,7 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 chosen = bound;
-                player_id = result.map(|t| t.entity().id());
+                player_id = result.map(|t| t.entity().id().get());
                 redirected = true;
             }
         }
@@ -118,20 +133,35 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        let Some(mob) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        else {
+        let Some(key) = self.mob_key_by_id(lp, id) else {
             return false;
         };
-        if !is_brain || !sunrise_sim::mobs::ai::set_brain_target(mob, chosen, player_id) {
-            mob.set_target(chosen);
+        let lv = &mut lp.common.lv;
+        let (Some(base), Some(mob)) = (lv.store.base(key), lv.bodies.mobs.get_mut(key)) else {
+            return false;
+        };
+        if !is_brain || !sunrise_sim::mobs::ai::set_brain_target(mob, base, chosen, player_id) {
+            mob.set_target(base, chosen);
         }
         true
+    }
+    /// The ids of the bees `released` that stand within 4 blocks of `p`.
+    fn released_within_reach(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        released: &[u32],
+        p: Vec3,
+    ) -> Vec<u32> {
+        let lv = &lp.common.lv;
+        lv.bodies
+            .mobs
+            .iter()
+            .filter_map(|(key, m)| {
+                let base = lv.store.base(key)?;
+                let id = base.id.get();
+                (released.contains(&id) && m.distance_sqr(base, p) <= 16.0).then_some(id)
+            })
+            .collect()
     }
     pub(in crate::game) fn hive_with_honey(
         &self,
@@ -197,13 +227,12 @@ impl crate::game::ServerGame<'_> {
         at: [i32; 3],
     ) {
         let key = (at[0], at[1], at[2]);
-        if !lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .any(|m| m.core.id == mob && m.alive() && !m.removed)
+        let live_bee = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
+            game.mob_key_by_id(lp, mob)
+                .filter(|&k| lp.common.lv.store.base(k).is_some_and(|b| !b.is_removed()))
+        };
+        if !live_bee(self, lp)
+            .is_some_and(|k| lp.common.lv.bodies.mobs.get(k).is_some_and(|m| m.alive()))
         {
             return;
         };
@@ -218,19 +247,15 @@ impl crate::game::ServerGame<'_> {
             self.entity_eject_passengers(lp, entity);
         }
         self.break_leash(lp, mob, true, false);
-        let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == mob && !m.removed)
-        else {
+        let Some(bee_key) = live_bee(self, lp) else {
             return;
         };
-        let tag = self.mob_own_nbt(lp, i);
-        let flower = bee::get(&lp.common.lv.entities.mobs[i]).and_then(|b| b.flower);
-        let kind = lp.common.lv.entities.mobs[i].kind.id.clone();
+        let tag = self.mob_own_nbt(lp, bee_key);
+        let Some(body) = lp.common.lv.bodies.mobs.get(bee_key) else {
+            return;
+        };
+        let flower = bee::get(body).and_then(|b| b.flower);
+        let kind = body.kind.id.clone();
         let Some((lease, BlockEntity::Beehive(mut hive))) =
             lp.common.lv.world.block_entities.take(&key)
         else {
@@ -309,25 +334,10 @@ impl crate::game::ServerGame<'_> {
             beehive::smokey(&view.mob_world_base(&[]), at)
         };
         if let Some(p) = self.player_view(lp).map(|p| p.position) {
-            let ids: Vec<u32> = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .filter(|m| released.contains(&m.core.id) && m.distance_sqr(p) <= 16.0)
-                .map(|m| m.core.id)
-                .collect();
+            let ids = self.released_within_reach(lp, &released, p);
             for id in ids {
                 if sedated {
-                    if let Some(m) = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == id)
-                    {
+                    if let Some(m) = self.mob_object_mut(lp, id) {
                         bee::set_stay_out_of_hive_countdown(m);
                     }
                 } else {
@@ -384,13 +394,13 @@ impl crate::game::ServerGame<'_> {
             .map(|p| [p.position.x, p.position.y, p.position.z]);
         if shears {
             // dropHoneycomb (harvest/beehive), the shear sound, hurtAndBreak.
-            let actor = self.interacting_loot_entity(lp);
+            let actor = self.acting_loot_facts(lp);
             for stack in self.interact_loot_at(
                 lp,
                 "minecraft:harvest/beehive",
                 pos,
                 state,
-                Some(actor),
+                actor,
                 Some(held),
             ) {
                 self.pop_resource(lp, pos, stack);
@@ -456,15 +466,7 @@ impl crate::game::ServerGame<'_> {
                 .block_entities
                 .put(lease, BlockEntity::Beehive(hive));
             if let Some(p) = self.player_view(lp).map(|p| p.position) {
-                let ids: Vec<u32> = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .filter(|m| released.contains(&m.core.id) && m.distance_sqr(p) <= 16.0)
-                    .map(|m| m.core.id)
-                    .collect();
+                let ids = self.released_within_reach(lp, &released, p);
                 for id in ids {
                     self.set_event_ai_target(
                         lp,
@@ -522,30 +524,31 @@ impl crate::game::ServerGame<'_> {
         if players.is_empty() {
             return;
         }
-        let mut bees: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
-            .filter(|&i| {
-                let m = &lp.common.lv.entities.mobs[i];
-                m.species() == sunrise_sim::mobs::Species::Bee
-                    && !m.removed
-                    && m.bounds().intersects(area)
+        let lv = &lp.common.lv;
+        let bees: Vec<u32> = lv
+            .bodies
+            .mobs
+            .iter()
+            .filter_map(|(key, m)| {
+                let base = lv.store.base(key)?;
+                (m.species() == sunrise_sim::mobs::Species::Bee
+                    && !base.is_removed()
+                    && m.bounds(base).intersects(area)
+                    && m.ai.target.is_none())
+                .then(|| base.id.get())
             })
             .collect();
-        bees.retain(|&i| lp.common.lv.entities.mobs[i].ai.target.is_none());
-        for i in bees {
+        for id in bees {
             // Util.getRandom over the players.
             let pick = lp
                 .common
                 .lv
                 .world
                 .random
+                .get_mut()
                 .next_int_bound(players.len() as i32)
                 .unwrap_or(0) as usize;
-            self.set_event_ai_target(
-                lp,
-                lp.common.lv.entities.mobs[i].core.id,
-                Some(Who::Player),
-                players[pick],
-            );
+            self.set_event_ai_target(lp, id, Some(Who::Player), players[pick]);
         }
     }
 }

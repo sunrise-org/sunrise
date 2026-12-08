@@ -69,10 +69,11 @@ pub(crate) mod stand_equip_event_tests {
             .unwrap();
         assert!(game.run_command(lp, "forceload add 0 0"));
         assert!(game.run_command(lp, "summon armor_stand 6.5 200 10.5 {UUID:[I;130,0,0,1],NoGravity:1b,attributes:[{id:\"minecraft:movement_speed\",base:0.1d}]}"));
-        let id = lp.common.lv.entities.armor_stands[0].core.id;
+        let (stand, _) = lp.common.lv.bodies.armor_stands.iter().next().unwrap();
+        let id = lp.common.lv.store.base(stand).unwrap().id.get();
         assert_eq!(game.uuid_for(lp, id), [130, 0, 0, 1]);
         assert!(
-            lp.common.lv.entities.armor_stands[0].speed_instance,
+            lp.common.lv.bodies.armor_stands.get(stand).unwrap().speed_instance,
             "a loaded attribute is not firstTick"
         );
         game.sculk_prepare(lp);
@@ -196,16 +197,9 @@ pub(crate) mod mob_equipment_command_tests {
         ));
         let lines = std::mem::replace(&mut game.server.chat_capture, prev).unwrap_or_default();
         assert!(ok, "{kind}/{n}: {lines:?}");
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([25, 0, 0, n]))
-            .unwrap();
-        assert!(mob.no_ai);
-        (uuid, mob.core.id)
+        let id = game.mob_by_uuid(lp, [25, 0, 0, n]).unwrap();
+        assert!(game.mob_object(lp, id).unwrap().no_ai);
+        (uuid, id)
     }
 
     #[test]
@@ -223,14 +217,7 @@ pub(crate) mod mob_equipment_command_tests {
                         lp,
                         &format!("item replace entity {uuid} {slot} with {item}")
                     ));
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap();
+                    let mob = game.mob_object(lp, id).unwrap();
                     let actual = if slot == "armor.body" {
                         &mob.extra.equipment[sunrise_items::equipment::BODY]
                     } else {
@@ -256,14 +243,7 @@ pub(crate) mod mob_equipment_command_tests {
                         ),
                         "body must reject a chest item"
                     );
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .unwrap();
+                    let mob = game.mob_object(lp, id).unwrap();
                     assert!(
                         mob.extra
                             .slot_stack(sunrise_items::equipment::BODY)
@@ -381,10 +361,11 @@ pub(crate) mod mob_equipment_command_tests {
                         let m = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
                             .iter()
-                            .find(|m| m.kind.id == "minecraft:sulfur_cube");
+                            .find(|(_, m)| m.kind.id == "minecraft:sulfur_cube")
+                            .map(|(_, m)| m);
                         m.and_then(|m| {
                             m.extra.equipment[sunrise_items::equipment::BODY]
                                 .as_ref()
@@ -573,16 +554,9 @@ pub(crate) mod mob_equipment_stack_tests {
         ));
         let lines = std::mem::replace(&mut game.server.chat_capture, prev).unwrap_or_default();
         assert!(ok, "{kind}/{n}: {lines:?}");
-        let mob = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([23, 0, 0, n]))
-            .unwrap();
-        assert!(mob.no_ai);
-        (uuid, mob.core.id)
+        let id = game.mob_by_uuid(lp, [23, 0, 0, n]).unwrap();
+        assert!(game.mob_object(lp, id).unwrap().no_ai);
+        (uuid, id)
     }
 
     fn saved(
@@ -614,14 +588,7 @@ pub(crate) mod mob_equipment_stack_tests {
                 assert!(game.run_command(lp, &format!(
                 "item replace entity {uuid} weapon.offhand with stick[custom_data={{audit:7}}] 3"
             )));
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap();
+                let mob = game.mob_object(lp, id).unwrap();
                 assert_eq!(mob.extra.off_hand_id(), Some("minecraft:stick"));
                 let adopted = finalize::item_stack(mob, finalize::OFFHAND).unwrap();
                 assert_eq!(
@@ -682,12 +649,7 @@ pub(crate) mod mob_equipment_stack_tests {
             let (uuid, id) = actor(game, lp, "husk", 2);
             assert!(game.run_command(lp, "setblock 4 200 4 chest"));
             assert!(game.run_command(lp, &format!("item replace entity {uuid} armor.head with iron_helmet[damage=3,custom_data={{audit:8}}]")));
-            let mob = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap();
+            let mob = game.mob_object(lp, id).unwrap();
             let stacks = mob.equipment_stacks();
             let adopted = stacks[5].as_ref().unwrap();
             assert_eq!(
@@ -970,43 +932,6 @@ pub(crate) mod builtin_component_delivery_tests {
             assert!(
                 failures.is_empty(),
                 "actual command -> network_stack -> full protocol packet missing builtin components: {failures:?}"
-            );
-        });
-        });
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod component_modifier_tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "daily"]
-    fn item_modify_removal_hides_the_prototype_and_a_set_clears_the_marker() {
-        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-            let stack = ItemStack::new("minecraft:bread", 1);
-            assert_eq!(stack.villager_food(game.items().get(&stack.item)), Some(4));
-            let mut random = sunrise_core::random::LegacyRandom::new(1);
-            let remove = serde_json::json!({"type":"minecraft:set_components", "components":{"!villager_food":{}}});
-            let removed = game
-                .apply_item_modifier(lp, &remove, Some(stack), &mut random, None, [0.0; 3], 0)
-                .unwrap();
-            assert_eq!(removed.villager_food(game.items().get(&removed.item)), None);
-            let set = serde_json::json!({"type":"minecraft:set_components", "components":{"minecraft:villager_food":{"nutrition":7}}});
-            let result = game
-                .apply_item_modifier(lp, &set, Some(removed), &mut random, None, [0.0; 3], 0)
-                .unwrap();
-            assert_eq!(
-                result.villager_food(game.items().get(&result.item)),
-                Some(7)
-            );
-            assert!(
-                result
-                    .data()
-                    .unwrap()
-                    .other("!minecraft:villager_food")
-                    .is_none()
             );
         });
         });

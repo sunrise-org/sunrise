@@ -80,7 +80,7 @@ impl Hooks for Queries {
         if event.recipient == 12 {
             let console = host.commands().run_command("time query gametime");
             let player = host.players().player_by_name("guest12").unwrap();
-            let entity = player.entity().run_command(
+            let entity = player.body(&*host).unwrap().entity().run_command(
                 host,
                 "time query gametime",
                 PermissionLevel::from_level(2),
@@ -500,7 +500,6 @@ fn listener_commands_do_not_count_as_command_block_successes() {
             with_game(|game| {
                 game.with_turn(|game, lp| {
                     let _receivers = two_guests(game, lp);
-                    game.reset_entity_residency(lp);
                     let pos = place_say_block(game, lp);
                     game.command_block_tick(lp, pos);
                     assert_eq!(

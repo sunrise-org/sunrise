@@ -1421,7 +1421,7 @@ fn a_refused_throw_drops_nothing() {
             let held = [(SHOWN, stone(5))];
             // One item, and the whole stack (the control variant repeats while it takes).
             for button in [0, 1] {
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 let (before, after, sent) = refused(
                     game,
                     lp,
@@ -1432,7 +1432,7 @@ fn a_refused_throw_drops_nothing() {
                 assert_eq!(after, before, "{button}");
                 assert!(sent.contains(&(SHOWN as i16, 5)), "{sent:?}");
                 assert_eq!(
-                    lp.common.lv.entities.dropped.len(),
+                    lp.common.lv.bodies.items.iter().len(),
                     dropped,
                     "nothing was thrown"
                 );

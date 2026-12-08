@@ -1,10 +1,14 @@
 //! Real Game raid creation/wave dispatch with a loaded claimed-bed precondition.
 use crate::game::{Options, Progress, Settings, load_resources};
-use mod_api::{Authority, LevelReadError, LevelRef, WorldEpoch};
+use mod_api::{Authority, EntityId, LevelReadError, LevelRef, WorldEpoch};
 use std::sync::Arc;
 use sunrise_core::{geometry::Vec3, position::ChunkPos};
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use sunrise_sim::{mobs::Mob, raid::Status};
 
 #[test]
@@ -98,12 +102,19 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
             .get("minecraft:villager")
             .unwrap()
             .clone();
-        let mut villager = Mob::new(162, kind, Vec3::new(3.5, 200.0, 2.5), 0.0);
+        let mut villager = Mob::new(kind, 0.0);
         villager.no_ai = true;
         // The full Game/Java fixture proves real AI acquisition; this unit starts
         // from that claimed-bed state and exercises production raid/wave dispatch.
         villager.extra.bed = Some([2, 200, 1]);
-        lp.common.lv.entities.mobs.push(villager);
+        let base = EntityBase::new(
+            EntityId::new(162).unwrap(),
+            villager.kind.type_key,
+            [0, 0, 0, 162],
+            Vec3::new(3.5, 200.0, 2.5),
+            DEFAULT_MAX_AIR,
+        );
+        let villager_key = game.admit_new_mob(lp, base, ColdBase::new(), villager);
         assert_eq!(
             level.is_village(
                 &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -176,10 +187,9 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
         assert_eq!(
             lp.common
                 .lv
-                .entities
+                .bodies
                 .mobs
-                .iter()
-                .find(|m| m.core.id == 162)
+                .get(villager_key)
                 .unwrap()
                 .extra
                 .bed,

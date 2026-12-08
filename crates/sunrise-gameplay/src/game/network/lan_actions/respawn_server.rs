@@ -6,6 +6,24 @@ use crate::game::server_side::respawn_scope::RemovedPlayer;
 use crate::game::{commands::Target, server_travel::SpawnAction};
 use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
 
+/// The live mob body of entity `id` in the level in place.
+fn live_mob(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<(
+    &sunrise_sim::store::base::EntityBase,
+    &sunrise_sim::mobs::Mob,
+)> {
+    let store = &lp.common.lv.store;
+    match store.by_id(mod_api::EntityId::new(id)?)? {
+        sunrise_sim::store::occupant::ServerOccupant::Entity(key) => {
+            let base = store.base(key).filter(|base| !base.is_removed())?;
+            lp.common.lv.bodies.mobs.get(key).map(|mob| (base, mob))
+        }
+        sunrise_sim::store::occupant::ServerOccupant::Player(_) => None,
+    }
+}
+
 impl crate::game::ServerGame<'_> {
     /// Where a guest stands and whether it sneaks, from its record.
     fn guest_stance(
@@ -148,15 +166,7 @@ impl crate::game::ServerGame<'_> {
                             ..Default::default()
                         }
                     })
-                    .or_else(|| {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == id)
-                            .map(|m| self.mob_entity(lp, m))
-                    })
+                    .or_else(|| live_mob(lp, id).map(|(base, m)| self.mob_entity(lp, m, base)))
             }
         });
         let projectile = match damage.as_str() {
@@ -366,11 +376,17 @@ impl crate::game::ServerGame<'_> {
                     || spectator,
             );
             let drops = (!spectator).then(|| [at[0], at[1] + eye - f64::from(0.3f32), at[2]]);
+            let hook_id = self
+                .common
+                .own_hook(&lp.common, uuid)
+                .and_then(|(key, _)| lp.common.lv.store.base(key).map(|base| base.id.get()));
+            if let Some(hook_id) = hook_id {
+                self.remove_fishing_hook(lp, hook_id);
+            }
             let cause = if acting {
                 lp.common.pl.mining = None;
                 lp.pl.destroy_delay = 0;
                 lp.common.pl.using = None;
-                lp.common.pl.hook.discard();
                 lp.pl.data.last_death = last_death;
                 lp.common.pl.death_cause.take()
             } else {
@@ -381,7 +397,6 @@ impl crate::game::ServerGame<'_> {
                         .by_conn_mut(host, conn)
                         .and_then(|play| {
                             play.server.data.last_death = last_death;
-                            play.common.hook.discard();
                             play.common.death_cause.take()
                         })
                 })
@@ -459,14 +474,9 @@ impl crate::game::ServerGame<'_> {
             } else {
                 literal("")
             };
-            let score = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
-                .progress_view(player)
-                .expect(NO_RECORD)
-                .score;
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
-            host.hub.guests.update(gi, |guest| guest.sync_score(score));
             host.hub.send_to(
                 conn,
                 &C::PlayerCombatKill(play::PlayerCombatKill { id, message }),
@@ -609,14 +619,7 @@ impl crate::game::ServerGame<'_> {
                 input_sneak: g.input & 32 != 0,
                 ..Default::default()
             }),
-            None => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .map(|m| self.mob_entity(lp, m)),
+            None => live_mob(lp, id).map(|(base, m)| self.mob_entity(lp, m, base)),
         }
     }
     /// The type of the entity a dying guest's combat record credits with the
@@ -635,7 +638,7 @@ impl crate::game::ServerGame<'_> {
         if self.combat_player(lp, id).is_some() {
             return Some("minecraft:player".into());
         }
-        if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+        if let Some((_, m)) = live_mob(lp, id) {
             return Some(m.kind.id.clone());
         }
         // A mob that blew up this tick has left the list, but vanilla's player
@@ -650,13 +653,17 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(kind.clone());
         }
-        lp.common
-            .lv
-            .entities
-            .dragon
-            .as_ref()
-            .filter(|d| d.id == id)
-            .map(|_| "minecraft:ender_dragon".into())
+        let store = &lp.common.lv.store;
+        match store.by_id(mod_api::EntityId::new(id)?)? {
+            sunrise_sim::store::occupant::ServerOccupant::Entity(key) => lp
+                .common
+                .lv
+                .bodies
+                .dragons
+                .contains(key)
+                .then(|| "minecraft:ender_dragon".into()),
+            sunrise_sim::store::occupant::ServerOccupant::Player(_) => None,
+        }
     }
     pub fn guest_respawn(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
         let Some((player, body)) = self.record_of_conn(conn) else {
@@ -1015,7 +1022,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 // Send only to this connection, using the placement level's RNG.
                 if anchor {
-                    let seed = lp.common.lv.world.random.next_long();
+                    let seed = lp.common.lv.world.random.get_mut().next_long();
                     self.play_sound_to(
                         lp,
                         Target::Guest(conn),

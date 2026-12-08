@@ -2,16 +2,22 @@ use crate::game::server_side::projectile_spawned_tests::enchanted;
 use crate::game::server_side::projectile_spawned_tests::ignite;
 use crate::game::server_side::projectile_spawned_tests::sound;
 use crate::game::server_side::projectile_spawned_tests::with_enchantments;
+use mod_api::EntityId;
 use serde_json::json;
 use sunrise_core::{
     geometry::Vec3,
-    random::{LegacyRandom, RandomSource},
+    random::{EntityRandom, LegacyRandom, RandomSource},
 };
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{
     mobs::Who,
     projectiles::{Projectile, ProjectileKind},
 };
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 /// The sounds played since capture began, as (event, volume, pitch).
 pub(crate) fn played(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Vec<(String, f32, f32)> {
@@ -45,7 +51,7 @@ fn requirements_draw_the_level_random_before_each_effect() {
             let mut both = false;
             let mut neither = false;
             for seed in 0..32_i64 {
-                let mut level = lp.common.lv.world.random.clone();
+                let mut level = lp.common.lv.world.random.get().clone();
                 // LootItemRandomChanceCondition: nextFloat() < chance.
                 let flipped = level.next_float() < 0.5;
                 let mut own = LegacyRandom::new(seed);
@@ -61,22 +67,29 @@ fn requirements_draw_the_level_random_before_each_effect() {
                 let after = own.next_long();
                 game.start_audio_capture();
                 let shot =
-                    Projectile::new(ProjectileKind::Snowball, Vec3::new(0.5, 70.0, 0.5), None)
-                        .with_entity_random(LegacyRandom::new(seed));
-                let id = game.spawn_projectile(lp, shot, &stack).unwrap();
+                    Projectile::new(ProjectileKind::Snowball, Vec3::new(0.5, 70.0, 0.5), None);
+                let random = EntityRandom::own(LegacyRandom::new(seed));
+                let id = game
+                    .spawn_projectile(lp, shot, Vec3::ZERO, random, &stack)
+                    .unwrap();
                 assert_eq!(played(game), expected, "seed {seed}");
-                let p = lp
+                let key = entity_key(lp, id).unwrap();
+                let mut projectile_random = lp
                     .common
                     .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id)
+                    .store
+                    .cold(key)
+                    .unwrap()
+                    .random
+                    .clone()
                     .unwrap();
-                assert_eq!(p.random.0.clone().next_long(), after, "seed {seed}");
+                assert_eq!(projectile_random.next_long(), after, "seed {seed}");
                 // The entity_properties requirement draws nothing and fails.
-                assert_eq!(p.fire_ticks, 0);
-                assert_eq!(lp.common.lv.world.random.next_long(), level.next_long());
+                assert_eq!(lp.common.lv.store.base(key).unwrap().fire_ticks, 0);
+                assert_eq!(
+                    lp.common.lv.world.random.get_mut().next_long(),
+                    level.next_long()
+                );
                 (both, neither) = (both || flipped, neither || !flipped);
             }
             assert!(both && neither, "the coin landed both ways");
@@ -130,8 +143,7 @@ fn stack_then_weapon_in_component_order() {
                     },
                     Vec3::new(0.5, 70.0, 0.5),
                     Some(Who::Player),
-                )
-                .with_entity_random(LegacyRandom::new(7));
+                );
                 let a = p.arrow.as_mut().unwrap();
                 a.set_item(&ammo);
                 a.fired_from_weapon = Some(weapon.clone());
@@ -151,28 +163,42 @@ fn stack_then_weapon_in_component_order() {
                 .map(str::to_owned)
                 .collect();
             game.start_audio_capture();
-            let id = game.spawn_projectile(lp, arrow(&bow), &ammo).unwrap();
+            let id = game
+                .spawn_projectile(
+                    lp,
+                    arrow(&bow),
+                    Vec3::ZERO,
+                    EntityRandom::own(LegacyRandom::new(7)),
+                    &ammo,
+                )
+                .unwrap();
             assert_eq!(names(played(game)), order);
             let p = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .projectiles
-                .iter()
-                .find(|p| p.core.id == id)
+                .get(entity_key(lp, id).unwrap())
                 .unwrap();
             // igniteForTicks keeps the longer fire: the weapon's 5 s.
             assert_eq!(p.arrow.as_ref().unwrap().fire_ticks, 100);
             // The weapon is the ammo's own item: its effects run once.
-            let id = game.spawn_projectile(lp, arrow(&ammo), &ammo).unwrap();
+            let id = game
+                .spawn_projectile(
+                    lp,
+                    arrow(&ammo),
+                    Vec3::ZERO,
+                    EntityRandom::own(LegacyRandom::new(7)),
+                    &ammo,
+                )
+                .unwrap();
             assert_eq!(names(played(game)).len(), 2);
             let p = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .projectiles
-                .iter()
-                .find(|p| p.core.id == id)
+                .get(entity_key(lp, id).unwrap())
                 .unwrap();
             assert_eq!(p.arrow.as_ref().unwrap().fire_ticks, 40);
         });

@@ -63,14 +63,12 @@ mod tests {
     use super::*;
     use crate::mobs::Species;
     use std::sync::Arc;
-    use sunrise_core::geometry::Vec3;
-
-    fn mob(id: &str, species: Species) -> Mob {
+    fn mob(id: &str, species: Species) -> crate::mobs::TestMob {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let k = Arc::make_mut(&mut kind);
         k.id = id.into();
         k.species = species;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        crate::mobs::TestMob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0)
     }
 
     /// `LivingEntity.entityEventForEquipmentBreak` and its inverse agree for
@@ -208,8 +206,8 @@ mod tests {
         wolf.extra.set_body(Some("minecraft:wolf_armor".into()));
         // Levels change below 95%, 69% and 32% of the 64 points left, that is
         // after 4, 20 and 44 points of wear.
-        let hurt = |wolf: &mut Mob, damage: f32| {
-            wolf.hurt_wolf_armor(damage);
+        let hurt = |wolf: &mut crate::mobs::TestMob, damage: f32| {
+            wolf.mob.hurt_wolf_armor(&wolf.base, damage);
             std::mem::take(&mut wolf.outbox)
         };
         let scutes = |events: &[MobEvent]| {

@@ -380,7 +380,7 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
                             "later steps see it"
                         );
                         assert!(
-                            !sunrise_sim::join_seq::visibility::passes_settled(),
+                            !sunrise_gameplay_common::game::transactions::save_gate_settled(),
                             "no save while it is tentative"
                         );
                         Err(())

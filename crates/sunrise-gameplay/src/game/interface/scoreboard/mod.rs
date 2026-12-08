@@ -4,13 +4,14 @@
 //! commands' [`Env`] and the sidebar.
 use super::chat_common::PLAYER_NAME;
 use mod_api::EntityTags;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use sunrise_core::nbt::Tag;
-use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::commands_common::{Target, entity_key_of};
 use sunrise_gameplay_common::game::scoreboard_common::{
     Recorded, pet_team, root_owner, tame_owner,
 };
 use sunrise_gameplay_common::stats::{StatScoreChange, StatScoreOp};
+use sunrise_sim::store::base::EntityBase;
 #[allow(unused_imports)]
 use {
     sunrise_command::Context, sunrise_command::args::IntRange, sunrise_command::args::Selector,
@@ -178,7 +179,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|(_, locks)| locks.get(PLAYER_NAME) == Some(&false))
             .map(|(o, _)| o.clone())
             .collect();
-        reg.teams = board.teams.iter().map(|t| t.name.clone()).collect();
+        reg.teams = board.teams().iter().map(|t| t.name.clone()).collect();
         reg.tracked = board.tracked();
         reg.storages = self.common.score.storage.keys();
         reg.stopwatches = self.common.score.stopwatches.ids();
@@ -208,20 +209,17 @@ impl crate::game::ServerGame<'_> {
             Target::Player => Some(self.acting_player_name(lp).to_owned()),
             Target::Guest(conn) => self.command_guest(conn).map(|g| g.name.clone()),
             // It keeps its UUID with itself.
-            Target::Spawner(id) => lp
-                .common
-                .lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .find(|s| s.id == id)
+            Target::Spawner(id) => entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| lp.common.lv.bodies.ominous_spawners.get(key))
                 .map(|s| uuid_text(s.uuid)),
             Target::Knot(id) => lp.common.lv.persist.uuids.get(&id).map(|&u| uuid_text(u)),
             // Projectiles have no UUID here.
             Target::Projectile(_) | Target::DragonPart(_) => None,
             other => {
                 let id = gives_uuid(other)?;
-                self.known_resident_entity_uuid_at(lp, lp.common.lv.dim().key(), id)
+                entity_key_of(&lp.common.lv.store, id)
+                    .and_then(|key| lp.common.lv.store.base(key))
+                    .map(|base| base.uuid)
                     .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
                     .map(uuid_text)
             }
@@ -293,21 +291,11 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self
                 .command_guest_read(lp, conn)
                 .and_then(|g| g.progress.data.persistent.as_ref()),
-            Target::Spawner(id) => lp
-                .common
-                .lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .find(|s| s.id == id)
+            Target::Spawner(id) => entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| lp.common.lv.bodies.ominous_spawners.get(key))
                 .and_then(|s| s.raw.as_deref()),
-            Target::Falling(id) => lp
-                .common
-                .lv
-                .entities
-                .falling
-                .iter()
-                .find(|f| f.core.id == id)
+            Target::Falling(id) => entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| lp.common.lv.bodies.falling.get(key))
                 .and_then(|f| f.saved.as_ref().map(|s| &s.1)),
             // A natural knot keeps no saved compound: it has no tags.
             Target::Knot(_) => None,
@@ -507,7 +495,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let board = &self.common.score.board;
-        host.hub.teams.clone_from(&board.teams);
+        host.hub.teams.clear();
+        host.hub.teams.extend_from_slice(board.teams());
         let view = sunrise_sim::lan::scoreboard::View::of(board);
         host.hub.guests.update_all(|g| {
             if g.placed {
@@ -642,36 +631,30 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<&sb::Team> {
-        if self.common.score.board.teams.is_empty() {
+        if self.common.score.board.teams().is_empty() {
             return None;
         }
         // The mob is looked up only when its own name has no team: the
         // owner's team is the fallback.
         self.team_with_owner(lp, id, || {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
+            entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                 .and_then(tame_owner)
         })
     }
     /// `mob_team_of` while the mob tick has lent its mobs out of `Game`.
-    /// The active mob and the disjoint live loan replace `self.entities.mobs` for
-    /// resolving a tame owner's UUID; other live entities still use Game.
     pub(in crate::game::server_side) fn mob_team_scoped(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        m: &sunrise_sim::mobs::Mob,
-        actor: &sunrise_sim::mobs::Mob,
+        (m, m_base): (&sunrise_sim::mobs::Mob, &EntityBase),
+        (actor, actor_base): (&sunrise_sim::mobs::Mob, &EntityBase),
         world: &sunrise_sim::mobs::MobWorld<'_>,
     ) -> Option<&sb::Team> {
-        if self.common.score.board.teams.is_empty() {
+        if self.common.score.board.teams().is_empty() {
             return None;
         }
-        let own_uuid = *lp.common.lv.persist.uuids.get(&m.core.id)?;
-        let own = self.scoreboard_name(m.core.id, own_uuid);
+        let own_uuid = *lp.common.lv.persist.uuids.get(&m_base.id.get())?;
+        let own = self.scoreboard_name(m_base.id.get(), own_uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
         }
@@ -684,33 +667,27 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter(|(_, found)| **found == uuid)
                 .find_map(|(&id, _)| {
-                    if id == actor.core.id {
-                        (!actor.removed).then_some(actor)
+                    if id == actor_base.id.get() {
+                        (!actor.removed).then_some((actor, actor_base))
                     } else {
                         world
                             .live_mobs
                             .and_then(|mobs| mobs.find(id))
-                            .filter(|mob| !mob.removed)
+                            .filter(|(mob, _)| !mob.removed)
                     }
                 })
         };
         let root = root_owner(owner, |uuid| {
-            if let Some(mob) = loaned(uuid) {
+            if let Some((mob, _)) = loaned(uuid) {
                 return tame_owner(mob);
             }
             let Target::Mob(id) = self.target_by_uuid(lp, ints_uuid(uuid))? else {
                 return None;
             };
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|mob| mob.core.id == id)
-                .and_then(tame_owner)
+            self.mob_object(lp, id).and_then(tame_owner)
         });
-        let owner_name = if let Some(mob) = loaned(root) {
-            self.scoreboard_name(mob.core.id, root)
+        let owner_name = if let Some((_, base)) = loaned(root) {
+            self.scoreboard_name(base.id.get(), root)
         } else {
             match self.target_by_uuid(lp, ints_uuid(root))? {
                 Target::Player => self.acting_player_name(lp).to_owned(),
@@ -729,89 +706,6 @@ impl crate::game::ServerGame<'_> {
             .score
             .board
             .players_team(self.acting_player_name(lp))
-    }
-    /// Shared empty teams when the board has none, or a fresh snapshot otherwise.
-    pub(in crate::game) fn mob_teams_arc(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> std::sync::Arc<sunrise_sim::mobs::Teams<'_>> {
-        if self.common.score.board.teams.is_empty() {
-            sunrise_sim::mobs::Teams::empty_arc()
-        } else {
-            std::sync::Arc::new(self.mob_teams(lp))
-        }
-    }
-    /// The teams of the player and of the mobs on one (empty without teams).
-    pub(in crate::game) fn mob_teams(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> sunrise_sim::mobs::Teams<'_> {
-        if self.common.score.board.teams.is_empty() {
-            return Default::default();
-        }
-        // One pass over the mobs, not one per mob.
-        let tame_owners: HashMap<u32, [i32; 4]> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter_map(|m| Some((m.core.id, tame_owner(m)?)))
-            .collect();
-        let host = self
-            .player_identity(lp)
-            .and_then(|(_, id)| Some((id, self.player_team(lp)?)));
-        let guests = self.server.lan.iter().flat_map(|lan| &lan.hub.guests);
-        let players = host
-            .into_iter()
-            .chain(guests.filter(|g| !g.is_fake()).filter_map(|g| {
-                Some((
-                    u32::try_from(g.entity_id).ok()?,
-                    self.common.score.board.players_team(&g.name)?,
-                ))
-            }))
-            .collect();
-        sunrise_sim::mobs::Teams {
-            player: self.player_team(lp),
-            players,
-            mobs: lp
-                .common
-                .lv
-                .persist
-                .uuids
-                .keys()
-                .filter_map(|id| {
-                    let owner = || tame_owners.get(id).copied();
-                    Some((*id, self.team_with_owner(lp, *id, owner)?))
-                })
-                .collect(),
-        }
-    }
-    /// The carts (indices into `carts`, as `near` holds them) that cart `i`
-    /// pushes this tick, as `OldMinecartBehavior.pushAndPickupEntities` asks
-    /// `EntitySelector.pushableBy(cart)`: a moving rideable cart keeps only
-    /// what its own team's and the target's collision rules allow; a still or
-    /// unrideable cart pushes every minecart in its box (no team filter).
-    pub(in crate::game::server_side) fn cart_push_allowed(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        carts: &[super::minecarts::Minecart],
-        i: usize,
-        near: &[u32],
-    ) -> Vec<bool> {
-        let v = carts[i].core.velocity;
-        let moving =
-            carts[i].kind == super::minecarts::CartKind::Rideable && v.x * v.x + v.z * v.z >= 0.01;
-        if !moving {
-            return vec![true; near.len()];
-        }
-        let own = self.team_with_owner(lp, carts[i].core.id, || None);
-        near.iter()
-            .map(|&j| {
-                let target = &carts[j as usize];
-                sb::pushable_by(own, self.team_with_owner(lp, target.core.id, || None), true)
-            })
-            .collect()
     }
     /// The mobs on the player's team (`isAlliedTo`).
     pub(in crate::game::server_side) fn player_allies(
@@ -960,6 +854,56 @@ impl crate::game::ServerGame<'_> {
     }
 
     // ---- the sidebar -----------------------------------------------------------
+}
+
+impl crate::game::server_side::ServerAtRef<'_, '_> {
+    /// `Entity.getTeam` of anyone in the level, resolved live at each query.
+    pub fn teams_view(&self) -> sunrise_sim::mobs::teams::TeamsView<'_> {
+        sunrise_sim::mobs::teams::TeamsView::new(&self.g.common.score.board, self)
+    }
+}
+
+impl sunrise_sim::mobs::teams::ActorTeams for crate::game::server_side::ServerAtRef<'_, '_> {
+    fn acting_player_name(&self) -> &str {
+        self.g.acting_player_name(self.lp)
+    }
+
+    fn player_name(&self, id: u32) -> Option<&str> {
+        if self
+            .g
+            .player_identity(self.lp)
+            .is_some_and(|(_, host)| host == id)
+        {
+            return Some(self.g.acting_player_name(self.lp));
+        }
+        self.g
+            .server
+            .lan
+            .iter()
+            .flat_map(|lan| &lan.hub.guests)
+            .find(|g| !g.is_fake() && u32::try_from(g.entity_id).ok() == Some(id))
+            .map(|g| g.name.as_str())
+    }
+
+    fn entity_uuid(&self, id: u32) -> Option<[i32; 4]> {
+        self.lp.common.lv.persist.uuids.get(&id).copied()
+    }
+
+    fn tame_owner(&self, id: u32) -> Option<[i32; 4]> {
+        entity_key_of(&self.lp.common.lv.store, id)
+            .and_then(|key| self.lp.common.lv.bodies.mobs.get(key))
+            .and_then(tame_owner)
+    }
+
+    fn holder_by_uuid(&self, uuid: [i32; 4]) -> Option<sunrise_sim::mobs::teams::TeamHolder<'_>> {
+        use sunrise_sim::mobs::teams::TeamHolder;
+        match self.g.target_by_uuid(self.lp, ints_uuid(uuid))? {
+            Target::Player => Some(TeamHolder::Player(self.g.acting_player_name(self.lp))),
+            Target::Guest(conn) => Some(TeamHolder::Player(&self.g.command_guest(conn)?.name)),
+            Target::Mob(id) => Some(TeamHolder::Entity(id)),
+            _ => None,
+        }
+    }
 }
 
 /// The host and guests that have entered the world, rebuilt from live state.
@@ -1285,36 +1229,31 @@ pub(in crate::game) mod team_tests {
 
     #[test]
     #[ignore = "daily"]
-    fn mob_teams_arc_shares_empty_teams_with_zero_allocs_and_builds_fresh_when_non_empty() {
+    fn teams_view_borrows_without_allocating_and_answers_a_team_change_live() {
         use crate::game::native_entity_refs::tests::with_game;
+        use crate::game::server_side::ServerAtRef;
+        use sunrise_sim::mobs::Who;
         with_game(|game| {
             game.with_turn(|game, lp| {
-                assert!(game.common.score.board.teams.is_empty());
-                let shared = sunrise_sim::mobs::Teams::empty_arc();
-                let (teams, allocs) =
-                    sunrise_threads::allocation_count::measure(|| game.mob_teams_arc(lp));
-                assert_eq!(allocs, 0);
-                assert!(std::sync::Arc::ptr_eq(&teams, &shared));
-                assert!(std::sync::Arc::ptr_eq(
-                    &crate::game::server_side::ServerAtRef {
+                assert!(game.common.score.board.teams().is_empty());
+                let (team, allocs) = sunrise_threads::allocation_count::measure(|| {
+                    let at = ServerAtRef {
                         g: &*game,
                         lp: &*lp,
-                    }
-                    .mob_world_base(&[])
-                    .teams,
-                    &shared
-                ));
-
-                // Adding a team switches immediately to a fresh snapshot reflecting the board.
+                    };
+                    at.teams_view().of(Who::Player).is_none()
+                });
+                assert!(team);
+                assert_eq!(allocs, 0);
                 let player_name = game.acting_player_name(lp).to_owned();
                 game.common.score.board.add_team("red");
                 game.common.score.board.add_to_team(&player_name, "red");
-                let non_empty = game.mob_teams_arc(lp);
-                assert!(!std::sync::Arc::ptr_eq(&non_empty, &shared));
+                let at = ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 assert_eq!(
-                    non_empty
-                        .of(sunrise_sim::mobs::Who::Player)
-                        .map(|t| t.name.as_str()),
+                    at.teams_view().of(Who::Player).map(|t| t.name.as_str()),
                     Some("red")
                 );
             });

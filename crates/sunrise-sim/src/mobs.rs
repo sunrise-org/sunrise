@@ -102,6 +102,8 @@ pub mod sulfur_cube;
 pub mod sync;
 pub mod tame;
 mod target;
+pub mod teams;
+pub use teams::{ActorTeams, TeamsView};
 pub mod trader;
 pub mod transport_items;
 pub mod trial_spawner;
@@ -183,6 +185,7 @@ impl StoredEffect {
 use crate::{
     blocks::BlockFacts,
     health::{DamageContainer, DamageLevel, Reduction},
+    store::{base::EntityBase, key::EntityKey},
     world::World,
 };
 pub use data::MobData;
@@ -1061,9 +1064,9 @@ pub struct BoxReach {
     height: f64,
 }
 impl BoxReach {
-    pub fn of(mobs: &[Mob]) -> Self {
-        mobs.iter().fold(Self::default(), |r, m| {
-            let (b, p) = (m.bounds(), m.core.position);
+    pub fn of<'a>(mobs: impl IntoIterator<Item = (&'a Mob, &'a EntityBase)>) -> Self {
+        mobs.into_iter().fold(Self::default(), |r, (m, base)| {
+            let (b, p) = (m.bounds(base), base.position());
             let (lo, hi) = (b.min_position(), b.max_position());
             Self {
                 half_width: r
@@ -1080,8 +1083,8 @@ impl BoxReach {
     /// Whether the box of `m`, one of the mobs this was worked out for, can meet `area`: a
     /// superset, the caller still tests the box.
     #[inline]
-    pub fn may_meet(self, m: &Mob, area: Aabb) -> bool {
-        let (lo, hi, p) = (area.min_position(), area.max_position(), m.core.position);
+    pub fn may_meet(self, base: &EntityBase, area: Aabb) -> bool {
+        let (lo, hi, p) = (area.min_position(), area.max_position(), base.position());
         p.x - self.half_width <= hi.x
             && p.x + self.half_width >= lo.x
             && p.z - self.half_width <= hi.z
@@ -1124,7 +1127,6 @@ impl Clone for StagedMobParts {
 pub struct Mob {
     /// Entity-owned registration metadata; content clones are detached.
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
-    pub core: crate::entity_core::EntityCore,
     pub kind: Arc<MobType>,
     pub previous: Vec3,
     /// Entity.yRot (movement facing).
@@ -1641,7 +1643,7 @@ pub enum MobEvent {
     /// A selected peer across a host callback; a later occupant of the id does not receive it.
     PushJoined {
         id: u32,
-        join: crate::join_seq::JoinSeq,
+        key: EntityKey,
         velocity: [f64; 3],
     },
     /// `SonicBoom`: 10 damage to the target, then a push along `direction`
@@ -1754,7 +1756,7 @@ pub enum MobEvent {
     PufferfishSting {
         mob: u32,
         target: u32,
-        target_join: Option<crate::join_seq::JoinSeq>,
+        target_key: Option<EntityKey>,
     },
     /// `LivingEntity.stabAttack`'s `target.stopRiding()`: a spear knocks the
     /// target off its mount.
@@ -1813,13 +1815,29 @@ pub enum MobEvent {
         rider: u32,
         vehicle: u32,
     },
-    Projectile(crate::projectiles::Projectile),
+    /// `projectile` leaving its shooter at `velocity`, with the fresh entity random it was made with.
+    Projectile {
+        projectile: crate::projectiles::Projectile,
+        velocity: Vec3,
+        random: sunrise_core::random::EntityRandom,
+    },
     /// An arrow `mob` shot with `weapon` (`AbstractSkeleton.performRangedAttack`):
     /// the game asks for the ammunition (`getProjectile`) before it flies.
     BowShot {
         mob: u32,
         weapon: crate::items::ItemStack,
         arrow: crate::projectiles::Projectile,
+        velocity: Vec3,
+        random: sunrise_core::random::EntityRandom,
+    },
+    /// `Drowned.performRangedAttack`: `trident`, thrown by `owner` with `stack`, leaving `at` at `velocity`.
+    Trident {
+        trident: crate::thrown_trident::ThrownTrident,
+        stack: crate::items::ItemStack,
+        owner: Who,
+        at: Vec3,
+        velocity: Vec3,
+        random: sunrise_core::random::EntityRandom,
     },
     /// `mob` finished charging `weapon` (`CrossbowItem.onUseTick`): the game
     /// asks for the ammunition (`getProjectile`), and plays the end sound
@@ -1834,9 +1852,14 @@ pub enum MobEvent {
     CrossbowShot {
         ammo: crate::items::ItemStack,
         arrow: crate::projectiles::Projectile,
+        velocity: Vec3,
+        random: sunrise_core::random::EntityRandom,
     },
-    /// Spawn a new mob (breeding, slime splitting, chicken eggs...).
-    Spawn(Box<Mob>),
+    /// Spawn a new mob at `at` (breeding, slime splitting, chicken eggs...).
+    Spawn {
+        mob: Box<Mob>,
+        at: Vec3,
+    },
     /// Spawn a mob by type id at a position (conversions, splits).
     SpawnKind {
         kind: String,
@@ -1846,7 +1869,9 @@ pub enum MobEvent {
     /// `Mob.convertTo` with `ConversionType.SINGLE` ([`conversion::single`]):
     /// `from` (already removed) becomes `kind` with its gear, name and flags, then `after`.
     Convert {
+        key: EntityKey,
         from: Box<Mob>,
+        from_base: Box<EntityBase>,
         kind: &'static str,
         params: conversion::Params,
         after: conversion::After,
@@ -2290,7 +2315,7 @@ impl MobEvent {
             | Self::Ignite(target, _)
             | Self::ZombieIgnite(target, _)
             | Self::IronGolemHit { target, .. } => *target == Who::Player,
-            Self::Projectile(projectile) => matches!(
+            Self::Projectile { projectile, .. } => matches!(
                 &projectile.kind,
                 crate::projectiles::ProjectileKind::ShulkerBullet {
                     target: Some(Who::Player),
@@ -2303,17 +2328,17 @@ impl MobEvent {
     /// `level.playSound(null, m, sound, source, volume, pitch)` from where
     /// `m` stands.
     pub fn bound_sound(
-        m: &Mob,
+        base: &EntityBase,
         sound: &'static str,
         source: mod_api::SoundSource,
         volume: f32,
         pitch: f32,
     ) -> Self {
         Self::BoundSound {
-            mob: m.core.id,
+            mob: base.id.get(),
             sound,
             source,
-            at: [m.core.position.x, m.core.position.y, m.core.position.z],
+            at: base.position().components(),
             volume,
             pitch,
         }
@@ -2452,14 +2477,10 @@ impl Mob {
     /// (`playEntityOnFireExtinguishedSound`: volume 0.7, pitch from two draws
     /// of its random, at its feet), then `clearFire` keeps only the
     /// fire-immune countdown.
-    pub fn extinguish_fire(&mut self) {
+    pub fn extinguish_fire(&mut self, base: &EntityBase) {
         if self.is_on_fire() {
             let pitch = 1.6 + (self.random.next_float() - self.random.next_float()) * 0.4;
-            let at = [
-                self.core.position.x,
-                self.core.position.y,
-                self.core.position.z,
-            ];
+            let at = base.position().components();
             self.outbox.push(MobEvent::Sound(
                 "entity.generic.extinguish_fire",
                 at,
@@ -2478,22 +2499,27 @@ impl Mob {
     /// is unused: it keyed the villager reputation that nothing read). Inline: the game's snapshot
     /// of every mob writes each one in its slot, not through a copy.
     #[inline]
-    pub fn seen(&self, _player: Option<[i32; 4]>, items: &crate::items::Items) -> Seen {
+    pub fn seen(
+        &self,
+        base: &EntityBase,
+        _player: Option<[i32; 4]>,
+        items: &crate::items::Items,
+    ) -> Seen {
         let m = self;
         let species = m.species();
         let villager = species == Species::Villager;
-        let bounds = m.bounds();
+        let bounds = m.bounds(base);
         Seen {
             kind: Arc::clone(&m.kind),
             in_water: self.fluids.in_water,
             playing_dead: axolotl::is_playing_dead(self),
             last_damage: self.last_damage.map(|(d, _)| d),
-            id: m.core.id,
+            id: base.id.get(),
             species,
-            position: m.core.position,
+            position: base.position(),
             bounds,
-            hitbox: m.hitbox_from_bounds(bounds),
-            eye_y: m.eye_y(),
+            hitbox: m.hitbox_from_bounds(base, bounds),
+            eye_y: m.eye_y(base),
             alive: m.alive(),
             removed: m.removed,
             invulnerable: m.is_invulnerable(),
@@ -2518,8 +2544,8 @@ impl Mob {
             job: villager.then_some(m.extra.home).flatten(),
             bed: villager.then_some(m.extra.bed).flatten(),
             yaw: m.yaw,
-            velocity: m.core.velocity,
-            known_speed: m.core.position.subtract(m.previous),
+            velocity: base.velocity,
+            known_speed: base.position().subtract(m.previous),
             leash: m.extra.leash,
             caravan: caravan::head_of(m),
             school: (m.extra.leader, m.extra.followers),
@@ -2611,10 +2637,10 @@ pub fn take_mob_pushes(events: &mut Vec<MobEvent>, from: usize, pending: &mut Pe
             } => {
                 pending.push(id, Vec3::new(velocity[0], velocity[1], velocity[2]));
             }
-            MobEvent::PushJoined { id, join, velocity } => {
-                pending.push_with_join(
+            MobEvent::PushJoined { id, key, velocity } => {
+                pending.push_with_key(
                     id,
-                    Some(join),
+                    Some(key),
                     Vec3::new(velocity[0], velocity[1], velocity[2]),
                 );
             }
@@ -2635,17 +2661,17 @@ pub struct PendingPushes {
     by_mob: crate::fast_hash::FxHashMap<u32, Vec<PushImpulse>>,
 }
 
-type PushImpulse = (Option<crate::join_seq::JoinSeq>, Vec3);
+type PushImpulse = (Option<EntityKey>, Vec3);
 
 impl PendingPushes {
     /// `other`'s pushes after these, each mob's in their order.
     pub fn append(&mut self, other: PendingPushes) {
-        for (id, (join, v)) in other.list {
-            self.push_with_join(id, join, v);
+        for (id, (key, v)) in other.list {
+            self.push_with_key(id, key, v);
         }
         for (id, list) in other.by_mob {
-            for (join, v) in list {
-                self.push_with_join(id, join, v);
+            for (key, v) in list {
+                self.push_with_key(id, key, v);
             }
         }
     }
@@ -2655,19 +2681,19 @@ impl PendingPushes {
         self.list.is_empty() && self.by_mob.is_empty()
     }
     pub fn push(&mut self, id: u32, v: Vec3) {
-        self.push_with_join(id, None, v);
+        self.push_with_key(id, None, v);
     }
 
-    fn push_with_join(&mut self, id: u32, join: Option<crate::join_seq::JoinSeq>, v: Vec3) {
+    fn push_with_key(&mut self, id: u32, key: Option<EntityKey>, v: Vec3) {
         if self.by_mob.is_empty() && self.list.len() < Self::LIST_MAX {
-            self.list.push((id, (join, v)));
+            self.list.push((id, (key, v)));
             return;
         }
         // Older pushes first, so each mob's stay in order.
         for (id, impulse) in self.list.drain(..) {
             self.by_mob.entry(id).or_default().push(impulse);
         }
-        self.by_mob.entry(id).or_default().push((join, v));
+        self.by_mob.entry(id).or_default().push((key, v));
     }
 }
 #[cfg(test)]
@@ -2716,12 +2742,12 @@ mod pending_push_tests {
 /// `ServerLevel.sendBlockUpdated`: for each write that changed a block's collision
 /// shape, a mob whose path runs near it re-paths (`PathNavigation.shouldRecomputePath`).
 /// The writes whose shape changed are found once per tick ([`collision_changes`]).
-pub fn blocks_changed(m: &mut Mob, changed: &[[i32; 3]]) {
+pub fn blocks_changed(m: &mut Mob, base: &EntityBase, changed: &[[i32; 3]]) {
     if m.ai.nav.is_done() {
         return;
     }
     for &at in changed {
-        if m.should_recompute_path(at) {
+        if m.should_recompute_path(base, at) {
             m.queue_path_recompute();
             return;
         }
@@ -2740,15 +2766,56 @@ pub fn collision_changes(w: &MobWorld, writes: &[((i32, i32, i32), u32, u32)]) -
         })
         .collect()
 }
+/// The level's mob rows beside their working [`EntityBase`]s, found by key.
+pub trait MobRows {
+    /// The key of the mob row with wire id `id`, removed or not.
+    fn key_of(&self, id: u32) -> Option<EntityKey>;
+    fn row(&self, key: EntityKey) -> Option<(&Mob, &EntityBase)>;
+    fn row_mut(&mut self, key: EntityKey) -> Option<(&mut Mob, &mut EntityBase)>;
+    /// Two distinct rows at once; `None` when `a == b` or either is missing.
+    #[allow(clippy::type_complexity)]
+    fn pair_mut(
+        &mut self,
+        a: EntityKey,
+        b: EntityKey,
+    ) -> Option<((&mut Mob, &mut EntityBase), (&mut Mob, &mut EntityBase))>;
+    /// Visit every row in the collection.
+    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase));
+    /// Borrow row `a` (and optional distinct `b`) mutably beside a read-only view of every other row.
+    #[allow(clippy::type_complexity)]
+    fn with_rest<R>(
+        &mut self,
+        a: EntityKey,
+        b: Option<EntityKey>,
+        f: impl FnOnce(
+            &mut Mob,
+            &mut EntityBase,
+            Option<(&mut Mob, &mut EntityBase)>,
+            &dyn LiveMobs,
+        ) -> R,
+    ) -> Option<R>;
+}
+
+/// The level's armor stand rows beside their [`EntityBase`]s, found by wire id.
+pub trait ArmorStandRows {
+    fn armor_stand(&self, id: u32) -> Option<(&crate::entities::ArmorStand, &EntityBase)>;
+}
+
+/// The row of the mob with wire id `id`.
+fn mob_by_id(mobs: &mut impl MobRows, id: u32) -> Option<&mut Mob> {
+    let key = mobs.key_of(id)?;
+    mobs.row_mut(key).map(|(m, _)| m)
+}
+
 /// Applies the brain memories a mob's tick set on other mobs (from event
 /// index `from` on), at once: vanilla sets them on the other entity during
 /// the tick, before the mobs after it tick.
 pub fn apply_brain_events(
-    mobs: &mut crate::join_seq::JoinList<Mob>,
+    mobs: &mut impl MobRows,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     from: usize,
-    teams: &Teams<'_>,
+    teams: TeamsView<'_>,
 ) {
     apply_brain_events_until_hurt(mobs, level, events, from, teams, false);
 }
@@ -2773,12 +2840,17 @@ struct HurtTail {
 }
 
 impl ProtectedHurt {
-    pub fn before_post(&self, mob: &mut Mob, variants: Option<&variants::VariantTables>) {
-        mob.finish_hurt_before_post(self.tail, variants);
+    pub fn before_post(
+        &self,
+        mob: &mut Mob,
+        base: &EntityBase,
+        variants: Option<&variants::VariantTables>,
+    ) {
+        mob.finish_hurt_before_post(base, self.tail, variants);
     }
 
-    pub fn after_post(&self, mob: &mut Mob) {
-        mob.finish_species_hurt_tail(self.tail.success);
+    pub fn after_post(&self, mob: &mut Mob, base: &mut EntityBase) {
+        mob.finish_species_hurt_tail(base, self.tail.success);
     }
 }
 
@@ -2788,19 +2860,27 @@ pub struct PufferfishReaction {
     pub target: u32,
     pub fish: u32,
     pub at: usize,
-    target_join: crate::join_seq::JoinSeq,
-    fish_join: crate::join_seq::JoinSeq,
+    target_key: EntityKey,
+    fish_key: EntityKey,
     poison_ticks: i32,
     landed: bool,
 }
 
 impl PufferfishReaction {
-    pub fn same_target(&self, mob: &Mob) -> bool {
-        mob.core.id == self.target && mob.core.join == self.target_join && !mob.removed
+    pub fn target_key(&self) -> EntityKey {
+        self.target_key
     }
 
-    pub fn same_fish(&self, mob: &Mob) -> bool {
-        mob.core.id == self.fish && mob.core.join == self.fish_join && !mob.removed
+    pub fn fish_key(&self) -> EntityKey {
+        self.fish_key
+    }
+
+    pub fn same_target(&self, key: EntityKey, mob: &Mob) -> bool {
+        key == self.target_key && !mob.removed
+    }
+
+    pub fn same_fish(&self, key: EntityKey, mob: &Mob) -> bool {
+        key == self.fish_key && !mob.removed
     }
 
     pub fn resolved_hit(&mut self, landed: bool) {
@@ -2810,9 +2890,9 @@ impl PufferfishReaction {
     pub fn poison_ticks(&self) -> Option<i32> {
         self.landed.then_some(self.poison_ticks)
     }
-    pub fn poison(&self, target: Option<&mut Mob>) -> Vec<MobEvent> {
+    pub fn poison(&self, target: Option<(EntityKey, &mut Mob)>) -> Vec<MobEvent> {
         if self.landed
-            && let Some(target) = target.filter(|m| self.same_target(m))
+            && let Some((_, target)) = target.filter(|(key, m)| self.same_target(*key, m))
         {
             target.add_effect("minecraft:poison", self.poison_ticks, 0);
             std::mem::take(&mut target.outbox)
@@ -2821,14 +2901,10 @@ impl PufferfishReaction {
         }
     }
 
-    pub fn sound(&self, fish: &Mob) -> Option<MobEvent> {
-        (self.landed && self.same_fish(fish) && !fish.silent).then_some(MobEvent::Sound(
+    pub fn sound(&self, key: EntityKey, fish: &Mob, fish_base: &EntityBase) -> Option<MobEvent> {
+        (self.landed && self.same_fish(key, fish) && !fish.silent).then_some(MobEvent::Sound(
             "entity.puffer_fish.sting",
-            [
-                fish.core.position.x,
-                fish.core.position.y,
-                fish.core.position.z,
-            ],
+            fish_base.position().components(),
             1.0,
             1.0,
         ))
@@ -2836,31 +2912,31 @@ impl PufferfishReaction {
 }
 
 pub fn apply_brain_events_until_hurt(
-    mobs: &mut crate::join_seq::JoinList<Mob>,
+    mobs: &mut impl MobRows,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     from: usize,
-    teams: &Teams<'_>,
+    teams: TeamsView<'_>,
     can_pause: bool,
 ) -> Option<PufferfishReaction> {
     let mut i = from;
     while i < events.len() {
         match events[i] {
             MobEvent::BreedTarget { mob, partner } => {
-                if let Some(m) = mobs.iter_mut().find(|m| m.core.id == mob) {
+                if let Some(m) = mob_by_id(mobs, mob) {
                     animal_brain::set_breed_partner(m, partner);
                 }
                 events.remove(i);
             }
             MobEvent::LockGaze { mob, partner } => {
-                if let Some(m) = mobs.iter_mut().find(|m| m.core.id == mob) {
+                if let Some(m) = mob_by_id(mobs, mob) {
                     animal_brain::lock_gaze(m, partner);
                     villager_brain::lock_gaze_half(m, Who::Mob(partner));
                 }
                 events.remove(i);
             }
             MobEvent::Retreat { mob, from, at } => {
-                if let Some(m) = mobs.iter_mut().find(|m| m.core.id == mob) {
+                if let Some(m) = mob_by_id(mobs, mob) {
                     piglin::receive_retreat(m, from, at);
                 }
                 events.remove(i);
@@ -2874,7 +2950,7 @@ pub fn apply_brain_events_until_hurt(
                 events.remove(i);
             }
             MobEvent::SchoolSize { leader, by } => {
-                if let Some(m) = mobs.iter_mut().find(|m| m.core.id == leader) {
+                if let Some(m) = mob_by_id(mobs, leader) {
                     m.extra.followers += by;
                 }
                 events.remove(i);
@@ -2884,7 +2960,7 @@ pub fn apply_brain_events_until_hurt(
             MobEvent::Breed {
                 parent, partner, ..
             } => {
-                if let Some(m) = mobs.iter_mut().find(|m| m.core.id == partner) {
+                if let Some(m) = mob_by_id(mobs, partner) {
                     m.extra.age = 6000;
                     m.extra.in_love = 0;
                     animal_brain::forget_breed_target(m, parent);
@@ -2896,10 +2972,13 @@ pub fn apply_brain_events_until_hurt(
             MobEvent::PufferfishSting {
                 mob,
                 target,
-                target_join,
+                target_key,
             } => {
                 events.remove(i);
-                let Some(fish) = mobs.iter().find(|m| m.core.id == mob && !m.removed) else {
+                let Some(fish_key) = mobs.key_of(mob) else {
+                    continue;
+                };
+                let Some((fish, fish_base)) = mobs.row(fish_key).filter(|(m, _)| !m.removed) else {
                     continue;
                 };
                 if !crate::scoreboard::teams_allow_damage(
@@ -2908,13 +2987,8 @@ pub fn apply_brain_events_until_hurt(
                 ) {
                     continue;
                 }
-                let fish_join = fish.core.join;
                 let size = fish.extra.size;
-                let pos = [
-                    fish.core.position.x,
-                    fish.core.position.y,
-                    fish.core.position.z,
-                ];
+                let pos = fish_base.position().components();
                 let source = with_species(Damage::mob(mob, pos), fish.species());
                 let held = if crate::native_client_hooks::has_mods() {
                     fish.extra.main_hand_stack().cloned()
@@ -2928,41 +3002,43 @@ pub fn apply_brain_events_until_hurt(
                     ..Default::default()
                 };
                 let aim = Aim {
-                    eye: [pos[0], fish.eye_y(), pos[2]],
+                    eye: [pos[0], fish.eye_y(fish_base), pos[2]],
                     look: fish.look_angle(),
                     feet: pos,
                 };
-                let target_index = mobs.iter().position(|m| {
-                    m.core.id == target
-                        && m.alive()
-                        && !m.removed
-                        && target_join.is_none_or(|join| m.core.join == join)
+                let target_found = mobs.key_of(target).filter(|&key| {
+                    target_key.is_none_or(|want| want == key)
+                        && mobs.row(key).is_some_and(|(m, _)| m.alive() && !m.removed)
                 });
-                if let Some(ti) = target_index {
-                    // The fish is the sting's causing entity: lent beside its target from the
-                    // tick's own list, only while a `HitHost` hook listens.
-                    let fish_index = crate::health::hit_host_listened()
-                        .then(|| mobs.iter().position(|m| m.core.id == mob && !m.removed))
-                        .flatten()
-                        .filter(|&fi| fi != ti);
-                    let (t, lend) = match fish_index {
-                        Some(fi) => {
-                            let [t, fish] = mobs
-                                .get_disjoint_mut([ti, fi])
-                                .expect("the sting's target and fish are two mobs");
-                            (t, crate::health::HitLend::mob(fish))
-                        }
-                        None => (&mut mobs[ti], None),
+                if let Some(tk) = target_found {
+                    // The fish (the sting's cause) is lent beside its target while a `HitHost` hook listens.
+                    let (t, lend) = if crate::health::hit_host_listened() && fish_key != tk {
+                        let ((t, t_base), (fish, fish_lent_base)) = mobs
+                            .pair_mut(tk, fish_key)
+                            .expect("the sting's target and fish are two mobs");
+                        (
+                            (t, t_base),
+                            crate::health::HitLend::mob(fish, fish_lent_base),
+                        )
+                    } else {
+                        let row = mobs.row_mut(tk).expect("the sting's target row");
+                        (row, None)
                     };
+                    let (t, t_base) = t;
                     let mut hit_level = level.reborrow().attacked_by(&attack).lending(lend);
-                    let landed =
-                        t.damage_aimed(&mut hit_level, 1.0 + size as f32, source, Some(aim));
+                    let landed = t.damage_aimed(
+                        t_base,
+                        &mut hit_level,
+                        1.0 + size as f32,
+                        source,
+                        Some(aim),
+                    );
                     let tail = PufferfishReaction {
                         target,
                         fish: mob,
                         at: i,
-                        target_join: t.core.join,
-                        fish_join,
+                        target_key: tk,
+                        fish_key,
                         poison_ticks: 60 * size,
                         landed,
                     };
@@ -2980,26 +3056,24 @@ pub fn apply_brain_events_until_hurt(
                                 && let MobEvent::PufferfishSting {
                                     mob: fish,
                                     target,
-                                    target_join,
+                                    target_key,
                                 } = event
                                 && *fish == mob
-                                && target_join.is_none()
+                                && target_key.is_none()
                             {
-                                *target_join = mobs
-                                    .iter()
-                                    .find(|m| m.core.id == *target && !m.removed)
-                                    .map(|m| m.core.join);
-                                return target_join.is_some();
+                                *target_key = mobs
+                                    .key_of(*target)
+                                    .filter(|&key| mobs.row(key).is_some_and(|(m, _)| !m.removed));
+                                return target_key.is_some();
                             }
                             true
                         });
                         return Some(tail);
                     }
-                    let poison = tail.poison(Some(t));
+                    let poison = tail.poison(Some((tk, t)));
                     let sound = mobs
-                        .iter()
-                        .find(|m| m.core.id == mob)
-                        .and_then(|fish| tail.sound(fish));
+                        .row(fish_key)
+                        .and_then(|(fish, fish_base)| tail.sound(fish_key, fish, fish_base));
                     for e in poison.into_iter().chain(sound) {
                         events.insert(i, e);
                         i += 1;
@@ -3109,9 +3183,9 @@ pub fn breeding_experience(parent: &mut Mob, mob_drops: bool) -> Option<u32> {
 
 /// Read-only access to the live mobs outside the actor's current tick loan.
 pub trait LiveMobs {
-    fn find(&self, id: u32) -> Option<&Mob>;
+    fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)>;
     /// Visit each mob in the disjoint loan, without allocating a snapshot.
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob));
+    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase));
 }
 #[derive(Clone)]
 pub struct MobWorld<'a> {
@@ -3162,7 +3236,7 @@ pub struct MobWorld<'a> {
     /// The separately simulated dragon, visible to revenge and melee goals.
     pub dragon: Option<(u32, TargetInfo)>,
     /// The separately simulated armor stands (`LivingEntity` causes for `Warden.hurtServer`).
-    pub armor_stands: &'a [crate::entities::ArmorStand],
+    pub armor_stands: Option<&'a dyn ArmorStandRows>,
     /// The boats and rafts a lead can hang on (`Holder::Boat`): id and state.
     pub leash_boats: &'a [(u32, leash::HolderState)],
     /// `others` by position, when the caller keeps one (the mob ticks).
@@ -3213,11 +3287,12 @@ pub struct MobWorld<'a> {
     pub world_seed: i64,
     /// `Level.getSeaLevel` (63 in the overworld, -63 in a flat world).
     pub sea_level: i32,
-    /// The scoreboard teams of the player and the mobs (collision rules),
-    /// shared: the mob ticks build them once a tick, not once a mob.
-    pub teams: std::sync::Arc<Teams<'a>>,
+    /// `Entity.getTeam` of the player, other players and the mobs (collision rules), resolved live.
+    pub teams: TeamsView<'a>,
     /// Item data (max stack sizes), when the host has it.
     pub items: Option<&'a crate::items::Items>,
+    /// The level's bound tag generation (`EntityType.is`), when the host has one.
+    pub tags: Option<&'a sunrise_game_data::tags::TagGeneration>,
     /// `ChestBlockEntity.getOpenCount`: the players with each chest open.
     pub lid_openers: &'a HashMap<(i32, i32, i32), i32>,
     /// What a content mod's effects do, on a server (None on a client).
@@ -3272,6 +3347,7 @@ pub trait ModEffectTicks {
         &self,
         effect: usize,
         mob: &Mob,
+        base: &EntityBase,
         tick_count: i32,
         amplifier: i32,
     ) -> ModEffectTick;
@@ -3354,13 +3430,14 @@ impl MobWorld<'_> {
     pub(crate) fn change_target(
         &self,
         mob: &mut Mob,
+        base: &mut EntityBase,
         is_brain: bool,
         target: Option<Who>,
     ) -> TargetChange {
         let Some(hooks) = self.mob_hooks else {
             return TargetChange::Set(target);
         };
-        match hooks.living_change_target(mob, self, is_brain, target) {
+        match hooks.living_change_target(mob, base, self, is_brain, target) {
             TargetChange::Set(Some(who))
                 if Some(who) != target && self.target_info(who).is_none() =>
             {
@@ -3402,32 +3479,6 @@ pub trait WhoLookup {
     fn who_by_uuid(&self, uuid: [i32; 4]) -> Option<Who>;
     /// The identity of a particular live mob, including the one lent out for this tick.
     fn mob_uuid(&self, id: u32) -> Option<[i32; 4]>;
-}
-/// `Entity.getTeam` of the player and of the mobs on a team.
-#[derive(Clone, Debug, Default)]
-pub struct Teams<'a> {
-    pub player: Option<&'a crate::scoreboard::Team>,
-    pub mobs: HashMap<u32, &'a crate::scoreboard::Team>,
-    /// Each real player of the level on a team, host and guests, by entity id.
-    pub players: HashMap<u32, &'a crate::scoreboard::Team>,
-}
-impl<'a> Teams<'a> {
-    /// A shared empty `Teams` table for worlds with no scoreboard teams.
-    pub fn empty_arc() -> std::sync::Arc<Self> {
-        static EMPTY_TEAMS: std::sync::LazyLock<std::sync::Arc<Teams<'static>>> =
-            std::sync::LazyLock::new(|| std::sync::Arc::new(Teams::default()));
-        std::sync::Arc::clone(&EMPTY_TEAMS)
-    }
-    pub fn of(&self, who: Who) -> Option<&'a crate::scoreboard::Team> {
-        match who {
-            Who::Player => self.player,
-            Who::Mob(id) => self.mobs.get(&id).copied(),
-        }
-    }
-    /// The team of the real player with this entity id.
-    pub(crate) fn of_player(&self, id: u32) -> Option<&'a crate::scoreboard::Team> {
-        self.players.get(&id).copied()
-    }
 }
 /// `InfestedMobEffect.onMobHurt`'s draws from the bearer's random
 /// (`mob.getRandom()`): a 10% chance of one or two silverfish, each thrown
@@ -3472,19 +3523,17 @@ impl Mob {
     /// chunk (`Mob.finalizeSpawn` runs around it): the species' own goals. The
     /// goals every mod part attached to its type (#1077) join at
     /// [`Self::attach_mod_parts`], where the game constructs the mob.
-    pub fn new(id: u32, kind: Arc<MobType>, position: Vec3, yaw: f32) -> Self {
-        Self::with_random(id, kind, position, yaw, entity_random(id, position))
+    pub fn new(kind: Arc<MobType>, yaw: f32) -> Self {
+        Self::with_random(kind, yaw, crate::random_source::entity())
     }
-    pub fn with_random(
-        id: u32,
-        kind: Arc<MobType>,
-        position: Vec3,
-        yaw: f32,
-        random: LegacyRandom,
-    ) -> Self {
-        let mut mob = Self::remote_with_random(id, kind, position, yaw, random);
+    pub fn with_random(kind: Arc<MobType>, yaw: f32, random: LegacyRandom) -> Self {
+        let mut mob = Self::remote_with_random(kind, yaw, random);
         mob.attach_mod_parts();
         mob
+    }
+    /// The constructor state that needs the body, run once its [`EntityBase`] exists.
+    pub fn init_positioned(&mut self, base: &EntityBase) {
+        ai::register_positioned(self, base);
     }
     /// Stage the server-only goals and behaviors after the mob has its
     /// runtime id. A deferred NBT load can read geometry before taking an id.
@@ -3567,21 +3616,15 @@ impl Mob {
     /// `register_goals` runs nowhere here: the authoritative side already ran
     /// it for the mob itself, and a copy's would only allocate goal state no
     /// tick runs (#1077).
-    pub fn new_remote(id: u32, kind: Arc<MobType>, position: Vec3, yaw: f32) -> Self {
-        Self::remote_with_random(id, kind, position, yaw, entity_random(id, position))
+    pub fn remote(kind: Arc<MobType>, yaw: f32) -> Self {
+        Self::remote_with_random(kind, yaw, crate::random_source::entity())
     }
-    pub(crate) fn remote_with_random(
-        id: u32,
-        kind: Arc<MobType>,
-        position: Vec3,
-        yaw: f32,
-        random: LegacyRandom,
-    ) -> Self {
+    /// [`Self::remote`] with its own random: a client's copy seeds it with [`entity_random`] from its id and first position.
+    pub fn remote_with_random(kind: Arc<MobType>, yaw: f32, random: LegacyRandom) -> Self {
         let mut mob = Self {
             attachment_lifetime: Default::default(),
-            core: crate::entity_core::EntityCore::new(kind.type_key, id, position, Vec3::ZERO),
             health: kind.max_health,
-            previous: position,
+            previous: Vec3::ZERO,
             yaw,
             previous_yaw: yaw,
             body_yaw: yaw,
@@ -3720,15 +3763,15 @@ impl Mob {
     #[inline]
     /// `LivingEntity.getHitbox`: a rider's box starts no lower than its seat
     /// (`vehicle.getPassengerRidingPosition(this).y`).
-    pub fn hitbox(&self) -> Aabb {
-        self.hitbox_from_bounds(self.bounds())
+    pub fn hitbox(&self, base: &EntityBase) -> Aabb {
+        self.hitbox_from_bounds(base, self.bounds(base))
     }
 
-    fn hitbox_from_bounds(&self, bounds: Aabb) -> Aabb {
+    fn hitbox_from_bounds(&self, base: &EntityBase, bounds: Aabb) -> Aabb {
         match self.extra.seat.filter(|s| self.extra.mount == Some(s.0)) {
             Some((_, offset, _)) => {
                 let (lo, hi) = (bounds.min_position(), bounds.max_position());
-                let y = (self.core.position.y + offset).max(lo.y);
+                let y = (base.position().y + offset).max(lo.y);
                 Aabb::new(Vec3::new(lo.x, y, lo.z), hi)
             }
             None => bounds,
@@ -3736,8 +3779,8 @@ impl Mob {
     }
     /// `Mob.getAttackBoundingBox(range)`: its box, widened to its vehicle's
     /// (`vehicle`, when it rides) on x and z, grown by `range` on x and z.
-    pub(crate) fn attack_box(&self, range: f64, vehicle: Option<Aabb>) -> Aabb {
-        let b = self.bounds();
+    pub(crate) fn attack_box(&self, base: &EntityBase, range: f64, vehicle: Option<Aabb>) -> Aabb {
+        let b = self.bounds(base);
         let (mut lo, mut hi) = (b.min_position(), b.max_position());
         if let Some(vehicle) = vehicle.filter(|_| self.extra.mount.is_some()) {
             let (vlo, vhi) = (vehicle.min_position(), vehicle.max_position());
@@ -3751,21 +3794,21 @@ impl Mob {
     pub fn seated(&mut self, id: u32, offset: f64, vehicle: Aabb) {
         self.extra.seat = Some((id, offset, vehicle));
     }
-    pub fn bounds(&self) -> Aabb {
-        self.bounds_at(self.core.position)
+    pub fn bounds(&self, base: &EntityBase) -> Aabb {
+        self.bounds_at(base.position())
     }
     /// `canBeCollidedWith`'s kind of this mob: cheap, for [`crate::entity_solids::Solids::takes`].
     pub fn solid_kind(&self) -> crate::entity_solids::SolidKind {
         solid_kind(self.species())
     }
     /// This mob as an obstacle for [`crate::entity_solids::Solids`].
-    pub fn solid_candidate(&self) -> crate::entity_solids::Candidate {
+    pub fn solid_candidate(&self, base: &EntityBase) -> crate::entity_solids::Candidate {
         crate::entity_solids::Candidate {
-            id: self.core.id,
+            id: base.id.get(),
             kind: self.solid_kind(),
-            bounds: self.bounds(),
+            bounds: self.bounds(base),
             alive: self.alive(),
-            removed: self.removed,
+            removed: base.is_removed(),
             baby: self.is_baby(),
             still: self.species() == Species::HappyGhast && happy_ghast::on_still_timeout(self),
             carrying: self.rider.is_some() || self.extra.rider.is_some(),
@@ -3848,6 +3891,7 @@ impl Mob {
     /// The player hit this mob (melee): LivingEntity.hurt with knockback.
     pub fn hurt(
         &mut self,
+        base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         amount: f32,
         from: Option<[f64; 3]>,
@@ -3856,26 +3900,33 @@ impl Mob {
             Some(f) => Damage::player(f),
             None => Damage::of(DamageKind::Generic),
         };
-        self.damage(level, amount, source)
+        self.damage(base, level, amount, source)
     }
     /// LivingEntity.hurtServer: invulnerability frames, armor, knockback and
     /// the last-hurt-by bookkeeping goals read.
     /// `damage` of a blow whose causing entity is `aim` (`SulfurCube.knockback` reads it).
     pub fn damage_aimed(
         &mut self,
+        base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
         aim: Option<Aim>,
     ) -> bool {
         self.attacker_aim = aim;
-        let hurt = self.damage(level, amount, source);
+        let hurt = self.damage(base, level, amount, source);
         self.attacker_aim = None;
         hurt
     }
     /// `hurtServer` of `amount` from `source` in `level`.
-    pub fn damage(&mut self, level: &mut DamageLevel<'_>, amount: f32, source: Damage) -> bool {
-        self.damage_with(level, amount, source, None)
+    pub fn damage(
+        &mut self,
+        base: &mut EntityBase,
+        level: &mut DamageLevel<'_>,
+        amount: f32,
+        source: Damage,
+    ) -> bool {
+        self.damage_with(base, level, amount, source, None)
     }
     /// `LivingEntity.hurtServer`'s partial mob adapter, with health reductions inline.
     /// `damage` by a source with a weapon: `armor_effectiveness` runs the
@@ -3883,6 +3934,7 @@ impl Mob {
     /// victim's random. Requirements draw from the level.
     pub fn damage_with(
         &mut self,
+        base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
@@ -3890,9 +3942,10 @@ impl Mob {
     ) -> bool {
         // `Guardian.hurtServer`'s spikes answer its attacker before
         // `super.hurtServer`'s guards.
-        hurt_by::before_hurt(self, &source);
+        hurt_by::before_hurt(self, base, &source);
         let mut passed_invulnerability = false;
         let hurt = self.hurt_server(
+            base,
             level,
             amount,
             source,
@@ -3900,13 +3953,14 @@ impl Mob {
             &mut passed_invulnerability,
         );
         if !self.hurt_paused {
-            self.finish_species_hurt(level, &source, passed_invulnerability);
+            self.finish_species_hurt(base, level, &source, passed_invulnerability);
         }
         hurt
     }
 
     fn finish_species_hurt(
         &mut self,
+        base: &mut EntityBase,
         level: &DamageLevel<'_>,
         source: &Damage,
         passed_invulnerability: bool,
@@ -3923,19 +3977,20 @@ impl Mob {
     /// `LivingEntity.hurtServer`: receive a hit, then run the accepted damage and reactions.
     fn hurt_server(
         &mut self,
+        base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
         armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
         passed_invulnerability: &mut bool,
     ) -> bool {
-        axolotl::before_damage(self, amount, &source);
+        axolotl::before_damage(self, base, amount, &source);
         raider::note_hurt(self);
         // SulfurCube.hurtServer: the priming and a block's immune knockback
         // come before LivingEntity's checks, so a primed (invulnerable) cube
         // is still knocked about.
         if self.species() == Species::SulfurCube
-            && !sulfur_cube::accepts_damage(self, level, &source, amount)
+            && !sulfur_cube::accepts_damage(self, base, level, &source, amount)
         {
             // `SulfurCube.hurtServer` returns true for the blows it shrugs off and only knocks
             // about, so `Player.attack` goes on with its extra knockback and its aftermath.
@@ -3947,7 +4002,7 @@ impl Mob {
             return false;
         }
         let reflected = self.reflected_fireball(&source, level.attack());
-        let (immune, forced_allow) = self.invulnerable_to_attempt(level, &source);
+        let (immune, forced_allow) = self.invulnerable_to_attempt(base, level, &source);
         if immune || (!reflected && self.enchantment_immune(level, &source)) {
             return reflected;
         }
@@ -3956,14 +4011,14 @@ impl Mob {
             return reflected;
         }
         if self.species() == Species::Creaking {
-            match creaking::hurt_server(self, &source, level) {
+            match creaking::hurt_server(self, base, &source, level) {
                 creaking::HurtOutcome::Proceed => {}
                 creaking::HurtOutcome::Reacted => return true,
                 creaking::HurtOutcome::Refused => return false,
             }
         }
         if !self.attacker_allows_damage(&source)
-            || !ai::accepts_damage(self, &source, amount, level.attack())
+            || !ai::accepts_damage(self, base, &source, amount, level.attack())
         {
             return false;
         }
@@ -3982,9 +4037,9 @@ impl Mob {
         // LivingEntity.hurtServer, past its guards: the hit's damage sequence starts, and
         // `LivingIncomingDamageEvent` may change or cancel it.
         let mut container = DamageContainer::new(amount);
-        let victim = self.victim();
+        let victim = self.victim(base);
         if level.incoming_canceled(
-            crate::health::Hurting::Mob(self, &source),
+            crate::health::Hurting::Mob(self, base, &source),
             victim,
             &mut container,
         ) {
@@ -4002,16 +4057,17 @@ impl Mob {
         // The world write is part of waking, before even checking the hurt cooldown.
         if villager::sleeping(self) {
             if level.can_pause_mob_hurt() {
-                self.pause_hurt(level, hit, HurtStage::Wake, MobHurtAction::Wake);
+                self.pause_hurt(base, level, hit, HurtStage::Wake, MobHurtAction::Wake);
                 return false;
             }
-            level.wake_mob(self);
+            level.wake_mob(self, base);
         }
-        self.hurt_after_wake(level, hit, armor_effectiveness)
+        self.hurt_after_wake(base, level, hit, armor_effectiveness)
     }
 
     fn hurt_after_wake(
         &mut self,
+        base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         hit: MobHurt,
         armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
@@ -4035,7 +4091,7 @@ impl Mob {
         let mut blocked_hit = false;
         if amount > 0.0
             && let Some(b) = level.shield_block(
-                crate::health::Hurting::Mob(self, &source),
+                crate::health::Hurting::Mob(self, base, &source),
                 amount,
                 crate::health::no_block(amount),
             )
@@ -4114,7 +4170,7 @@ impl Mob {
         };
         let mut resisted_award = None;
         if absorbed {
-            self.hurt_wolf_armor(actually_hurt_argument);
+            self.hurt_wolf_armor(base, actually_hurt_argument);
         } else if actually_hurt {
             // LivingEntity.getDamageAfterArmorAbsorb asks `hurtArmor` *before*
             // `CombatRules.getDamageAfterAbsorb`, so a worn piece wears by the
@@ -4132,7 +4188,11 @@ impl Mob {
                 );
                 let fraction = effective / 25.0;
                 let fraction = if let Some(modify) = armor_effectiveness {
-                    modify(fraction, level.random())
+                    // A read-only level draws nothing: the weapon's effects keep the fraction.
+                    match level.random() {
+                        Ok(random) => modify(fraction, random),
+                        Err(_) => fraction,
+                    }
                 } else {
                     let attack = level.attack();
                     level.armor_effectiveness(
@@ -4189,14 +4249,21 @@ impl Mob {
         if let Some(action) = resisted_award
             && level.can_pause_mob_hurt()
         {
-            self.pause_hurt(level, hit, HurtStage::AfterResistance(reduced), action);
+            self.pause_hurt(
+                base,
+                level,
+                hit,
+                HurtStage::AfterResistance(reduced),
+                action,
+            );
             return false;
         }
-        self.hurt_after_resistance(level, hit, reduced)
+        self.hurt_after_resistance(base, level, hit, reduced)
     }
 
     fn hurt_after_resistance(
         &mut self,
+        base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         hit: MobHurt,
         reduced: ReducedHurt,
@@ -4242,12 +4309,14 @@ impl Mob {
                         for (piece, slot) in
                             equipment.iter().zip(sunrise_items::equipment::SLOT_NAMES)
                         {
-                            if let Some(piece) = piece {
+                            if let Some(piece) = piece
+                                && let Ok(level_random) = level.random()
+                            {
                                 value = items.enchantments.equipment_protection(
                                     piece,
                                     slot,
                                     &ctx,
-                                    level.random(),
+                                    level_random,
                                     &mut self.random,
                                     value,
                                 );
@@ -4274,7 +4343,7 @@ impl Mob {
             // Witch.getDamageAfterMagicAbsorb: none from its own doing, else
             // 85% less from `#witch_resistant_to`.
             if self.species() == Species::Witch {
-                if source.attacker == Some(Who::Mob(self.core.id)) {
+                if source.attacker == Some(Who::Mob(base.id.get())) {
                     amount =
                         container.reduce(Reduction::InnateResistance, amount, local_magic, 0.0);
                 } else if source.kind.witch_resistant_to() {
@@ -4288,7 +4357,10 @@ impl Mob {
             }
             dealt = amount;
             container.record_new_damage(dealt);
-            level.damage_pre(crate::health::Hurting::Mob(self, &source), &mut container);
+            level.damage_pre(
+                crate::health::Hurting::Mob(self, base, &source),
+                &mut container,
+            );
             dealt = container.capture_inflicted();
             through = self.soak_hit(dealt, &source, &mut container);
             self.health -= through;
@@ -4321,7 +4393,7 @@ impl Mob {
         {
             let hurt = crate::health::mob_source(&source, level.attack());
             self.outbox.push(MobEvent::ArmorHurt {
-                mob: self.core.id,
+                mob: base.id.get(),
                 amount: damage,
                 source: crate::health::HurtSource {
                     damage_type: crate::health::source_damage_type(source),
@@ -4345,7 +4417,7 @@ impl Mob {
         }
         self.last_direct = None;
         hurt_by::resolve(self, &source);
-        level.accepted_mob_hit(self, &source);
+        level.accepted_mob_hit(self, base, &source);
         if knock && !blocked_hit && self.species() == Species::Villager {
             let attacker = level.attack().attacker;
             let cause = match source.attacker {
@@ -4364,19 +4436,20 @@ impl Mob {
             let (dx, dz) = match self.projectile_motion {
                 Some([x, z]) => (-x, -z),
                 None => source.from.map_or((0.0, 0.0), |f| {
-                    (f[0] - self.core.position.x, f[2] - self.core.position.z)
+                    let at = base.position();
+                    (f[0] - at.x, f[2] - at.z)
                 }),
             };
-            self.knockback(level, f64::from(0.4f32), dx, dz, &source, incoming);
+            self.knockback(base, level, f64::from(0.4f32), dx, dz, &source, incoming);
         }
-        ai::after_hurt(self, &source);
+        ai::after_hurt(self, base, &source);
         let protection = if self.health <= 0.0 {
             self.health = 0.0;
-            self.use_death_protection(level, &source)
+            self.use_death_protection(base, level, &source)
         } else {
             None
         };
-        self.remember_accepted_hit(level, &source, success);
+        self.remember_accepted_hit(base, level, &source, success);
         let tail = HurtTail {
             knock,
             absorbed,
@@ -4386,7 +4459,11 @@ impl Mob {
         };
         if let Some((stack, effects)) = protection {
             let post = level
-                .finish_damage(crate::health::Hurting::Mob(self, &source), container, true)
+                .finish_damage(
+                    crate::health::Hurting::Mob(self, base, &source),
+                    container,
+                    true,
+                )
                 .and_then(|completion| completion.post);
             self.protected_hurt = Some(Box::new(ProtectedHurt {
                 stack,
@@ -4395,15 +4472,15 @@ impl Mob {
                 post,
             }));
         } else {
-            self.finish_hurt_before_post(tail, level.variants());
+            self.finish_hurt_before_post(base, tail, level.variants());
             // The last of `LivingEntity.hurtServer`: Post also runs for a hit taking no health.
             // A killing hit's owner runs it after die, including when death is vetoed.
             self.damage_completion = level.finish_damage(
-                crate::health::Hurting::Mob(self, &source),
+                crate::health::Hurting::Mob(self, base, &source),
                 container,
                 self.health <= 0.0,
             );
-            self.finish_species_hurt_tail(success);
+            self.finish_species_hurt_tail(base, success);
         }
         // Squid.hurtServer (also GlowSquid's result): parent health damage has
         // happened, but without a last living attacker the subclass returns false.
@@ -4415,6 +4492,7 @@ impl Mob {
     }
     fn finish_hurt_before_post(
         &mut self,
+        base: &EntityBase,
         tail: HurtTail,
         variants: Option<&variants::VariantTables>,
     ) {
@@ -4466,7 +4544,7 @@ impl Mob {
             if !dead {
                 self.ambient_timer = self.ambient_interval().wrapping_neg();
             }
-            let at = self.core.position.components();
+            let at = base.position().components();
             let voice = if let Some(id) = variant_sound {
                 if id.is_empty() {
                     None
@@ -4517,11 +4595,7 @@ impl Mob {
             && before != golem::crackiness(self)
             && !self.silent
         {
-            let at = [
-                self.core.position.x,
-                self.core.position.y,
-                self.core.position.z,
-            ];
+            let at = base.position().components();
             self.outbox
                 .push(MobEvent::Sound("entity.iron_golem.damage", at, 1.0, 1.0));
         }
@@ -4533,25 +4607,21 @@ impl Mob {
             let look = self.view_vector();
             let velocities = infested_silverfish(&mut self.random, look);
             if !velocities.is_empty() {
-                let at = [
-                    self.core.position.x,
-                    self.core.position.y + f64::from(self.height()) / 2.0,
-                    self.core.position.z,
-                ];
+                let at = self.center(base).components();
                 self.outbox.push(MobEvent::Infested { at, velocities });
             }
         }
     }
-    fn finish_species_hurt_tail(&mut self, success: bool) {
+    fn finish_species_hurt_tail(&mut self, base: &mut EntityBase, success: bool) {
         // Shulker.hurtServer: the low-health teleport roll after `super.hurtServer`.
         if success && self.species() == Species::Shulker {
-            shulker::after_hurt(self);
+            shulker::after_hurt(self, base);
         }
         // Squid.hurtServer: a squid hurt after a living entity hit it squirts ink.
         if matches!(self.species(), Species::Squid | Species::GlowSquid)
             && self.ai.last_hurt_by.is_some()
         {
-            aquatic::spawn_ink(self);
+            aquatic::spawn_ink(self, base);
         }
         // AbstractHorse.hurtServer: the rear roll after the hurt.
         if equine::is_equine(self.species()) {
@@ -4574,6 +4644,7 @@ impl Mob {
     /// cannot carry: `DamageSources.indirectMagic(potion or cloud, owner)`.
     pub fn damage_by(
         &mut self,
+        base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
@@ -4585,16 +4656,23 @@ impl Mob {
             && direct == "minecraft:area_effect_cloud"
             && !self.removed
             && !self.is_invulnerable_to(&source);
-        let hurt = self.damage(level, amount, source);
+        let hurt = self.damage(base, level, amount, source);
         if self.hurt_paused {
             level.paused_mob_hurt().direct_tail = Some((direct, cloud));
         } else {
-            self.finish_damage_by(hurt, &source, direct, cloud);
+            self.finish_damage_by(base, hurt, &source, direct, cloud);
         }
         hurt
     }
 
-    fn finish_damage_by(&mut self, hurt: bool, source: &Damage, direct: &'static str, cloud: bool) {
+    fn finish_damage_by(
+        &mut self,
+        base: &mut EntityBase,
+        hurt: bool,
+        source: &Damage,
+        direct: &'static str,
+        cloud: bool,
+    ) {
         if cloud {
             enderman::teleport_chance(self, source);
         }
@@ -4629,18 +4707,14 @@ impl Mob {
     }
     /// `Wolf.actuallyHurt`: the armor loses `ceil(damage)` durability, cracks
     /// at `Crackiness.WOLF_ARMOR` steps and breaks at its maximum.
-    fn hurt_wolf_armor(&mut self, damage: f32) {
+    fn hurt_wolf_armor(&mut self, base: &EntityBase, damage: f32) {
         let crack = |lost: i32| {
             let left = (WOLF_ARMOR_DURABILITY - lost) as f32 / WOLF_ARMOR_DURABILITY as f32;
             [0.95_f32, 0.69, 0.32].iter().filter(|t| left < **t).count()
         };
         let before = self.extra.body_damage();
         let after = before + damage.ceil() as i32;
-        let at = [
-            self.core.position.x,
-            self.core.position.y,
-            self.core.position.z,
-        ];
+        let at = base.position().components();
         if after >= WOLF_ARMOR_DURABILITY {
             self.extra.set_body_stack(None);
             self.outbox
@@ -4664,25 +4738,27 @@ impl Mob {
     /// One game tick. Returns false once the mob should be removed.
     pub fn tick(
         &mut self,
+        base: &mut EntityBase,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
     ) -> bool {
-        self.prepare_tick();
-        neutral_anger::around_tick(self, w.game_time, |m| ai::tick(m, w, level, events))
+        self.prepare_tick(base);
+        neutral_anger::around_tick(self, w.game_time, |m| ai::tick(m, base, w, level, events))
     }
     /// [`Self::tick`], stopping after `LivingEntity.updatingUsingItem` raised stabs, for the
     /// caller to settle them (the last events in `events`) before the mob moves;
     /// [`Self::resume_after_stab`] then finishes the tick.
     pub fn tick_until_stab(
         &mut self,
+        base: &mut EntityBase,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
     ) -> ai::UntilStab {
-        self.prepare_tick();
+        self.prepare_tick(base);
         neutral_anger::before_tick(self, w.game_time);
-        let progress = ai::tick_until_stab(self, w, level, events);
+        let progress = ai::tick_until_stab(self, base, w, level, events);
         if matches!(progress, ai::UntilStab::Complete(_)) {
             neutral_anger::after_tick(self, w.game_time);
         }
@@ -4691,57 +4767,69 @@ impl Mob {
     /// Finish a tick that [`Self::tick_until_stab`] stopped at its stabs.
     pub fn resume_after_stab(
         &mut self,
+        base: &mut EntityBase,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
     ) -> bool {
-        let kept = ai::resume_hostless_after_stab(self, w, level, events);
+        let kept = ai::resume_hostless_after_stab(self, base, w, level, events);
         neutral_anger::after_tick(self, w.game_time);
         kept
     }
     /// A game-owned tick may pause before fox consumption to release its loans.
     pub fn tick_until_consumption(
         &mut self,
+        base: &mut EntityBase,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
         movement: &mut Option<ai::MobMovement>,
     ) -> ai::TickProgress {
-        self.prepare_tick();
-        neutral_anger::tick_until_consumption(self, w, level, events, movement)
+        self.prepare_tick(base);
+        neutral_anger::tick_until_consumption(self, base, w, level, events, movement)
     }
-    fn prepare_tick(&mut self) {
-        self.track_section();
+    fn prepare_tick(&mut self, base: &EntityBase) {
+        self.track_section(base);
         // LivingEntity.tick: CombatTracker.recheckStatus.
         let alive = self.alive();
         self.combat.recheck(alive, self.age);
         self.extra.stuck.tick();
     }
     /// The section the mob is in, noted when it changes (`EntitySection` lists).
-    fn track_section(&mut self) {
+    fn track_section(&mut self, base: &EntityBase) {
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let at = base.position();
         let section = [
-            (self.core.position.x.floor() as i32) >> 4,
-            (self.core.position.y.floor() as i32) >> 4,
-            (self.core.position.z.floor() as i32) >> 4,
+            (at.x.floor() as i32) >> 4,
+            (at.y.floor() as i32) >> 4,
+            (at.z.floor() as i32) >> 4,
         ];
         if self.extra.section_seq == 0 || section != self.extra.section {
             self.extra.section = section;
             self.extra.section_seq = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
-    pub(crate) fn distance_to(&self, p: [f64; 3]) -> f64 {
-        let d = [
-            p[0] - self.core.position.x,
-            p[1] - self.core.position.y,
-            p[2] - self.core.position.z,
-        ];
+    pub(crate) fn distance_to(&self, base: &EntityBase, p: [f64; 3]) -> f64 {
+        let at = base.position();
+        let d = [p[0] - at.x, p[1] - at.y, p[2] - at.z];
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     }
-    pub fn distance_sqr(&self, p: Vec3) -> f64 {
-        (p.x - self.core.position.x).powi(2)
-            + (p.y - self.core.position.y).powi(2)
-            + (p.z - self.core.position.z).powi(2)
+    pub fn distance_sqr(&self, base: &EntityBase, p: Vec3) -> f64 {
+        let at = base.position();
+        (p.x - at.x).powi(2) + (p.y - at.y).powi(2) + (p.z - at.z).powi(2)
+    }
+    /// `Entity.getEyeY`.
+    pub fn eye_y(&self, base: &EntityBase) -> f64 {
+        self.eye_y_at(base.position().y)
+    }
+    /// `Entity.getEyeY` for feet at `y`.
+    pub fn eye_y_at(&self, y: f64) -> f64 {
+        y + self.eye_height()
+    }
+    /// `Entity.getEyePosition`.
+    pub fn eye_pos(&self, base: &EntityBase) -> Vec3 {
+        let at = base.position();
+        Vec3::new(at.x, self.eye_y_at(at.y), at.z)
     }
     /// `getAttributeValue(MOVEMENT_SPEED)`: the stored attribute (an
     /// effect's modifier among its permanent ones, see
@@ -4970,6 +5058,7 @@ impl Mob {
     /// clients.
     fn use_death_protection(
         &mut self,
+        base: &EntityBase,
         level: &mut DamageLevel<'_>,
         source: &Damage,
     ) -> Option<(crate::items::ItemStack, Vec<crate::items::ConsumeEffect>)> {
@@ -4982,14 +5071,18 @@ impl Mob {
             .find_map(|(hand, slot)| {
                 let stack = self.extra.slot_stack(slot)?;
                 let effects = level.death_protection(stack)?;
-                if level.totem_canceled(crate::health::Hurting::Mob(self, source), hand, stack) {
+                if level.totem_canceled(
+                    crate::health::Hurting::Mob(self, base, source),
+                    hand,
+                    stack,
+                ) {
                     return None;
                 }
                 Some((Some(slot), stack.clone(), effects.to_vec()))
             });
         // Then a mod's protector from outside the hands, which nothing here uses up.
         let (slot, protector, effects) = in_hand.or_else(|| {
-            let stack = level.mod_protector(crate::health::Hurting::Mob(self, source))?;
+            let stack = level.mod_protector(crate::health::Hurting::Mob(self, base, source))?;
             let effects = level.death_protection(&stack)?.to_vec();
             Some((None, stack, effects))
         })?;
@@ -5007,13 +5100,9 @@ impl Mob {
         for effect in &effects {
             self.apply_consume_effect(effect);
         }
-        let at = [
-            self.core.position.x,
-            self.core.position.y,
-            self.core.position.z,
-        ];
+        let at = base.position().components();
         self.outbox.push(MobEvent::EntityEvent {
-            mob: self.core.id,
+            mob: base.id.get(),
             event: 35,
             at,
         });
@@ -5074,13 +5163,14 @@ impl Mob {
     /// mob needs beyond its body ([`LivingLend`](crate::mobs::LivingLend)).
     pub fn heal<'r>(
         &mut self,
+        base: &EntityBase,
         context: &LoopContext,
         reads: &dyn Fn() -> Option<crate::health::HitReads<'r>>,
         mut amount: f32,
     ) {
         let mut cancel = false;
         let lent = || reads();
-        let healed = crate::mobs::LivingLend::mob(self, &lent);
+        let healed = crate::mobs::LivingLend::mob(self, base, &lent);
         crate::hunger::native_living_heal(context, healed, &mut amount, &mut cancel);
         if !cancel && self.health > 0.0 {
             self.health = (self.health + amount).clamp(0.0, self.attrs.max_health);
@@ -5091,6 +5181,7 @@ impl Mob {
     /// the reverse (4 << amplifier), both scaled by `scale`.
     pub(crate) fn apply_heal_or_harm(
         &mut self,
+        base: &mut EntityBase,
         context: &LoopContext,
         level: &mut DamageLevel<'_>,
         harm: bool,
@@ -5101,13 +5192,14 @@ impl Mob {
         let shift = amplifier as u32;
         if harm != inverted {
             self.damage(
+                base,
                 level,
                 (scale * f64::from(6i32.wrapping_shl(shift))) as i32 as f32,
                 Damage::of(DamageKind::Magic),
             );
         } else {
             let heal = (scale * f64::from(4i32.wrapping_shl(shift).max(0))) as i32 as f32;
-            self.heal(context, &|| level.reads(), heal);
+            self.heal(base, context, &|| level.reads(), heal);
         }
     }
     /// `LivingEntity.canBeAffected`: whether an effect of this kind may be added at
@@ -5196,20 +5288,21 @@ impl Mob {
             self.ticks_frozen = 0;
         }
     }
-    pub fn center(&self) -> [f64; 3] {
-        [
-            self.core.position.x,
-            self.core.position.y + f64::from(self.height()) / 2.0,
-            self.core.position.z,
-        ]
+    /// The middle of the box: half its height above the feet.
+    pub fn center(&self, base: &EntityBase) -> Vec3 {
+        self.center_at(base.position())
+    }
+    /// [`Self::center`] for feet at `position`.
+    pub fn center_at(&self, position: Vec3) -> Vec3 {
+        Vec3::new(
+            position.x,
+            position.y + f64::from(self.height()) / 2.0,
+            position.z,
+        )
     }
     /// `Entity.playSound(event, 1.0, 1.0)`: at the feet, and nothing while silent.
-    pub fn sound(&self, event: &'static str, events: &mut Vec<MobEvent>) {
-        let at = [
-            self.core.position.x,
-            self.core.position.y,
-            self.core.position.z,
-        ];
+    pub fn sound(&self, base: &EntityBase, event: &'static str, events: &mut Vec<MobEvent>) {
+        let at = base.position().components();
         events.extend((!self.silent).then_some(MobEvent::Sound(event, at, 1.0, 1.0)));
     }
     /// `Mob.getAmbientSoundInterval`; `HappyGhast` waits six times as long
@@ -5250,7 +5343,7 @@ impl Mob {
         }
     }
     /// Mob.playSound with LivingEntity.getVoicePitch.
-    pub fn voice(&mut self, event: &'static str, events: &mut Vec<MobEvent>) {
+    pub fn voice(&mut self, base: &EntityBase, event: &'static str, events: &mut Vec<MobEvent>) {
         // Java draws the pitch before `Entity.playSound` looks at isSilent, so a
         // silent entity draws it and then plays nothing.
         let pitch = self.voice_pitch();
@@ -5258,24 +5351,16 @@ impl Mob {
             return;
         }
         // Entity.playSound: at the entity's feet.
-        let at = [
-            self.core.position.x,
-            self.core.position.y,
-            self.core.position.z,
-        ];
+        let at = base.position().components();
         events.push(MobEvent::Sound(event, at, ai::sound_volume(self), pitch));
     }
     /// Mob.playSound with LivingEntity.getVoicePitch for a dynamic sound id.
-    pub fn voice_id(&mut self, event: &str, events: &mut Vec<MobEvent>) {
+    pub fn voice_id(&mut self, base: &EntityBase, event: &str, events: &mut Vec<MobEvent>) {
         let pitch = self.voice_pitch();
         if self.silent || event.is_empty() {
             return;
         }
-        let at = [
-            self.core.position.x,
-            self.core.position.y,
-            self.core.position.z,
-        ];
+        let at = base.position().components();
         events.push(MobEvent::SoundId(
             entity_sounds::full_id(event).into_owned(),
             at,
@@ -5498,8 +5583,8 @@ impl Mob {
     /// The part of `LivingEntity.tick` and `aiStep` that animates another
     /// player from its synched pose and flags: the glide count, the wings
     /// (`elytraAnimationState`) and the swim amount (`updateSwimAmount`).
-    pub fn tick_avatar_pose(&mut self, in_water: bool) {
-        let (p, v) = (self.previous, self.core.velocity);
+    pub fn tick_avatar_pose(&mut self, base: &EntityBase, in_water: bool) {
+        let (p, v) = (self.previous, base.velocity);
         let on_ground_alive = self.ground.on_ground && self.alive();
         let e = &mut self.extra;
         e.fall_fly_ticks = if e.fall_flying {
@@ -5510,8 +5595,7 @@ impl Mob {
         // LivingEntity.isVisuallySwimming: the swimming pose, or the gliding
         // pose after the glide ended.
         let visually = e.synced_pose == 3 || (!e.fall_flying && e.synced_pose == 1);
-        e.elytra
-            .tick(e.fall_flying, e.crouching, self.core.velocity);
+        e.elytra.tick(e.fall_flying, e.crouching, base.velocity);
         e.swim.tick(visually, in_water);
         // AbstractClientPlayer.tick's ClientAvatarState.tick (from where the
         // player was before this tick's move), RemotePlayer.aiStep's
@@ -5524,6 +5608,246 @@ impl Mob {
             e.avatar
                 .update_bob(on_ground_alive && !swimming, [v.x, v.y, v.z]);
         }
+    }
+}
+
+/// The server bodies of the mob `onSyncedDataUpdated` overrides the generated `on_set` lists name.
+pub mod server_effects {
+    use super::{Mob, armadillo, camel, finalize, frog, sniffer, warden};
+    use crate::store::{column::SlotColumn, entity_store::ServerEdit, occupant::ServerOccupant};
+
+    type Mobs = SlotColumn<Mob>;
+
+    fn row(mobs: &mut Mobs, at: ServerOccupant) -> Option<&mut Mob> {
+        mobs.get_mut(at.entity_key()?)
+    }
+
+    /// `Entity.refreshDimensions`: the box `makeBoundingBox` gives at the current position.
+    fn refresh_bounds(edit: &mut ServerEdit<'_>, mob: &Mob, at: ServerOccupant) {
+        let Some(position) = at
+            .entity_key()
+            .and_then(|key| edit.base(key))
+            .map(|base| base.position())
+        else {
+            return;
+        };
+        let (width, height, eye) = mob.dims();
+        let bounds = mob.bounds_at(position);
+        edit.set_bounds(at, width as f32, height as f32, eye as f32, bounds);
+    }
+
+    pub fn refresh_dimensions(edit: &mut ServerEdit<'_>, mobs: &mut Mobs, at: ServerOccupant) {
+        if let Some(mob) = row(mobs, at) {
+            refresh_bounds(edit, mob, at);
+        }
+    }
+
+    /// `Armadillo.onSyncedDataUpdated(ARMADILLO_STATE)`: the new state starts its count at zero.
+    pub fn armadillo_reset_state_ticks(
+        _edit: &mut ServerEdit<'_>,
+        mobs: &mut Mobs,
+        at: ServerOccupant,
+    ) {
+        if let Some(mob) = row(mobs, at) {
+            mob.extra.armadillo.in_state_ticks = 0;
+        }
+    }
+
+    /// `Camel.onSyncedDataUpdated(DASH)`: a dash after the first tick starts the cooldown.
+    pub fn camel_sync_dash_cooldown(
+        _edit: &mut ServerEdit<'_>,
+        mobs: &mut Mobs,
+        at: ServerOccupant,
+    ) {
+        if let Some(mob) = row(mobs, at) {
+            let dashing = mob.extra.flag2;
+            camel::set_dashing(mob, dashing);
+        }
+    }
+
+    /// `AbstractNautilus.onSyncedDataUpdated(DASH)`: a dash after the first tick starts the cooldown.
+    pub fn nautilus_sync_dash_cooldown(
+        _edit: &mut ServerEdit<'_>,
+        mobs: &mut Mobs,
+        at: ServerOccupant,
+    ) {
+        const DASH_COOLDOWN: i32 = 40;
+        if let Some(mob) = row(mobs, at)
+            && !mob.first_tick
+            && mob.extra.anim_ticks == 0
+        {
+            mob.extra.anim_ticks = DASH_COOLDOWN;
+        }
+    }
+
+    /// `Frog.onSyncedDataUpdated(DATA_POSE)`: the animation states of the pose it took.
+    pub fn frog_pose_animations(_edit: &mut ServerEdit<'_>, mobs: &mut Mobs, at: ServerOccupant) {
+        if let Some(mob) = row(mobs, at) {
+            frog::pose_changed(mob);
+        }
+    }
+
+    /// `Sniffer.onSyncedDataUpdated(DATA_STATE)`: the state's animations, then `refreshDimensions`.
+    pub fn sniffer_sync_state_and_dimensions(
+        edit: &mut ServerEdit<'_>,
+        mobs: &mut Mobs,
+        at: ServerOccupant,
+    ) {
+        if let Some(mob) = row(mobs, at) {
+            sniffer::animate(mob);
+            refresh_bounds(edit, mob, at);
+        }
+    }
+
+    /// `Guardian.onSyncedDataUpdated(DATA_ID_ATTACK_TARGET)`: the beam's clock starts over.
+    pub fn guardian_reset_attack_target(
+        _edit: &mut ServerEdit<'_>,
+        mobs: &mut Mobs,
+        at: ServerOccupant,
+    ) {
+        if let Some(mob) = row(mobs, at) {
+            mob.extra.counter2 = 0;
+        }
+    }
+
+    /// `Phantom.updatePhantomSizeInfo`: `refreshDimensions` and the size's attack damage.
+    pub fn phantom_update_size_info(
+        edit: &mut ServerEdit<'_>,
+        mobs: &mut Mobs,
+        at: ServerOccupant,
+    ) {
+        if let Some(mob) = row(mobs, at) {
+            let damage = f64::from(6 + mob.extra.size);
+            finalize::set_base(mob, finalize::Attr::AttackDamage, damage);
+            refresh_bounds(edit, mob, at);
+        }
+    }
+
+    /// `Shulker.onSyncedDataUpdated(DATA_ATTACH_FACE_ID)`: `setBoundingBox(makeBoundingBox())`.
+    pub fn shulker_rebuild_bounding_box(
+        edit: &mut ServerEdit<'_>,
+        mobs: &mut Mobs,
+        at: ServerOccupant,
+    ) {
+        if let Some(mob) = row(mobs, at) {
+            refresh_bounds(edit, mob, at);
+        }
+    }
+
+    /// `AbstractCubeMob.onSyncedDataUpdated(ID_SIZE)`: `refreshDimensions`, and the body turns to the head.
+    pub fn cube_mob_sync_size(edit: &mut ServerEdit<'_>, mobs: &mut Mobs, at: ServerOccupant) {
+        if let Some(mob) = row(mobs, at) {
+            refresh_bounds(edit, mob, at);
+            mob.yaw = mob.head_yaw;
+            mob.body_yaw = mob.head_yaw;
+        }
+    }
+
+    /// `SulfurCube.onSyncedDataUpdated(MAX_FUSE)`: the countdown restarts from the synced value.
+    pub fn sulfur_cube_sync_fuse(_edit: &mut ServerEdit<'_>, mobs: &mut Mobs, at: ServerOccupant) {
+        if let Some(mob) = row(mobs, at) {
+            mob.extra.sulfur_fuse.fuse = mob.extra.sulfur_fuse.max;
+        }
+    }
+
+    /// `Warden.onSyncedDataUpdated(DATA_POSE)`: the pose's keyframes start.
+    pub fn warden_pose_animations(_edit: &mut ServerEdit<'_>, mobs: &mut Mobs, at: ServerOccupant) {
+        let Some(mob) = row(mobs, at) else {
+            return;
+        };
+        let age = mob.age as f32;
+        let state = match warden::pose(mob) {
+            warden::Pose::Emerging => warden::EMERGE,
+            warden::Pose::Digging => warden::DIGGING,
+            warden::Pose::Roaring => warden::ROAR,
+            warden::Pose::Sniffing => warden::SNIFF,
+            warden::Pose::Standing => return,
+        };
+        mob.anim.states[state].start(age);
+    }
+}
+
+/// A mob beside its own working base, for unit tests that build one outside any level.
+#[cfg(test)]
+#[derive(Clone, Debug)]
+pub(crate) struct TestMob {
+    pub mob: Mob,
+    pub base: EntityBase,
+}
+#[cfg(test)]
+impl std::ops::Deref for TestMob {
+    type Target = Mob;
+    fn deref(&self) -> &Mob {
+        &self.mob
+    }
+}
+#[cfg(test)]
+impl std::ops::DerefMut for TestMob {
+    fn deref_mut(&mut self) -> &mut Mob {
+        &mut self.mob
+    }
+}
+#[cfg(test)]
+impl TestMob {
+    pub(crate) fn new(id: u32, kind: Arc<MobType>, position: Vec3, yaw: f32) -> Self {
+        Self::of(Mob::new(kind, yaw), id, position)
+    }
+    pub(crate) fn new_remote(id: u32, kind: Arc<MobType>, position: Vec3, yaw: f32) -> Self {
+        let random = entity_random(id, position);
+        Self::of(Mob::remote_with_random(kind, yaw, random), id, position)
+    }
+    pub(crate) fn of(mut mob: Mob, id: u32, position: Vec3) -> Self {
+        mob.previous = position;
+        let id = mod_api::EntityId::new(id).expect("a test mob's id is not zero");
+        let max_air = crate::store::base::DEFAULT_MAX_AIR;
+        let mut base = EntityBase::new(id, mob.kind.type_key, [0; 4], position, max_air);
+        base.yaw = mob.yaw;
+        Self { mob, base }
+    }
+    pub(crate) fn set_position(&mut self, position: Vec3) {
+        set_base_position(&mut self.base, position);
+    }
+    pub(crate) fn bounds(&self) -> Aabb {
+        self.mob.bounds(&self.base)
+    }
+    pub(crate) fn seen(&self, player: Option<[i32; 4]>, items: &crate::items::Items) -> Seen {
+        self.mob.seen(&self.base, player, items)
+    }
+    pub(crate) fn damage(
+        &mut self,
+        level: &mut DamageLevel<'_>,
+        amount: f32,
+        source: Damage,
+    ) -> bool {
+        self.mob.damage(&mut self.base, level, amount, source)
+    }
+    pub(crate) fn damage_with(
+        &mut self,
+        level: &mut DamageLevel<'_>,
+        amount: f32,
+        source: Damage,
+        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
+    ) -> bool {
+        self.mob
+            .damage_with(&mut self.base, level, amount, source, armor_effectiveness)
+    }
+    pub(crate) fn damage_by(
+        &mut self,
+        level: &mut DamageLevel<'_>,
+        amount: f32,
+        source: Damage,
+        direct: &'static str,
+    ) -> bool {
+        self.mob
+            .damage_by(&mut self.base, level, amount, source, direct)
+    }
+    pub(crate) fn tick(
+        &mut self,
+        w: &MobWorld,
+        level: &mut DamageLevel<'_>,
+        events: &mut Vec<MobEvent>,
+    ) -> bool {
+        self.mob.tick(&mut self.base, w, level, events)
     }
 }
 
@@ -5559,16 +5883,9 @@ mod elytra_tests {
         }
     }
 }
-impl crate::join_seq::Joined for Mob {
-    fn join_seq(&self) -> crate::join_seq::JoinSeq {
-        self.core.join
-    }
-    fn set_join_seq(&mut self, seq: crate::join_seq::JoinSeq) {
-        self.core.join = seq;
-    }
-    fn pending_mod_part_id(&self) -> Option<u32> {
-        (!self.removed && self.has_pending_mod_parts()).then_some(self.core.id)
-    }
+/// A mob tick's write of its working base's position, through the store's own setter.
+pub(crate) fn set_base_position(base: &mut EntityBase, position: Vec3) {
+    crate::store::entity_store::set_working_base_position(base, position);
 }
 sunrise_mod_runtime::impl_attachment_lifetime!(Mob);
 
@@ -5584,11 +5901,11 @@ mod spear_knockback_tests {
     fn a_spear_stab_hurts_without_the_default_knockback() {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        let mut m = Mob::new(1, kind(), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, kind(), Vec3::ZERO, 0.0);
         let health = m.health;
         assert!(m.damage(level, 1.0, Damage::spear([2.0, 0.0, 0.0])));
         assert_eq!(m.health, health - 1.0);
-        let v = m.core.velocity;
+        let v = m.base.velocity;
         assert_eq!([v.x, v.y, v.z], [0.0; 3]);
     }
 
@@ -5597,85 +5914,9 @@ mod spear_knockback_tests {
     fn a_player_hit_still_knocks_back() {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        let mut m = Mob::new(1, kind(), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, kind(), Vec3::ZERO, 0.0);
         assert!(m.damage(level, 1.0, Damage::player([2.0, 0.0, 0.0])));
-        assert!(m.core.velocity.x < 0.0, "velocity {:?}", m.core.velocity);
-    }
-}
-#[cfg(test)]
-mod teams_tests {
-    use super::*;
-    use crate::save::uuid_text;
-    use crate::scoreboard::{Scoreboard, Team};
-
-    /// A board where every other mob is on the player's team, as with a
-    /// datapack that colours its mobs' names.
-    fn board(mobs: u32) -> (Scoreboard, HashMap<u32, [i32; 4]>) {
-        let mut board = Scoreboard::default();
-        board.add_team("red");
-        board.add_to_team("Steve", "red");
-        let uuids: HashMap<u32, [i32; 4]> = (0..mobs)
-            .map(|id| (id, [id as i32, 7, -(id as i32), 11]))
-            .collect();
-        for (id, uuid) in &uuids {
-            if id % 2 == 0 {
-                board.add_to_team(&uuid_text(*uuid), "red");
-            }
-        }
-        (board, uuids)
-    }
-    /// `Game::mob_teams` as built for each mob before: owned clones of the teams.
-    fn owned(board: &Scoreboard, uuids: &HashMap<u32, [i32; 4]>) -> HashMap<u32, Team> {
-        uuids
-            .iter()
-            .filter_map(|(id, u)| Some((*id, board.players_team(&uuid_text(*u))?.clone())))
-            .collect()
-    }
-    fn borrowed<'a>(board: &'a Scoreboard, uuids: &HashMap<u32, [i32; 4]>) -> Teams<'a> {
-        Teams {
-            player: board.players_team("Steve"),
-            players: HashMap::new(),
-            mobs: uuids
-                .iter()
-                .filter_map(|(id, u)| Some((*id, board.players_team(&uuid_text(*u))?)))
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn borrowed_teams_answer_as_the_clones() {
-        let (board, uuids) = board(40);
-        let teams = borrowed(&board, &uuids);
-        let old = owned(&board, &uuids);
-        for id in 0..41 {
-            assert_eq!(teams.of(Who::Mob(id)), old.get(&id), "mob {id}");
-        }
-        assert_eq!(teams.of(Who::Player).map(|t| t.name.as_str()), Some("red"));
-    }
-
-    /// One tick's worth of team building: once per mob (before) against once.
-    #[test]
-    #[ignore]
-    fn teams_cost() {
-        for mobs in [100u32, 250, 500] {
-            let (board, uuids) = board(mobs);
-            let t = std::time::Instant::now();
-            for _ in 0..mobs {
-                std::hint::black_box(owned(&board, &uuids));
-            }
-            let before = t.elapsed();
-            let t = std::time::Instant::now();
-            let reps = 20;
-            for _ in 0..reps {
-                std::hint::black_box(borrowed(&board, &uuids));
-            }
-            let after = t.elapsed() / reps;
-            println!(
-                "{mobs} mobs, half on a team: per tick {:.3} ms -> {:.3} ms",
-                before.as_secs_f64() * 1e3,
-                after.as_secs_f64() * 1e3
-            );
-        }
+        assert!(m.base.velocity.x < 0.0, "velocity {:?}", m.base.velocity);
     }
 }
 #[cfg(any(test, feature = "test-mob-kind", feature = "test-support"))]
@@ -5770,8 +6011,8 @@ pub mod sensor_scan_tests {
             assert_eq!(mob_type.attributes["minecraft:max_health"], declared);
             assert_eq!(live.value(health).unwrap(), expected);
             for mob in [
-                Mob::new(7, Arc::new(mob_type.clone()), Vec3::ZERO, 0.0),
-                Mob::new_remote(7, Arc::new(mob_type.clone()), Vec3::ZERO, 0.0),
+                TestMob::new(7, Arc::new(mob_type.clone()), Vec3::ZERO, 0.0),
+                TestMob::new_remote(7, Arc::new(mob_type.clone()), Vec3::ZERO, 0.0),
             ] {
                 assert_eq!(f64::from(mob.health), expected, "declared {declared}");
                 assert_eq!(
@@ -5799,7 +6040,14 @@ pub mod sensor_scan_tests {
                     pen = Vec3::new(next(side), 64.0, next(side));
                 }
                 let at = Vec3::new(pen.x + next(8.0), 64.0, pen.z + next(8.0));
-                Mob::new(id, kind.clone(), at, 0.0).seen(None, &crate::items::Items::empty())
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id + 1).unwrap(),
+                    mod_api::__private::entity_types::PIG,
+                    [0; 4],
+                    at,
+                    crate::store::base::DEFAULT_MAX_AIR,
+                );
+                Mob::new(kind.clone(), 0.0).seen(&base, None, &crate::items::Items::empty())
             })
             .collect();
         let grid = seen_grid::SeenGrid::new(seen.iter().map(|s| s.bounds));
@@ -5874,9 +6122,9 @@ pub mod sensor_scan_tests {
         let kind = kind();
         for n in [500u32, 1000, 2000] {
             let (seen, _) = herd(n, 384.0);
-            let mobs: Vec<Mob> = seen
+            let mobs: Vec<TestMob> = seen
                 .iter()
-                .map(|s| Mob::new(s.id, kind.clone(), s.position, 0.0))
+                .map(|s| TestMob::new(s.id, kind.clone(), s.position, 0.0))
                 .collect();
             let mut seed = 7u64;
             let mut next = |range: f64| {
@@ -5970,13 +6218,13 @@ mod push_tests {
             false
         });
     }
-    fn mobs(n: u32) -> Vec<Mob> {
+    fn mobs(n: u32) -> Vec<TestMob> {
         let kind = kind();
-        (0..n)
-            .map(|id| Mob::new(id, kind.clone(), Vec3::ZERO, 0.0))
+        (1..=n)
+            .map(|id| TestMob::new(id, kind.clone(), Vec3::ZERO, 0.0))
             .collect()
     }
-    /// A crowd tick: each mob takes its pushes, then pushes every other
+    /// A crowd tick over ids `1..=n`: each mob takes its pushes, then pushes every other
     /// mob (and the player, and hisses now and then); then all take theirs.
     fn crowd_tick(
         n: u32,
@@ -5985,10 +6233,10 @@ mod push_tests {
         mut on_apply: impl FnMut(u32),
     ) -> Vec<MobEvent> {
         let mut events = Vec::new();
-        for i in 0..n {
+        for i in 1..=n {
             on_apply(i);
             let from = events.len();
-            for j in 0..n {
+            for j in 1..=n {
                 if j != i && !(i * 31 + j * 17 + tick).is_multiple_of(5) {
                     let f = f64::from(i * 7 + j + tick) * 0.001;
                     events.push(MobEvent::Push {
@@ -6006,7 +6254,7 @@ mod push_tests {
             });
             on_push(&mut events, from);
         }
-        for i in 0..n {
+        for i in 1..=n {
             on_apply(i);
         }
         events
@@ -6028,10 +6276,9 @@ mod push_tests {
                         tick,
                         |e, from| take_mob_pushes(e, from, &mut pending.borrow_mut()),
                         |i| {
-                            apply_mob_pushes(
-                                &mut mobs.borrow_mut()[i as usize],
-                                &mut pending.borrow_mut(),
-                            )
+                            let mut mobs = mobs.borrow_mut();
+                            let TestMob { mob, base } = &mut mobs[i as usize - 1];
+                            apply_mob_pushes(mob, base, &mut pending.borrow_mut())
                         },
                     )
                 };
@@ -6044,7 +6291,7 @@ mod push_tests {
                         |e, from| take_old(e, from, &mut pending.borrow_mut()),
                         |i| {
                             apply_old(
-                                &mut v.borrow_mut()[i as usize],
+                                &mut v.borrow_mut()[i as usize - 1],
                                 i,
                                 &mut pending.borrow_mut(),
                             )
@@ -6053,7 +6300,7 @@ mod push_tests {
                 };
                 assert_eq!(format!("{new_events:?}"), format!("{old_events:?}"));
                 for i in 0..n as usize {
-                    let (a, b) = (new_mobs[i].core.velocity, old_v[i]);
+                    let (a, b) = (new_mobs[i].base.velocity, old_v[i]);
                     assert_eq!(
                         (a.x.to_bits(), a.y.to_bits(), a.z.to_bits()),
                         (b.x.to_bits(), b.y.to_bits(), b.z.to_bits()),
@@ -6081,7 +6328,7 @@ mod push_tests {
                     |e, from| take_old(e, from, &mut pending.borrow_mut()),
                     |i| {
                         apply_old(
-                            &mut v.borrow_mut()[i as usize],
+                            &mut v.borrow_mut()[i as usize - 1],
                             i,
                             &mut pending.borrow_mut(),
                         )
@@ -6098,10 +6345,9 @@ mod push_tests {
                     0,
                     |e, from| take_mob_pushes(e, from, &mut pending.borrow_mut()),
                     |i| {
-                        apply_mob_pushes(
-                            &mut ms.borrow_mut()[i as usize],
-                            &mut pending.borrow_mut(),
-                        )
+                        let mut ms = ms.borrow_mut();
+                        let TestMob { mob, base } = &mut ms[i as usize - 1];
+                        apply_mob_pushes(mob, base, &mut pending.borrow_mut())
                     },
                 );
             }
@@ -6138,13 +6384,13 @@ mod held_stack_tests {
 mod fire_resistance_damage_tests {
     use super::*;
 
-    fn pig() -> Mob {
+    fn pig() -> TestMob {
         let mut kind = super::sensor_scan_tests::kind();
         let def = Arc::make_mut(&mut kind);
         def.type_key = mod_api::__private::entity_types::PIG;
         def.id = "minecraft:pig".into();
         def.species = Species::Pig;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
 
     #[test]
@@ -6361,12 +6607,12 @@ mod magic_absorb_tests {
     use super::*;
     use sunrise_core::geometry::Vec3;
 
-    fn witch() -> Mob {
+    fn witch() -> TestMob {
         let mut kind = kind();
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:witch".into();
         k.species = Species::Witch;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
 
     /// `MobEffectInstance.update` for the flags of an effect a mob has: a new instance that is
@@ -6452,7 +6698,8 @@ mod magic_absorb_tests {
         m.absorption = 2.0;
         for _ in 0..90 {
             ai::tick_effects(
-                &mut m,
+                &mut m.mob,
+                &mut m.base,
                 crate::test_resources::server_loop_context(),
                 &mut crate::health::TestLevel::new(0).level(),
                 None,
@@ -6474,9 +6721,9 @@ mod magic_absorb_tests {
         let context = crate::test_resources::server_loop_context();
         let mut m = witch();
         m.health = m.attrs.max_health - 3.0;
-        m.heal(context, &|| None, 2.0);
+        m.mob.heal(&m.base, context, &|| None, 2.0);
         assert_eq!(m.health, m.attrs.max_health - 1.0);
-        m.heal(context, &|| None, 5.0);
+        m.mob.heal(&m.base, context, &|| None, 5.0);
         assert_eq!(m.health, m.attrs.max_health);
     }
 
@@ -6486,7 +6733,8 @@ mod magic_absorb_tests {
         m.add_effect_with("speed", 3, 0, false, true);
         for _ in 0..4 {
             ai::tick_effects(
-                &mut m,
+                &mut m.mob,
+                &mut m.base,
                 crate::test_resources::server_loop_context(),
                 &mut crate::health::TestLevel::new(0).level(),
                 None,
@@ -6501,7 +6749,8 @@ mod magic_absorb_tests {
         m.add_effect("speed", -2, 0);
         assert_eq!(m.extra.effects[0].duration, -2);
         ai::tick_effects(
-            &mut m,
+            &mut m.mob,
+            &mut m.base,
             crate::test_resources::server_loop_context(),
             &mut crate::health::TestLevel::new(0).level(),
             None,
@@ -6516,7 +6765,8 @@ mod magic_absorb_tests {
         m.add_effect_with("speed", 90, 1, false, true);
         for _ in 0..90 {
             ai::tick_effects(
-                &mut m,
+                &mut m.mob,
+                &mut m.base,
                 crate::test_resources::server_loop_context(),
                 &mut crate::health::TestLevel::new(0).level(),
                 None,
@@ -6540,7 +6790,8 @@ mod magic_absorb_tests {
         assert_eq!(m.extra.effect_chains[0].id, effect);
         for _ in 0..2 {
             ai::tick_effects(
-                &mut m,
+                &mut m.mob,
+                &mut m.base,
                 crate::test_resources::server_loop_context(),
                 &mut crate::health::TestLevel::new(0).level(),
                 None,
@@ -6560,7 +6811,8 @@ mod magic_absorb_tests {
         assert!(!m.add_effect_with("speed", 5, 0, true, false));
         for _ in 0..2 {
             ai::tick_effects(
-                &mut m,
+                &mut m.mob,
+                &mut m.base,
                 crate::test_resources::server_loop_context(),
                 &mut crate::health::TestLevel::new(0).level(),
                 None,
@@ -6610,7 +6862,7 @@ mod magic_absorb_tests {
                 .collect()
         };
         let mut m = witch();
-        m.core.position = Vec3::new(1.0, 2.0, 3.0);
+        m.set_position(Vec3::new(1.0, 2.0, 3.0));
         m.silent = true;
         assert!(m.damage(level, 4.0, thorns));
         assert_eq!(
@@ -6670,7 +6922,7 @@ mod magic_absorb_tests {
         let own = Damage {
             direct: None,
             kind: DamageKind::IndirectMagic,
-            attacker: Some(Who::Mob(m.core.id)),
+            attacker: Some(Who::Mob(m.base.id.get())),
             from: None,
             direct_on_fire: false,
             attacker_species: Some(species::vanilla_id(Species::Witch)),
@@ -6687,7 +6939,7 @@ mod magic_absorb_tests {
     fn a_potion_hit_keeps_its_direct_entity_and_owner() {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        let mut m = Mob::new(1, kind(), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, kind(), Vec3::ZERO, 0.0);
         let thrown = Damage::indirect_magic(
             "minecraft:splash_potion",
             Some(Who::Player),
@@ -6703,7 +6955,7 @@ mod magic_absorb_tests {
         assert!(m.damage(level, 1.0, Damage::of(DamageKind::Generic)));
         assert_eq!(m.last_direct, None);
 
-        let mut m = Mob::new(1, kind(), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, kind(), Vec3::ZERO, 0.0);
         let dispensed =
             Damage::indirect_magic("minecraft:area_effect_cloud", None, [0.0, 1.0, 0.0]);
         assert!(m.damage_by(level, 1.0, dispensed, "minecraft:area_effect_cloud"));
@@ -6734,16 +6986,16 @@ mod armor_hurt_tests {
     use super::*;
     use sunrise_core::geometry::Vec3;
 
-    fn horse() -> Mob {
+    fn horse() -> TestMob {
         mob("minecraft:horse", Species::Horse)
     }
 
-    fn mob(id: &str, species: Species) -> Mob {
+    fn mob(id: &str, species: Species) -> TestMob {
         let mut kind = kind();
         let k = Arc::make_mut(&mut kind);
         k.id = id.into();
         k.species = species;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
 
     #[test]
@@ -6799,7 +7051,8 @@ mod armor_hurt_tests {
         let health = m.health;
         let mut events = Vec::new();
         assert!(!m.damage(level, 20.0, Damage::of(DamageKind::Fall)));
-        m.cause_fall_damage_at(
+        m.mob.cause_fall_damage_at(
+            &mut m.base,
             context,
             level,
             30.0,
@@ -6813,7 +7066,8 @@ mod armor_hurt_tests {
         assert!(m.alive());
         // The server's copy of the same fall is hurt.
         let mut server = horse();
-        server.cause_fall_damage_at(
+        server.mob.cause_fall_damage_at(
+            &mut server.base,
             context,
             level,
             30.0,
@@ -6921,8 +7175,8 @@ mod armor_hurt_tests {
         // Death keeps both (`Mob.dropCustomDeathLoot` by slot).
         let body = crate::mobs::drops::slot_item(&m, "body").unwrap();
         let head = crate::mobs::drops::slot_item(&m, "head").unwrap();
-        assert_eq!(body.item, "minecraft:diamond_horse_armor");
-        assert_eq!(head.item, "minecraft:iron_helmet");
+        assert_eq!(body.item, "minecraft:diamond_horse_armor".into());
+        assert_eq!(head.item, "minecraft:iron_helmet".into());
     }
 
     /// `getDamageAfterArmorAbsorb` asks `hurtArmor` only when the damage type
@@ -6982,12 +7236,12 @@ mod allay_damage_identity_tests {
     const ACTUAL: [i32; 4] = [101, 102, 103, 104];
     const OTHER: [i32; 4] = [10, 20, 30, 40];
 
-    fn allay(liked: Option<[i32; 4]>) -> Mob {
+    fn allay(liked: Option<[i32; 4]>) -> TestMob {
         let mut kind = (*super::sensor_scan_tests::kind()).clone();
         kind.id = "minecraft:allay".into();
         kind.species = Species::Allay;
         kind.max_health = 20.0;
-        let mut m = Mob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
         m.extra.tame = liked.is_some();
         m.extra.owner = liked;
         m
@@ -7032,7 +7286,10 @@ mod allay_damage_identity_tests {
                 kind: DamageKind::Arrow,
                 ..Damage::player([0.0; 3])
             };
-            assert!(m.damage_projectile(&mut level, 2.0, arrow, None, [1.0, 0.0]));
+            assert!(
+                m.mob
+                    .damage_projectile(&mut m.base, &mut level, 2.0, arrow, None, [1.0, 0.0])
+            );
             assert_eq!(m.health, 18.0);
             assert!(m.projectile_motion.is_none());
         }
@@ -7045,11 +7302,11 @@ mod allay_damage_identity_tests {
 mod totem_tests {
     use super::*;
 
-    fn fox() -> Mob {
+    fn fox() -> TestMob {
         let mut t = (*crate::mobs::sensor_scan_tests::kind()).clone();
         t.species = Species::Fox;
         t.max_health = 10.0;
-        Mob::new(1, Arc::new(t), Vec3::ZERO, 0.0)
+        TestMob::new(1, Arc::new(t), Vec3::ZERO, 0.0)
     }
 
     pub(super) fn totem_with_components() -> crate::items::ItemStack {
@@ -7108,7 +7365,8 @@ mod totem_tests {
             });
             assert_eq!(mob.health, before, "adding {id} does not tick it");
             ai::tick_effects(
-                &mut mob,
+                &mut mob.mob,
+                &mut mob.base,
                 crate::test_resources::server_loop_context(),
                 &mut level.level(),
                 None,
@@ -7197,9 +7455,9 @@ mod effect_refusal_tests {
 
     /// A mob of a real type, from the extracted data (`entity-types.json`), so the
     /// `undead`, `MobCategory` and species facts are the ones the game has.
-    fn mob(types: &MobTypes, id: &str) -> Mob {
+    fn mob(types: &MobTypes, id: &str) -> TestMob {
         let kind = Arc::new(types.types.get(id).expect(id).clone());
-        Mob::new(1, kind, Vec3::new(0.0, 64.0, 0.0), 0.0)
+        TestMob::new(1, kind, Vec3::new(0.0, 64.0, 0.0), 0.0)
     }
     /// `LivingEntity.addEffect` asks `canBeAffected` before it stores anything: an
     /// effect the mob's type refuses never joins the list, so the cloud on its head,
@@ -7303,14 +7561,14 @@ mod effect_refusal_tests {
         let types =
             MobTypes::load_for_server(&root, &MobTypes::root_catalog(&root).unwrap()).unwrap();
         let mut attacker = mob(&types, "minecraft:cow");
-        attacker.core.id = 2;
-        attacker.core.position = Vec3::new(4.0, 64.0, 4.0);
+        attacker.base.id = mod_api::EntityId::new(2).expect("a non-zero id");
+        attacker.set_position(Vec3::new(4.0, 64.0, 4.0));
         assert!(attacker.alive());
         let by_cow = Damage {
             direct: None,
             kind: DamageKind::Generic,
             ..with_species(
-                Damage::mob(attacker.core.id, [4.0, 64.0, 4.0]),
+                Damage::mob(attacker.base.id.get(), [4.0, 64.0, 4.0]),
                 Species::Cow,
             )
         };
@@ -7344,7 +7602,7 @@ mod effect_refusal_tests {
                 assert_eq!(victim.health, 9.0);
                 assert_eq!(
                     victim.ai.last_hurt_by,
-                    attributed.then_some(Who::Mob(attacker.core.id))
+                    attributed.then_some(Who::Mob(attacker.base.id.get()))
                 );
                 if victim.species() == Species::GlowSquid {
                     assert_eq!(
@@ -7452,14 +7710,14 @@ fn content_mob_tag_slot_uses_the_entity_registry_index() {
 mod named_damage_tests {
     use super::*;
 
-    fn pig() -> Mob {
+    fn pig() -> TestMob {
         let mut kind = super::sensor_scan_tests::kind();
         let def = Arc::make_mut(&mut kind);
         def.type_key = mod_api::__private::entity_types::PIG;
         def.id = "minecraft:pig".into();
         def.species = Species::Pig;
         def.armor = 20.0;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
     fn fire(tags: u32) -> Damage {
         Damage::of(DamageKind::Named(NamedDamage::new(
@@ -7481,7 +7739,7 @@ mod named_damage_tests {
         let mut bare = pig();
         assert!(bare.damage(level, 2.0, fire(0)));
         assert_eq!(bare.health, 8.0); // bypasses the 20 armor points
-        assert!(bare.core.velocity.x != 0.0 || bare.core.velocity.z != 0.0);
+        assert!(bare.base.velocity.x != 0.0 || bare.base.velocity.z != 0.0);
         assert_eq!(bare.last_damage.unwrap().0.kind, fire(0).kind);
         let mut protected = pig();
         gear::set(
@@ -7493,7 +7751,7 @@ mod named_damage_tests {
         assert!((protected.health - 8.64).abs() < 0.00001);
         let mut still = pig();
         assert!(still.damage(level, 2.0, fire(NamedDamage::NO_KNOCKBACK)));
-        assert_eq!(still.core.velocity, Vec3::ZERO);
+        assert_eq!(still.base.velocity, Vec3::ZERO);
     }
     #[test]
     fn named_damage_uses_the_wolf_armor_bypass_tag() {
@@ -7581,7 +7839,7 @@ mod silent_voice_tests {
     fn ambient(silent: bool) -> Option<(Vec<(&'static str, f32, f32)>, f32)> {
         let mut out = None;
         let ran = with_test_world(&[], |w, types| {
-            let mut m = Mob::new(
+            let mut m = TestMob::new(
                 1,
                 // A mooshroom: a cow's sounds now come from its sound variant, which this test
                 // world doesn't load, while a mooshroom keeps the plain cow ambient (#7035).
@@ -7591,7 +7849,7 @@ mod silent_voice_tests {
             );
             m.silent = silent;
             let mut events = Vec::new();
-            crate::mobs::ai::ambient_sound(&mut m, w, &mut events);
+            crate::mobs::ai::ambient_sound(&mut m.mob, &m.base, w, &mut events);
             let heard = events
                 .iter()
                 .filter_map(|e| match e {
@@ -7672,10 +7930,10 @@ mod visibility_percent_tests {
 mod hurt_cooldown_incoming_tests {
     use super::*;
 
-    fn mob(species: Species) -> Mob {
+    fn mob(species: Species) -> TestMob {
         let mut kind = (*sensor_scan_tests::kind()).clone();
         kind.species = species;
-        let mut m = Mob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
         m.attrs.max_health = 40.0;
         m.health = 40.0;
         m
@@ -7782,7 +8040,7 @@ mod hidden_speed_mob_tick_tests {
                 world.set(2, 199, 4, stone).unwrap();
             },
             |w, types| {
-                let mut m = Mob::new(
+                let mut m = TestMob::new(
                     202,
                     Arc::new(types.types["minecraft:pig"].clone()),
                     Vec3::new(2.5, 200.0, 4.5),
@@ -7855,7 +8113,7 @@ mod hidden_speed_mob_tick_tests {
         let mut kind = (*sensor_scan_tests::kind()).clone();
         kind.id = "minecraft:pig".into();
         kind.species = Species::Pig;
-        let mut m = Mob::new(202, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(202, Arc::new(kind), Vec3::ZERO, 0.0);
         m.add_effect("night_vision", 400, 0);
         assert!(m.add_effect_with("speed", 200, 0, true, false));
         assert!(m.add_effect_with("speed", 40, 1, false, true));
@@ -7880,8 +8138,14 @@ mod hidden_speed_mob_tick_tests {
         );
         assert_eq!(m.extra.effect_chains[0].duration, 300);
         assert!(!m.add_effect_with("speed", 40, 1, false, true));
-        let mut to = Mob::new(203, m.kind.clone(), Vec3::ZERO, 0.0);
-        conversion::single(&m, &mut to, conversion::Params::KEEP_ALL);
+        let mut to = TestMob::new(203, m.kind.clone(), Vec3::ZERO, 0.0);
+        conversion::single(
+            &m.mob,
+            &m.base,
+            &mut to.mob,
+            &mut to.base,
+            conversion::Params::KEEP_ALL,
+        );
         assert_eq!(to.extra.effects, m.extra.effects);
         assert_eq!(to.extra.effect_chains, m.extra.effect_chains);
         to.extra.effect_chains[0].duration = 222;
@@ -7925,7 +8189,7 @@ mod hidden_speed_mob_tick_tests {
             "minecraft:max_health".to_owned(),
             10.0,
         )]));
-        let mut m = Mob::new(202, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(202, Arc::new(kind), Vec3::ZERO, 0.0);
         finalize::set_base(&mut m, finalize::Attr::MaxHealth, 10.0);
         m.add_effect("health_boost", 200, 1);
         assert_eq!(m.attrs.max_health, 18.0);
@@ -7949,7 +8213,7 @@ mod hidden_speed_mob_tick_tests {
 
         // Case 1: Base 0 mob with Absorption I (granting 4.0 absorption hearts, max_absorption 4.0).
         // On ClearAllEffects, max_absorption becomes 0.0, amount drops to 0.0.
-        let mut m0 = Mob::new(1, kind.clone(), Vec3::ZERO, 0.0);
+        let mut m0 = TestMob::new(1, kind.clone(), Vec3::ZERO, 0.0);
         m0.add_effect("absorption", 600, 0);
         assert_eq!(armor::max_absorption(&m0), 4.0);
         assert_eq!(m0.absorption, 4.0);
@@ -7961,7 +8225,7 @@ mod hidden_speed_mob_tick_tests {
 
         // Case 2: Base 20 mob with Absorption I (granting 4.0 absorption hearts, max_absorption 24.0).
         // On ClearAllEffects, max_absorption becomes 20.0; amount 4.0 is <= 20.0, so it keeps 4.0.
-        let mut m20 = Mob::new(2, kind.clone(), Vec3::ZERO, 0.0);
+        let mut m20 = TestMob::new(2, kind.clone(), Vec3::ZERO, 0.0);
         with_base(&mut m20, 20.0);
         m20.add_effect("absorption", 600, 0);
         assert_eq!(armor::max_absorption(&m20), 24.0);
@@ -7975,7 +8239,7 @@ mod hidden_speed_mob_tick_tests {
         // Case 3: Base 20 mob with Absorption I and absorption raised to 24.0.
         // On RemoveEffects(["minecraft:absorption"]), remaining max_absorption is 20.0,
         // so amount 24.0 is clamped to 20.0.
-        let mut m20_clamp = Mob::new(3, kind.clone(), Vec3::ZERO, 0.0);
+        let mut m20_clamp = TestMob::new(3, kind.clone(), Vec3::ZERO, 0.0);
         with_base(&mut m20_clamp, 20.0);
         m20_clamp.add_effect("absorption", 600, 0);
         m20_clamp.absorption = 24.0;
@@ -7990,7 +8254,7 @@ mod hidden_speed_mob_tick_tests {
         // Case 4: Base 0 mob with Absorption I (granting 4.0 absorption hearts, max_absorption 4.0).
         // On RemoveEffects(["minecraft:absorption"]), remaining max_absorption is 0.0,
         // so amount drops to 0.0.
-        let mut m0_remove = Mob::new(4, kind.clone(), Vec3::ZERO, 0.0);
+        let mut m0_remove = TestMob::new(4, kind.clone(), Vec3::ZERO, 0.0);
         m0_remove.add_effect("absorption", 600, 0);
         assert_eq!(m0_remove.absorption, 4.0);
         m0_remove.apply_consume_effect(&crate::items::ConsumeEffect::RemoveEffects(vec![
@@ -8003,7 +8267,7 @@ mod hidden_speed_mob_tick_tests {
 
         // The shared command/expiry removal path must obey the same contract.
         for (base, amount, expected) in [(20.0, 8.0, 8.0), (20.0, 24.0, 20.0), (0.0, 4.0, 0.0)] {
-            let mut m = Mob::new(5, kind.clone(), Vec3::ZERO, 0.0);
+            let mut m = TestMob::new(5, kind.clone(), Vec3::ZERO, 0.0);
             with_base(&mut m, base);
             m.add_effect("absorption", 600, 1);
             m.absorption = amount;
@@ -8024,21 +8288,23 @@ mod hidden_speed_mob_tick_tests {
 
 mod projectile_damage;
 
-pub fn apply_mob_pushes(m: &mut Mob, pending: &mut PendingPushes) {
+pub fn apply_mob_pushes(m: &mut Mob, base: &mut EntityBase, pending: &mut PendingPushes) {
+    let id = base.id.get();
+    let own = base.key();
     // Entity.push(x, y, z) sets needsSync.
-    let mut add = |(join, v): PushImpulse| {
-        if join.is_none_or(|join| join == m.core.join && !m.removed) {
-            m.core.velocity = Vec3::new(
-                m.core.velocity.x + v.x,
-                m.core.velocity.y + v.y,
-                m.core.velocity.z + v.z,
+    let mut add = |(key, v): PushImpulse| {
+        if key.is_none_or(|key| key == own && !m.removed) {
+            base.velocity = Vec3::new(
+                base.velocity.x + v.x,
+                base.velocity.y + v.y,
+                base.velocity.z + v.z,
             );
             m.needs_sync = true;
         }
     };
     if !pending.list.is_empty() {
-        pending.list.retain(|(id, v)| {
-            if *id != m.core.id {
+        pending.list.retain(|(pushed, v)| {
+            if *pushed != id {
                 return true;
             }
             add(*v);
@@ -8046,7 +8312,7 @@ pub fn apply_mob_pushes(m: &mut Mob, pending: &mut PendingPushes) {
         });
     }
     if !pending.by_mob.is_empty()
-        && let Some(pushes) = pending.by_mob.remove(&m.core.id)
+        && let Some(pushes) = pending.by_mob.remove(&id)
     {
         pushes.into_iter().for_each(add);
     }
@@ -8057,8 +8323,8 @@ mod guardian_tests;
 #[cfg(test)]
 mod live_damage_reduction_tests {
     use super::{
-        Damage, DamageContainer, DamageKind, Mob, MobEvent, NamedDamage, Reduction, Species, Who,
-        finalize, gear, sensor_scan_tests,
+        Damage, DamageContainer, DamageKind, MobEvent, NamedDamage, Reduction, Species, TestMob,
+        Who, finalize, gear, sensor_scan_tests,
     };
     use crate::health::{DamageHooks, DamageLevel, Hurting, TestLevel, Victim};
     use std::cell::RefCell;
@@ -8148,7 +8414,7 @@ mod live_damage_reduction_tests {
         kind.max_health = 100.0;
         kind.armor = 20.0;
         kind.armor_toughness = 8.0;
-        let mut mob = Mob::new(4101, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut mob = TestMob::new(4101, Arc::new(kind), Vec3::ZERO, 0.0);
         finalize::set_base(&mut mob, finalize::Attr::MaxAbsorption, 20.0);
         mob.absorption = 4.0;
         mob.add_effect("resistance", 600, 0);
@@ -8257,10 +8523,12 @@ mod live_damage_reduction_tests {
 
     #[test]
     fn mob_soak_absorption_audit_74_negative_over_limit_and_dealt_absorbed() {
-        fn make_mob(id: u32, hearts: f32) -> Mob {
+        fn make_mob(id: u32, hearts: f32) -> TestMob {
             let mut kind = (*sensor_scan_tests::kind()).clone();
             kind.max_health = 100.0;
-            let mut mob = Mob::new(id, Arc::new(kind), Vec3::ZERO, 0.0);
+            // The hooks tell the mobs apart by where each stands: x is its id.
+            let at = Vec3::new(f64::from(id), 0.0, 0.0);
+            let mut mob = TestMob::new(id, Arc::new(kind), at, 0.0);
             finalize::set_base(&mut mob, finalize::Attr::MaxAbsorption, 20.0);
             mob.absorption = hearts;
             mob
@@ -8295,13 +8563,13 @@ mod live_damage_reduction_tests {
         fn incoming(
             _: DamageLevel<'_>,
             hurting: Hurting<'_>,
-            _: Victim,
+            victim: Victim,
             container: &mut DamageContainer,
         ) -> bool {
-            let Hurting::Mob(mob, _) = hurting else {
+            let Hurting::Mob(..) = hurting else {
                 return false;
             };
-            match mob.core.id as i32 {
+            match victim.position[0] as i32 {
                 // Negative reduction: increases damage taken, credits no dealt_absorbed.
                 4104 => container.add_reduction_modifier(
                     Reduction::Absorption,
@@ -8443,7 +8711,7 @@ mod live_damage_reduction_tests {
                 ..DamageHooks::NONE
             },
         );
-        let mut mob = Mob::new(4109, sensor_scan_tests::kind(), Vec3::ZERO, 0.0);
+        let mut mob = TestMob::new(4109, sensor_scan_tests::kind(), Vec3::ZERO, 0.0);
         let health = mob.health;
         let source = Damage::player([3.0, 0.0, 0.0]);
         assert!(mob.damage(&mut level.level(), 6.0, source));
@@ -8453,7 +8721,7 @@ mod live_damage_reduction_tests {
             Some(DamageKind::PlayerAttack)
         );
         assert!(
-            mob.core.velocity.x < 0.0,
+            mob.base.velocity.x < 0.0,
             "the partially blocked hit still knocks back"
         );
     }
@@ -8486,7 +8754,7 @@ mod live_damage_reduction_tests {
                 ..DamageHooks::NONE
             },
         );
-        let mut mob = Mob::new(4130, sensor_scan_tests::kind(), Vec3::ZERO, 0.0);
+        let mut mob = TestMob::new(4130, sensor_scan_tests::kind(), Vec3::ZERO, 0.0);
         mob.add_effect("minecraft:resistance", 600, 4);
         let health = mob.health;
         assert!(mob.damage(&mut level.level(), 10.0, Damage::of(DamageKind::Magic)));
@@ -8522,7 +8790,7 @@ mod live_damage_reduction_tests {
         let mut kind = (*sensor_scan_tests::kind()).clone();
         kind.id = "minecraft:witch".into();
         kind.species = Species::Witch;
-        let mut mob = Mob::new(4131, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut mob = TestMob::new(4131, Arc::new(kind), Vec3::ZERO, 0.0);
         mob.add_effect("minecraft:resistance", 600, 0);
         let health = mob.health;
         assert!(mob.damage(&mut level.level(), 10.0, Damage::of(DamageKind::Magic)));
@@ -8594,7 +8862,7 @@ mod live_damage_reduction_tests {
         kind.species = Species::Wolf;
         kind.max_health = 20.0;
         kind.armor = 11.0;
-        let mut wolf = Mob::new(4110, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut wolf = TestMob::new(4110, Arc::new(kind), Vec3::ZERO, 0.0);
         wolf.extra.set_body(Some("minecraft:wolf_armor".into()));
         wolf.add_effect("minecraft:resistance", 600, 0);
         gear::upgrade(&mut wolf, gear::HEAD, "minecraft:protection", 4);
@@ -8679,7 +8947,7 @@ mod live_damage_reduction_tests {
         horse_kind.species = Species::Horse;
         horse_kind.max_health = 30.0;
         horse_kind.armor = 11.0;
-        let mut horse = Mob::new(4120, Arc::new(horse_kind), Vec3::ZERO, 0.0);
+        let mut horse = TestMob::new(4120, Arc::new(horse_kind), Vec3::ZERO, 0.0);
         horse
             .extra
             .set_body(Some("minecraft:diamond_horse_armor".into()));
@@ -8698,7 +8966,7 @@ mod live_damage_reduction_tests {
         RAN.with_borrow_mut(Vec::clear);
         let mut kind = (*sensor_scan_tests::kind()).clone();
         kind.max_health = 30.0;
-        let mut mob = Mob::new(4121, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut mob = TestMob::new(4121, Arc::new(kind), Vec3::ZERO, 0.0);
         mob.add_effect("minecraft:resistance", 600, 0);
         gear::upgrade(&mut mob, gear::CHEST, "minecraft:protection", 4);
         let bypass_effects = Damage::of(DamageKind::Named(NamedDamage::new(
@@ -8713,7 +8981,7 @@ mod live_damage_reduction_tests {
         RAN.with_borrow_mut(Vec::clear);
         let mut kind = (*sensor_scan_tests::kind()).clone();
         kind.max_health = 30.0;
-        let mut zero_res = Mob::new(4122, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut zero_res = TestMob::new(4122, Arc::new(kind), Vec3::ZERO, 0.0);
         zero_res.add_effect("minecraft:resistance", 600, 0);
         gear::upgrade(&mut zero_res, gear::CHEST, "minecraft:protection", 4);
         assert!(zero_res.damage(
@@ -8727,7 +8995,7 @@ mod live_damage_reduction_tests {
         RAN.with_borrow_mut(Vec::clear);
         let mut kind = (*sensor_scan_tests::kind()).clone();
         kind.max_health = 30.0;
-        let mut unenchanted = Mob::new(4124, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut unenchanted = TestMob::new(4124, Arc::new(kind), Vec3::ZERO, 0.0);
         assert!(unenchanted.damage(
             &mut test_level.level(),
             10.0,
@@ -8742,7 +9010,7 @@ mod live_damage_reduction_tests {
         witch_kind.id = "minecraft:witch".into();
         witch_kind.species = Species::Witch;
         witch_kind.max_health = 30.0;
-        let mut witch = Mob::new(4123, Arc::new(witch_kind), Vec3::ZERO, 0.0);
+        let mut witch = TestMob::new(4123, Arc::new(witch_kind), Vec3::ZERO, 0.0);
         assert!(witch.damage(
             &mut test_level.level(),
             10.0,

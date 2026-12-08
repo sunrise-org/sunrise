@@ -751,7 +751,8 @@ fn player_info_hook_fires_after_motion_clear_and_for_tab_only_profiles() {
                     let me = host.local_player();
                     let mode = me.and_then(|p| p.game_mode(read));
                     let vy = me
-                        .and_then(|p| p.entity().delta_movement(read))
+                        .and_then(|p| p.body(read))
+                        .and_then(|b| b.entity().delta_movement(read))
                         .map(|v| v[1]);
                     self.0.lock().unwrap().push((
                         event.player_id,
@@ -1353,14 +1354,12 @@ pub(crate) fn spawn_mob(
         }),
     )
     .unwrap();
-    let mob = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == id as u32)
+    let key = game
+        .client
+        .replicas
+        .key_by_wire_i32(id)
         .expect("spawned mob");
+    let mob = lp.common.lv.bodies.mobs.get_mut(key).expect("spawned mob");
     mob.health = health;
     mob.extra.set_saddled(saddled);
 }
@@ -1521,7 +1520,15 @@ fn a_client_reads_each_players_spectator_mode_from_its_player_info() {
             let (_peer, _writer) = setup_client(game, lp, 2, None, [0.5, 64.0, 0.5]);
             game.handle_packet(lp, player_info_add_mode(SELF_UUID, SELF_NAME, 2))
                 .unwrap();
-            let me = game.local_player().unwrap().entity();
+            let me = game
+                .local_player()
+                .unwrap()
+                .body(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                    g: game,
+                    lp: &*lp,
+                })
+                .unwrap()
+                .entity();
             assert_eq!(
                 me.spectator(&sunrise_client_gameplay::game::client_side::ClientAtRef {
                     g: game,

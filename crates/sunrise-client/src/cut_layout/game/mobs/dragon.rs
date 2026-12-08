@@ -4,12 +4,56 @@ use sunrise_core::random::LegacyRandom;
 use sunrise_gameplay_common::game::creatures::SpawnSite;
 use sunrise_gameplay_common::game::dragon_common::Dragon;
 use sunrise_sim::mobs::DamageKind;
-use sunrise_sim::projectiles::ProjectileKind;
+pub(crate) fn dragon_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .bodies
+        .dragons
+        .iter()
+        .next()
+        .map(|(key, _)| key)
+}
+
+pub(crate) fn dragon_body(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Option<&Dragon> {
+    lp.common
+        .lv
+        .bodies
+        .dragons
+        .iter()
+        .next()
+        .map(|(_, dragon)| dragon)
+}
+
+pub(crate) fn dragon_body_mut(
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) -> Option<&mut Dragon> {
+    lp.common
+        .lv
+        .bodies
+        .dragons
+        .iter_mut()
+        .next()
+        .map(|(_, dragon)| dragon)
+}
+
+pub(crate) fn discard_dragon(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    if let Some(key) = dragon_key(lp) {
+        game.discard_resident_dragon(lp, key);
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
 
     use sunrise_core::random::RandomSource;
-    use sunrise_gameplay::game::server_side::dragon::{DragonHitHooks, DragonHitOrigin, Hurt};
+    use sunrise_gameplay::game::server_side::dragon::{
+        DragonDirect, DragonHitHooks, DragonHitOrigin, Hurt,
+    };
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_gameplay_common::game::dragon_common::Phase;
     use sunrise_gameplay_common::game::server_side::dragon::tests::dragon;
@@ -44,7 +88,7 @@ pub(crate) mod tests {
                 self.joins
                     .lock()
                     .unwrap()
-                    .push((event.subject.id(), event.loaded_from_disk));
+                    .push((event.subject.id().get(), event.loaded_from_disk));
                 if self.cancel.load(Ordering::Relaxed) {
                     Flow::Cancel
                 } else {
@@ -65,7 +109,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    lp.common.lv.entities.dragon.discard();
+                    discard_dragon(game, lp);
                     game.native_joins_skip(lp);
                     let at = [4.5, 200.0, 4.5];
                     let id = game
@@ -78,7 +122,7 @@ pub(crate) mod tests {
                             ),
                         )
                         .unwrap();
-                    assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().id, id);
+                    assert_eq!(dragon_body(lp).unwrap().id, id);
                     assert_eq!(*joins.lock().unwrap(), vec![(id, false)]);
                     game.native_joins_flush(lp, false, 0);
                     assert_eq!(joins.lock().unwrap().len(), 1, "a join is told only once");
@@ -87,12 +131,12 @@ pub(crate) mod tests {
                     assert!(game.spawn_dragon_spawned(lp, at, dispenser).is_none());
                     assert_eq!(joins.lock().unwrap().len(), 1, "no second dragon joins");
 
-                    lp.common.lv.entities.dragon.discard();
+                    discard_dragon(game, lp);
                     cancel.store(true, Ordering::Relaxed);
                     // The dispenser calls the shared constructor directly.
                     assert!(game.spawn_dragon_spawned(lp, at, dispenser).is_none());
                     assert!(
-                        lp.common.lv.entities.dragon.is_none(),
+                        dragon_body(lp).is_none(),
                         "a refused dragon never stays loaded"
                     );
                     game.native_joins_flush(lp, false, 0);
@@ -143,8 +187,8 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 for reason in [Reason::SpawnItemUse, Reason::Dispenser] {
                     for answer in [Answer::Keep, Answer::Skip, Answer::Refuse] {
-                        lp.common.lv.entities.dragon.discard();
-                        lp.common.lv.world.random.set_seed(42);
+                        discard_dragon(game, lp);
+                        lp.common.lv.world.random.get_mut().set_seed(42);
                         let calls = Arc::new(AtomicUsize::new(0));
                         let mods: mod_api::Mods = vec![ModEntry::new(
                             "dragon-finalize",
@@ -164,16 +208,13 @@ pub(crate) mod tests {
                         });
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
                         assert_eq!(result.is_none(), answer == Answer::Refuse);
-                        assert_eq!(
-                            lp.common.lv.entities.dragon.is_none(),
-                            answer == Answer::Refuse
-                        );
+                        assert_eq!(dragon_body(lp).is_none(), answer == Answer::Refuse);
                         // snapTo always draws yaw; only completed Mob.finalizeSpawn
                         // draws the follow-range triangle and handedness roll.
                         let mut expected = LegacyRandom::new(42);
                         let yaw =
                             sunrise_level::camera_math::wrap_degrees(expected.next_float() * 360.0);
-                        if let Some(dragon) = lp.common.lv.entities.dragon.as_ref() {
+                        if let Some(dragon) = dragon_body(lp) {
                             assert_eq!(dragon.yaw, yaw);
                             assert_eq!(dragon.previous_yaw, yaw);
                         }
@@ -181,7 +222,10 @@ pub(crate) mod tests {
                             expected.triangle(0.0, 0.114_850_000_000_000_01);
                             expected.next_float();
                         }
-                        assert_eq!(lp.common.lv.world.random.next_long(), expected.next_long());
+                        assert_eq!(
+                            lp.common.lv.world.random.get_mut().next_long(),
+                            expected.next_long()
+                        );
                     }
                 }
             })
@@ -253,8 +297,8 @@ pub(crate) mod tests {
                         Answer::Refuse,
                         Answer::RefuseJoin,
                     ] {
-                        lp.common.lv.entities.dragon.discard();
-                        lp.common.lv.world.random.set_seed(42);
+                        discard_dragon(game, lp);
+                        lp.common.lv.world.random.get_mut().set_seed(42);
                         let calls = Arc::new(AtomicUsize::new(0));
                         let joins = Arc::new(AtomicUsize::new(0));
                         let mods: mod_api::Mods = vec![ModEntry::new(
@@ -284,10 +328,10 @@ pub(crate) mod tests {
                         );
                         let refused = refused_finalization || answer == Answer::RefuseJoin;
                         assert_eq!(result, !refused);
-                        assert_eq!(lp.common.lv.entities.dragon.is_none(), refused);
+                        assert_eq!(dragon_body(lp).is_none(), refused);
                         if !refused {
                             assert_eq!(game.dragon_silent(lp), nbt == Some("{Silent:1b}"));
-                            let dragon = lp.common.lv.entities.dragon.as_ref().unwrap();
+                            let dragon = dragon_body(lp).unwrap();
                             assert_eq!(dragon.position, Vec3::new(4.5, 200.0, 4.5));
                             assert_eq!(dragon.yaw, 0.0);
                             assert_eq!(dragon.previous_yaw, 0.0);
@@ -300,7 +344,10 @@ pub(crate) mod tests {
                             expected.triangle(0.0, 0.114_850_000_000_000_01);
                             expected.next_float();
                         }
-                        assert_eq!(lp.common.lv.world.random.next_long(), expected.next_long());
+                        assert_eq!(
+                            lp.common.lv.world.random.get_mut().next_long(),
+                            expected.next_long()
+                        );
                     }
                 }
             })
@@ -333,12 +380,7 @@ pub(crate) mod tests {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    lp.common
-                        .lv
-                        .entities
-                        .dragon
-                        .replace(dragon(Phase::Scanning { time: 0 }));
-                    let arrow = ProjectileKind::Trident;
+                    game.replace_resident_dragon(lp, dragon(Phase::Scanning { time: 0 }));
                     let hit = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                counts,
@@ -361,10 +403,13 @@ pub(crate) mod tests {
                             },
                         )
                     };
-                    assert_eq!(hit(game, lp, true, Some(&arrow)), Hurt::Shrugged);
+                    assert_eq!(
+                        hit(game, lp, true, Some(DragonDirect::Trident)),
+                        Hurt::Shrugged
+                    );
                     assert_eq!(heard.load(Ordering::SeqCst), 0);
-                    lp.common.lv.entities.dragon.replace(dragon(flying()));
-                    let id = lp.common.lv.entities.dragon.as_ref().unwrap().id;
+                    game.replace_resident_dragon(lp, dragon(flying()));
+                    let id = dragon_body(lp).unwrap().id;
                     assert!(game.command_damage_dragon(
                         lp,
                         id,
@@ -399,7 +444,7 @@ pub(crate) mod tests {
                         1,
                     )),
                 );
-                lp.common.lv.entities.dragon.replace(d);
+                game.replace_resident_dragon(lp, d);
                 game.refresh_stand_and_dragon_equipment_attributes(lp);
                 let resistance = f64::from(0.1_f32);
                 assert_eq!(game.dragon_knockback_resistance(lp), resistance);
@@ -424,7 +469,7 @@ pub(crate) mod tests {
                 assert_eq!(hurt, Hurt::Landed { full: true });
                 let power = f64::from(0.4_f32) * (1.0 - resistance);
                 assert_eq!(
-                    lp.common.lv.entities.dragon.as_ref().unwrap().velocity,
+                    dragon_body(lp).unwrap().velocity,
                     Vec3::new(0.5 - 0.6 * power, -0.3, 0.25 - 0.8 * power)
                 );
             });
@@ -437,7 +482,7 @@ pub(crate) mod tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 game.create_new_dragon(lp);
-                let dragon = lp.common.lv.entities.dragon.as_mut().unwrap();
+                let dragon = dragon_body_mut(lp).unwrap();
                 assert_ne!(dragon.yaw, 0.0);
                 assert_eq!((dragon.body_yaw, dragon.head_yaw), (0.0, 0.0));
                 dragon.yaw = 35.0;
@@ -461,7 +506,7 @@ pub(crate) mod tests {
                     }),
                     Some(15.0)
                 );
-                assert_eq!(lp.common.lv.entities.dragon.as_ref().unwrap().yaw, 35.0);
+                assert_eq!(dragon_body(lp).unwrap().yaw, 35.0);
             });
         });
     }
@@ -474,10 +519,17 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
                 dragon.id = 15;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.replace_resident_dragon(lp, dragon);
                 let state = game.lan_dragon_state(lp).unwrap();
+                let defaults: Vec<_> = state
+                    .pairing_meta
+                    .unwrap()
+                    .as_slice()
+                    .iter()
+                    .map(|entry| entry.to_wire())
+                    .collect();
                 assert_eq!(
-                    state.defaults,
+                    defaults,
                     vec![
                         (9, serializer::FLOAT, Value::Float(1.0)),
                         (15, serializer::BYTE, Value::Byte(0)),

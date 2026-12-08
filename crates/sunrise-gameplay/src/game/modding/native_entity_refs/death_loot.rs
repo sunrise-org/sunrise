@@ -4,20 +4,24 @@
 #[path = "death_loot_tests.rs"]
 mod tests;
 
-use crate::game::{ServerGame, server_side::loot_rolls::ListenedRolls};
-use mod_api::{DeathLootError, EntityRef, Identifier, LivingRef, LootDamageSource, PlayerRef};
+use crate::game::{
+    ServerGame,
+    server_side::{
+        loot_rolls::{DamageRoll, EntityRoll, RollFailure, kept},
+        native_mob_refs::mob_body,
+    },
+};
+use mod_api::{DeathLootError, EntityRef, Identifier, LootDamageSource, PlayerRef};
+use std::num::NonZeroI64;
+use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{
     commands_common::{CommandsCommonGameExt2 as _, Target},
-    creatures::from_loot,
     native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _,
     native_living_body::NativeLivingBodyGameExt6 as _,
 };
 use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::drops::{self, PlainRolls};
-use sunrise_world::{
-    attribute_map::ValueKind,
-    loot::{EntityLootParams, LootDamage},
-};
+use sunrise_sim::mobs::drops;
+use sunrise_world::attribute_map::ValueKind;
 
 impl ServerGame<'_> {
     pub fn entity_roll_death_loot(
@@ -48,29 +52,15 @@ impl ServerGame<'_> {
             return Err(DeathLootError::UnknownDamageType);
         }
         let mob = match target {
-            Target::Mob(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .ok_or(DeathLootError::StaleEntity)?,
-            ),
+            Target::Mob(id) => Some(mob_body(lp, id).ok_or(DeathLootError::StaleEntity)?),
             _ => None,
         };
-        let seed = mob.map_or(0, |m| m.extra.death_table_seed);
+        let seed = NonZeroI64::new(mob.map_or(0, |m| m.extra.death_table_seed));
         let table = table.map(ToString::to_string).unwrap_or_else(|| match mob {
             Some(m) => drops::mob_loot_table(m),
             None => drops::entity_type_loot_table(&self.target_type(lp, target)),
         });
-        let loot = self
-            .server
-            .server_loot
-            .0
-            .get()
-            .ok_or(DeathLootError::Unavailable)?;
-        if !loot.has_table(&table) {
+        if !world_items!(self).has_loot_table(&table) {
             return Err(DeathLootError::UnknownTable);
         }
 
@@ -103,53 +93,54 @@ impl ServerGame<'_> {
             })
             .transpose()?;
 
-        let this = self.target_loot_entity(lp, target);
-        let source_entity = attacker.map(|t| self.target_loot_entity(lp, t));
-        let direct_entity = if direct == attacker {
-            source_entity.clone()
+        let subject = |t: Target| self.loot_subject(lp, t).ok_or(DeathLootError::StaleEntity);
+        let this = subject(target)?;
+        let attacker_subject = attacker.map(subject).transpose()?;
+        let direct_subject = if direct == attacker {
+            None
         } else {
-            direct.map(|t| self.target_loot_entity(lp, t))
+            direct.map(subject).transpose()?
         };
-        let credit = credited.map(|t| {
-            let luck = self
-                .native_target_attribute(lp, t, "minecraft:luck", ValueKind::Computed)
-                .unwrap_or(0.0) as f32;
-            (self.target_loot_entity(lp, t), luck)
-        });
-        let params = EntityLootParams::death(
-            this,
-            Some(LootDamage {
-                kind: damage_type.clone(),
-                source: source_entity,
-                direct: direct_entity,
-                is_direct: source.causing == source.direct,
-            }),
-            credit,
-        );
-        let world_seed = self.level.seed;
-        let stacks = self.caller_loot(lp, Some(origin), None).with(|| {
-            if mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot) {
-                let hurt = mod_api::entity::health::HurtSource {
-                    damage_type: &damage_type,
-                    causing: source.causing.map_or(0, |e| e.id() as i32),
-                    direct: source.direct.map_or(0, |e| e.id() as i32),
-                    position: direct.and_then(|t| self.target_position(lp, t)),
-                    direct_type: None,
-                };
-                let mut rolls = ListenedRolls::new(lp, self, LivingRef::new(entity), &hurt);
-                drops::roll_death_table(&loot, &table, &params, &mut rolls, seed, world_seed)
+        let credit = credited
+            .map(|t| {
+                let luck = self
+                    .native_target_attribute(lp, t, "minecraft:luck", ValueKind::Computed)
+                    .unwrap_or(0.0) as f32;
+                Ok::<_, DeathLootError>((subject(t)?, luck))
+            })
+            .transpose()?;
+        let source_pos = direct
+            .and_then(|t| self.target_position(lp, t))
+            .map(|[x, y, z]| Vec3::new(x, y, z));
+        let roll = EntityRoll {
+            table: &table,
+            origin: Some(origin),
+            this: Some(&this),
+            attacker: attacker_subject.as_ref(),
+            direct_attacker: if direct == attacker {
+                attacker_subject.as_ref()
             } else {
-                let mut rolls = PlainRolls {
-                    sequences: &mut self.server.rand_sequences,
-                    level_random: &mut lp.common.lv.world.random,
-                };
-                drops::roll_death_table(&loot, &table, &params, &mut rolls, seed, world_seed)
-            }
-        });
-        Ok(stacks
-            .iter()
-            .filter(|stack| !stack.is_empty())
-            .map(from_loot)
-            .collect())
+                direct_subject.as_ref()
+            },
+            credited: credit.as_ref().map(|(subject, luck)| (subject, *luck)),
+            damage: Some(DamageRoll {
+                kind: &damage_type,
+                source_pos,
+            }),
+            seed,
+            ..EntityRoll::default()
+        };
+        let stacks = self
+            .roll_entity_loot(lp, &roll)
+            .map_err(|error| match error {
+                RollFailure::UnknownTable => DeathLootError::UnknownTable,
+                RollFailure::UnknownDamage => DeathLootError::UnknownDamageType,
+                RollFailure::Subject => DeathLootError::StaleEntity,
+                other => {
+                    log::error!("death loot of {table}: {other}");
+                    DeathLootError::Unavailable
+                }
+            })?;
+        Ok(stacks.into_iter().filter(kept).collect())
     }
 }

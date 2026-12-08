@@ -161,7 +161,7 @@ impl<T: Clone + Send + Sync + 'static> AttachmentRowMut<'_, T> {
     fn holder_for_write(&self, host: &dyn ServerHost) -> Result<Holder, AttachmentRowError> {
         host.attachment_validate_write(self.row.write_token())?;
         Ok(match self.row.holder {
-            AttachmentHolder::Entity(entity) => Holder::Entity(entity.id()),
+            AttachmentHolder::Entity(entity) => Holder::Entity(entity.id().get()),
             AttachmentHolder::Player(player) => Holder::Player(player.uuid()),
             AttachmentHolder::Chunk(chunk) => Holder::Chunk(chunk.pos()),
             AttachmentHolder::BlockEntity(entity) => Holder::BlockEntity(entity.position),

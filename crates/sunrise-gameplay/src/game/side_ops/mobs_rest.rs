@@ -2,13 +2,6 @@
 impl SideOps for crate::game::server_side::ServerState {
     type Game<'g> = crate::game::ServerGame<'g>;
 
-    fn side_indexed_mob_rider_slots<'a>(
-        &'a self,
-        mobs: &JoinList<Mob>,
-        id: u32,
-    ) -> Option<Ref<'a, [usize]>> {
-        self.vehicle_mobs.indexed_mob_rider_slots(mobs, id)
-    }
     fn side_cart_rail_direction(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
@@ -41,24 +34,6 @@ impl SideOps for crate::game::server_side::ServerState {
         None
     }
 
-    fn side_passenger_riding_position(
-        lp: &crate::game::server_side::ServerTurn,
-        game: &Self::Game<'_>,
-        vehicle: u32,
-        me: Option<u32>,
-        own_seat: Option<Vec3>,
-        index: &HashMap<u32, usize>,
-    ) -> Option<glam::DVec3> {
-        game.server_passenger_riding_position(lp, vehicle, me, own_seat, index)
-    }
-    fn side_position_riders(
-        lp: &mut crate::game::server_side::ServerTurn,
-        game: &mut Self::Game<'_>,
-    ) {
-        {
-            game.server_position_riders(lp);
-        }
-    }
     fn side_general_passenger_position(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
@@ -100,25 +75,26 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_boat_has_room(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-        i: usize,
+        boat: EntityKey,
     ) -> bool {
-        game.server_boat_has_room(lp, i)
+        game.server_boat_has_room(lp, boat)
     }
     fn side_player_boat_seat(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-        i: usize,
+        boat: EntityKey,
     ) -> Vec3 {
-        game.server_player_boat_seat(lp, i)
+        game.server_player_boat_seat(lp, boat)
     }
     fn side_tick_boat_leash(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut Self::Game<'_>,
+        id: u32,
         b: &mut Boat,
+        pos: Vec3,
+        vel: &mut Vec3,
     ) {
-        {
-            game.server_tick_boat_leash(lp, b);
-        }
+        game.server_tick_boat_leash(lp, id, b, pos, vel);
     }
     fn side_finish_body_restitution(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -154,19 +130,20 @@ impl SideOps for crate::game::server_side::ServerState {
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut Self::Game<'_>,
         item: &mut ItemEntity,
+        entity: (u32, Vec3, &mut Vec3, &mut f64, &mut i32, u32),
         client: bool,
-        sources: sunrise_gameplay_common::game::entity_common::InsideSources<'_>,
     ) -> bool {
-        game.server_item_post_move_contacts(lp, item, client, sources)
+        game.server_item_post_move_contacts(lp, item, entity, client)
     }
     fn side_hurt_lent_item_entity(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut Self::Game<'_>,
         item: &mut ItemEntity,
+        entity: (u32, Vec3),
         amount: f32,
         damage_type: &str,
     ) {
-        game.hurt_lent_item_entity(lp, item, amount, damage_type, None, None, None);
+        game.hurt_lent_item_entity(lp, item, entity, amount, damage_type, None, None, None);
     }
     fn side_queue_boat_contact_hurts(
         game: &mut Self::Game<'_>,
@@ -185,17 +162,17 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_boat_collision_root(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-        id: u32,
+        _id: u32,
         target: Target,
     ) -> Option<u32> {
-        game.server_boat_collision_root(lp, id, target)
+        game.server_boat_collision_root(lp, target)
     }
     fn side_vehicle_solids(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
-        mover: Mover<'_>,
+        mover: Mover,
         solids: &Solids,
-        each: &mut dyn FnMut(&Candidate, Option<usize>),
+        each: &mut dyn FnMut(&Candidate, Option<EntityKey>),
     ) {
         {
             game.server_vehicle_solids(lp, mover, solids, each);
@@ -222,13 +199,6 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<[i32; 3]> {
         game.server_pick_knot_fence(lp, id)
     }
-    fn side_entity_is_taken(
-        lp: &crate::game::server_side::ServerTurn,
-        game: &Self::Game<'_>,
-        id: u32,
-    ) -> bool {
-        game.server_entity_is_taken(lp, id)
-    }
     fn side_own_passenger_index(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,
@@ -244,8 +214,6 @@ impl SideOps for crate::game::server_side::ServerState {
         game.server_game_side_meta(common)
     }
 }
-use std::cell::Ref;
-use std::collections::HashMap;
 use sunrise_core::geometry::Aabb;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::BlockPos;
@@ -258,8 +226,7 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemEntity;
 use sunrise_sim::entity_solids::Candidate;
 use sunrise_sim::entity_solids::Solids;
-use sunrise_sim::join_seq::JoinList;
-use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::BodyRestitution;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::ground_support::GroundState;
 use sunrise_world::registry::BlockStateId;

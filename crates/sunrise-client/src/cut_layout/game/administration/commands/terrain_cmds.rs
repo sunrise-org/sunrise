@@ -423,23 +423,21 @@ pub(crate) mod loot_kill_target_tests {
             assert!(game.run_command(lp, &format!(
                 "summon sheep 4.5 200 4.5 {{UUID:[I;36,0,0,{n}],Health:8f,NoAI:1b,NoGravity:1b,Age:0,Color:{color}b,Sheared:{}b,Motion:[0d,0d,0d]}}", i32::from(sheared)
             )));
-            let mob = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([36, 0, 0, n]))
+            let key = lp
+                .common
+                .lv
+                .store
+                .by_uuid(sunrise_sim::lan::playerdata::ints_uuid([36, 0, 0, n]))
+                .and_then(|occupant| occupant.entity_key())
                 .unwrap();
+            let base = lp.common.lv.store.base(key).unwrap();
+            let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(mob.kind.id, "minecraft:sheep");
             assert_eq!(mob.health, 8.0);
             assert!(mob.no_ai && mob.no_gravity);
             assert_eq!(mob.extra.color, color);
             assert_eq!(mob.extra.sheared, sheared);
-            let before = (
-                mob.core.id,
-                mob.core.position,
-                mob.core.velocity,
-                mob.health,
-            );
+            let before = (base.id, base.position(), base.velocity, mob.health);
             let x = 2 + n * 3;
             assert!(game.run_command(lp, &format!(
                 "setblock {x} 200 8 chest[facing=north,type=single,waterlogged=false] strict"
@@ -469,22 +467,17 @@ pub(crate) mod loot_kill_target_tests {
             if actual != u32::from(!sheared) {
                 differences.push((n, sheared, wool, actual));
             }
-            let mob = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == before.0)
-                .unwrap();
+            let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+            let base = lp.common.lv.store.base(key).unwrap();
+            assert_eq!((base.id, base.position(), base.velocity, mob.health), before);
             assert_eq!(
-                (
-                    mob.core.id,
-                    mob.core.position,
-                    mob.core.velocity,
-                    mob.health
-                ),
-                before
+                lp.common
+                    .lv
+                    .store
+                    .by_uuid(sunrise_sim::lan::playerdata::ints_uuid([36, 0, 0, n]))
+                    .and_then(|occupant| occupant.entity_key()),
+                Some(key)
             );
-            assert_eq!(lp.common.lv.persist.uuid_of(mob.core.id), Some([36, 0, 0, n]));
             assert_eq!((mob.extra.color, mob.extra.sheared), (color, sheared));
         }
         assert_eq!(game.level_data.game_time, clock);

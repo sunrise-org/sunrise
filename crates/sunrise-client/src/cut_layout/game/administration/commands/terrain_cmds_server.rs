@@ -78,14 +78,16 @@ pub(crate) mod loot_mine_component_tests {
         ));
         let stand = "0000003c-0000-0000-0000-000000000001";
         assert!(game.run_command(lp, &format!("execute as {stand} if entity @s[type=armor_stand,nbt={{UUID:[I;60,0,0,1],Health:20f,NoGravity:1b,Pos:[8.5d,200d,8.5d]}}]")));
-        let id = lp.common.lv
-            .entities
+        let id = lp
+            .common
+            .lv
+            .bodies
             .armor_stands
             .iter()
-            .find(|s| lp.common.lv.persist.uuids.get(&s.core.id) == Some(&[60, 0, 0, 1]))
-            .unwrap()
-            .core
-            .id;
+            .filter_map(|(key, _)| lp.common.lv.store.base(key))
+            .map(|base| base.id.get())
+            .find(|id| lp.common.lv.persist.uuids.get(id) == Some(&[60, 0, 0, 1]))
+            .unwrap();
         let before_stand = game.command_target_nbt(lp, Target::Stand(id)).unwrap();
         assert_eq!(
             before_stand.get("UUID"),

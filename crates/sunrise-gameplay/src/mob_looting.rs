@@ -1,47 +1,15 @@
 //! `Mob.aiStep`'s looting block: what a mob that can pick up loot takes and wears, on `MobLevel`.
 use crate::mob_level::MobLevel;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
-use sunrise_gameplay_common::item_areas::ItemAreas;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
-    entities::ItemEntity,
-    join_seq::{JoinList, JoinSeq},
     mobs::{
         Species,
         equip::{self, Facts, ItemTags, Slot},
         finalize::{self, set_drop_chance, set_item_stack, stored_drop_chance},
     },
+    store::key::EntityKey,
 };
-
-/// Record the live-list join identities before and after slot `idx`.
-pub(crate) fn record_surrounding_joins(
-    dropped: &JoinList<ItemEntity>,
-    idx: usize,
-    prefix: &mut Vec<JoinSeq>,
-    suffix: &mut Vec<JoinSeq>,
-) {
-    prefix.clear();
-    prefix.extend(dropped[..idx].iter().map(|e| e.core.join));
-    suffix.clear();
-    suffix.extend(dropped[idx + 1..].iter().map(|e| e.core.join));
-}
-
-/// Next scan index in live list order when the selected row is no longer present.
-pub(crate) fn next_after_missing(
-    dropped: &JoinList<ItemEntity>,
-    prefix: &[JoinSeq],
-    suffix: &[JoinSeq],
-) -> usize {
-    for &join in suffix {
-        if let Some(pos) = dropped.locate(join) {
-            return pos;
-        }
-    }
-    if let Some(max_pos) = prefix.iter().filter_map(|&join| dropped.locate(join)).max() {
-        return max_pos + 1;
-    }
-    0
-}
 
 /// What looting asks of the level beyond `MobLevel`: the mod hooks and the tables only the game holds.
 pub trait LootingLevel: MobLevel {
@@ -54,33 +22,34 @@ pub trait LootingLevel: MobLevel {
     -> bool;
     /// `Level.gameEvent(EQUIP)` of a mob: `Game::mob_equip_event(&mut self, u32, [f64; 3], bool)`.
     fn mob_equip_event(&mut self, id: u32, at: [f64; 3], equip: bool);
-    /// The numbers `Mob.compareArmor` and `compareWeapons` read for mob `index`: `Game::stack_facts(&self, &Mob, &ItemStack, Slot) -> Facts`.
-    fn stack_facts(&self, index: usize, stack: &ItemStack, slot: Slot) -> Facts;
+    /// The numbers `Mob.compareArmor` and `compareWeapons` read for mob `key`: `Game::stack_facts(&self, &Mob, &ItemStack, Slot) -> Facts`.
+    fn stack_facts(&self, key: EntityKey, stack: &ItemStack, slot: Slot) -> Facts;
 }
 
 /// `Mob.aiStep`'s looting block, once per mob per tick.
-pub fn tick_mob_looting(
-    level: &mut impl LootingLevel,
-    near: &mut ItemAreas,
-    scan_buf: &mut Vec<usize>,
-) {
+pub fn tick_mob_looting(level: &mut impl LootingLevel) {
     let griefing = level.mob_griefing();
     if level.parts().dropped.is_empty() || (!griefing && !level.grief_hooked()) {
         return;
     }
-    let mut prefix_joins = Vec::new();
-    let mut suffix_joins = Vec::new();
-    for i in 0..level.parts().mobs.len() {
+    let mobs: Vec<EntityKey> = level.parts().mobs.iter().map(|(key, _)| key).collect();
+    for key in mobs {
         let (id, reach, species, baby, passenger) = {
             let p = level.parts();
-            let m = &p.mobs[i];
-            if !m.can_pick_up_loot() || !m.alive() || m.removed || !p.ticked.contains(&m.core.id) {
+            let (Some(m), Some(base)) = (p.mobs.get(key), p.store.base(key)) else {
+                continue;
+            };
+            if !m.can_pick_up_loot()
+                || !m.alive()
+                || m.removed
+                || !p.ticked.contains(&base.id.get())
+            {
                 continue;
             }
             // `Mob.ITEM_PICKUP_REACH`.
             (
-                m.core.id,
-                m.bounds().inflate(Vec3::new(1.0, 0.0, 1.0)),
+                base.id.get(),
+                m.bounds(base).inflate(Vec3::new(1.0, 0.0, 1.0)),
                 m.species(),
                 m.is_baby(),
                 m.extra.passenger,
@@ -89,24 +58,16 @@ pub fn tick_mob_looting(
         if !level.entity_grief(id, griefing) {
             continue;
         }
-        let mut scan = {
-            let p = level.parts();
-            near.scan_with(p.dropped, reach, std::mem::take(scan_buf))
-        };
-        if scan.is_empty() {
-            *scan_buf = scan.into_buf();
-            continue;
-        }
-        let mut j = 0;
-        loop {
-            let (stack, tags, row_join) = {
+        // `Level.getEntitiesOfClass` is one list for the whole loop; an item a hook removed meanwhile is skipped.
+        let near = level.parts().dropped_in(reach);
+        for item_key in near {
+            let (stack, tags) = {
                 let p = level.parts();
-                j = scan.next_from(j, p.dropped.len(), p.dropped.stamp());
-                let Some(e) = p.dropped.get(j) else {
-                    break;
+                let Some(e) = p.dropped.get(item_key) else {
+                    continue;
                 };
-                if e.pickup_delay > 0 || !reach.intersects(e.bounds()) {
-                    j += 1;
+                if p.store.base(item_key).is_none_or(|base| base.is_removed()) || e.pickup_delay > 0
+                {
                     continue;
                 }
                 let stack = e.stack.clone();
@@ -118,82 +79,58 @@ pub fn tick_mob_looting(
                         .items
                         .item_in_tag("minecraft:wither_skeleton_disliked_weapons", item),
                 };
-                (stack, tags, e.core.join)
+                (stack, tags)
             };
             if !equip::wants_to_pick_up(species, baby, passenger, &stack.item, tags) {
-                j += 1;
                 continue;
             }
             // `Mob.pickUpItem`: nothing leaves the ground what it cannot use.
-            let Some((slot, taken)) = equip_decision(level, i, &stack) else {
-                j += 1;
+            let Some((slot, taken)) = equip_decision(level, key, &stack) else {
                 continue;
             };
-            record_surrounding_joins(
-                level.parts().dropped,
-                j,
-                &mut prefix_joins,
-                &mut suffix_joins,
-            );
-            apply_equip(level, i, &stack, slot, taken);
-            // Any pickup or callback interval degrades the remainder to a live suffix walk.
-            scan.degrade_to_live_walk();
-            let Some(cur) = level.parts().dropped.locate(row_join) else {
-                j = next_after_missing(level.parts().dropped, &prefix_joins, &suffix_joins);
+            apply_equip(level, key, &stack, slot, taken);
+            let Some(before) = level.parts().dropped.get(item_key).cloned() else {
                 continue;
             };
-            let (before, id) = {
-                let p = level.parts();
-                record_surrounding_joins(p.dropped, cur, &mut prefix_joins, &mut suffix_joins);
-                (p.dropped[cur].clone(), p.mobs[i].core.id)
-            };
-            level.take(id, before.clone());
-            level.on_item_pickup(i, &before);
-            let Some(cur) = level.parts().dropped.locate(row_join) else {
-                j = next_after_missing(level.parts().dropped, &prefix_joins, &suffix_joins);
+            level.take(id, item_key, &before);
+            level.on_item_pickup(key, &before);
+            let p = level.parts();
+            let Some(e) = p.dropped.get_mut(item_key) else {
                 continue;
             };
-            let empty = {
-                let p = level.parts();
-                let e = &mut p.dropped[cur];
-                e.stack.count = e.stack.count.saturating_sub(taken);
-                let empty = e.stack.count == 0;
-                if empty {
-                    record_surrounding_joins(p.dropped, cur, &mut prefix_joins, &mut suffix_joins);
-                }
-                empty
-            };
-            if empty {
-                level.discard_item(cur);
-                j = next_after_missing(level.parts().dropped, &prefix_joins, &suffix_joins);
-            } else {
-                j = cur + 1;
+            e.stack.count = e.stack.count.saturating_sub(taken);
+            if e.stack.count == 0 {
+                level.discard_item(item_key);
             }
         }
-        *scan_buf = scan.into_buf();
     }
 }
 
 fn equip_decision(
     level: &mut impl LootingLevel,
-    index: usize,
+    key: EntityKey,
     stack: &ItemStack,
 ) -> Option<(Slot, u32)> {
     let worn = equip::equippable(level.parts().items, stack).map(|e| e.slot);
     let mut slot = equip::slot_for(worn)?;
     let (id, kind) = {
-        let m = &level.parts().mobs[index];
-        (m.core.id, m.kind.clone())
+        let p = level.parts();
+        let (m, base) = (p.mobs.get(key)?, p.store.base(key)?);
+        (base.id.get(), m.kind.clone())
     };
     let data = level.equippable_in_slot(stack, slot.name(), &kind.id);
     if !level.can_equip(stack, slot.name(), id, &kind.id, data) {
         return None;
     }
-    let mut replace = can_replace(level, index, stack, slot);
+    let mut replace = can_replace(level, key, stack, slot);
     // An armour piece that beats nothing worn falls back to an empty main hand.
     if slot.is_armor() && !replace {
         slot = Slot::MainHand;
-        replace = level.parts().mobs[index].extra.main_hand_id().is_none();
+        replace = level
+            .parts()
+            .mobs
+            .get(key)
+            .is_some_and(|m| m.extra.main_hand_id().is_none());
     }
     if !replace {
         return None;
@@ -209,12 +146,15 @@ fn equip_decision(
 
 fn apply_equip(
     level: &mut impl LootingLevel,
-    index: usize,
+    key: EntityKey,
     stack: &ItemStack,
     slot: Slot,
     taken: u32,
 ) {
-    let m = &mut level.parts().mobs[index];
+    let p = level.parts();
+    let (Some(m), Some(base)) = (p.mobs.get_mut(key), p.store.base(key)) else {
+        return;
+    };
     let old = finalize::item_stack(m, slot.index());
     let chance = stored_drop_chance(m, slot.index());
     // `DropChances.byEquipment` against the roll the equip makes.
@@ -225,30 +165,38 @@ fn apply_equip(
     // `setItemSlotAndDropWhenKilled`, then `persistenceRequired`.
     set_drop_chance(m, slot.index(), 2.0);
     m.persistent = true;
-    let at = [m.core.position.x, m.core.position.y, m.core.position.z];
-    let id = m.core.id;
+    let pos = base.position();
+    let at = [pos.x, pos.y, pos.z];
+    let id = base.id.get();
     if drop_old && let Some(old) = old {
         level.spawn_item_own(old, at, 10);
     }
     level.mob_equip_event(id, at, true);
 }
 
-/// `Mob.equipItemIfPossible`: what `slot` would take of `stack`, and how
-/// many items that takes. `None` when the mob has no use for it.
+/// `Mob.equipItemIfPossible`: how many items of `stack` the mob takes, `None` when it has no use for it.
 pub fn equip_item_if_possible(
     level: &mut impl LootingLevel,
-    index: usize,
+    key: EntityKey,
     stack: &ItemStack,
 ) -> Option<u32> {
-    let (slot, taken) = equip_decision(level, index, stack)?;
-    apply_equip(level, index, stack, slot, taken);
+    let (slot, taken) = equip_decision(level, key, stack)?;
+    apply_equip(level, key, stack, slot, taken);
     Some(taken)
 }
 
-/// `Mob.canReplaceCurrentItem` for what mob `index` wears or holds in `slot`.
-fn can_replace(level: &mut impl LootingLevel, index: usize, stack: &ItemStack, slot: Slot) -> bool {
+/// `Mob.canReplaceCurrentItem` for what mob `key` wears or holds in `slot`.
+fn can_replace(
+    level: &mut impl LootingLevel,
+    key: EntityKey,
+    stack: &ItemStack,
+    slot: Slot,
+) -> bool {
     let (worn_stack, species) = {
-        let m = &level.parts().mobs[index];
+        let p = level.parts();
+        let Some(m) = p.mobs.get(key) else {
+            return false;
+        };
         let Some(worn_stack) = finalize::item_stack(m, slot.index()) else {
             return true;
         };
@@ -259,8 +207,8 @@ fn can_replace(level: &mut impl LootingLevel, index: usize, stack: &ItemStack, s
     if species == Species::Drowned && &*current == "minecraft:nautilus_shell" {
         return false;
     }
-    let new = level.stack_facts(index, stack, slot);
-    let worn = level.stack_facts(index, &worn_stack, slot);
+    let new = level.stack_facts(key, stack, slot);
+    let worn = level.stack_facts(key, &worn_stack, slot);
     let items = level.parts().items;
     let preferred = equip::preferred_weapon_tag(species).map(|tag| {
         (
@@ -274,7 +222,7 @@ fn can_replace(level: &mut impl LootingLevel, index: usize, stack: &ItemStack, s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mob_level::MobParts;
+    use crate::mob_level::{MobParts, test_store::TestStore};
     use std::sync::Arc;
     use sunrise_core::nbt::Tag;
     use sunrise_items::{
@@ -284,8 +232,8 @@ mod tests {
     use sunrise_level::{fast_hash::FxHashSet, world::World};
     use sunrise_sim::{
         entities::ItemEntity,
-        join_seq::JoinList,
         mobs::{Anim, Brain, Mob, MobType},
+        store::column::SlotColumn,
     };
     use sunrise_world::registry::BlockStateId;
 
@@ -334,42 +282,8 @@ mod tests {
         })
     }
 
-    fn dropped_item(id: u32, stack: ItemStack, at: Vec3) -> ItemEntity {
-        ItemEntity {
-            size_answer: None,
-            random: sunrise_core::random::LegacyRandom::new(0),
-            attachment_lifetime: Default::default(),
-            fall_distance: 0.0,
-            rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::ITEM,
-                id,
-                at,
-                Vec3::ZERO,
-            ),
-            no_gravity: false,
-            thrower: None,
-            target: None,
-            stack,
-            health: 5,
-            fire_ticks: 0,
-            previous: at,
-            ground: sunrise_world::ground_support::GroundState {
-                on_ground: true,
-                ..Default::default()
-            },
-            vertical_collision: false,
-            age: 0,
-            pickup_delay: 0,
-            synced_fire: false,
-            stack_revision: 0,
-            lifespan: ItemEntity::LIFETIME,
-            bob_offset: 0.0,
-            ticks: 0,
-            needs_sync: false,
-            stuck: Vec3::ZERO,
-            was_touching_water: false,
-        }
+    fn sword_stack() -> ItemStack {
+        ItemStack::new("minecraft:iron_sword", 1)
     }
 
     fn helmet_stack() -> ItemStack {
@@ -390,30 +304,85 @@ mod tests {
         stack
     }
 
-    fn reorder_two_one_three(dropped: &mut JoinList<ItemEntity>) {
-        let middle = dropped[1].core.join;
-        let row = dropped.extract(middle).unwrap();
-        dropped.put_back(0, row);
-        assert!(dropped[0].core.join > dropped[1].core.join);
-        assert!(dropped[1].core.join < dropped[2].core.join);
+    fn near() -> Vec3 {
+        Vec3::new(4.0, 66.0, 4.0)
+    }
+
+    fn far() -> Vec3 {
+        Vec3::new(80.5, 64.0, 80.5)
     }
 
     struct HookLevel {
-        mobs: JoinList<Mob>,
-        dropped: JoinList<ItemEntity>,
+        store: TestStore,
+        mobs: SlotColumn<Mob>,
+        dropped: SlotColumn<ItemEntity>,
         ticked: FxHashSet<u32>,
         items: Items,
         facts: BlockFacts,
         world: World,
-        move_id_on_equip: Option<(u32, Vec3)>,
-        remove_id_on_equip: Option<u32>,
-        remove_ids_on_discard: Vec<u32>,
+        zombie: EntityKey,
+        move_on_equip: Option<(EntityKey, Vec3)>,
+        remove_all_on_equip: bool,
+        remove_all_on_discard: bool,
         equip_fired: usize,
+        next_id: u32,
+    }
+
+    impl HookLevel {
+        fn new() -> Self {
+            let mut zombie = Mob::new(zombie_kind(), 0.0);
+            zombie.extra.pick_up_loot = true;
+            let mut store = TestStore::new();
+            let mut mobs = SlotColumn::default();
+            let zombie = store.spawn_mob(&mut mobs, 1, zombie, near());
+            let mut ticked = FxHashSet::default();
+            ticked.insert(1);
+            Self {
+                store,
+                mobs,
+                dropped: SlotColumn::default(),
+                ticked,
+                items: Items::empty(),
+                facts: BlockFacts {
+                    states: vec![],
+                    air: BlockStateId(0),
+                    woods: Default::default(),
+                    sign_texts: Default::default(),
+                },
+                world: World::new(BlockStateId(0), 0),
+                zombie,
+                move_on_equip: None,
+                remove_all_on_equip: false,
+                remove_all_on_discard: false,
+                equip_fired: 0,
+                next_id: 10,
+            }
+        }
+
+        fn drop_at(&mut self, stack: ItemStack, at: Vec3) -> EntityKey {
+            self.next_id += 1;
+            self.store
+                .spawn_item(&mut self.dropped, self.next_id, stack, at)
+        }
+
+        fn remove_every_drop(&mut self) {
+            let keys: Vec<EntityKey> = self.dropped.iter().map(|(key, _)| key).collect();
+            for key in keys {
+                self.store.remove(key);
+                self.dropped.remove(key);
+            }
+        }
+
+        fn worn(&self, slot: Slot) -> Option<String> {
+            let zombie = self.mobs.get(self.zombie).expect("the zombie");
+            finalize::item(zombie, slot.index()).map(|item| item.to_string())
+        }
     }
 
     impl MobLevel for HookLevel {
         fn parts(&mut self) -> MobParts<'_> {
             MobParts {
+                store: &self.store.store,
                 mobs: &mut self.mobs,
                 dropped: &mut self.dropped,
                 next_entity: 100,
@@ -440,16 +409,14 @@ mod tests {
             [id as i32, 0, 0, 0]
         }
         fn play_sound(&mut self, _event: &str, _at: [f64; 3], _volume: f32, _pitch: f32) {}
-        fn on_item_pickup(&mut self, _mob_index: usize, _item: &ItemEntity) {}
-        fn take(&mut self, _collector: u32, _item: ItemEntity) {}
-        fn discard_item(&mut self, index: usize) -> ItemEntity {
-            let removed = self.dropped.remove(index);
-            for rem_id in std::mem::take(&mut self.remove_ids_on_discard) {
-                if let Some(pos) = self.dropped.iter().position(|e| e.core.id == rem_id) {
-                    self.dropped.remove(pos);
-                }
+        fn on_item_pickup(&mut self, _mob: EntityKey, _item: &ItemEntity) {}
+        fn take(&mut self, _collector: u32, _item_key: EntityKey, _item: &ItemEntity) {}
+        fn discard_item(&mut self, key: EntityKey) {
+            self.store.remove(key);
+            self.dropped.remove(key);
+            if std::mem::take(&mut self.remove_all_on_discard) {
+                self.remove_every_drop();
             }
-            removed
         }
     }
 
@@ -475,18 +442,14 @@ mod tests {
                 return;
             }
             self.equip_fired += 1;
-            if let Some(rem_id) = self.remove_id_on_equip.take()
-                && let Some(pos) = self.dropped.iter().position(|e| e.core.id == rem_id)
-            {
-                self.dropped.remove(pos);
+            if std::mem::take(&mut self.remove_all_on_equip) {
+                self.remove_every_drop();
             }
-            if let Some((move_id, to)) = self.move_id_on_equip.take()
-                && let Some(pos) = self.dropped.iter().position(|e| e.core.id == move_id)
-            {
-                self.dropped[pos].core.position = to;
+            if let Some((key, to)) = self.move_on_equip.take() {
+                self.store.move_to(key, to);
             }
         }
-        fn stack_facts(&self, _index: usize, _stack: &ItemStack, _slot: Slot) -> Facts {
+        fn stack_facts(&self, _key: EntityKey, _stack: &ItemStack, _slot: Slot) -> Facts {
             Facts {
                 armor: 0.0,
                 armor_toughness: 0.0,
@@ -499,214 +462,104 @@ mod tests {
         }
     }
 
-    fn make_level(
-        dropped: Vec<ItemEntity>,
-        move_id_on_equip: Option<(u32, Vec3)>,
-        remove_id_on_equip: Option<u32>,
-    ) -> HookLevel {
-        let mut zombie = Mob::new(1, zombie_kind(), Vec3::new(4.0, 66.0, 4.0), 0.0);
-        zombie.extra.pick_up_loot = true;
-        let mut ticked = FxHashSet::default();
-        ticked.insert(1);
-        HookLevel {
-            mobs: [zombie].into_iter().collect(),
-            dropped: dropped.into_iter().collect(),
-            ticked,
-            items: Items::empty(),
-            facts: BlockFacts {
-                states: vec![],
-                air: BlockStateId(0),
-                woods: Default::default(),
-                sign_texts: Default::default(),
-            },
-            world: World::new(BlockStateId(0), 0),
-            move_id_on_equip,
-            remove_id_on_equip,
-            remove_ids_on_discard: Vec::new(),
-            equip_fired: 0,
-        }
-    }
-
     #[test]
-    fn equip_hook_moving_later_unindexed_drop_is_picked_in_same_pass() {
-        let near_pos = Vec3::new(4.0, 66.0, 4.0);
-        let far_pos = Vec3::new(80.5, 64.0, 80.5);
-        let mut level = make_level(
-            vec![
-                dropped_item(10, helmet_stack(), near_pos),
-                dropped_item(11, ItemStack::new("minecraft:stone", 1), far_pos),
-                dropped_item(12, ItemStack::new("minecraft:iron_sword", 1), far_pos),
-            ],
-            Some((12, near_pos)),
-            None,
-        );
-        let mut areas = ItemAreas::default();
-        let mut scan_buf = Vec::new();
-        tick_mob_looting(&mut level, &mut areas, &mut scan_buf);
-        assert_eq!(level.equip_fired, 2);
+    fn equip_hook_moving_a_far_drop_near_leaves_it_for_the_next_pass() {
+        let mut level = HookLevel::new();
+        level.drop_at(helmet_stack(), near());
+        level.drop_at(ItemStack::new("minecraft:stone", 1), far());
+        let sword = level.drop_at(sword_stack(), far());
+        level.move_on_equip = Some((sword, near()));
+        tick_mob_looting(&mut level);
+        assert_eq!(level.equip_fired, 1);
         assert_eq!(
-            finalize::item(&level.mobs[0], Slot::Head.index()).as_deref(),
+            level.worn(Slot::Head).as_deref(),
             Some("minecraft:iron_helmet")
         );
+        assert_eq!(level.worn(Slot::MainHand), None);
+        assert_eq!(level.dropped.len(), 2);
+        tick_mob_looting(&mut level);
+        assert_eq!(level.equip_fired, 2);
         assert_eq!(
-            finalize::item(&level.mobs[0], Slot::MainHand.index()).as_deref(),
+            level.worn(Slot::MainHand).as_deref(),
             Some("minecraft:iron_sword")
         );
         assert_eq!(level.dropped.len(), 1);
-        assert_eq!(level.dropped[0].core.id, 11);
-        assert!(scan_buf.capacity() > 0);
     }
 
     #[test]
-    fn equip_hook_removing_earlier_row_revalidates_current_row_by_join_identity() {
-        let near_pos = Vec3::new(4.0, 66.0, 4.0);
-        let far_pos = Vec3::new(80.5, 64.0, 80.5);
-        let mut level = make_level(
-            vec![
-                dropped_item(9, ItemStack::new("minecraft:dirt", 1), far_pos),
-                dropped_item(10, helmet_stack(), near_pos),
-                dropped_item(12, ItemStack::new("minecraft:iron_sword", 1), far_pos),
-            ],
-            Some((12, near_pos)),
-            Some(9),
-        );
-        let mut areas = ItemAreas::default();
-        let mut scan_buf = Vec::new();
-        tick_mob_looting(&mut level, &mut areas, &mut scan_buf);
-        assert_eq!(level.equip_fired, 2);
-        assert_eq!(
-            finalize::item(&level.mobs[0], Slot::Head.index()).as_deref(),
-            Some("minecraft:iron_helmet")
-        );
-        assert_eq!(
-            finalize::item(&level.mobs[0], Slot::MainHand.index()).as_deref(),
-            Some("minecraft:iron_sword")
-        );
-        assert!(level.dropped.is_empty());
-    }
-
-    #[test]
-    fn reordered_join_list_discard_visits_and_picks_subsequent_rows() {
-        let near_pos = Vec3::new(4.0, 66.0, 4.0);
-        let mut level = make_level(
-            vec![
-                dropped_item(10, chestplate_stack(), near_pos),
-                dropped_item(11, helmet_stack(), near_pos),
-                dropped_item(12, ItemStack::new("minecraft:iron_sword", 1), near_pos),
-            ],
-            None,
-            None,
-        );
-        reorder_two_one_three(&mut level.dropped);
-        let mut areas = ItemAreas::default();
-        let mut scan_buf = Vec::new();
-        tick_mob_looting(&mut level, &mut areas, &mut scan_buf);
+    fn every_drop_in_reach_is_taken_in_one_pass() {
+        let mut level = HookLevel::new();
+        level.drop_at(chestplate_stack(), near());
+        level.drop_at(helmet_stack(), near());
+        level.drop_at(sword_stack(), near());
+        tick_mob_looting(&mut level);
         assert_eq!(level.equip_fired, 3);
         assert_eq!(
-            finalize::item(&level.mobs[0], Slot::Head.index()).as_deref(),
+            level.worn(Slot::Head).as_deref(),
             Some("minecraft:iron_helmet")
         );
         assert_eq!(
-            finalize::item(&level.mobs[0], Slot::Chest.index()).as_deref(),
+            level.worn(Slot::Chest).as_deref(),
             Some("minecraft:iron_chestplate")
         );
         assert_eq!(
-            finalize::item(&level.mobs[0], Slot::MainHand.index()).as_deref(),
+            level.worn(Slot::MainHand).as_deref(),
             Some("minecraft:iron_sword")
         );
         assert!(level.dropped.is_empty());
     }
 
     #[test]
-    fn reordered_join_list_callback_removed_row_still_visits_following_row() {
-        let near_pos = Vec3::new(4.0, 66.0, 4.0);
-        let mut level = make_level(
-            vec![
-                dropped_item(10, chestplate_stack(), near_pos),
-                dropped_item(11, helmet_stack(), near_pos),
-                dropped_item(12, ItemStack::new("minecraft:iron_sword", 1), near_pos),
-            ],
-            None,
-            Some(11),
-        );
-        reorder_two_one_three(&mut level.dropped);
-        let mut areas = ItemAreas::default();
-        let mut scan_buf = Vec::new();
-        tick_mob_looting(&mut level, &mut areas, &mut scan_buf);
-        assert_eq!(level.equip_fired, 3);
-        assert_eq!(
-            finalize::item(&level.mobs[0], Slot::Head.index()).as_deref(),
-            Some("minecraft:iron_helmet")
-        );
-        assert_eq!(
-            finalize::item(&level.mobs[0], Slot::Chest.index()).as_deref(),
-            Some("minecraft:iron_chestplate")
-        );
-        assert_eq!(
-            finalize::item(&level.mobs[0], Slot::MainHand.index()).as_deref(),
-            Some("minecraft:iron_sword")
-        );
+    fn equip_hook_removing_every_drop_ends_the_pass_with_one_item_worn() {
+        let mut level = HookLevel::new();
+        level.drop_at(chestplate_stack(), near());
+        level.drop_at(helmet_stack(), near());
+        level.drop_at(sword_stack(), near());
+        level.remove_all_on_equip = true;
+        tick_mob_looting(&mut level);
+        assert_eq!(level.equip_fired, 1);
+        let worn = [Slot::Head, Slot::Chest, Slot::MainHand]
+            .into_iter()
+            .filter(|slot| level.worn(*slot).is_some())
+            .count();
+        assert_eq!(worn, 1);
         assert!(level.dropped.is_empty());
-
-        let mut list: JoinList<ItemEntity> = [
-            dropped_item(20, chestplate_stack(), near_pos),
-            dropped_item(21, helmet_stack(), near_pos),
-            dropped_item(22, ItemStack::new("minecraft:iron_sword", 1), near_pos),
-        ]
-        .into_iter()
-        .collect();
-        reorder_two_one_three(&mut list);
-        let mut prefix = Vec::new();
-        let mut suffix = Vec::new();
-        record_surrounding_joins(&list, 1, &mut prefix, &mut suffix);
-        list.remove(2);
-        list.remove(1);
-        assert_eq!(next_after_missing(&list, &prefix, &suffix), 1);
-        list.push(dropped_item(
-            23,
-            ItemStack::new("minecraft:stick", 1),
-            near_pos,
-        ));
-        assert_eq!(next_after_missing(&list, &prefix, &suffix), 1);
-        list.remove(0);
-        assert_eq!(next_after_missing(&list, &prefix, &suffix), 0);
     }
 
     #[test]
-    fn reordered_join_list_discard_removing_both_neighbors_still_picks_fourth_row() {
-        let near_pos = Vec3::new(4.0, 66.0, 4.0);
-        let mut skipped = dropped_item(11, ItemStack::new("minecraft:dirt", 1), near_pos);
-        skipped.pickup_delay = 10;
-        let mut level = make_level(
-            vec![
-                dropped_item(10, helmet_stack(), near_pos),
-                skipped,
-                dropped_item(12, chestplate_stack(), near_pos),
-                dropped_item(13, ItemStack::new("minecraft:iron_sword", 1), near_pos),
-            ],
-            None,
-            None,
-        );
-        reorder_two_one_three(&mut level.dropped);
-        assert!(level.dropped[2].core.join < level.dropped[3].core.join);
-        assert_eq!(
-            level.dropped.iter().map(|e| e.core.id).collect::<Vec<_>>(),
-            vec![11, 10, 12, 13]
-        );
-        // Selecting join 1 (id 10) at slot 1 discards 10 while removing both neighbors 11 and 12.
-        level.remove_ids_on_discard = vec![11, 12];
-        let mut areas = ItemAreas::default();
-        let mut scan_buf = Vec::new();
-        tick_mob_looting(&mut level, &mut areas, &mut scan_buf);
+    fn discard_hook_removing_every_drop_skips_the_rest_of_the_list() {
+        let mut level = HookLevel::new();
+        level.drop_at(chestplate_stack(), near());
+        level.drop_at(helmet_stack(), near());
+        level.drop_at(sword_stack(), near());
+        level.remove_all_on_discard = true;
+        tick_mob_looting(&mut level);
+        assert_eq!(level.equip_fired, 1);
+        assert!(level.dropped.is_empty());
+    }
+
+    #[test]
+    fn a_drop_with_a_pickup_delay_stays_while_the_others_are_taken() {
+        let mut level = HookLevel::new();
+        level.drop_at(helmet_stack(), near());
+        let delayed = level.drop_at(sword_stack(), near());
+        level
+            .dropped
+            .get_mut(delayed)
+            .expect("the delayed drop")
+            .pickup_delay = 10;
+        level.drop_at(chestplate_stack(), near());
+        tick_mob_looting(&mut level);
         assert_eq!(level.equip_fired, 2);
         assert_eq!(
-            finalize::item(&level.mobs[0], Slot::Head.index()).as_deref(),
+            level.worn(Slot::Head).as_deref(),
             Some("minecraft:iron_helmet")
         );
         assert_eq!(
-            finalize::item(&level.mobs[0], Slot::MainHand.index()).as_deref(),
-            Some("minecraft:iron_sword")
+            level.worn(Slot::Chest).as_deref(),
+            Some("minecraft:iron_chestplate")
         );
-        assert!(level.dropped.is_empty());
+        assert_eq!(level.worn(Slot::MainHand), None);
+        assert_eq!(level.dropped.len(), 1);
     }
 }

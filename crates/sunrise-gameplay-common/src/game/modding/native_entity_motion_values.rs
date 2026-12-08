@@ -1,12 +1,10 @@
-use crate::game::{
-    commands_common::Target,
-    entity::{Entity as _, EntityHandle, with_entity},
-};
+use crate::game::commands_common::Target;
 use mod_api::EntityRef;
 use sunrise_core::{
     geometry::{Aabb, Axis, Vec3},
     position::BlockPos,
 };
+use sunrise_sim::store::base::BaseFlags;
 
 /// `Entity.calculateViewVector` for a look turned `pitch_offset` degrees down: the unit
 /// vector along `yaw` and `pitch + pitch_offset`.
@@ -31,18 +29,6 @@ pub fn on_block_position(support: Option<BlockPos>, position: Vec3) -> [i32; 3] 
 pub fn corners(b: Aabb) -> [[f64; 3]; 2] {
     let axes = [Axis::X, Axis::Y, Axis::Z];
     [axes.map(|a| b.min(a)), axes.map(|a| b.max(a))]
-}
-
-impl crate::game::CommonGame<'_> {
-    /// The simulated entity (one of the shared entity walk's lists) with `id`.
-    pub fn native_walk_entity(
-        &self,
-        lp: &crate::game::CommonTurn,
-        id: u32,
-    ) -> Option<EntityHandle> {
-        self.entity_handles(lp)
-            .find(|h| with_entity!(lp, *h, e => e.id() == id))
-    }
 }
 
 pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
@@ -95,8 +81,9 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
             return Some(on_ground);
         }
         Some(
-            self.native_walk_entity(&lp.common, entity.id())
-                .is_some_and(|h| with_entity!(lp.common, h, e => e.on_ground())),
+            self.side_entity_key(lp, entity)
+                .and_then(|key| self.side_entity_base(lp, key))
+                .is_some_and(|base| base.flags.contains(BaseFlags::ON_GROUND)),
         )
     }
 
@@ -115,6 +102,8 @@ pub trait NativeEntityMotionValuesGameExt1<'__sg>: crate::game::SideGame<'__sg> 
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityMotionValuesGameExt1<'__sg> for G {}
 
 use crate::game::side_ops::items::ItemsSideGameExt as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 use crate::game::commands_common::CommandsCommonGameExt2 as _;
 

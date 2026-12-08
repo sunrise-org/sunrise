@@ -9,7 +9,16 @@ use sunrise_gameplay::game::native_entity_refs::tests::bind_local_player;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{mobs::Who, motion::PlayerMotion};
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
 
 #[test]
 #[ignore = "daily"]
@@ -41,7 +50,8 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                             guest.load_timeout = 0;
                         });
                     mob(game, lp, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
-                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    let key = entity_key(lp, 41).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
                     let weapon = bow();
                     let expected = weapon.try_into_api().unwrap();
                     let arrow = game
@@ -103,9 +113,11 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                     game.apply_equipment(lp);
                     game.refresh_armor_protection(lp);
                     mob(game, lp, 45, "minecraft:zombie", Vec3::new(5.0, 80.0, 4.5));
-                    lp.common.lv.entities.mobs[0].no_ai = false;
-                    lp.common.lv.entities.mobs[0].ai.speed = 0.2;
-                    lp.common.lv.entities.mobs[0].ai.target = Some(Who::Player);
+                    let key = entity_key(lp, 45).unwrap();
+                    let zombie = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                    zombie.no_ai = false;
+                    zombie.ai.speed = 0.2;
+                    zombie.ai.target = Some(Who::Player);
                     for _ in 0..40 {
                         // MeleeAttackGoal.canUse admits a new attempt once game time reaches 20.
                         game.level_data.game_time += 1;

@@ -176,13 +176,6 @@ impl WorldClocks {
         ClockValues::new(Arc::clone(&self.layout), Arc::from(self.totals.as_slice()))
             .expect("one total per layout clock")
     }
-
-    /// Legacy loot-clock map kept only until W3-LOOT retires `loot_clock_ticks`.
-    pub fn to_map(&self) -> std::collections::BTreeMap<String, i64> {
-        self.iter()
-            .map(|(_, name, total, _)| (name.to_owned(), total))
-            .collect()
-    }
 }
 
 impl crate::game::CommonGame<'_> {

@@ -2,21 +2,19 @@
 //! transaction stack. The resource-free harness uses these same journal methods.
 use super::*;
 use crate::game::transactions::AfterAt;
-use sunrise_sim::join_seq::visibility::PassLease;
+use crate::game::transactions::SaveGateLease;
 
-/// A marker lives exactly as long as its transaction level. The existing save
-/// admission gate checks passes_settled(), including this lease. In particular
-/// commands.save.failed is still produced by the existing save-all command.
+/// A marker lives exactly as long as its transaction level; its lease holds `save_gate_settled()` false meanwhile.
 pub struct ActiveAction {
     pub menu: MenuId,
-    _save_gate: PassLease,
+    _save_gate: SaveGateLease,
 }
 
 impl ActiveAction {
     pub(super) fn new(menu: MenuId) -> Self {
         Self {
             menu,
-            _save_gate: PassLease::enter(),
+            _save_gate: SaveGateLease::enter(),
         }
     }
 }
@@ -158,7 +156,7 @@ impl<'g, S: crate::game::SideGame<'g>> ActionHost for GameHost<'_, 'g, S> {
             .pl
             .player
             .as_ref()
-            .is_some_and(|body| u32::try_from(body.entity_id) == Ok(holder.id()))
+            .is_some_and(|body| u32::try_from(body.entity_id) == Ok(holder.id().get()))
         {
             return Residence::Found;
         }

@@ -4,8 +4,10 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use mod_api::EntityId;
 use sunrise_client::mobs::{Mob, MobTypes, render};
 use sunrise_core::geometry::Vec3;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 pub(super) fn run(args: &[String]) -> sunrise_client::Result<()> {
     let types = MobTypes::load(Path::new(&args[0]))?;
@@ -16,7 +18,14 @@ pub(super) fn run(args: &[String]) -> sunrise_client::Result<()> {
             return Err(format!("invalid living render case: {line}").into());
         };
         let kind = Arc::new(types.types[&format!("minecraft:{species}")].clone());
-        let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+        let mut mob = Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(1).expect("a probe mob's id is not zero"),
+            mob.kind.type_key,
+            [0; 4],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
         mob.extra.age = if *age == "baby" { -24000 } else { 0 };
         mob.extra.model_scale = scale.parse()?;
         mob.custom_name = Some((*name).into());
@@ -24,7 +33,7 @@ pub(super) fn run(args: &[String]) -> sunrise_client::Result<()> {
             mob.extra.size = 3;
         }
 
-        let pose = render::base_transform_at(&mob, 1.0, glam::Mat4::IDENTITY);
+        let pose = render::base_transform_at(&mob, &base, 1.0, glam::Mat4::IDENTITY);
         writeln!(
             out,
             "{:08x} {:08x} {:08x} {:08x}",

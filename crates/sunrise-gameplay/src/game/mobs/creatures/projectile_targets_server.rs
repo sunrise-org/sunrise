@@ -1,4 +1,4 @@
-use super::super::{commands::Target, entity::Entity as _};
+use super::super::{commands::Target, entity::Entity};
 use super::ProjWorld;
 use crate::game::server_side::minecarts_server::CartHit;
 use sunrise_core::{
@@ -10,11 +10,80 @@ use sunrise_gameplay_common::game::creatures::projectile_targets::ProjectileHitI
 use sunrise_gameplay_common::game::creatures::projectile_targets::TargetQuery;
 use sunrise_gameplay_common::game::creatures::projectile_targets::extents;
 use sunrise_gameplay_common::game::creatures::projectile_targets::knot_bounds;
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::entities::arrows::ArrowTargets;
 use sunrise_sim::mobs::{MobWorld, Who};
 use sunrise_sim::projectiles::{
     Projectile, ProjectileKind, ProjectileWorld, TargetCandidate, TargetOrder,
 };
+use sunrise_sim::store::{column::SlotColumn, key::EntityKey, occupant::ServerOccupant};
+
+/// The store key of the body with wire id `id` in `column`, removed or not.
+fn body_key<T>(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+    column: impl Fn(&LevelBodies) -> &SlotColumn<T>,
+) -> Option<EntityKey> {
+    let lv = &lp.common.lv;
+    let key = lv.store.by_id(mod_api::EntityId::new(id)?)?.entity_key()?;
+    column(&lv.bodies).contains(key).then_some(key)
+}
+
+/// The body with wire id `id` in `column`, removed or not.
+fn body_of<T>(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+    column: impl Fn(&LevelBodies) -> &SlotColumn<T>,
+) -> Option<&T> {
+    let key = body_key(lp, id, &column)?;
+    column(&lp.common.lv.bodies).get(key)
+}
+
+fn candidate(id: u32, bounds: Aabb, position: Vec3) -> TargetCandidate {
+    TargetCandidate {
+        who: Who::Mob(id),
+        bounds,
+        position,
+        order: TargetOrder::entity(position, u64::from(id)),
+    }
+}
+
+/// Every live body of `column` a projectile can hit, honouring `query.skip_no_physics`.
+fn visit_hittable<T: Entity>(
+    lp: &crate::game::server_side::ServerTurn,
+    column: &SlotColumn<T>,
+    query: TargetQuery,
+    visit: &mut impl FnMut(TargetCandidate),
+) {
+    let lv = &lp.common.lv;
+    for (key, body) in column.iter() {
+        let (Some(base), Some(bounds)) = (lv.store.base(key), lv.store.bounds(key)) else {
+            continue;
+        };
+        let id = base.id.get();
+        if base.is_removed()
+            || !body.can_be_hit_by_projectile()
+            || (query.skip_no_physics && body.no_physics(lv.persist.no_physics.get(&id).copied()))
+        {
+            continue;
+        }
+        visit(candidate(id, bounds, base.position()));
+    }
+}
+
+/// Wire ids and boxes of the live bodies of `column` a projectile can hit.
+#[cfg(any(test, feature = "test-support"))]
+fn hittable_boxes<'l, T: Entity>(
+    lp: &'l crate::game::server_side::ServerTurn,
+    column: &'l SlotColumn<T>,
+) -> impl Iterator<Item = (u32, Aabb)> + 'l {
+    let store = &lp.common.lv.store;
+    column.iter().filter_map(move |(key, body)| {
+        let base = store.base(key).filter(|b| !b.is_removed())?;
+        body.can_be_hit_by_projectile()
+            .then(|| store.bounds(key).map(|bounds| (base.id.get(), bounds)))?
+    })
+}
 
 /// Zero-allocation live world view for `ProjectileWorld` and `ArrowTargets`.
 pub(in crate::game) struct LiveProjWorld<'a, 'r> {
@@ -143,7 +212,6 @@ impl<'r> crate::game::ServerGame<'r> {
             ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. } => {
                 "minecraft:arrow"
             }
-            ProjectileKind::Trident => "minecraft:trident",
             ProjectileKind::SmallFireball | ProjectileKind::LargeFireball { .. } => {
                 if has_owner {
                     "minecraft:fireball"
@@ -188,25 +256,22 @@ impl<'r> crate::game::ServerGame<'r> {
                     );
                     sunrise_sim::lan::GuestRead::of(g, &records)?.body.vehicle
                 })
+                .or_else(|| self.mob_object(lp, id).and_then(|m| m.extra.mount))
+                .or_else(|| body_of(lp, id, |b| &b.armor_stands).and_then(|a| a.vehicle))
                 .or_else(|| {
+                    let key = body_key(lp, id, |b| &b.general)?;
+                    let vehicle = lp
+                        .common
+                        .lv
+                        .store
+                        .riding()
+                        .vehicle_of(ServerOccupant::Entity(key))?;
                     lp.common
                         .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
-                        .and_then(|m| m.extra.mount)
+                        .store
+                        .base(vehicle.entity_key()?)
+                        .map(|base| base.id.get())
                 })
-                .or_else(|| {
-                    lp.common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .find(|a| a.core.id == id)
-                        .and_then(|a| a.vehicle)
-                })
-                .or_else(|| lp.common.lv.entities.general.row(id).and_then(|r| r.mount))
                 .map(Who::Mob),
         }
     }
@@ -278,15 +343,11 @@ impl<'r> crate::game::ServerGame<'r> {
                 .filter(|p| p.alive && !self.common.spectator(&lp.common))
                 .map(|p| p.bounds),
             Who::Mob(id) => {
-                if let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id && m.alive() && !m.removed)
+                if let Some((_, m, base)) = self.mob_and_base(lp, id)
+                    && m.alive()
+                    && !base.is_removed()
                 {
-                    return Some(m.bounds());
+                    return Some(m.bounds(base));
                 }
                 let records = crate::game::server_side::players::ServerPlayersRef::new(
                     &self.server.players,
@@ -311,7 +372,7 @@ impl<'r> crate::game::ServerGame<'r> {
                         return Some(g.bounds());
                     }
                 }
-                if let Some(c) = lp.common.lv.entities.crystals.iter().find(|c| c.id == id) {
+                if let Some(c) = body_of(lp, id, |b| &b.crystals) {
                     return Some(c.bounds());
                 }
                 if id >= sunrise_gameplay_common::game::dragon_common::SPECIAL {
@@ -322,26 +383,21 @@ impl<'r> crate::game::ServerGame<'r> {
                         .dragon_part_boxes(&lp.common)
                         .and_then(|boxes| boxes.get(part).copied());
                 }
-                if let Some(a) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == id)
-                {
-                    return Some(a.bounds());
+                let stored = |key: EntityKey| lp.common.lv.store.bounds(key);
+                if let Some(key) = body_key(lp, id, |b| &b.armor_stands) {
+                    return stored(key);
                 }
-                if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
-                    return Some(b.bounds());
+                if let Some(key) = body_key(lp, id, |b| &b.boats) {
+                    return stored(key);
                 }
-                if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
-                    return Some(c.bounds());
+                if let Some(key) = body_key(lp, id, |b| &b.carts) {
+                    return stored(key);
                 }
                 self.common
                     .general_row(&lp.common, id)
                     .filter(|row| row.is_pickable())
-                    .map(|row| row.bounds())
+                    .and_then(|_| body_key(lp, id, |b| &b.general))
+                    .and_then(stored)
             }
         }
     }
@@ -356,28 +412,49 @@ impl<'r> crate::game::ServerGame<'r> {
         hitter_guest: Option<u32>,
         momentum: Option<Vec3>,
     ) {
-        let Some(j) = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .position(|q| q.core.id == target_id && self.projectile_redirectable(q))
-        else {
+        let Some(key) = self.projectile_key_by_id(lp, target_id).filter(|&key| {
+            lp.common
+                .lv
+                .bodies
+                .projectiles
+                .get(key)
+                .is_some_and(|q| self.projectile_redirectable(q))
+        }) else {
             return;
         };
         let dir = match momentum {
             Some(v) => (v.length_squared() > 0.0).then(|| v.normalize()),
             None => self.owner_look(lp, hitter_owner, hitter_guest),
         };
-        lp.common.lv.entities.projectiles.update(j, |target| {
-            target.deflect(
-                sunrise_sim::projectiles::Turn::Direction(dir),
-                [1.0; 3],
-                (hitter_owner, hitter_owner_uuid, hitter_guest),
-                true,
-            );
+        let owner_ref = hitter_owner_uuid.map(|uuid| {
+            sunrise_sim::store::owner::EntityOwner::new(sunrise_sim::store::base::uuid_to_u128(
+                uuid,
+            ))
         });
+        let lv = &mut lp.common.lv;
+        let Some(mut velocity) = lv.store.base(key).map(|base| base.velocity) else {
+            return;
+        };
+        let (Some(random), Some(target)) =
+            (lv.store.random_mut(key), lv.bodies.projectiles.get_mut(key))
+        else {
+            return;
+        };
+        if !target.deflect(
+            &mut velocity,
+            random,
+            sunrise_sim::projectiles::Turn::Direction(dir),
+            [1.0; 3],
+            (hitter_owner, owner_ref, hitter_guest),
+            true,
+        ) {
+            return;
+        }
+        let rotation = (target.yaw, target.pitch);
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_velocity(velocity);
+            actor.set_rotation(rotation.0, rotation.1);
+        }
     }
 
     /// `AbstractArrow.canHitEntity`: player-on-player check (`owner.canHarmPlayer(target)`).
@@ -419,6 +496,11 @@ impl<'r> crate::game::ServerGame<'r> {
         };
         self.player_may_harm(attacker, victim, attacker_team, victim_team)
     }
+    /// Whether `id` is a leash knot, natural or explicitly loaded.
+    fn is_leash_knot(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+        self.natural_knot(lp, id).is_some()
+            || body_of(lp, id, |b| &b.others).is_some_and(|o| o.kind == "minecraft:leash_knot")
+    }
     /// Vanilla entity type id for any projectile-hittable `Who`.
     pub(in crate::game::server_side) fn entity_kind_for_who(
         &self,
@@ -434,85 +516,43 @@ impl<'r> crate::game::ServerGame<'r> {
                 if self.common.is_crystal_id(&lp.common, id) {
                     return Some("minecraft:end_crystal".to_owned());
                 }
-                if let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
+                if let Some(m) = self.mob_object(lp, id) {
                     return Some(m.kind.id.clone());
                 }
                 if self.lan_guest_conn_by_id(id).is_some() {
                     return Some("minecraft:player".to_owned());
                 }
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .any(|a| a.core.id == id)
-                {
+                if body_key(lp, id, |b| &b.armor_stands).is_some() {
                     return Some("minecraft:armor_stand".to_owned());
                 }
-                if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
+                if let Some(b) = body_of(lp, id, |b| &b.boats) {
                     return Some(b.entity_type());
                 }
-                if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
+                if let Some(c) = body_of(lp, id, |b| &b.carts) {
                     return Some(c.kind.id().to_owned());
                 }
-                if let Some(f) = lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .find(|f| f.id == id)
-                {
+                if let Some(f) = body_of(lp, id, |b| &b.item_frames) {
                     return Some(f.kind().to_owned());
                 }
-                if lp.common.lv.entities.paintings.iter().any(|p| p.id == id) {
+                if body_key(lp, id, |b| &b.paintings).is_some() {
                     return Some("minecraft:painting".to_owned());
                 }
-                if lp.common.lv.entities.cushions.iter().any(|c| c.id == id) {
+                if body_key(lp, id, |b| &b.cushions).is_some() {
                     return Some("minecraft:cushion".to_owned());
                 }
-                if self.natural_knot(lp, id).is_some()
-                    || lp
-                        .lv
-                        .others
-                        .0
-                        .iter()
-                        .any(|o| o.id == id && o.kind == "minecraft:leash_knot")
-                {
+                if self.is_leash_knot(lp, id) {
                     return Some("minecraft:leash_knot".to_owned());
                 }
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .any(|f| f.core.id == id)
-                {
+                if body_key(lp, id, |b| &b.falling).is_some() {
                     return Some("minecraft:falling_block".to_owned());
                 }
-                if lp.common.lv.entities.tnts.iter().any(|t| t.core.id == id) {
+                if body_key(lp, id, |b| &b.tnts).is_some() {
                     return Some("minecraft:tnt".to_owned());
                 }
-                if let Some(p) = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id)
-                {
+                if let Some(p) = body_of(lp, id, |b| &b.projectiles) {
                     return Some(p.entity_type().to_owned());
                 }
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .any(|i| i.core.id == id)
-                {
+                if body_key(lp, id, |b| &b.items).is_some() {
                     return Some("minecraft:item".to_owned());
                 }
                 self.common
@@ -556,48 +596,46 @@ impl<'r> crate::game::ServerGame<'r> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Vec<(Who, Aabb)> {
+        let lv = &lp.common.lv;
+        let bodies = &lv.bodies;
         let mut out = Vec::new();
-        for b in lp.common.lv.entities.boats.iter() {
-            if b.can_be_hit_by_projectile() {
-                out.push((Who::Mob(b.core.id), b.bounds()));
+        out.extend(
+            hittable_boxes(lp, &bodies.boats)
+                .chain(hittable_boxes(lp, &bodies.carts))
+                .chain(hittable_boxes(lp, &bodies.armor_stands))
+                .chain(hittable_boxes(lp, &bodies.tnts))
+                .chain(hittable_boxes(lp, &bodies.falling))
+                .map(|(id, bounds)| (Who::Mob(id), bounds)),
+        );
+        for (key, f) in bodies.item_frames.iter() {
+            if let Some(base) = lv.store.base(key) {
+                out.push((Who::Mob(base.id.get()), extents(f.bounds())));
             }
         }
-        for c in lp.common.lv.entities.carts.iter() {
-            if c.can_be_hit_by_projectile() {
-                out.push((Who::Mob(c.core.id), c.bounds()));
+        for (key, p) in bodies.paintings.iter() {
+            if let Some(base) = lv.store.base(key) {
+                out.push((Who::Mob(base.id.get()), extents(p.bounds())));
             }
         }
-        for a in lp.common.lv.entities.armor_stands.iter() {
-            if a.can_be_hit_by_projectile() {
-                out.push((Who::Mob(a.core.id), a.bounds()));
+        for (key, c) in bodies.cushions.iter() {
+            if let Some(base) = lv.store.base(key) {
+                out.push((
+                    Who::Mob(base.id.get()),
+                    extents(c.bounds_at(base.position())),
+                ));
             }
         }
-        for t in lp.common.lv.entities.tnts.iter() {
-            if t.can_be_hit_by_projectile() {
-                out.push((Who::Mob(t.core.id), t.bounds()));
+        for (key, k) in bodies.knots.iter() {
+            if let Some(base) = lv.store.base(key) {
+                let pos = sunrise_sim::mobs::leash::knot_state(k.fence).position;
+                out.push((Who::Mob(base.id.get()), knot_bounds(pos)));
             }
         }
-        for f in lp.common.lv.entities.falling.iter() {
-            if f.can_be_hit_by_projectile() {
-                out.push((Who::Mob(f.core.id), f.bounds()));
-            }
-        }
-        for f in lp.common.lv.entities.item_frames.iter() {
-            out.push((Who::Mob(f.id), extents(f.bounds())));
-        }
-        for p in lp.common.lv.entities.paintings.iter() {
-            out.push((Who::Mob(p.id), extents(p.bounds())));
-        }
-        for c in lp.common.lv.entities.cushions.iter() {
-            out.push((Who::Mob(c.id), extents(c.bounds())));
-        }
-        for k in lp.common.lv.entities.knots.iter() {
-            let pos = sunrise_sim::mobs::leash::knot_state(k.fence).position;
-            out.push((Who::Mob(k.id), knot_bounds(pos)));
-        }
-        for o in lp.lv.others.0.iter() {
-            if o.kind == "minecraft:leash_knot" {
-                out.push((Who::Mob(o.id), knot_bounds(o.position)));
+        for (key, o) in bodies.others.iter() {
+            if o.kind == "minecraft:leash_knot"
+                && let Some(base) = lv.store.base(key)
+            {
+                out.push((Who::Mob(base.id.get()), knot_bounds(base.position())));
             }
         }
         out
@@ -619,21 +657,28 @@ impl<'r> crate::game::ServerGame<'r> {
             && matches!(causing_target, Some(Target::Mob(_)));
 
         // ArmorStand.hurtServer (igniteForSeconds clears freeze; refusal restores fire_ticks only).
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .position(|a| a.core.id == id)
-        {
-            let prev_fire = lp.common.lv.entities.armor_stands[i].fire_ticks;
+        if let Some(key) = body_key(lp, id, |b| &b.armor_stands) {
+            let prev_fire = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map_or(0, |base| base.fire_ticks);
+            let fire_immune = lp
+                .common
+                .lv
+                .bodies
+                .armor_stands
+                .get(key)
+                .is_some_and(|a| a.mod_fire_immune);
             if let Some(secs) = info.ignite_seconds
-                && !lp.common.lv.entities.armor_stands[i].mod_fire_immune
+                && !fire_immune
             {
                 let ticks = (secs * 20.0) as i32;
-                let a = &mut lp.common.lv.entities.armor_stands[i];
-                a.fire_ticks = a.fire_ticks.max(ticks);
+                if let Some(mut base) = lp.common.lv.store.base(key).copied() {
+                    base.fire_ticks = base.fire_ticks.max(ticks);
+                    self.commit_base(lp, key, &base);
+                }
                 if let Some(sunrise_core::nbt::Tag::Compound(map)) =
                     lp.common.lv.persist.raw.get_mut(&id)
                 {
@@ -650,15 +695,10 @@ impl<'r> crate::game::ServerGame<'r> {
             );
             if !hurt
                 && info.ignite_seconds.is_some()
-                && let Some(a) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == id)
+                && let Some(mut base) = lp.common.lv.store.base(key).copied()
             {
-                a.fire_ticks = prev_fire;
+                base.fire_ticks = prev_fire;
+                self.commit_base(lp, key, &base);
             }
             return if hurt {
                 NonMobHit::Hurt
@@ -668,15 +708,8 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // ItemFrame / GlowItemFrame (`ItemFrame.hurtServer`).
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .item_frames
-            .iter()
-            .position(|f| f.id == id)
-        {
-            let kind = lp.common.lv.entities.item_frames[i].kind();
+        if let Some(frame) = body_of(lp, id, |b| &b.item_frames) {
+            let kind = frame.kind();
             if self.object_refuses_projectile(lp, info, id, kind, causing_id, creative) {
                 return NonMobHit::Refused;
             }
@@ -696,7 +729,7 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // Painting (`BlockAttachedEntity.hurtServer`).
-        if lp.common.lv.entities.paintings.iter().any(|p| p.id == id) {
+        if body_key(lp, id, |b| &b.paintings).is_some() {
             if mob_blocked
                 || self.object_refuses_projectile(
                     lp,
@@ -709,17 +742,10 @@ impl<'r> crate::game::ServerGame<'r> {
             {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp
-                .common
-                .lv
-                .entities
-                .paintings
-                .iter()
-                .position(|p| p.id == id)
-            else {
+            let Some(key) = body_key(lp, id, |b| &b.paintings) else {
                 return NonMobHit::Refused;
             };
-            let broken = self.break_painting_by(lp, i, by_player, causing_target);
+            let broken = self.break_painting_by(lp, key, by_player, causing_target);
             return if broken {
                 NonMobHit::Hurt
             } else {
@@ -728,14 +754,8 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // Cushion (`Cushion.hurtServer`: checks `mayBuild` and `mayInteract` spawn protection).
-        if let Some(pos) = lp
-            .common
-            .lv
-            .entities
-            .cushions
-            .iter()
-            .find(|c| c.id == id)
-            .map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2]))
+        if let Some(pos) =
+            body_of(lp, id, |b| &b.cushions).map(|c| BlockPos::new(c.pos[0], c.pos[1], c.pos[2]))
         {
             let (may_build, may_interact) = match causing_target {
                 Some(Target::Player) => (self.may_build(lp), self.may_interact_at(lp, pos)),
@@ -764,17 +784,10 @@ impl<'r> crate::game::ServerGame<'r> {
             {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp
-                .common
-                .lv
-                .entities
-                .cushions
-                .iter()
-                .position(|c| c.id == id)
-            else {
+            let Some(key) = body_key(lp, id, |b| &b.cushions) else {
                 return NonMobHit::Refused;
             };
-            let broken = self.break_cushion_by(lp, i, causing_target);
+            let broken = self.break_cushion_by(lp, key, causing_target);
             return if broken {
                 NonMobHit::Hurt
             } else {
@@ -783,14 +796,7 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // LeashFenceKnotEntity (`BlockAttachedEntity.hurtServer`), natural or explicit.
-        let is_knot = self.natural_knot(lp, id).is_some()
-            || lp
-                .lv
-                .others
-                .0
-                .iter()
-                .any(|o| o.id == id && o.kind == "minecraft:leash_knot");
-        if is_knot {
+        if self.is_leash_knot(lp, id) {
             if mob_blocked
                 || self.object_refuses_projectile(
                     lp,
@@ -812,18 +818,8 @@ impl<'r> crate::game::ServerGame<'r> {
         }
 
         // Pickable projectiles (`ShulkerBullet.hurtServer` destroys; `#redirectable_projectile` refuses).
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .position(|p| p.core.id == id)
-        {
-            if matches!(
-                lp.common.lv.entities.projectiles[i].kind,
-                ProjectileKind::ShulkerBullet { .. }
-            ) {
+        if let Some(shot) = body_of(lp, id, |b| &b.projectiles) {
+            if matches!(shot.kind, ProjectileKind::ShulkerBullet { .. }) {
                 if self.object_refuses_projectile(
                     lp,
                     info,
@@ -834,95 +830,53 @@ impl<'r> crate::game::ServerGame<'r> {
                 ) {
                     return NonMobHit::Refused;
                 }
-                let Some(i) = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .position(|p| p.core.id == id)
-                else {
+                let Some(key) = body_key(lp, id, |b| &b.projectiles) else {
                     return NonMobHit::Refused;
                 };
-                let _ = self.destroy_shulker_bullet(lp, i);
+                let _ = self.destroy_shulker_bullet(lp, key);
                 return NonMobHit::Hurt;
             }
-            if self.projectile_redirectable(&lp.common.lv.entities.projectiles[i]) {
+            if self.projectile_redirectable(shot) {
                 return NonMobHit::Refused;
             }
         }
 
         // FallingBlockEntity (`Entity.hurtServer`: always returns false).
-        if lp
-            .common
-            .lv
-            .entities
-            .falling
-            .iter()
-            .any(|f| f.core.id == id)
-        {
+        if body_key(lp, id, |b| &b.falling).is_some() {
             return NonMobHit::Refused;
         }
 
         // PrimedTnt (`Entity.hurtServer`: always returns false).
-        if lp.common.lv.entities.tnts.iter().any(|t| t.core.id == id) {
+        if body_key(lp, id, |b| &b.tnts).is_some() {
             return NonMobHit::Refused;
         }
 
         // Boat (`VehicleEntity.hurtServer`).
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .position(|b| b.core.id == id)
-        {
-            let kind = lp.common.lv.entities.boats[i].entity_type();
+        if let Some(boat) = body_of(lp, id, |b| &b.boats) {
+            let kind = boat.entity_type();
             if self.object_refuses_projectile(lp, info, id, &kind, causing_id, creative) {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .position(|b| b.core.id == id)
-            else {
+            let Some(key) = body_key(lp, id, |b| &b.boats) else {
                 return NonMobHit::Refused;
             };
-            self.hurt_boat(lp, i, info.amount, creative);
+            self.hurt_boat(lp, key, info.amount, creative);
             return NonMobHit::Hurt;
         }
 
         // Minecart (`VehicleEntity.hurtServer`).
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .position(|c| c.core.id == id)
-        {
-            let kind = lp.common.lv.entities.carts[i].kind.id();
+        if let Some(cart) = body_of(lp, id, |b| &b.carts) {
+            let kind = cart.kind.id();
             if self.object_refuses_projectile(lp, info, id, kind, causing_id, creative) {
                 return NonMobHit::Refused;
             }
-            let Some(i) = lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .position(|c| c.core.id == id)
-            else {
+            let Some(key) = body_key(lp, id, |b| &b.carts) else {
                 return NonMobHit::Refused;
             };
             if info.is_arrow && info.damage_type == "minecraft:arrow" {
                 self.arrow_hits_cart(
                     lp,
-                    i,
+                    key,
                     info.amount,
                     info.velocity,
                     info.burning_arrow,
@@ -941,17 +895,23 @@ impl<'r> crate::game::ServerGame<'r> {
                 } else {
                     CartHit::projectile(info.owner, info.guest)
                 };
-                self.hurt_cart(lp, i, info.amount, creative, false, hit);
+                self.hurt_cart(lp, key, info.amount, creative, false, hit);
             }
             return NonMobHit::Hurt;
         }
 
         // A flaming arrow ignites its target before asking `hurtServer`. On refusal it
         // restores the previous fire timer.
-        if let Some(row) = self.common.general_row(&lp.common, id) {
-            let fire_before = row.base.fire_ticks;
+        if let Some(type_slot) = self
+            .common
+            .general_row(&lp.common, id)
+            .map(|row| row.type_slot)
+        {
+            let fire_before = body_key(lp, id, |b| &b.general)
+                .and_then(|key| lp.common.lv.store.base(key))
+                .map_or(0, |base| base.fire_ticks);
             let fire_immune = sunrise_gameplay_common::game::general::general_type_catalog()
-                .fire_immune(row.type_slot);
+                .fire_immune(type_slot);
             let ignites = info.ignite_seconds.filter(|_| !fire_immune);
             if let Some(seconds) = ignites {
                 let ticks = (seconds * 20.0) as i32;
@@ -1027,13 +987,9 @@ impl<'r> crate::game::ServerGame<'r> {
                 _ => lp.common.pl.player.as_ref().map(|_| Who::Player),
             },
             Who::Mob(id) => {
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.core.id == id && !m.removed)
+                if self
+                    .mob_and_base(lp, id)
+                    .is_some_and(|(_, _, base)| !base.is_removed())
                     || self.lan_guest_conn_by_id(id).is_some()
                 {
                     Some(Who::Mob(id))
@@ -1063,14 +1019,14 @@ impl<'r> crate::game::ServerGame<'r> {
                     .copied()
                     .unwrap_or(default_no_physics)
         };
-        for m in lp.common.lv.entities.mobs.iter() {
+        let lv = &lp.common.lv;
+        let (store, bodies) = (&lv.store, &lv.bodies);
+        for (key, m) in bodies.mobs.iter() {
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
             if m.can_be_hit_by_projectile() && (!query.skip_no_physics || !m.no_physics(None)) {
-                visit(TargetCandidate {
-                    who: Who::Mob(m.core.id),
-                    bounds: m.bounds(),
-                    position: m.core.position,
-                    order: TargetOrder::entity(m.core.position, m.core.join.get()),
-                });
+                visit(candidate(base.id.get(), m.bounds(base), base.position()));
             }
         }
         if let Some(p) = self.player_view(lp)
@@ -1129,160 +1085,87 @@ impl<'r> crate::game::ServerGame<'r> {
             }
         }
         if !query.skip_crystals {
-            for c in lp.common.lv.entities.crystals.iter() {
-                if allows(c.id, false) {
-                    visit(TargetCandidate {
-                        who: Who::Mob(c.id),
-                        bounds: c.bounds(),
-                        position: c.position,
-                        order: TargetOrder::entity(c.position, c.join.get()),
-                    });
+            for (key, _) in bodies.crystals.iter() {
+                let (Some(base), Some(bounds)) = (store.base(key), store.bounds(key)) else {
+                    continue;
+                };
+                if !base.is_removed() && allows(base.id.get(), false) {
+                    visit(candidate(base.id.get(), bounds, base.position()));
                 }
             }
         }
-        for b in lp.common.lv.entities.boats.iter() {
-            if b.can_be_hit_by_projectile()
-                && (!query.skip_no_physics
-                    || !b.no_physics(lp.common.lv.persist.no_physics.get(&b.core.id).copied()))
-            {
-                visit(TargetCandidate {
-                    who: Who::Mob(b.core.id),
-                    bounds: b.bounds(),
-                    position: b.core.position,
-                    order: TargetOrder::entity(b.core.position, b.core.join.get()),
-                });
-            }
-        }
-        for c in lp.common.lv.entities.carts.iter() {
-            if c.can_be_hit_by_projectile()
-                && (!query.skip_no_physics
-                    || !c.no_physics(lp.common.lv.persist.no_physics.get(&c.core.id).copied()))
-            {
-                visit(TargetCandidate {
-                    who: Who::Mob(c.core.id),
-                    bounds: c.bounds(),
-                    position: c.core.position,
-                    order: TargetOrder::entity(c.core.position, c.core.join.get()),
-                });
-            }
-        }
-        for a in lp.common.lv.entities.armor_stands.iter() {
-            if a.can_be_hit_by_projectile()
-                && (!query.skip_no_physics
-                    || !a.no_physics(lp.common.lv.persist.no_physics.get(&a.core.id).copied()))
-            {
-                visit(TargetCandidate {
-                    who: Who::Mob(a.core.id),
-                    bounds: a.bounds(),
-                    position: a.core.position,
-                    order: TargetOrder::entity(a.core.position, a.core.join.get()),
-                });
-            }
-        }
-        for t in lp.common.lv.entities.tnts.iter() {
-            if t.can_be_hit_by_projectile()
-                && (!query.skip_no_physics
-                    || !t.no_physics(lp.common.lv.persist.no_physics.get(&t.core.id).copied()))
-            {
-                visit(TargetCandidate {
-                    who: Who::Mob(t.core.id),
-                    bounds: t.bounds(),
-                    position: t.core.position,
-                    order: TargetOrder::entity(t.core.position, t.core.join.get()),
-                });
-            }
-        }
-        for f in lp.common.lv.entities.falling.iter() {
-            if f.can_be_hit_by_projectile()
-                && (!query.skip_no_physics
-                    || !f.no_physics(lp.common.lv.persist.no_physics.get(&f.core.id).copied()))
-            {
-                visit(TargetCandidate {
-                    who: Who::Mob(f.core.id),
-                    bounds: f.bounds(),
-                    position: f.core.position,
-                    order: TargetOrder::entity(f.core.position, f.core.join.get()),
-                });
-            }
-        }
+        visit_hittable(lp, &bodies.boats, query, &mut visit);
+        visit_hittable(lp, &bodies.carts, query, &mut visit);
+        visit_hittable(lp, &bodies.armor_stands, query, &mut visit);
+        visit_hittable(lp, &bodies.tnts, query, &mut visit);
+        visit_hittable(lp, &bodies.falling, query, &mut visit);
         // HangingEntity.recalculateBoundingBox sets Entity.position() to the box center.
-        for f in lp.common.lv.entities.item_frames.iter() {
-            if allows(f.id, false) {
+        for (key, f) in bodies.item_frames.iter() {
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
+            if allows(base.id.get(), false) {
                 let bounds = extents(f.bounds());
-                let pos = bounds.center();
-                visit(TargetCandidate {
-                    who: Who::Mob(f.id),
-                    bounds,
-                    position: pos,
-                    order: TargetOrder::entity(pos, f.join.get()),
-                });
+                visit(candidate(base.id.get(), bounds, bounds.center()));
             }
         }
-        for p in lp.common.lv.entities.paintings.iter() {
-            if allows(p.id, false) {
+        for (key, p) in bodies.paintings.iter() {
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
+            if allows(base.id.get(), false) {
                 let bounds = extents(p.bounds());
-                let pos = bounds.center();
-                visit(TargetCandidate {
-                    who: Who::Mob(p.id),
-                    bounds,
-                    position: pos,
-                    order: TargetOrder::entity(pos, p.join.get()),
-                });
+                visit(candidate(base.id.get(), bounds, bounds.center()));
             }
         }
-        for c in lp.common.lv.entities.cushions.iter() {
-            if allows(c.id, false) {
-                visit(TargetCandidate {
-                    who: Who::Mob(c.id),
-                    bounds: extents(c.bounds()),
-                    position: c.position,
-                    order: TargetOrder::entity(c.position, c.join.get()),
-                });
+        for (key, c) in bodies.cushions.iter() {
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
+            if allows(base.id.get(), false) {
+                let bounds = extents(c.bounds_at(base.position()));
+                visit(candidate(base.id.get(), bounds, base.position()));
             }
         }
-        for k in lp.common.lv.entities.knots.iter() {
-            if allows(k.id, false) {
+        for (key, k) in bodies.knots.iter() {
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
+            if allows(base.id.get(), false) {
                 let pos = sunrise_sim::mobs::leash::knot_state(k.fence).position;
-                visit(TargetCandidate {
-                    who: Who::Mob(k.id),
-                    bounds: knot_bounds(pos),
-                    position: pos,
-                    order: TargetOrder::entity(pos, k.join.get()),
-                });
+                visit(candidate(base.id.get(), knot_bounds(pos), pos));
             }
         }
-        for o in lp.lv.others.0.iter() {
-            if o.kind == "minecraft:leash_knot" && allows(o.id, false) {
-                visit(TargetCandidate {
-                    who: Who::Mob(o.id),
-                    bounds: knot_bounds(o.position),
-                    position: o.position,
-                    order: TargetOrder::entity(o.position, o.join.get()),
-                });
+        for (key, o) in bodies.others.iter() {
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
+            if o.kind == "minecraft:leash_knot" && allows(base.id.get(), false) {
+                let pos = base.position();
+                visit(candidate(base.id.get(), knot_bounds(pos), pos));
             }
         }
         // `Entity.canBeHitByProjectile`: general rows must be live and pickable.
-        for row in &lp.common.lv.entities.general.rows {
-            if row.is_pickable()
-                && !lp
-                    .common
-                    .lv
-                    .persist
-                    .removals
-                    .contains(&Target::General(row.core.id))
+        for (key, row) in bodies.general.iter() {
+            let (Some(base), Some(bounds)) = (store.base(key), store.bounds(key)) else {
+                continue;
+            };
+            let id = base.id.get();
+            if !base.is_removed()
+                && row.is_pickable()
+                && !lv.persist.removals.contains(&Target::General(id))
                 && (!query.skip_no_physics || !row.no_physics(None))
             {
-                visit(TargetCandidate {
-                    who: Who::Mob(row.core.id),
-                    bounds: row.bounds(),
-                    position: row.core.position,
-                    order: TargetOrder::entity(row.core.position, row.core.join.get()),
-                });
+                visit(candidate(id, bounds, base.position()));
             }
         }
         // Pickable projectiles (`#redirectable_projectile` + `ShulkerBullet`).
-        for q in lp.common.lv.entities.projectiles.iter() {
-            if query.skip_self_id == Some(q.core.id) || !self.projectile_is_pickable(q) {
+        for (key, q) in bodies.projectiles.iter() {
+            let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                continue;
+            };
+            let id = base.id.get();
+            if query.skip_self_id == Some(id) || !self.projectile_is_pickable(q) {
                 continue;
             }
             if query.skip_wind_charges
@@ -1293,15 +1176,10 @@ impl<'r> crate::game::ServerGame<'r> {
             {
                 continue;
             }
-            if !allows(q.core.id, false) {
+            if !allows(id, false) {
                 continue;
             }
-            visit(TargetCandidate {
-                who: Who::Mob(q.core.id),
-                bounds: q.bounds(),
-                position: q.core.position,
-                order: TargetOrder::entity(q.core.position, q.core.join.get()),
-            });
+            visit(candidate(id, q.bounds_at(base.position()), base.position()));
         }
         for &c in extra_projectiles {
             if let Who::Mob(id) = c.who
@@ -1312,14 +1190,12 @@ impl<'r> crate::game::ServerGame<'r> {
             }
         }
         if query.include_items {
-            for item in lp.common.lv.entities.dropped.iter() {
-                if item.health > 0 && allows(item.core.id, false) {
-                    visit(TargetCandidate {
-                        who: Who::Mob(item.core.id),
-                        bounds: item.bounds(),
-                        position: item.core.position,
-                        order: TargetOrder::entity(item.core.position, item.core.join.get()),
-                    });
+            for (key, item) in bodies.items.iter() {
+                let (Some(base), Some(bounds)) = (store.base(key), store.bounds(key)) else {
+                    continue;
+                };
+                if !base.is_removed() && item.health > 0 && allows(base.id.get(), false) {
+                    visit(candidate(base.id.get(), bounds, base.position()));
                 }
             }
         }

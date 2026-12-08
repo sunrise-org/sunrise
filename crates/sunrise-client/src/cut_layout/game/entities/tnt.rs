@@ -23,6 +23,11 @@ pub(crate) mod tests {
 
     use sunrise_gameplay::game::server_side::tnt::tests::sound_count;
 
+    use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
+    use sunrise_gameplay_common::game::GameGameExt1;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+    use sunrise_sim::store::key::EntityKey;
+
     use super::*;
 
     /// A server's game on the prepared resources with the chunk at the origin
@@ -91,6 +96,63 @@ pub(crate) mod tests {
         });
         Some(game)
     }
+
+    /// The live entity `id` names in this level.
+    fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    /// The only primed TNT in this level.
+    fn sole_tnt(lp: &ServerTurn) -> EntityKey {
+        lp.common
+            .lv
+            .bodies
+            .tnts
+            .iter()
+            .next()
+            .expect("a primed TNT")
+            .0
+    }
+
+    fn tnt_id(lp: &ServerTurn, key: EntityKey) -> u32 {
+        lp.common.lv.store.base(key).unwrap().id.get()
+    }
+
+    fn stop(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn, id: u32) {
+        game.entity(lp, id)
+            .unwrap()
+            .set_delta_movement(&mut ServerAt { g: game, lp }, [0.0; 3])
+            .unwrap();
+    }
+
+    fn discard_ids(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        ids: Vec<u32>,
+    ) {
+        for id in ids {
+            let entity = game.entity(lp, id).unwrap();
+            assert!(game.entity_discard(lp, entity));
+        }
+        game.native_removals_flush(lp);
+    }
+
+    fn discard_tnts(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn) {
+        let ids = lp
+            .common
+            .lv
+            .bodies
+            .tnts
+            .iter()
+            .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+            .collect();
+        discard_ids(game, lp, ids);
+    }
+
     #[test]
     #[ignore = "daily"]
     fn portal_transfer_tnt_state_follows_memory_but_not_saved_nbt() {
@@ -102,8 +164,9 @@ pub(crate) mod tests {
         let mut game = server_game(&mut resources).expect("set SUNRISE_TEST_RESOURCES");
         game.with_turn(|game, lp| {
             game.add_primed_tnt(lp, BlockPos::new(8, 64, 8), 0.0, 80, None, None);
-            assert!(!lp.common.lv.entities.tnts[0].used_portal);
-            let id = lp.common.lv.entities.tnts[0].core.id;
+            let key = sole_tnt(lp);
+            let id = tnt_id(lp, key);
+            assert!(!lp.common.lv.bodies.tnts.get(key).unwrap().used_portal);
             game.teleport_to_in_level(
                 lp,
                 Target::Tnt(id),
@@ -112,14 +175,15 @@ pub(crate) mod tests {
                 [false; 3],
                 false,
             );
-            assert!(lp.common.lv.entities.tnts[0].used_portal);
-            let saved = game.tnt_nbt(lp, 0);
-            lp.common.lv.entities.tnts.clear();
+            assert!(lp.common.lv.bodies.tnts.get(key).unwrap().used_portal);
+            let saved = game.tnt_nbt(lp, key);
+            discard_tnts(game, lp);
             game.load_tnt(lp, saved, None);
-            assert!(!lp.common.lv.entities.tnts[0].used_portal);
-            let mut transfer = game.tnt_nbt(lp, 0);
+            let key = sole_tnt(lp);
+            assert!(!lp.common.lv.bodies.tnts.get(key).unwrap().used_portal);
+            let mut transfer = game.tnt_nbt(lp, key);
             sunrise_gameplay::game::server_side::persist::mark_fresh(&mut transfer);
-            lp.common.lv.entities.tnts.clear();
+            discard_tnts(game, lp);
             lp.common.lv.world.loaded_entities.push((
                 (0, 0),
                 vec![sunrise_level::world::PendingEntity::after_tnt_portal(
@@ -127,8 +191,14 @@ pub(crate) mod tests {
                 )],
             ));
             game.spawn_loaded_entities(lp);
-            assert!(lp.common.lv.entities.tnts[0].used_portal);
-            assert!(game.tnt_nbt(lp, 0).get("sunrise:tnt_used_portal").is_none());
+            let key = sole_tnt(lp);
+            assert!(lp.common.lv.bodies.tnts.get(key).unwrap().used_portal);
+            let key = sole_tnt(lp);
+            assert!(
+                game.tnt_nbt(lp, key)
+                    .get("sunrise:tnt_used_portal")
+                    .is_none()
+            );
         });
     }
     #[test]
@@ -143,19 +213,21 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             for marker in [0, 1] {
                 game.add_primed_tnt(lp, BlockPos::new(8, 64, 8), 0.0, 80, None, None);
-                let mut saved = game.tnt_nbt(lp, 0);
+                let key = sole_tnt(lp);
+                let mut saved = game.tnt_nbt(lp, key);
                 if let Tag::Compound(fields) = &mut saved {
                     fields.insert("sunrise:tnt_used_portal".into(), Tag::Byte(marker));
                 }
-                lp.common.lv.entities.tnts.clear();
+                discard_tnts(game, lp);
                 lp.common.lv.world.queue_entity_nbt((0, 0), vec![saved]);
                 game.spawn_loaded_entities(lp);
-                assert_eq!(lp.common.lv.entities.tnts.len(), 1);
+                assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
+                let key = sole_tnt(lp);
                 assert!(
-                    !lp.common.lv.entities.tnts[0].used_portal,
+                    !lp.common.lv.bodies.tnts.get(key).unwrap().used_portal,
                     "ordinary NBT marker {marker}"
                 );
-                lp.common.lv.entities.tnts.clear();
+                discard_tnts(game, lp);
             }
         })
     }
@@ -178,6 +250,10 @@ pub(crate) mod tests {
     pub(crate) fn run_portal_blast_sulfur_cube_uses_only_positive_cooldown() {
         use sunrise_sim::mobs::Mob;
         use sunrise_sim::nether_portal::PortalState;
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+        };
         let mut resources = None;
         let mut game = server_game(&mut resources).expect("set SUNRISE_TEST_RESOURCES");
         game.with_turn(|game, lp| {
@@ -203,12 +279,19 @@ pub(crate) mod tests {
                     .get("minecraft:sulfur_cube")
                     .unwrap()
                     .clone();
-                let mut cube = Mob::new(9123, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
+                let mut cube = Mob::new(kind, 0.0);
                 cube.silent = silent;
                 cube.extra.set_body(Some("minecraft:tnt".into()));
                 // Fuse 1: explodes on this tick.
                 cube.extra.sulfur_fuse = sunrise_sim::mobs::sulfur_cube::Fuse::set(1);
-                lp.common.lv.entities.mobs.push(cube);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(9123).unwrap(),
+                    cube.kind.type_key,
+                    [0, 0, 0, 9123],
+                    Vec3::new(8.5, 64.0, 8.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), cube);
                 lp.lv.portal_states.entities.insert(
                     9123,
                     PortalState {
@@ -296,18 +379,27 @@ pub(crate) mod tests {
                 if let (Some(value), Tag::Compound(fields)) = (value, &mut tag) {
                     fields.insert("fuse".into(), value);
                 }
-                let i = lp.common.lv.entities.tnts.len();
-                game.load_tnt(lp, tag.clone(), Some([90, 0, 0, i as i32 + 1]));
-                let t = &lp.common.lv.entities.tnts[i];
+                let i = lp.common.lv.bodies.tnts.iter().len();
+                let uuid = [90, 0, 0, i as i32 + 1];
+                game.load_tnt(lp, tag.clone(), Some(uuid));
+                let key = lp
+                    .common
+                    .lv
+                    .store
+                    .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid))
+                    .and_then(|occupant| occupant.entity_key())
+                    .unwrap();
+                let t = lp.common.lv.bodies.tnts.get(key).unwrap();
+                let base = lp.common.lv.store.base(key).unwrap();
                 assert_eq!(t.fuse, expected, "{tag:?}");
-                assert_eq!(t.core.velocity, Vec3::new(0.125, 0.0, 0.0));
+                assert_eq!(base.velocity, Vec3::new(0.125, 0.0, 0.0));
                 assert!(t.no_gravity);
                 assert_eq!(t.power, 2.5);
                 let state = t.block_state_nbt(game.pack.assets.registry);
                 assert_eq!(state, Tag::String("minecraft:stone".into()));
                 let saved = sunrise_sim::entity_nbt::tnt_to_nbt(
-                    t.core.position,
-                    t.core.velocity,
+                    base.position(),
+                    base.velocity,
                     t.ground.on_ground,
                     t.fall_distance,
                     t.fuse,
@@ -319,7 +411,7 @@ pub(crate) mod tests {
                     None,
                 );
                 assert_eq!(saved.get("fuse"), Some(&Tag::Short(expected as i16)));
-                let saved = game.tnt_nbt(lp, i);
+                let saved = game.tnt_nbt(lp, key);
                 for field in [
                     "owner",
                     "CustomName",
@@ -354,37 +446,33 @@ pub(crate) mod tests {
             lp, "summon pig 8.5 200 5.5 {UUID:[I;89,0,0,3],Health:10f,NoAI:1b,NoGravity:1b}"
         ));
         assert!(game.run_command(lp, "summon tnt 5.5 200 5.5 {UUID:[I;89,0,0,1],fuse:40s,Motion:[0d,0d,0d],NoGravity:1b,explosion_power:2f,owner:[I;89,0,0,3],Tags:[keep],Silent:1b}"));
-        let pig = lp.common.lv
-            .entities
+        let pig = lp
+            .common
+            .lv
+            .bodies
             .mobs
             .iter()
-            .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([89, 0, 0, 3]))
-            .unwrap()
-            .core
-            .id;
+            .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+            .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([89, 0, 0, 3]))
+            .unwrap();
+        let pig_key = entity_key(lp, pig).unwrap();
         assert_eq!(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == pig)
-                .unwrap()
-                .kind
-                .id,
+            lp.common.lv.bodies.mobs.get(pig_key).unwrap().kind.id,
             "minecraft:pig"
         );
-        assert_eq!(lp.common.lv.entities.tnts.len(), 1);
-        let id = lp.common.lv.entities.tnts[0].core.id;
+        assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
+        let key = sole_tnt(lp);
+        let id = tnt_id(lp, key);
         assert_eq!(lp.common.lv.persist.uuid_of(id), Some([89, 0, 0, 1]));
-        assert_eq!(lp.common.lv.entities.tnts[0].fuse, 40);
-        assert_eq!(lp.common.lv.entities.tnts[0].core.velocity, Vec3::ZERO);
-        assert!(lp.common.lv.entities.tnts[0].no_gravity);
+        assert_eq!(lp.common.lv.bodies.tnts.get(key).unwrap().fuse, 40);
+        assert_eq!(lp.common.lv.store.base(key).unwrap().velocity, Vec3::ZERO);
+        assert!(lp.common.lv.bodies.tnts.get(key).unwrap().no_gravity);
         // Preserve a live owner referencing an actually registered mob.
-        lp.common.lv.entities.tnts[0].owner = Some(Who::Mob(pig));
-        let before = lp.common.lv.entities.tnts[0].clone();
+        lp.common.lv.bodies.tnts.get_mut(key).unwrap().owner = Some(Who::Mob(pig));
+        let before = lp.common.lv.bodies.tnts.get(key).unwrap().clone();
+        let before_position = lp.common.lv.store.base(key).unwrap().position();
         let next_id = game.server.next_entity;
         let clock = game.level_data.game_time;
-        assert!(before.core.join.is_joined());
         let reference = Target::Tnt(id);
         let saved_before = game.command_target_nbt(lp, reference).unwrap();
         assert_eq!(saved_before.get("NoGravity"), Some(&Tag::Byte(1)));
@@ -400,19 +488,15 @@ pub(crate) mod tests {
             game.server.next_entity, next_id,
             "adoption must not spawn another entity"
         );
-        assert_eq!(lp.common.lv.entities.tnts.len(), 1);
-        let live = lp.common.lv
-            .entities
-            .tnts
-            .iter()
-            .find(|t| t.core.id == id)
-            .unwrap();
+        assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
+        let live_key = entity_key(lp, id).unwrap();
+        let live = lp.common.lv.bodies.tnts.get(live_key).unwrap();
+        let live_base = lp.common.lv.store.base(live_key).unwrap();
         assert_eq!(live.fuse, 60, "the actual modeled counter changes");
-        assert_eq!(live.core.velocity, Vec3::new(0.125, 0.0, -0.25));
-        assert_eq!(live.core.position, before.core.position);
-        assert_eq!(live.previous, live.core.position);
+        assert_eq!(live_base.velocity, Vec3::new(0.125, 0.0, -0.25));
+        assert_eq!(live_base.position(), before_position);
+        assert_eq!(live.previous, live_base.position());
         assert_eq!(live.rotation, before.rotation);
-        assert_eq!(live.core.join, before.core.join);
         assert_eq!(live.owner, before.owner);
         assert_eq!(live.guest, before.guest);
         assert_eq!(live.power, before.power);
@@ -469,19 +553,20 @@ pub(crate) mod tests {
                     lp.common.lv.world.set(8, 64, 8, glass).unwrap();
                     game.server.pending_sounds.clear();
                     game.add_primed_tnt(lp, BlockPos::new(8, 64, 8), 0.0, 1, None, None);
-                    lp.common.lv.entities.tnts[0].no_gravity = true;
-                    lp.common.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
-                    let id = lp.common.lv.entities.tnts[0].core.id;
+                    let key = sole_tnt(lp);
+                    lp.common.lv.bodies.tnts.get_mut(key).unwrap().no_gravity = true;
+                    let id = tnt_id(lp, key);
+                    stop(game, lp, id);
                     set_silent(game, lp, id, silent);
                     let before = particle_count(game, lp);
-                    game.tick_one_tnt(lp, 0, &[]).unwrap();
+                    game.tick_tnt_body(lp, key).unwrap();
                     rows.push(format!(
                         "explosion {silent} {} {}",
                         particle_count(game, lp) > before,
                         sound_count(game, lp, "minecraft:entity.generic.explode") != 0
                     ));
                     assert!(
-                        lp.common.lv.entities.tnts.is_empty(),
+                        lp.common.lv.bodies.tnts.iter().len() == 0,
                         "the fuse still expires"
                     );
                     assert!(
@@ -537,21 +622,29 @@ pub(crate) mod tests {
                             lp.lv.lan_events.clear();
                             let stack = ItemStack::new(&format!("minecraft:{kind}"), 1)
                                 .with_potion(&format!("minecraft:{potion}"));
-                            let mut projectile = Projectile::new(
-                                ProjectileKind::potion(stack),
-                                Vec3::new(8.5, 64.0, 8.5),
-                                None,
-                            );
-                            projectile.core.id = game.take_entity_id();
-                            set_silent(game, lp, projectile.core.id, silent);
+                            let at = Vec3::new(8.5, 64.0, 8.5);
+                            let (key, id) = game
+                                .add_projectile(
+                                    lp,
+                                    Projectile::new(ProjectileKind::potion(stack), at, None),
+                                    Vec3::ZERO,
+                                    sunrise_core::random::EntityRandom::own(
+                                        sunrise_core::random::LegacyRandom::new(0),
+                                    ),
+                                )
+                                .unwrap();
+                            let projectile =
+                                lp.common.lv.bodies.projectiles.get(key).unwrap().clone();
+                            set_silent(game, lp, id, silent);
                             let before = particle_count(game, lp);
-                            let clouds = lp.common.lv.entities.breath_clouds.len();
+                            let clouds = lp.common.lv.bodies.clouds.iter().len();
                             game.projectile_hit(
                                 lp,
+                                key,
                                 &projectile,
                                 Hit::Block {
                                     pos: [8, 63, 8],
-                                    at: projectile.core.position,
+                                    at,
                                     face: [0, 1, 0],
                                 },
                             )
@@ -571,7 +664,7 @@ pub(crate) mod tests {
                                 "{kind} {potion} Silent={silent}"
                             );
                             assert_eq!(
-                                lp.common.lv.entities.breath_clouds.len() - clouds,
+                                lp.common.lv.bodies.clouds.iter().len() - clouds,
                                 usize::from(kind == "lingering_potion" && potion != "awkward"),
                                 "silence leaves the lingering cloud intact"
                             );
@@ -604,21 +697,16 @@ pub(crate) mod tests {
                             sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                         )
                         .unwrap();
-                    let mob = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == id)
-                        .unwrap();
+                    let key = entity_key(lp, id).unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                     mob.silent = silent;
                     mob.swell = mob.max_swell;
                     mob.extra.flag = true;
                     let mut events = Vec::new();
-                    sunrise_sim::mobs::hostile::creeper_tick(mob, &mut events);
+                    let base = lp.common.lv.store.base(key).unwrap();
+                    sunrise_sim::mobs::hostile::creeper_tick(mob, base, &mut events);
                     assert!(mob.removed);
-                    lp.common.lv.entities.mobs.retain(|m| m.core.id != id);
+                    discard_ids(game, lp, vec![id]);
                     game.server.pending_sounds.clear();
                     let particles = particle_count(game, lp);
                     game.handle_mob_events(lp, events).unwrap();
@@ -652,38 +740,38 @@ pub(crate) mod tests {
                 lp.common.lv.world.set(8, 63, 8, stone).unwrap();
                 for kind in ["splash_potion", "lingering_potion", "experience_bottle"] {
                     for silent in [false, true, false] {
-                        let mut shot =
+                        let shot =
                             sunrise_gameplay::game::server_side::potions_server::thrown_projectile(
                                 ItemStack::new(&format!("minecraft:{kind}"), 1)
                                     .with_potion("minecraft:swiftness"),
                                 Vec3::new(8.5, 64.1, 8.5),
                                 false,
                             );
-                        shot.core.velocity = Vec3::new(0.0, -1.0, 0.0);
-                        game.add_projectile(lp, shot);
-                        let id = lp.common.lv.entities.projectiles.last().unwrap().core.id;
+                        let (_, id) = game
+                            .add_projectile(
+                                lp,
+                                shot,
+                                Vec3::new(0.0, -1.0, 0.0),
+                                sunrise_core::random::EntityRandom::own(
+                                    sunrise_core::random::LegacyRandom::new(0),
+                                ),
+                            )
+                            .unwrap();
                         set_silent(game, lp, id, silent);
                         game.server.pending_sounds.clear();
                         lp.lv.lan_events.clear();
                         let particles = particle_count(game, lp);
-                        let clouds = lp.common.lv.entities.breath_clouds.len();
+                        let clouds = lp.common.lv.bodies.clouds.iter().len();
                         let xp: u32 = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .orbs
                             .iter()
-                            .map(|o| o.points() * o.count)
+                            .map(|(_, o)| o.points() * o.count)
                             .sum();
                         game.tick_creature_entities(lp).unwrap();
-                        assert!(
-                            !lp.common
-                                .lv
-                                .entities
-                                .projectiles
-                                .iter()
-                                .any(|p| p.core.id == id)
-                        );
+                        assert!(entity_key(lp, id).is_none());
                         assert!(
                             particle_count(game, lp) > particles,
                             "{kind} keeps its splash"
@@ -694,16 +782,16 @@ pub(crate) mod tests {
                             "{kind} Silent={silent}"
                         );
                         assert_eq!(
-                            lp.common.lv.entities.breath_clouds.len() - clouds,
+                            lp.common.lv.bodies.clouds.iter().len() - clouds,
                             usize::from(kind == "lingering_potion")
                         );
                         let gained = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .orbs
                             .iter()
-                            .map(|o| o.points() * o.count)
+                            .map(|(_, o)| o.points() * o.count)
                             .sum::<u32>()
                             - xp;
                         if kind == "experience_bottle" {
@@ -741,7 +829,15 @@ pub(crate) mod tests {
                     1.1,
                     6.0,
                 );
-                let id = lp.common.lv.entities.projectiles.last().unwrap().core.id;
+                let id = lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .iter()
+                    .last()
+                    .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                    .unwrap();
                 let selector = format!("@e[type=minecraft:{kind},x=8.5,y=100,z=8.5,distance=..12]");
                 // Found as shot and again after it flew a tick.
                 for _ in 0..2 {
@@ -758,14 +854,13 @@ pub(crate) mod tests {
                     game.tick_creature_entities(lp).unwrap();
                 }
                 assert!(game.run_command(lp, &format!("kill {selector}")), "{kind}");
-                assert!(
-                    !lp.common
+                assert!(!lp.common.lv.bodies.projectiles.iter().any(|(key, _)| {
+                    lp.common
                         .lv
-                        .entities
-                        .projectiles
-                        .iter()
-                        .any(|p| p.core.id == id)
-                );
+                        .store
+                        .base(key)
+                        .is_some_and(|base| base.id.get() == id && !base.is_removed())
+                }));
             }
         })
     }
@@ -786,21 +881,36 @@ pub(crate) mod tests {
                 for seed in [0, 1, -1, 42, i64::MIN, i64::MAX] {
                     let mut audible = None;
                     for silent in [false, true] {
-                        lp.common.lv.world.random.set_seed(seed);
-                        lp.common.lv.entities.orbs.clear();
-                        let mut projectile = Projectile::new(
-                            ProjectileKind::ExperienceBottle,
-                            Vec3::new(8.5, 64.0, 8.5),
-                            None,
-                        );
-                        projectile.core.id = game.take_entity_id();
-                        set_silent(game, lp, projectile.core.id, silent);
+                        lp.common.lv.world.random.get_mut().set_seed(seed);
+                        let orbs = lp
+                            .common
+                            .lv
+                            .bodies
+                            .orbs
+                            .iter()
+                            .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                            .collect();
+                        discard_ids(game, lp, orbs);
+                        let at = Vec3::new(8.5, 64.0, 8.5);
+                        let (key, id) = game
+                            .add_projectile(
+                                lp,
+                                Projectile::new(ProjectileKind::ExperienceBottle, at, None),
+                                Vec3::ZERO,
+                                sunrise_core::random::EntityRandom::own(
+                                    sunrise_core::random::LegacyRandom::new(0),
+                                ),
+                            )
+                            .unwrap();
+                        let projectile = lp.common.lv.bodies.projectiles.get(key).unwrap().clone();
+                        set_silent(game, lp, id, silent);
                         game.projectile_hit(
                             lp,
+                            key,
                             &projectile,
                             Hit::Block {
                                 pos: [8, 63, 8],
-                                at: projectile.core.position,
+                                at,
                                 face: [0, 1, 0],
                             },
                         )
@@ -808,12 +918,12 @@ pub(crate) mod tests {
                         let xp: u32 = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .orbs
                             .iter()
-                            .map(|o| o.points() * o.count)
+                            .map(|(_, o)| o.points() * o.count)
                             .sum();
-                        let next = lp.common.lv.world.random.next_long();
+                        let next = lp.common.lv.world.random.get_mut().next_long();
                         assert!((3..=11).contains(&xp));
                         if let Some((audible_xp, audible_next)) = audible {
                             assert_eq!(
@@ -850,18 +960,21 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             game.add_primed_tnt(lp, BlockPos::new(8, 64, 8), 0.0, 80, None, None);
             // Hang it in the empty chunk, so it neither falls out nor lands.
-            lp.common.lv.entities.tnts[0].no_gravity = true;
-            lp.common.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
+            let key = sole_tnt(lp);
+            lp.common.lv.bodies.tnts.get_mut(key).unwrap().no_gravity = true;
+            let id = tnt_id(lp, key);
+            stop(game, lp, id);
             game.tick_world(lp, true).unwrap();
-            assert_eq!(lp.common.lv.entities.tnts.len(), 1);
+            assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
             assert_eq!(
-                lp.common.lv.entities.tnts[0].fuse, 79,
+                lp.common.lv.bodies.tnts.get(sole_tnt(lp)).unwrap().fuse,
+                79,
                 "its first tick is the next level tick"
             );
             let mut exploded_on = None;
             for tick in 2..=90 {
                 game.tick_world(lp, true).unwrap();
-                if lp.common.lv.entities.tnts.is_empty() {
+                if lp.common.lv.bodies.tnts.iter().len() == 0 {
                     exploded_on = Some(tick);
                     break;
                 }
@@ -888,45 +1001,35 @@ pub(crate) mod tests {
                 .unwrap();
             lp.common.lv.world.set(9, 64, 8, block).unwrap();
             game.add_primed_tnt(lp, BlockPos::new(8, 64, 8), 0.0, 1, None, None);
-            lp.common.lv.entities.tnts[0].no_gravity = true;
-            lp.common.lv.entities.tnts[0].core.velocity = Vec3::ZERO;
-            let first = lp.common.lv.entities.tnts[0].core.id;
+            let key = sole_tnt(lp);
+            lp.common.lv.bodies.tnts.get_mut(key).unwrap().no_gravity = true;
+            let first = tnt_id(lp, key);
+            stop(game, lp, first);
             for _ in 0..3 {
                 game.tick_world(lp, true).unwrap();
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .tnts
-                    .iter()
-                    .all(|t| t.core.id != first)
-                {
+                if entity_key(lp, first).is_none() {
                     break;
                 }
             }
-            assert!(
-                lp.common
-                    .lv
-                    .entities
-                    .tnts
-                    .iter()
-                    .all(|t| t.core.id != first),
-                "the first TNT went off"
-            );
+            assert!(entity_key(lp, first).is_none(), "the first TNT went off");
             assert_eq!(
-                lp.common.lv.entities.tnts.len(),
+                lp.common.lv.bodies.tnts.iter().len(),
                 1,
                 "its blast primed the TNT block"
             );
-            let primed = &lp.common.lv.entities.tnts[0];
+            let primed_key = sole_tnt(lp);
+            let primed = lp.common.lv.bodies.tnts.get(primed_key).unwrap();
             assert_eq!(
-                primed.core.position, primed.previous,
+                lp.common.lv.store.base(primed_key).unwrap().position(),
+                primed.previous,
                 "not ticked in the tick the blast primed it"
             );
             game.tick_world(lp, true).unwrap();
-            let primed = &lp.common.lv.entities.tnts[0];
+            let primed_key = sole_tnt(lp);
+            let primed = lp.common.lv.bodies.tnts.get(primed_key).unwrap();
             assert_ne!(
-                primed.core.position, primed.previous,
+                lp.common.lv.store.base(primed_key).unwrap().position(),
+                primed.previous,
                 "ticked on the next tick"
             );
         });
@@ -980,21 +1083,36 @@ pub(crate) mod entity_collision_tests {
                 for _ in 0..40 {
                     game.tick_world(lp, true).unwrap();
                 }
-                let boat_top = lp.common.lv.entities.boats[0].bounds().max_position().y;
+                let boat_top = {
+                    let (boat_key, boat) = lp
+                        .common
+                        .lv
+                        .bodies
+                        .boats
+                        .iter()
+                        .find(|(key, _)| lp.common.lv.store.base(*key).unwrap().position().x == 4.5)
+                        .unwrap();
+                    boat.bounds_at(lp.common.lv.store.base(boat_key).unwrap().position())
+                        .max_position()
+                        .y
+                };
                 let tnt_at = |z: f64| {
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .tnts
                         .iter()
-                        .find(|t| (t.core.position.z - z).abs() < 0.5)
-                        .map(|t| t.core.position.y)
+                        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().position())
+                        .find(|p| (p.z - z).abs() < 0.5)
+                        .map(|p| p.y)
                         .unwrap()
                 };
                 assert_eq!(tnt_at(4.5), boat_top, "the TNT rests on the boat");
                 assert_eq!(tnt_at(12.5), 200.0, "the other TNT lands on the stone");
+                let orb_key = lp.common.lv.bodies.orbs.iter().next().unwrap().0;
                 assert_eq!(
-                    lp.common.lv.entities.orbs[0].core.position.y, boat_top,
+                    lp.common.lv.store.base(orb_key).unwrap().position().y,
+                    boat_top,
                     "the orb rests on the boat"
                 );
                 // FallingBlockEntity.tick: it stops on the shulker, but the air
@@ -1013,10 +1131,10 @@ pub(crate) mod entity_collision_tests {
                 assert!(
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .any(|i| &*i.stack.item == "minecraft:sand"),
+                        .any(|(_, i)| &*i.stack.item == "minecraft:sand"),
                     "the sand breaks into an item"
                 );
             });

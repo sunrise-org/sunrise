@@ -327,7 +327,7 @@ impl ServerGame<'_> {
         key: (i32, i32, i32),
     ) -> bool {
         self.conductor_above(lp, key)
-            || super::machines::cat_sitting_above(&lp.common.lv.entities.mobs, key)
+            || super::machines::cat_sitting_above(&lp.common.lv.store, &lp.common.lv.bodies, key)
     }
 
     /// `ChestBlock.getMenuProvider` (`combine(.., false)`) and
@@ -420,7 +420,7 @@ impl ServerGame<'_> {
         sound: &str,
         at: [f64; 3],
     ) {
-        let pitch = lp.common.lv.world.random.next_float() * 0.1 + 0.9;
+        let pitch = lp.common.lv.world.random.get_mut().next_float() * 0.1 + 0.9;
         self.server_play_sound(sound, at, 0.5, pitch);
     }
 

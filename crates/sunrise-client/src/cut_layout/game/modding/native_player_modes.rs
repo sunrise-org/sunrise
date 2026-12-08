@@ -209,11 +209,9 @@ mod tests {
 
                 // A handle that names nobody here reads nothing.
                 let stale = mod_api::__private::game::player_ref(
-                    mod_api::EntityRef::new(
-                        a.fields().entity.epoch(),
-                        a.fields().entity.id() + 100,
-                    ),
-                    a.uuid(),
+                    a.fields().epoch,
+                    a.fields().record,
+                    a.uuid() + 1,
                 );
                 assert_eq!(
                     stale.can_harm(

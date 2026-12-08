@@ -1,305 +1,101 @@
 use super::{Arg, Context, R, Target, err};
+use crate::game::commands::compute::{command_facts, loan_failed, loot_failed};
 pub(in crate::game::server_side) use crate::game::commands::items::Owner;
 pub(in crate::game::server_side) use crate::game::commands::items::Slot;
-use crate::game::commands::items::edit_components;
-use crate::game::commands::items::list_operation;
 use crate::game::commands::items::mob_slot;
-use crate::game::commands::items::set_custom_data;
 use crate::game::commands::items::*;
-use sunrise_core::nbt::Tag;
+use crate::game::commands::{body_by_id, body_by_id_mut, entity_key_of};
+use crate::game::loot_facts::{level_id_for_loan, loot_operands};
+use crate::game::server_side::ServerTurn;
+use crate::game::server_side::level_loan::LevelLoanScope;
+use sunrise_core::random::LevelRandom;
 use sunrise_game_data::text::Text;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
+use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::{furnace::FurnaceCooking, scoreboard_cmd::Tracker};
+use sunrise_world::loot::access::{LootCx, LootItems, LootOps};
+use sunrise_world::loot::bind::{InlineKind, InlineNode, InlineRoot};
+use sunrise_world::loot::eval::apply_function;
+use sunrise_world::loot::visit::VisitStack;
 
 #[path = "items/slot_sources_server.rs"]
 pub(in crate::game) mod slot_sources;
 
 impl crate::game::ServerGame<'_> {
-    /// One item modifier (a typed object, a list or a datapack reference)
-    /// applied to a stack; `None` when the stack ends up empty.
-    pub fn apply_item_modifier(
+    /// The command source's position, which an item modifier's ORIGIN is.
+    fn command_origin(&self, lp: &ServerTurn) -> [f64; 3] {
+        self.server
+            .command_source
+            .clone()
+            .unwrap_or_else(|| self.player_source(lp))
+            .pos
+    }
+    /// The modifier argument bound on top of the live generation.
+    fn bind_item_modifier(&mut self, lp: &ServerTurn, ctx: &Context) -> R<InlineNode> {
+        let modifier = self.item_modifier_arg(ctx, "modifier")?;
+        self.bind_command_loot(lp, InlineKind::Modifier, &modifier, "modifier")
+            .map_err(|e| err("argument.nbt.invalid", &[&e]))
+    }
+    /// One bound item modifier on `stack`, drawing from the lent level random; `None` when the stack ends up empty.
+    fn modify_stack(
         &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        m: &serde_json::Value,
-        stack: Option<ItemStack>,
-        rng: &mut sunrise_core::random::LegacyRandom,
-        this: Option<&sunrise_sim::advancements::EntityView>,
+        lp: &mut ServerTurn,
+        modifier: &InlineNode,
+        visit: &mut VisitStack,
+        stack: ItemStack,
         origin: [f64; 3],
-        depth: u32,
-    ) -> Option<ItemStack> {
-        use serde_json::Value;
-        use sunrise_core::random::RandomSource;
-        if depth > 16 {
-            return stack;
-        }
-        let int = |v: &Value, rng: &mut sunrise_core::random::LegacyRandom| -> i32 {
-            if let Some(n) = v.as_f64() {
-                return n as i32;
-            }
-            let min = v["min"].as_f64().unwrap_or(0.) as i32;
-            let max = v["max"].as_f64().unwrap_or(0.) as i32;
-            match v["type"].as_str().unwrap_or("minecraft:constant") {
-                "minecraft:uniform" | "uniform" => rng
-                    .next_int_between_inclusive(min, max.max(min))
-                    .unwrap_or(min),
-                _ => v["value"].as_f64().unwrap_or(0.) as i32,
-            }
+        random: &mut LevelRandom,
+    ) -> Result<Option<ItemStack>, String> {
+        let InlineRoot::Modifier(id) = modifier.root else {
+            return Err("the bound value is not an item modifier".to_owned());
         };
-        match m {
-            Value::Array(list) => list.iter().fold(stack, |s, f| {
-                self.apply_item_modifier(lp, f, s, rng, this, origin, depth + 1)
-            }),
-            Value::String(id) => match self.server.fns.0.store.item_modifiers.get(id).cloned() {
-                Some(f) => self.apply_item_modifier(lp, &f, stack, rng, this, origin, depth + 1),
-                None => stack,
+        let tool = stack.clone();
+        let mut ops = loot_operands(self, lp)
+            .ok_or_else(|| "the world's loot tables are not loaded".to_owned())?;
+        let (reads, _pool, mut effects, caps) = ops.split();
+        let facts = command_facts(origin, None, Some(&tool));
+        let mut cx = LootCx {
+            ops: LootOps {
+                facts: &facts,
+                reads: &reads,
+                items: &caps,
+                dynamic: None,
+                effects: &mut effects,
             },
-            Value::Object(_) => {
-                let mut stack = stack?;
-                // 26.3 item modifiers: a single `condition`, dispatched on `type`.
-                if !m["condition"].is_null()
-                    && !self.conditions_hold(lp, &m["condition"], this, origin)
-                {
-                    return Some(stack);
-                }
-                match m["type"].as_str().unwrap_or("") {
-                    "minecraft:sequence" => {
-                        #[allow(clippy::manual_try_fold)]
-                        return m["functions"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .fold(Some(stack), |s, f| {
-                                self.apply_item_modifier(lp, f, s, rng, this, origin, depth + 1)
-                            });
-                    }
-                    "minecraft:exploration_map" => {
-                        if stack.count > 0 {
-                            let map = sunrise_world::loot::ExplorationMap::from_json(m);
-                            // A failed command search keeps the input; pending loot's
-                            // caller owns its separate filtered/drop policy.
-                            self.materialize_exploration_map(lp, &mut stack, &map, origin);
-                        }
-                    }
-                    "minecraft:set_count" => {
-                        let n = int(&m["count"], rng);
-                        let base = if m["add"].as_bool() == Some(true) {
-                            stack.count as i32
-                        } else {
-                            0
-                        };
-                        let max = self
-                            .common
-                            .res
-                            .items()
-                            .get(&stack.item)
-                            .map_or(64, |i| i.max_stack);
-                        stack.count = (base + n).clamp(0, max as i32) as u32;
-                    }
-                    "minecraft:limit_count" => {
-                        let min = m["limit"]["min"].as_i64().or(m["limit"].as_i64());
-                        let max = m["limit"]["max"].as_i64().or(m["limit"].as_i64());
-                        if let Some(min) = min {
-                            stack.count = stack.count.max(min as u32);
-                        }
-                        if let Some(max) = max {
-                            stack.count = stack.count.min(max as u32);
-                        }
-                    }
-                    "minecraft:set_damage" => {
-                        let max = self
-                            .common
-                            .res
-                            .items()
-                            .get(&stack.item)
-                            .map_or(0, |i| i.max_damage);
-                        if max > 0 {
-                            let f = match m["damage"].as_f64() {
-                                Some(f) => f as f32,
-                                None => {
-                                    let lo = m["damage"]["min"].as_f64().unwrap_or(0.) as f32;
-                                    let hi = m["damage"]["max"].as_f64().unwrap_or(0.) as f32;
-                                    lo + rng.next_float() * (hi - lo)
-                                }
-                            };
-                            let base = if m["add"].as_bool() == Some(true) {
-                                1. - stack.damage as f32 / max as f32
-                            } else {
-                                0.
-                            };
-                            let frac = (base + f).clamp(0., 1.);
-                            stack.damage = ((1. - frac) * max as f32).floor() as u32;
-                        }
-                    }
-                    "minecraft:set_name" => {
-                        if m["name"].is_null() {
-                            return Some(stack);
-                        }
-                        if m["target"].as_str() == Some("item_name") {
-                            let name = sunrise_game_data::scoreboard::json_to_tag(&m["name"]);
-                            edit_components(&mut stack, |c| {
-                                c.insert("minecraft:item_name".into(), name);
-                            });
-                        } else {
-                            // SetNameFunction.run preserves the component when no entity resolver is requested.
-                            stack
-                                .data_mut()
-                                .set_loot_name("minecraft:custom_name", &m["name"]);
-                        }
-                    }
-                    "minecraft:set_enchantments" => {
-                        let add = m["add"].as_bool() == Some(true);
-                        let d = stack.extra.get_or_insert_with(Default::default);
-                        let target = if &*stack.item == "minecraft:enchanted_book" {
-                            &mut d.stored_enchantments
-                        } else {
-                            &mut d.enchantments
-                        };
-                        for (id, level) in m["enchantments"].as_object().into_iter().flatten() {
-                            let n = int(level, rng).clamp(0, 255) as u32;
-                            let id: std::sync::Arc<str> = if id.contains(':') {
-                                id.as_str().into()
-                            } else {
-                                format!("minecraft:{id}").into()
-                            };
-                            match target.iter_mut().find(|(e, _)| *e == id) {
-                                Some(e) => e.1 = if add { e.1 + n } else { n },
-                                None => target.push((id, n)),
-                            }
-                            target.retain(|(_, l)| *l > 0);
-                        }
-                    }
-                    "minecraft:set_potion" => {
-                        if let Some(p) = m["id"].as_str() {
-                            stack.extra.get_or_insert_with(Default::default).potion =
-                                Some(p.into());
-                        }
-                    }
-                    "minecraft:set_lore" => {
-                        let lines: Vec<Tag> = m["lore"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .map(sunrise_game_data::scoreboard::json_to_tag)
-                            .collect();
-                        edit_components(&mut stack, |c| {
-                            let old: Vec<Tag> = match c.get(&"minecraft:lore".into()) {
-                                Some(Tag::List(l)) => l.clone(),
-                                _ => Vec::new(),
-                            };
-                            let new = list_operation(m, old, lines);
-                            c.insert("minecraft:lore".into(), Tag::List(new));
-                        });
-                    }
-                    "minecraft:set_custom_data" => {
-                        let tag = match &m["tag"] {
-                            Value::String(snbt) => sunrise_core::nbt::parse_snbt(snbt)
-                                .map(|(t, _)| t)
-                                .unwrap_or(Tag::Compound(Default::default())),
-                            v => sunrise_game_data::scoreboard::json_to_tag(v),
-                        };
-                        set_custom_data(&mut stack, &tag);
-                    }
-                    "minecraft:set_components" => {
-                        let patch = m["components"].clone();
-                        edit_components(&mut stack, |c| {
-                            for (k, v) in patch.as_object().into_iter().flatten() {
-                                let (remove, key) = match k.strip_prefix('!') {
-                                    Some(rest) => (true, rest),
-                                    None => (false, k.as_str()),
-                                };
-                                let Ok(id) = sunrise_core::identifier::Identifier::parse(key)
-                                else {
-                                    continue;
-                                };
-                                let key =
-                                    sunrise_core::nbt::JavaString::from(id.to_string().as_str());
-                                let marker =
-                                    sunrise_core::nbt::JavaString::from(format!("!{id}").as_str());
-                                c.remove(&key);
-                                c.remove(&marker);
-                                if remove {
-                                    c.insert(marker, Tag::Compound(Default::default()));
-                                } else {
-                                    c.insert(key, sunrise_game_data::scoreboard::json_to_tag(v));
-                                }
-                            }
-                        });
-                    }
-                    "minecraft:toggle_tooltips" => {
-                        let toggles = m["toggles"].clone();
-                        edit_components(&mut stack, |c| {
-                            let mut hidden: Vec<String> = c
-                                .get(&"minecraft:tooltip_display".into())
-                                .and_then(|d| d.get("hidden_components"))
-                                .and_then(|l| match l {
-                                    Tag::List(l) => Some(
-                                        l.iter()
-                                            .filter_map(|t| match t {
-                                                Tag::String(s) => Some(s.to_string_lossy()),
-                                                _ => None,
-                                            })
-                                            .collect(),
-                                    ),
-                                    _ => None,
-                                })
-                                .unwrap_or_default();
-                            let hide_tooltip = c
-                                .get(&"minecraft:tooltip_display".into())
-                                .and_then(|d| d.get("hide_tooltip"))
-                                .cloned();
-                            for (k, shown) in toggles.as_object().into_iter().flatten() {
-                                let key = if k.contains(':') {
-                                    k.clone()
-                                } else {
-                                    format!("minecraft:{k}")
-                                };
-                                hidden.retain(|h| *h != key);
-                                if shown.as_bool() == Some(false) {
-                                    hidden.push(key);
-                                }
-                            }
-                            let mut display: Vec<(&str, Tag)> = Vec::new();
-                            if let Some(h) = hide_tooltip {
-                                display.push(("hide_tooltip", h));
-                            }
-                            if !hidden.is_empty() {
-                                display.push((
-                                    "hidden_components",
-                                    Tag::List(
-                                        hidden
-                                            .iter()
-                                            .map(|h| Tag::String(h.as_str().into()))
-                                            .collect(),
-                                    ),
-                                ));
-                            }
-                            c.insert("minecraft:tooltip_display".into(), Tag::compound(display));
-                        });
-                    }
-                    "minecraft:filtered" => {
-                        let pass = self.loot_item_filter(lp, &m["item_filter"], &stack);
-                        let branch = if pass { &m["on_pass"] } else { &m["on_fail"] };
-                        if branch.is_null() {
-                            return Some(stack);
-                        }
-                        return self.apply_item_modifier(
-                            lp,
-                            branch,
-                            Some(stack),
-                            rng,
-                            this,
-                            origin,
-                            depth + 1,
-                        );
-                    }
-                    "minecraft:discard" => stack.count = 0,
-                    _ => {}
-                }
-                (stack.count > 0).then_some(stack)
-            }
-            _ => stack,
-        }
+            stream: random,
+        };
+        let modified = apply_function(
+            &modifier.generation,
+            id,
+            caps.from_stack(stack),
+            &mut cx,
+            visit,
+        )
+        .map_err(|error| error.to_string())?;
+        let stack = caps.into_stack(modified);
+        Ok((stack.count > 0).then_some(stack))
+    }
+    /// [`Self::modify_stack`] for a caller whose own loan is parked: it lends the level random for this one stack.
+    fn modify_stack_lending(
+        &mut self,
+        lp: &mut ServerTurn,
+        modifier: &InlineNode,
+        visit: &mut VisitStack,
+        stack: ItemStack,
+        origin: [f64; 3],
+    ) -> Result<Option<ItemStack>, String> {
+        let id = level_id_for_loan(self, lp)
+            .ok_or_else(|| "the level is not loaded: its random cannot be lent".to_owned())?;
+        let mut scope = LevelLoanScope::<RandomLoan>::open(self, lp, id)
+            .map_err(|error| format!("the level random cannot be lent: {error:?}"))?;
+        let out = scope.run(|game, lp, loan| {
+            game.modify_stack(lp, modifier, visit, stack, origin, &mut loan.random)
+        });
+        scope
+            .finish()
+            .map_err(|fault| format!("the level random was not restored: {fault:?}"))?;
+        out.map_err(|fault| format!("the level random is not lent: {fault:?}"))?
     }
     pub(in crate::game::server_side) fn block_slot_set(
         &mut self,
@@ -416,32 +212,33 @@ impl crate::game::ServerGame<'_> {
             }
             // ItemCommands.applyModifier on each source stack.
             if ctx.get("modifier").is_some() {
-                let modifier = self.item_modifier_arg(ctx, "modifier")?;
-                let source = self
-                    .server
-                    .command_source
-                    .clone()
-                    .unwrap_or_else(|| self.player_source(lp));
-                let view = source
-                    .entity
-                    .map(|t| self.entity_view_asked(lp, t, &modifier));
-                let mut rng = sunrise_core::random::LegacyRandom::new(0);
-                found = found
-                    .into_iter()
-                    .map(|s| {
-                        s.and_then(|s| {
-                            self.apply_item_modifier(
-                                lp,
-                                &modifier,
-                                Some(s),
-                                &mut rng,
-                                view.as_ref(),
-                                source.pos,
-                                0,
-                            )
-                        })
+                let modifier = self.bind_item_modifier(lp, ctx)?;
+                let origin = self.command_origin(lp);
+                let mut visit = VisitStack::default();
+                let id = level_id_for_loan(self, lp)
+                    .ok_or_else(|| loan_failed("the level is not loaded"))?;
+                let mut scope =
+                    LevelLoanScope::<RandomLoan>::open(self, lp, id).map_err(loan_failed)?;
+                let modified = scope
+                    .run(|game, lp, loan| {
+                        found
+                            .into_iter()
+                            .map(|stack| match stack {
+                                Some(stack) => game.modify_stack(
+                                    lp,
+                                    &modifier,
+                                    &mut visit,
+                                    stack,
+                                    origin,
+                                    &mut loan.random,
+                                ),
+                                None => Ok(None),
+                            })
+                            .collect::<Result<Vec<_>, _>>()
                     })
-                    .collect();
+                    .map_err(loan_failed)?;
+                scope.finish().map_err(loan_failed)?;
+                found = modified.map_err(loot_failed)?;
             }
             // A source with nothing in the slot contributes air.
             (found, None)
@@ -592,26 +389,24 @@ impl crate::game::ServerGame<'_> {
         let Some(Arg::Str(slot_name)) = ctx.get("slot").cloned() else {
             return Ok(0);
         };
-        let modifier = self.item_modifier_arg(ctx, "modifier")?;
-        let source = self
-            .server
-            .command_source
-            .clone()
-            .unwrap_or_else(|| self.player_source(lp));
-        let view = source
-            .entity
-            .map(|t| self.entity_view_asked(lp, t, &modifier));
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos() as i64);
-        let mut rng = sunrise_core::random::LegacyRandom::new(seed);
+        let modifier = self.bind_item_modifier(lp, ctx)?;
+        let origin = self.command_origin(lp);
+        let mut visit = VisitStack::default();
         let mut tracker = Tracker::default();
         let mut selected = 0;
+        let id =
+            level_id_for_loan(self, lp).ok_or_else(|| loan_failed("the level is not loaded"))?;
+        let mut scope = LevelLoanScope::<RandomLoan>::open(self, lp, id).map_err(loan_failed)?;
+        scope.park().map_err(loan_failed)?;
         for o in &targets {
-            let slots = self.command_slot_candidates(lp, o, &slot_name)?;
+            let slots = scope
+                .run_parked(|g, lp| g.command_slot_candidates(lp, o, &slot_name))
+                .map_err(loan_failed)??;
             if slots.is_empty() {
                 if let Owner::Block(p) = o
-                    && self.block_container_size(lp, *p).is_none()
+                    && scope
+                        .run_parked(|g, lp| g.block_container_size(lp, *p).is_none())
+                        .map_err(loan_failed)?
                 {
                     return Err(err(
                         "commands.item.target.not_a_container",
@@ -623,61 +418,84 @@ impl crate::game::ServerGame<'_> {
             let mut changed = 0;
             for candidate in &slots {
                 if let Slot::Contents(parent, component) = &candidate.slot {
-                    changed += self.modify_contents(
-                        lp,
-                        parent,
-                        *component,
-                        candidate,
-                        &mut selected,
-                        |g, lp, current| {
-                            g.apply_item_modifier(
+                    let mut failure: R<()> = Ok(());
+                    changed += scope
+                        .run_parked(|g, lp| {
+                            g.modify_contents(
                                 lp,
-                                &modifier,
-                                Some(current),
-                                &mut rng,
-                                view.as_ref(),
-                                source.pos,
-                                0,
+                                parent,
+                                *component,
+                                candidate,
+                                &mut selected,
+                                |g, lp, current| {
+                                    if failure.is_err() {
+                                        return Some(current);
+                                    }
+                                    match g.modify_stack_lending(
+                                        lp,
+                                        &modifier,
+                                        &mut visit,
+                                        current.clone(),
+                                        origin,
+                                    ) {
+                                        Ok(next) => next.map(|mut s| {
+                                            s.count = s.count.min(g.stack_max_size(&s));
+                                            s
+                                        }),
+                                        Err(error) => {
+                                            failure = Err(loot_failed(error));
+                                            Some(current)
+                                        }
+                                    }
+                                },
                             )
-                            .map(|mut s| {
-                                s.count = s.count.min(g.stack_max_size(&s));
-                                s
-                            })
-                        },
-                    );
-                    continue;
-                }
-                if !self.select_slot(lp, candidate, &mut selected, true) {
+                        })
+                        .map_err(loan_failed)?;
+                    failure?;
                     continue;
                 }
                 let slot = &candidate.slot;
                 // SlotSelector.NON_EMPTY_SLOTS
-                let Some(current) = self.slot_get(lp, slot) else {
+                let current = scope
+                    .run_parked(|g, lp| {
+                        if !g.select_slot(lp, candidate, &mut selected, true) {
+                            return None;
+                        }
+                        g.slot_get(lp, slot)
+                    })
+                    .map_err(loan_failed)?;
+                let Some(current) = current else {
                     continue;
                 };
-                let new = self.apply_item_modifier(
-                    lp,
-                    &modifier,
-                    Some(current.clone()),
-                    &mut rng,
-                    view.as_ref(),
-                    source.pos,
-                    0,
-                );
-                // CountingModifier: every slot set counts, changed or not;
-                // ItemStack.limitSize to the (new) max stack size.
-                let new = new.map(|mut s| {
-                    let max = self.stack_max_size(&s);
-                    s.count = s.count.min(max);
-                    s
-                });
-                if self.slot_set_by_command(lp, slot, new) {
+                scope.resume().map_err(loan_failed)?;
+                let new = scope
+                    .run(|g, lp, loan| {
+                        g.modify_stack(lp, &modifier, &mut visit, current, origin, &mut loan.random)
+                    })
+                    .map_err(loan_failed)?;
+                scope.park().map_err(loan_failed)?;
+                let new = new.map_err(loot_failed)?;
+                // CountingModifier counts every slot set; ItemStack.limitSize caps the count.
+                let set = scope
+                    .run_parked(|g, lp| {
+                        let new = new.map(|mut s| {
+                            let max = g.stack_max_size(&s);
+                            s.count = s.count.min(max);
+                            s
+                        });
+                        g.slot_set_by_command(lp, slot, new)
+                    })
+                    .map_err(loan_failed)?;
+                if set {
                     changed += 1;
                 }
             }
-            let h = self.owner_holder(lp, o);
+            let h = scope
+                .run_parked(|g, lp| g.owner_holder(lp, o))
+                .map_err(loan_failed)?;
             tracker.track(&h, changed);
         }
+        scope.finish().map_err(loan_failed)?;
         if selected == 0 {
             return Err(
                 if slot_name.starts_with('{') || slot_name.starts_with('[') {
@@ -786,53 +604,29 @@ impl crate::game::ServerGame<'_> {
             Slot::Equipment(i) => lp.common.pl.equipment.get(*i).cloned(),
             Slot::Ender(i) => lp.pl.ender_items.get(*i).cloned().flatten(),
             Slot::Mob(id, key) => {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == *id)?;
+                let m = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, *id)?;
                 m.equipment_stacks()[mob_slot(key)?].clone()
             }
-            Slot::Stand(id, i) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == *id)?
-                .equipment
-                .get(*i)
-                .cloned(),
-            Slot::Item(id) => lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .find(|e| e.core.id == *id)
+            Slot::Stand(id, i) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.armor_stands, *id)?
+                    .equipment
+                    .get(*i)
+                    .cloned()
+            }
+            Slot::Item(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.items, *id)
                 .map(|e| e.stack.clone())
                 .filter(|s| &*s.item != "minecraft:air" && s.count > 0),
-            Slot::Dragon(id, i) => lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .filter(|d| d.id == *id)?
-                .equipment
-                .get(*i)
-                .cloned(),
-            Slot::Frame(id) => lp
-                .common
-                .lv
-                .entities
-                .item_frames
-                .iter()
-                .find(|f| f.id == *id)?
-                .item
-                .clone(),
+            Slot::Dragon(id, i) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.dragons, *id)?
+                    .equipment
+                    .get(*i)
+                    .cloned()
+            }
+            Slot::Frame(id) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, *id)?
+                    .item
+                    .clone()
+            }
             Slot::Cart(id, i) => self
                 .edit_cart_slots(lp, *id, |slots| slots.get(*i).cloned().flatten())
                 .flatten(),
@@ -929,23 +723,21 @@ impl crate::game::ServerGame<'_> {
                 None => false,
             },
             Slot::Mob(id, key) => {
-                let Some(index) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id == *id)
-                else {
+                let Some(entity) = entity_key_of(&lp.common.lv.store, *id) else {
                     return false;
                 };
                 let Some(slot) = mob_slot(key) else {
                     return false;
                 };
-                let m = &lp.common.lv.entities.mobs[index];
+                let Some(m) = lp.common.lv.bodies.mobs.get(entity) else {
+                    return false;
+                };
                 let old = m.equipment_stacks()[slot].clone();
                 let first_tick = m.first_tick;
-                let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+                let Some(at) = lp.common.lv.store.base(entity).map(|base| base.position()) else {
+                    return false;
+                };
+                let at = [at.x, at.y, at.z];
                 let same = match (&old, &stack) {
                     (None, None) => true,
                     (Some(a), Some(b)) => a.same_item_same_components(b),
@@ -960,7 +752,10 @@ impl crate::game::ServerGame<'_> {
                                 .get(&s.item)
                                 .is_some_and(|i| i.equip_slot.is_some()))
                 });
-                let changed = lp.common.lv.entities.mobs[index].set_equipment_stack(slot, stack);
+                let Some(m) = lp.common.lv.bodies.mobs.get_mut(entity) else {
+                    return false;
+                };
+                let changed = m.set_equipment_stack(slot, stack);
                 if changed && !first_tick && !same && self.common.is_logical_server() {
                     self.mob_equip_event(lp, *id, at, equippable);
                 }
@@ -978,14 +773,13 @@ impl crate::game::ServerGame<'_> {
                                 .get(&s.item)
                                 .is_some_and(|i| i.equip_slot.is_some()))
                 });
-                let Some(a) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == *id)
-                else {
+                let Some(entity) = entity_key_of(&lp.common.lv.store, *id) else {
+                    return false;
+                };
+                let Some(at) = lp.common.lv.store.base(entity).map(|base| base.position()) else {
+                    return false;
+                };
+                let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(entity) else {
                     return false;
                 };
                 let same = match (a.equipment.get(*i), stack.as_ref()) {
@@ -994,7 +788,6 @@ impl crate::game::ServerGame<'_> {
                     _ => false,
                 };
                 let emit = !a.first_tick && !same;
-                let at = a.core.position;
                 if !a.equipment.set(*i, stack) {
                     return false;
                 }
@@ -1016,45 +809,29 @@ impl crate::game::ServerGame<'_> {
                 }
                 true
             }
-            Slot::Dragon(id, i) => lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_mut()
-                .filter(|d| d.id == *id)
-                .is_some_and(|d| d.equipment.set(*i, stack)),
-            Slot::Item(id) => match lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter_mut()
-                .find(|e| e.core.id == *id)
-            {
-                Some(entity) => {
-                    // `ItemEntity.setItem`: the stack is the entity's.
-                    match stack.filter(|s| &*s.item != "minecraft:air" && s.count > 0) {
-                        Some(stack) => entity.stack = stack,
-                        None => entity.stack = ItemStack::new("minecraft:air", 0),
+            Slot::Dragon(id, i) => {
+                body_by_id_mut(&lp.common.lv.store, &mut lp.common.lv.bodies.dragons, *id)
+                    .is_some_and(|d| d.equipment.set(*i, stack))
+            }
+            Slot::Item(id) => {
+                match body_by_id_mut(&lp.common.lv.store, &mut lp.common.lv.bodies.items, *id) {
+                    Some(entity) => {
+                        // `ItemEntity.setItem`: the stack is the entity's.
+                        match stack.filter(|s| &*s.item != "minecraft:air" && s.count > 0) {
+                            Some(stack) => entity.stack = stack,
+                            None => entity.stack = ItemStack::new("minecraft:air", 0),
+                        }
+                        true
                     }
+                    None => false,
+                }
+            }
+            Slot::Frame(id) => match entity_key_of(&lp.common.lv.store, *id) {
+                Some(key) if lp.common.lv.bodies.item_frames.contains(key) => {
+                    self.set_frame_item(lp, key, stack);
                     true
                 }
-                None => false,
-            },
-            Slot::Frame(id) => match lp
-                .common
-                .lv
-                .entities
-                .item_frames
-                .iter()
-                .position(|f| f.id == *id)
-            {
-                Some(i) => {
-                    self.set_frame_item(lp, i, stack);
-                    true
-                }
-                None => false,
+                _ => false,
             },
             Slot::Cart(id, i) => self
                 .edit_cart_slots(lp, *id, |slots| match slots.get_mut(*i) {

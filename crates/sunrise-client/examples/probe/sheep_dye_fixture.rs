@@ -5,7 +5,6 @@ use sunrise_client::{
     items::ItemStack,
     mobs::{Anim, Brain, Flags, Mob, MobType, Species, sheep_dye},
 };
-use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 
 fn kind() -> Arc<MobType> {
@@ -67,7 +66,7 @@ pub fn main() -> Result<()> {
                     for sheared in [false, true] {
                         for alive in [false, true] {
                             for client in [false, true] {
-                                let mut mob = Mob::new(37, kind(), Vec3::ZERO, 0.0);
+                                let mut mob = Mob::new(kind(), 0.0);
                                 mob.extra.color = initial;
                                 mob.extra.sheared = sheared;
                                 if !alive {

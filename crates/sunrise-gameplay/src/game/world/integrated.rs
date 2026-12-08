@@ -1088,9 +1088,21 @@ fn serve_inner(
             flags.upgrade.clone(),
         )
     });
+    let items = res.shared_items();
+    let tags = crate::game::server_side::world_entry_server::bind_tag_generation(
+        &items,
+        &res.core.motion.health.damage,
+        &res.behaviours().table,
+    )?;
     let opening = Opening {
         world,
-        sync: preload_sync_data(&res.core.item_data, res.shared_items(), res.biomes()),
+        sync: preload_sync_data(
+            &res.core.item_data,
+            items.clone(),
+            res.biomes(),
+            items.loot_generation_arc(),
+            crate::game::loot_facts::owned_generation_sources(Arc::new(tags)),
+        ),
     };
     let mut server = match startup::time("server.game_new", || {
         server_game(res, pack, options, settings, profile_resolver)

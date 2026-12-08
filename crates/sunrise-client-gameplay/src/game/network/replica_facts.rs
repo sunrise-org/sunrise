@@ -107,8 +107,16 @@ impl EndpointFactTable {
         self.by_key.remove(&key).map(|(_, prev)| prev)
     }
 
+    pub fn get(&self, key: EntityKey) -> Option<&EndpointFact> {
+        self.by_key.get(&key).map(|(_, fact)| fact)
+    }
+
     pub fn get_mut(&mut self, key: EntityKey) -> Option<&mut EndpointFact> {
         self.by_key.get_mut(&key).map(|(_, fact)| fact)
+    }
+
+    pub fn clear(&mut self) {
+        self.by_key.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -175,6 +183,58 @@ impl ReplicaFactSource for ClientStoreFactSource<'_> {
             body: BodyAvailability::Body,
             removed: base.is_removed(),
             frozen: false,
+        })
+    }
+}
+
+/// Packet-fed endpoint facts overlaid with the live store row, the one source the client's resolvers read.
+pub struct LiveReplicaFactSource<'a> {
+    store: StoreView<'a, ClientOccupant>,
+    endpoints: &'a EndpointFactTable,
+    frozen_ticks: bool,
+}
+
+impl<'a> LiveReplicaFactSource<'a> {
+    pub const fn new(
+        store: StoreView<'a, ClientOccupant>,
+        endpoints: &'a EndpointFactTable,
+        frozen_ticks: bool,
+    ) -> Self {
+        Self {
+            store,
+            endpoints,
+            frozen_ticks,
+        }
+    }
+}
+
+impl ReplicaFactSource for LiveReplicaFactSource<'_> {
+    fn witness(&self, key: EntityKey) -> Option<ReplicaWitness> {
+        self.endpoints
+            .witness(key)
+            .or_else(|| ClientStoreFactSource::new(self.store).witness(key))
+    }
+
+    fn endpoint(&self, key: EntityKey) -> Option<EndpointFact> {
+        let live = ClientStoreFactSource::new(self.store).endpoint(key);
+        let fact = match (self.endpoints.endpoint(key), live) {
+            (None, live) => live?,
+            (Some(packet), None) => packet,
+            (Some(packet), Some(live)) => EndpointFact {
+                no_ai: self.store.body(key).map_or(packet.no_ai, FamilyBody::no_ai),
+                dead_or_dying: self
+                    .store
+                    .body(key)
+                    .map_or(packet.dead_or_dying, FamilyBody::is_dead_or_dying),
+                membership: live.membership,
+                body: live.body,
+                removed: live.removed,
+                ..packet
+            },
+        };
+        Some(EndpointFact {
+            frozen: fact.frozen || (self.frozen_ticks && !fact.is_player),
+            ..fact
         })
     }
 }

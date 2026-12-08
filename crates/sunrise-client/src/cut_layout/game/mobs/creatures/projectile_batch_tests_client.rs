@@ -32,22 +32,23 @@ fn an_arrow_does_not_stick_when_the_impact_listener_clears_its_block() {
             assert_eq!(hits.len(), 1);
             assert_eq!(hits[0].at, [2.0, 64.5, 0.5]);
             assert_eq!(hits[0].projectile_pos, hits[0].at);
-            let p = &lp.common.lv.entities.projectiles[0];
+            let (arrow_key, p) = lp.common.lv.bodies.projectiles.iter().next().unwrap();
+            let arrow_base = lp.common.lv.store.base(arrow_key).unwrap();
             let arrow = p.arrow.as_ref().unwrap();
             if clear {
                 assert_eq!(
-                    p.core.position.components(),
+                    arrow_base.position().components(),
                     hits[0].at,
                     "refusal must not replay the flight"
                 );
                 assert_eq!(
-                    p.core.velocity,
+                    arrow_base.velocity,
                     Vec3::new(3.0 * f64::from(0.99_f32), -0.05, 0.0)
                 );
                 assert_eq!(arrow.shake, 0);
             } else {
-                assert_eq!(p.core.position.x, 2.0 - f64::from(0.05_f32));
-                assert_eq!(p.core.velocity, Vec3::ZERO);
+                assert_eq!(arrow_base.position().x, 2.0 - f64::from(0.05_f32));
+                assert_eq!(arrow_base.velocity, Vec3::ZERO);
                 assert_eq!(arrow.shake, 7);
             }
             assert_eq!(arrow.in_ground, !clear);

@@ -1,20 +1,32 @@
 //! #478: a mob's effect attribute modifiers reach the attribute packet as the
 //! stored modifiers they are, once, and a loaded effect (which stores none)
 //! sends none.
+use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay::game::server_side::lan_attributes::SpeedByType;
 use sunrise_protocol::packets::play::{AttributeModifier, AttributeSnapshot};
 use sunrise_sim::mobs::{Mob, StoredEffect};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+
+fn standalone_base(mob: &Mob) -> EntityBase {
+    EntityBase::new(
+        EntityId::new(1).unwrap(),
+        mob.kind.type_key,
+        [0; 4],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    )
+}
 
 #[test]
 #[ignore = "daily"]
 fn the_attribute_packet_carries_a_given_effect_modifier_once() {
     with_game(|game| {
         let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-        let mut given = Mob::new(12, pig.clone(), Vec3::ZERO, 0.0);
+        let mut given = Mob::new(pig.clone(), 0.0);
         given.add_effect("minecraft:speed", -1, 1);
-        let mut loaded = Mob::new(13, pig, Vec3::ZERO, 0.0);
+        let mut loaded = Mob::new(pig, 0.0);
         loaded.load_effect(StoredEffect::new("minecraft:speed", -1, 1));
         let speed = game
             .motion
@@ -61,8 +73,9 @@ fn a_babys_modifier_comes_before_a_given_effects_in_the_packet() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        let mut baby = Mob::new(12, zombie, Vec3::ZERO, 0.0);
-        sunrise_sim::mobs::finalize::set_baby(&mut baby, true);
+        let mut baby = Mob::new(zombie, 0.0);
+        let mut base = standalone_base(&baby);
+        sunrise_sim::mobs::finalize::set_baby(&mut baby, &mut base, true);
         baby.add_effect("minecraft:speed", -1, 1);
         let speed = game
             .motion
@@ -100,7 +113,7 @@ fn a_babys_modifier_comes_before_a_given_effects_in_the_packet() {
 fn a_dash_after_a_given_effect_comes_after_it_in_the_packet() {
     with_game(|game| {
         let kind = game.res.mob_types().get("minecraft:cat").unwrap().clone();
-        let mut cat = Mob::new(12, kind, Vec3::ZERO, 0.0);
+        let mut cat = Mob::new(kind, 0.0);
         cat.add_effect("minecraft:speed", -1, 1);
         cat.extra.sprinting = true;
         let speed = game
@@ -146,8 +159,8 @@ fn the_attribute_packet_carries_given_jump_boost_and_absorption_modifiers_once()
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        let mut given = Mob::new(12, zombie.clone(), Vec3::ZERO, 0.0);
-        let mut loaded = Mob::new(13, zombie, Vec3::ZERO, 0.0);
+        let mut given = Mob::new(zombie.clone(), 0.0);
+        let mut loaded = Mob::new(zombie, 0.0);
         for (effect, amplifier) in [
             ("minecraft:jump_boost", 1),
             ("minecraft:absorption", 1),
@@ -231,8 +244,9 @@ fn a_declared_baby_modifier_replaces_the_bonus_in_the_packet() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        let mut baby = Mob::new(12, zombie, Vec3::ZERO, 0.0);
-        finalize::set_baby(&mut baby, true);
+        let mut baby = Mob::new(zombie, 0.0);
+        let mut base = standalone_base(&baby);
+        finalize::set_baby(&mut baby, &mut base, true);
         let grown = effect("testfx:grown").unwrap().id;
         baby.add_effect(grown, -1, 0);
         let base = finalize::base_value(&baby, Attr::MovementSpeed);
@@ -286,8 +300,9 @@ fn an_undone_declared_baby_modifier_brings_the_bonus_back_in_the_packet() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        let mut baby = Mob::new(12, zombie, Vec3::ZERO, 0.0);
-        finalize::set_baby(&mut baby, true);
+        let mut baby = Mob::new(zombie, 0.0);
+        let mut base = standalone_base(&baby);
+        finalize::set_baby(&mut baby, &mut base, true);
         let grown = effect("testfx:grown").unwrap().id;
         let effects = baby.extra.effects.clone();
         let undo = baby

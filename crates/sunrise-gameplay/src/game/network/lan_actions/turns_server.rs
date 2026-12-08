@@ -99,8 +99,6 @@ pub(in crate::game) struct FinishFault(pub(in crate::game) ExitFault);
 pub(in crate::game) enum Inverse {
     /// The actor's body goes back to how the scope found it: a body built for the turn is dropped, its inputs restored.
     RestoreBodyStaging { key: PlayerKey },
-    /// A residency journal the scope extracted goes back: a guest's by connection, else the console's.
-    PutBackResidency { conn: Option<u32> },
     /// The suspended actor's ender open comes back.
     RestoreOuterEnder,
     /// What the actor queued for its clients is dropped unsent.
@@ -276,7 +274,7 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         self.undo.push(inverse);
     }
 
-    /// A legitimate same-level body replacement while the scope holds the ticket; callback-free.
+    /// A same-level body replacement while the scope holds the ticket; callback-free, never across levels.
     #[allow(dead_code)]
     pub(in crate::game) fn rebody(&mut self, new: BodyGuard) -> Result<(), RebodyRefusal> {
         self.game.rebody_installed(&*self.lp, new)
@@ -353,19 +351,6 @@ impl<'s, 'g> ActorScope<'s, 'g> {
                     *body.carry = carry;
                 }
             }
-            Inverse::PutBackResidency { conn: Some(conn) } => {
-                if let Some(guest) = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .and_then(|host| host.hub.guest(conn))
-                {
-                    guest.residency.put_back();
-                }
-            }
-            Inverse::PutBackResidency { conn: None } => {
-                game.common.resident_entities.local_player.put_back();
-            }
             Inverse::RestoreOuterEnder => {
                 if let Some((ender, member)) = self.staging.outer_ender.take() {
                     ender.restore(&mut game.server.players, member, &mut lp.common.lv.world);
@@ -440,7 +425,6 @@ pub(in crate::game) struct GuestExit {
     from_mode: (GameMode, sunrise_sim::lan::abilities::PlayerAbilities),
     to_mode: GameMode,
     digging: bool,
-    released_vehicle: Option<u32>,
     events: Vec<MotionEvent>,
     stats: Vec<StatScoreChange>,
     opened: Option<(i32, i32, i32)>,
@@ -595,6 +579,25 @@ impl crate::game::ServerGame<'_> {
         outer_dimension: Dim,
         run: &mut dyn FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> bool,
     ) -> Result<Option<ExitFault>, TurnRefused> {
+        let (exit_fault, clean) = self.guest_scope_turn(lp, admitted, outer_dimension, run)?;
+        // The outermost turn drains the transfers it raised once its scope has finished.
+        let drain_fault = (clean && self.open_scopes(lp).is_closed())
+            .then(|| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.drain_transfers(lp)))
+                    .err()
+            })
+            .flatten();
+        Ok(keep_primary_fault(exit_fault, drain_fault))
+    }
+
+    /// The scoped part of `guest_turn`: whether it ended with no fault of the body, the exit callbacks or the publish.
+    fn guest_scope_turn(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        admitted: AdmittedGuest,
+        outer_dimension: Dim,
+        run: &mut dyn FnMut(&mut Self, &mut crate::game::server_side::ServerTurn) -> bool,
+    ) -> Result<(Option<ExitFault>, bool), TurnRefused> {
         let AdmittedGuest {
             index: i,
             conn,
@@ -717,8 +720,6 @@ impl crate::game::ServerGame<'_> {
                     let Some(host) = sg.server.lan.as_mut() else {
                         unreachable!("LanHost dropped inside a guest turn; closes are deferred");
                     };
-                    undo.push(Inverse::PutBackResidency { conn: Some(conn) });
-                    host.hub.guests[i].residency.extract();
                     reach(&mut stage, Setup::Extracted);
                     undo.push(Inverse::RestoreOuterEnder);
                     OuterEnder::park(
@@ -778,15 +779,6 @@ impl crate::game::ServerGame<'_> {
                     let base = ActionBaseline::of(lp, host.hub.guests[i].teleport_counter);
                     staging.baseline = Some(base);
                     baseline = Some(base);
-                    undo.push(Inverse::PutBackResidency { conn: outer_conn });
-                    match outer_conn {
-                        Some(acting) => {
-                            if let Some(guest) = host.hub.guest(acting) {
-                                guest.residency.extract();
-                            }
-                        }
-                        None => sg.common.resident_entities.local_player.extract(),
-                    }
                     reach(&mut stage, Setup::OuterOut);
                     let g = &host.hub.guests[i];
                     let eye = g.eye_height(
@@ -828,18 +820,11 @@ impl crate::game::ServerGame<'_> {
                     if simulated {
                         sg.advancement_tree();
                     }
-                    let Some(host) = sg.server.lan.as_mut() else {
-                        unreachable!("LanHost dropped inside a guest turn; closes are deferred");
-                    };
-                    let g = &host.hub.guests[i];
                     lp.common.pl.adv_loaded = true;
                     lp.pl.action.spawn_protection = spawn_protection;
                     // The guest's swings are counted from the prior actor's count.
                     lp.common.pl.swings_started = swings;
-                    g.residency.put_back();
-                    ActorScope::settle(undo, Inverse::PutBackResidency { conn: Some(conn) });
                     reach(&mut stage, Setup::Settled);
-                    sg.bind_current_hook_residency(lp);
                     if fresh {
                         sg.apply_effect_status(lp);
                     }
@@ -1008,10 +993,6 @@ impl crate::game::ServerGame<'_> {
         }
         #[cfg(test)]
         turn_probe(sg, lp, TurnCut::BeforeBodyReturn);
-        #[cfg(test)]
-        let host = sg.server.lan.as_mut().unwrap();
-        undo.push(Inverse::PutBackResidency { conn: Some(conn) });
-        host.hub.guests[i].residency.extract();
         // An ender chest the guest opened shows their inventory itself, not a stand-in block entity.
         sg.close_ender_chest(lp);
 
@@ -1051,7 +1032,6 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = sg.server.lan.as_mut() else {
             unreachable!("LanHost dropped inside a guest turn; closes are deferred");
         };
-        let released_vehicle = baseline.vehicle.filter(|id| Some(*id) != guest_vehicle);
         let (stat_events, teleport) = host.hub.guests.update(i, |g| {
             let mut teleport = None;
             let left_vehicle = baseline.vehicle.filter(|_| guest_vehicle.is_none());
@@ -1134,7 +1114,6 @@ impl crate::game::ServerGame<'_> {
                 from_mode: (baseline.mode, baseline.abilities),
                 to_mode: turn_mode,
                 digging: guest_digging,
-                released_vehicle,
                 events: turn_events,
                 stats: stat_events,
                 opened,
@@ -1144,6 +1123,7 @@ impl crate::game::ServerGame<'_> {
                 ender_menus,
             })));
         let post_fault = scope.finish().err().map(|FinishFault(payload)| payload);
+        let clean = panic.is_none() && post_fault.is_none() && region_fault.is_none();
         let exit_fault = keep_primary_fault(panic, post_fault);
         // The body's fault outranks the exit callbacks', which outrank what the delivery after them raised.
         if let Some(payload) = region_fault {
@@ -1152,7 +1132,7 @@ impl crate::game::ServerGame<'_> {
             }
             std::panic::resume_unwind(payload);
         }
-        Ok(exit_fault)
+        Ok((exit_fault, clean))
     }
 
     /// A same-level body replacement for the installed actor; refused for any other actor or a moved level.
@@ -1168,6 +1148,16 @@ impl crate::game::ServerGame<'_> {
             return Err(RebodyRefusal::Foreign);
         }
         if installed.level != LevelKey::of(&lp.common.lv) {
+            return Err(RebodyRefusal::Moved);
+        }
+        let homed_elsewhere = self
+            .server
+            .levels
+            .0
+            .player_homes()
+            .home(installed.key)
+            .is_some_and(|home| home.level != lp.common.lv.store.instance());
+        if homed_elsewhere {
             return Err(RebodyRefusal::Moved);
         }
         installed.body = new;
@@ -1259,7 +1249,6 @@ impl crate::game::ServerGame<'_> {
             from_mode,
             to_mode,
             digging,
-            released_vehicle,
             events,
             stats,
             opened,
@@ -1298,10 +1287,6 @@ impl crate::game::ServerGame<'_> {
             .body_view(player_key)
             .is_some_and(|b| b.death.dead);
         let ended_digging = guest_dead && digging;
-        if let Some(vehicle) = released_vehicle {
-            self.release_removed_vehicle(lp, vehicle);
-        }
-        self.bind_current_hook_residency(lp);
         if ended_digging {
             self.guest_forget_digging(lp, conn);
         }
@@ -1470,6 +1455,7 @@ impl crate::game::ServerGame<'_> {
             body: self.record_body(key)?,
             level: LevelKey::of(&lp.common.lv),
         };
+        // A reentered scope sits inside the outer turn, which owns the transfer boundary.
         let mut scope = ActorScope::reenter_installed(self, lp, entry).ok()?;
         let result = scope.run(f);
         match scope.finish() {
@@ -2055,14 +2041,45 @@ mod tests {
         });
     }
 
-    fn put_boat(lp: &mut ServerTurn, id: u32, at: [f64; 3]) {
-        let boat = sunrise_gameplay_common::game::boats_common::Boat::new(
-            id,
-            "oak".into(),
-            sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
-            0.0,
+    fn put_body(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        id: u32,
+        kind: mod_api::EntityTypeKey,
+        at: sunrise_core::geometry::Vec3,
+        bounds: sunrise_core::geometry::Aabb,
+    ) -> sunrise_sim::store::key::EntityKey {
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).expect("a non-zero id"),
+            kind,
+            sunrise_sim::store::base::u128_to_uuid(u128::from(id)),
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
         );
-        lp.common.lv.entities.boats.push(boat);
+        let mut edit = game.edit_server(lp);
+        let key = edit
+            .spawn(
+                base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                bounds,
+                true,
+            )
+            .expect("the fixture id is free");
+        edit.commit().expect("the fixture spawn commits");
+        key
+    }
+
+    fn put_boat(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        id: u32,
+        at: [f64; 3],
+    ) {
+        let at = sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]);
+        let boat = sunrise_gameplay_common::game::boats_common::Boat::new("oak".into(), at, 0.0);
+        let kind = mod_api::__private::entity_types::OAK_BOAT;
+        let key = put_body(game, lp, id, kind, at, boat.bounds_at(at));
+        lp.common.lv.bodies.boats.insert(key, boat);
     }
 
     fn rest_at(game: &crate::game::ServerGame<'_>, conn: u32) -> [f64; 3] {
@@ -2077,7 +2094,7 @@ mod tests {
     fn boarding_across_a_chunk_edge_keeps_the_published_seat() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                put_boat(lp, 700, [20.5, 64.0, 5.5]);
+                put_boat(game, lp, 700, [20.5, 64.0, 5.5]);
                 let corrections = |game: &crate::game::ServerGame<'_>| {
                     game.server
                         .lan
@@ -2114,12 +2131,11 @@ mod tests {
     fn seating_across_a_chunk_edge_holds_the_origin_chunk() {
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                let stand = sunrise_sim::entities::ArmorStand::new(
-                    850,
-                    sunrise_core::geometry::Vec3::new(20.5, 64.0, 5.5),
-                    0.0,
-                );
-                lp.common.lv.entities.armor_stands.push(stand);
+                let at = sunrise_core::geometry::Vec3::new(20.5, 64.0, 5.5);
+                let stand = sunrise_sim::entities::ArmorStand::new(at, 0.0);
+                let kind = mod_api::__private::entity_types::ARMOR_STAND;
+                let key = put_body(game, lp, 850, kind, at, stand.bounds_at(at));
+                lp.common.lv.bodies.armor_stands.insert(key, stand);
                 let before = game
                     .server
                     .lan
@@ -2224,7 +2240,7 @@ mod tests {
         use crate::game::native_guest_turn_tests::{add_fixture_guest_listening, with_guest_body};
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                put_boat(lp, 700, [3.5, 64.0, 5.5]);
+                put_boat(game, lp, 700, [3.5, 64.0, 5.5]);
                 let heard = add_fixture_guest_listening(game, 14);
                 for (conn, order) in [(13, 3), (14, 1)] {
                     with_guest_body(game, conn, |body| {
@@ -2260,7 +2276,7 @@ mod tests {
         use crate::game::native_guest_turn_tests::{add_fixture_guest_listening, with_guest_body};
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                put_boat(lp, 700, [3.5, 64.0, 5.5]);
+                put_boat(game, lp, 700, [3.5, 64.0, 5.5]);
                 let heard = add_fixture_guest_listening(game, 14);
                 for (conn, order) in [(13, 3), (14, 1)] {
                     with_guest_body(game, conn, |body| {
@@ -2291,7 +2307,7 @@ mod tests {
         use sunrise_gameplay_common::game::side_ops::lan::LanSideGameExt as _;
         with_guests(|game| {
             game.with_turn(|game, lp| {
-                put_boat(lp, 700, [3.5, 64.0, 5.5]);
+                put_boat(game, lp, 700, [3.5, 64.0, 5.5]);
                 game.as_player(lp, 12, |game, lp| {
                     lp.common.pl.riding = Some(700);
                     assert!(!game.server_boat_can_simulate_movement(lp, 700));
@@ -2501,7 +2517,10 @@ mod tests {
                     body: row_body,
                     level,
                 };
-                let other = BodyGuard::Console(game.common.resident_entities.local_player.join());
+                let other = BodyGuard::Console(sunrise_sim::lan::player_record::PlayerBody {
+                    key: PlayerKey::CONSOLE,
+                    guard: sunrise_sim::lan::player_record::BodyGuard::FIRST,
+                });
                 assert_ne!(other, row_body);
                 let mut scope = ActorScope::enter(game, lp, entry)
                     .unwrap_or_else(|_| panic!("guest 12 enters"));

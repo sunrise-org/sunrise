@@ -1,8 +1,10 @@
 #[cfg(test)]
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+use sunrise_gameplay::game::server_side::ServerTurn;
 #[cfg(test)]
 use sunrise_sim::mobs::Damage;
 use sunrise_sim::mobs::Who;
+use sunrise_sim::store::key::EntityKey;
 
 #[test]
 #[ignore = "daily"]
@@ -29,15 +31,20 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         game.with_turn(|game, lp| {
         setup_live_damage_world(game, lp);
         assert!(game.run_command(lp, "summon warden 4.5 64 4.5 {UUID:[I;84,0,0,1],NoGravity:1b}"));
-        let warden_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        let warden_key = newest_key(lp, lp.common.lv.bodies.mobs.iter().map(|(key, _)| key));
+        let warden_id = wire_id(lp, warden_key);
         assert!(
             game.run_command(lp, "summon pig 14.5 64 4.5 {UUID:[I;84,0,0,2],NoAI:1b,NoGravity:1b}")
         );
-        let pig_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        let pig_key = newest_key(lp, lp.common.lv.bodies.mobs.iter().map(|(key, _)| key));
+        let pig_id = wire_id(lp, pig_key);
         assert!(
             game.run_command(lp, "summon armor_stand 14.5 64 4.5 {UUID:[I;84,0,0,3],NoGravity:1b}")
         );
-        let stand_id = lp.common.lv.entities.armor_stands.last().unwrap().core.id;
+        let stand_id = wire_id(
+            lp,
+            newest_key(lp, lp.common.lv.bodies.armor_stands.iter().map(|(key, _)| key)),
+        );
         let _arrow_id = spawn_test_projectile(
             game,
             lp, ProjectileKind::Arrow {
@@ -51,29 +58,16 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         );
 
         let reset_warden = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-            let w = lp.common.lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == warden_id)
-                .unwrap();
+            let base = lp.common.lv.store.base(warden_key).unwrap();
+            let w = lp.common.lv.bodies.mobs.get_mut(warden_key).unwrap();
             w.invulnerable = 0;
             w.last_hurt = 0.0;
             w.health = 500.0;
             w.extra.warden.as_mut().unwrap().anger = Default::default();
-            assert!(ai::set_brain_target(w, None, None));
+            assert!(ai::set_brain_target(w, base, None, None));
         };
         let warden_state = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-            let st = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == warden_id)
-                .unwrap()
-                .extra
-                .warden
-                .as_ref()
-                .unwrap();
+            let st = lp.common.lv.bodies.mobs.get(warden_key).unwrap().extra.warden.as_ref().unwrap();
             (st.target(), st.anger.active_anger(None))
         };
 
@@ -120,14 +114,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         assert_eq!(warden_state(game, lp), (None, 0));
 
         // Moving Pig within 5 blocks lets the same indirect hit set attack_target.
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == pig_id)
-            .unwrap()
-            .core
-            .position = Vec3::new(7.5, 64.0, 4.5);
+        crate::game::minecarts::set_position(game, lp, pig_key, Vec3::new(7.5, 64.0, 4.5));
         reset_warden(game, lp);
         assert!(game.run_command(
             lp, "damage 00000054-0000-0000-0000-000000000001 1 minecraft:mob_attack by 00000054-0000-0000-0000-000000000004 from 00000054-0000-0000-0000-000000000002"
@@ -141,24 +128,12 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         assert!(
             game.run_command(lp, "damage 00000054-0000-0000-0000-000000000001 5 minecraft:generic")
         );
-        let health_after_first = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == warden_id)
-            .unwrap()
-            .health;
+        let health_after_first = lp.common.lv.bodies.mobs.get(warden_key).unwrap().health;
         assert!(!game.run_command(
             lp, "damage 00000054-0000-0000-0000-000000000001 1 minecraft:generic by 00000054-0000-0000-0000-000000000002"
         ));
         assert_eq!(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == warden_id)
-                .unwrap()
-                .health,
+            lp.common.lv.bodies.mobs.get(warden_key).unwrap().health,
             health_after_first
         );
         let (target, anger) = warden_state(game, lp);
@@ -170,27 +145,14 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         assert!(
             game.run_command(lp, "damage 00000054-0000-0000-0000-000000000001 5 minecraft:generic")
         );
-        let index = lp.common.lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == warden_id)
-            .unwrap();
-        let health_after_first = lp.common.lv.entities.mobs[index].health;
+        let health_after_first = lp.common.lv.bodies.mobs.get(warden_key).unwrap().health;
         let from = game.target_position(lp, Target::Player).unwrap();
-        assert!(!game.hurt_by_player(lp, index, 1.0, Damage::player(from)).0);
-        assert_eq!(lp.common.lv.entities.mobs[index].health, health_after_first);
+        assert!(!game.hurt_by_player(lp, warden_key, 1.0, Damage::player(from)).0);
+        assert_eq!(lp.common.lv.bodies.mobs.get(warden_key).unwrap().health, health_after_first);
         assert_eq!(warden_state(game, lp), (Some(Who::Player), 100));
 
         // Live blasts: direct mob blast at 10 blocks targets the mob; unowned TNT stays sourceless.
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == pig_id)
-            .unwrap()
-            .core
-            .position = Vec3::new(14.5, 64.0, 4.5);
+        crate::game::minecarts::set_position(game, lp, pig_key, Vec3::new(14.5, 64.0, 4.5));
         reset_warden(game, lp);
         game.native_explode(
             lp, Some((pig_id, Target::Mob(pig_id))),
@@ -207,7 +169,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
 
         reset_warden(game, lp);
         game.add_primed_tnt(lp, BlockPos::new(4, 64, 4), 0.0, 80, None, None);
-        let tnt_id = lp.common.lv.entities.tnts.last().unwrap().core.id;
+        let tnt_id = wire_id(lp, newest_key(lp, lp.common.lv.bodies.tnts.iter().map(|(key, _)| key)));
         game.native_explode(
             lp, Some((tnt_id, Target::Tnt(tnt_id))),
             [4.5, 64.0, 4.5],
@@ -227,7 +189,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
             assert_eq!(warden.target(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }), expected);
             // Keep guest 23 selected in the tick even when the stored target is 22.
             assert_eq!(read_borrowed_target(game, lp, warden, pig_id, 23), expected);
-            let selector = match expected.map(|living| living.entity().id()) {
+            let selector = match expected.map(|living| living.entity().id().get()) {
                 Some(22) => "@s[name=guest22]",
                 Some(23) => "@s[name=guest23]",
                 Some(id) if id == pig_id => "@s[type=minecraft:pig]",
@@ -315,13 +277,7 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         let pig = game.living(lp, game.entity(lp, pig_id).unwrap()).unwrap();
         reset_warden(game, lp);
         assert!(hurt(game, lp, 1.0, Some(Target::Mob(pig_id))));
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|mob| mob.core.id == pig_id)
-            .unwrap()
-            .invulnerable = 20;
+        lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().invulnerable = 20;
         check_target(game, lp, Some(pig)); // Damage cooldown is not entity immunity.
         assert!(game.entity_set_invulnerable_time(lp, pig.entity(), 5));
         check_target(game, lp, None);
@@ -342,6 +298,14 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         check_target(game, lp, None);
     });
     });
+}
+
+fn newest_key(lp: &ServerTurn, keys: impl Iterator<Item = EntityKey>) -> EntityKey {
+    keys.max_by_key(|&key| wire_id(lp, key)).unwrap()
+}
+
+fn wire_id(lp: &ServerTurn, key: EntityKey) -> u32 {
+    lp.common.lv.store.base(key).unwrap().id.get()
 }
 
 pub(crate) fn setup_live_damage_world(
@@ -383,13 +347,34 @@ pub(crate) fn spawn_test_projectile(
     uuid: [i32; 4],
 ) -> u32 {
     use sunrise_sim::projectiles::Projectile;
+    use sunrise_sim::store::{base::DEFAULT_MAX_AIR, cold::ColdBase, entity_store::FamilyBody};
     game.server.next_entity += 1;
     let id = game.server.next_entity;
     let mut shot = Projectile::new(kind, at, owner);
-    shot.core.id = id;
     shot.previous = at;
-    lp.common.lv.entities.projectiles.push(shot);
-    lp.common.lv.persist.uuids.insert(id, uuid);
+    let base = sunrise_sim::store::base::EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        shot.kind.type_key(),
+        uuid,
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    let bounds = shot.bounds_at(at);
+    let family = FamilyBody::for_kind(base.kind);
+    sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        family,
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.projectiles.insert(key, shot);
+        },
+    )
+    .unwrap();
     id
 }
 

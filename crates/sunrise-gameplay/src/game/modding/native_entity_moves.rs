@@ -3,16 +3,21 @@
 //! teleport, collided moves, rotation, head and body yaw, facing, size and pushes. Writes move the
 //! entity as `/tp` and `/rotate` do, so clients see it as they see those.
 //! Reads return `None`, writes false, for a stale handle or on a client.
-use super::entity::{Entity as _, EntityHandle, with_entity, with_entity_mut};
+use super::actors::ActorRef;
+use super::native_mob_refs::{mob_body, mob_body_mut};
+use super::transfer::{TransferCause, TransferIntent};
 use super::{
     Dim,
-    commands::{Target, entity_pitch},
-    vehicle_teleport::TeleportMotion,
+    commands::{Target, body_by_id, body_by_id_mut, entity_pitch, target_id},
+    vehicle_teleport::{TeleportMotion, Transition},
 };
 use mod_api::{EntityRef, MoveCause, MoveWriteError};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{
     collision_source::Mover, entity_sections::EntitySectionsGameExt1 as _, move_gate::MoveWho,
+};
+use sunrise_sim::store::{
+    classes_generated::kind_spec, family::Family, key::EntityKey, occupant::ServerOccupant,
 };
 use sunrise_world::entity_move::MoverType;
 
@@ -50,15 +55,7 @@ impl crate::game::ServerGame<'_> {
         self.teleport_stops(lp, t);
         true
     }
-    /// Sends the entity to `pos` in the level `dimension` (`Entity.teleport`
-    /// with a portal's transition, `TeleportMotion::Keep`): the level opens if
-    /// it isn't, the entity keeps its motion, a player arrives after the
-    /// current tick, a vehicle takes its passengers along. In the entity's own
-    /// level it is `entity_teleport_to` with the motion kept. False for what
-    /// `entity_teleport_to` refuses, a dimension that isn't registered, and
-    /// kinds that cannot change level here (`teleport_target_across`). An entity of a parked
-    /// level moves from that level, entered for the move as `/execute in` enters it; a
-    /// transaction does not refuse it, and the move writes directly without rolling back on abort.
+    /// `Entity.teleport` to `pos` in `dimension`, motion kept: at once in its own level, else a transfer made at the outer boundary with its passengers; false when refused.
     pub fn entity_teleport_to_level(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -82,13 +79,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.teleport_to_level(lp, t, dim, pos, rotation)
     }
-    /// A mod sends `t` to `pos` in `level` (`Entity.teleport` with a
-    /// `TeleportTransition` that keeps the motion, `TeleportMotion::Keep`): in
-    /// its own level when that is `level`, else as `/tp` into another level
-    /// does. False for a kind that only moves within its level (armor stands,
-    /// falling blocks, ...; `teleport_target_across`), a player who is not a
-    /// server guest, or a transfer the game could not make. A fake player
-    /// stays, and the call is true.
+    /// Sends `t` to `pos` in `level`, motion kept: at once in its own level, else a raised mod transfer (true once raised; false without an actor or admissible level).
     pub fn teleport_to_level(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -105,8 +96,60 @@ impl crate::game::ServerGame<'_> {
             }
             return true;
         }
-        self.teleport_across(lp, t, level, pos, rotation, true, TeleportMotion::Keep)
-            .unwrap_or(false)
+        let Some(root) = self.transfer_root(lp, t) else {
+            return false;
+        };
+        let Some(arg) = crate::game::server_side::admission::DimArg::command(
+            crate::game::server_side::admission::CommandText::new(level.id()),
+        ) else {
+            return false;
+        };
+        let dest = match self.admit_level(
+            lp,
+            crate::game::server_side::admission::LevelChoice::argument(
+                arg,
+                crate::game::server_side::admission::ArgumentUse::Teleport,
+            ),
+        ) {
+            Ok(dest) => dest,
+            Err(error) => {
+                log::error!("entity teleport into {}: {error}", level.id());
+                return false;
+            }
+        };
+        let Some(to) = self.server.levels.0.lifetime_of_key(dest.key) else {
+            return false;
+        };
+        self.request_transfer(
+            lp,
+            TransferIntent {
+                root,
+                to,
+                at: Transition::to_level(
+                    Vec3::new(pos[0], pos[1], pos[2]),
+                    TeleportMotion::Keep,
+                    rotation,
+                ),
+                cause: TransferCause::Mod,
+            },
+        );
+        true
+    }
+    /// The exact actor `t` names, minted from its wire id or the acting player's body.
+    fn transfer_root(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<ActorRef> {
+        let wire = match t {
+            Target::Player => return self.server_acting_body(lp).map(ActorRef::Player),
+            Target::Guest(conn) => {
+                let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
+                self.server.players.identity(key)?.entity_id as u32
+            }
+            _ => target_id(t)?,
+        };
+        self.mint_wire_actor(lp, wire)
     }
     /// What a teleport of `entity` to `pos` moves, when `/tp` could place it there.
     fn teleport_target(
@@ -214,7 +257,7 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .and_then(|host| host.hub.guest(conn))
                     .ok_or(MoveWriteError::Unavailable)?;
-                self.entity_section_moved_id(lp, entity.id());
+                self.entity_section_moved_id(lp, entity.id().get());
                 self.tell_entity_sections(lp);
                 return Ok(());
             }
@@ -237,11 +280,11 @@ impl crate::game::ServerGame<'_> {
                     .body
                     .set_position(pos);
                 if self.target_level(lp, t) == lp.common.lv.dim() {
-                    self.entity_section_moved_id(lp, entity.id());
+                    self.entity_section_moved_id(lp, entity.id().get());
                     self.tell_entity_sections(lp);
                 } else {
                     let _ = self.in_target_level(lp, t, |game, lp| {
-                        game.entity_section_moved_id(lp, entity.id());
+                        game.entity_section_moved_id(lp, entity.id().get());
                         game.tell_entity_sections(lp);
                     });
                 }
@@ -250,123 +293,118 @@ impl crate::game::ServerGame<'_> {
             Target::Frame(_) | Target::Painting(_) | Target::Knot(_) | Target::DragonPart(_) => {
                 return Err(MoveWriteError::Unavailable);
             }
-            Target::Dragon(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .dragon
-                    .as_mut()
-                    .filter(|d| d.id == id)
-                    .ok_or(MoveWriteError::Stale)?
-                    .position = v;
-                self.common.place_dragon_parts(&mut lp.common);
-            }
             Target::Hook(id) => {
-                let (_, caster) = self
+                let (key, _, _) = self
                     .fishing_hook_by_id(lp, id)
                     .ok_or(MoveWriteError::Stale)?;
-                self.caster_hook_mut(lp, caster)
-                    .ok_or(MoveWriteError::Unavailable)?
-                    .position = v;
+                self.set_stored_position(lp, key, v)?;
             }
-            Target::Crystal(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .crystals
-                    .iter_mut()
-                    .find(|c| c.id == id)
-                    .ok_or(MoveWriteError::Stale)?
-                    .position = v;
-            }
-            Target::Cushion(id) => {
-                let c = lp
-                    .common
-                    .lv
-                    .entities
-                    .cushions
-                    .iter_mut()
-                    .find(|c| c.id == id)
+            Target::Dragon(_)
+            | Target::Crystal(_)
+            | Target::Cushion(_)
+            | Target::Fangs(_)
+            | Target::Cloud(_)
+            | Target::Spawner(_)
+            | Target::Bolt(_)
+            | Target::Other(_) => {
+                let key = self
+                    .server_entity_key(lp, entity)
                     .ok_or(MoveWriteError::Stale)?;
-                c.position = v;
-                c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
-            }
-            Target::Fangs(id) => {
-                let i = lp
-                    .common
-                    .lv
-                    .entities
-                    .fangs
-                    .list
-                    .iter()
-                    .position(|e| e.id == id)
-                    .ok_or(MoveWriteError::Stale)?;
-                lp.common.lv.entities.fangs.list.update(i, |f| f.pos = pos);
-            }
-            Target::Cloud(id) => {
-                let i = lp
-                    .common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .position(|e| e.id == id)
-                    .ok_or(MoveWriteError::Stale)?;
-                lp.common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .update(i, |c| c.at = pos);
-            }
-            Target::Spawner(id) => {
-                let i = lp
-                    .common
-                    .lv
-                    .entities
-                    .ominous_spawners
-                    .iter()
-                    .position(|e| e.id == id)
-                    .ok_or(MoveWriteError::Stale)?;
-                lp.common
-                    .lv
-                    .entities
-                    .ominous_spawners
-                    .update(i, |s| s.position = pos);
-            }
-            Target::Bolt(id) => {
-                let i = lp
-                    .common
-                    .lv
-                    .entities
-                    .bolts
-                    .iter()
-                    .position(|e| e.id == id)
-                    .ok_or(MoveWriteError::Stale)?;
-                lp.common.lv.entities.bolts.update(i, |b| b.at = pos);
-            }
-            Target::Other(id) => {
-                let i = lp
-                    .lv
-                    .others
-                    .0
-                    .iter()
-                    .position(|e| e.id == id)
-                    .ok_or(MoveWriteError::Stale)?;
-                lp.lv.others.0.update(i, |o| o.position = v);
+                self.set_stored_position(lp, key, v)?;
+                let bodies = &mut lp.common.lv.bodies;
+                match t {
+                    Target::Dragon(_) => {
+                        if let Some(d) = bodies.dragons.get_mut(key) {
+                            d.position = v;
+                        }
+                        self.common.place_dragon_parts(&mut lp.common);
+                    }
+                    Target::Crystal(_) => {
+                        if let Some(c) = bodies.crystals.get_mut(key) {
+                            c.position = v;
+                        }
+                    }
+                    Target::Cushion(_) => {
+                        if let Some(c) = bodies.cushions.get_mut(key) {
+                            c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
+                        }
+                    }
+                    Target::Cloud(_) => {
+                        if let Some(c) = bodies.clouds.get_mut(key) {
+                            c.at = pos;
+                        }
+                    }
+                    Target::Other(_) => {
+                        if let Some(o) = bodies.others.get_mut(key) {
+                            o.position = v;
+                        }
+                    }
+                    _ => {}
+                }
             }
             _ => {
-                let h = self
-                    .common
-                    .native_walk_entity(&lp.common, entity.id())
+                let (key, _) = self
+                    .walked_entity(lp, entity)
                     .ok_or(MoveWriteError::Unavailable)?;
-                with_entity_mut!(lp.common, h, e => *e.position_mut() = v);
+                self.set_stored_position(lp, key, v)?;
             }
         }
         if let Some(from) = from {
-            self.common.entity_section_entered(entity.id(), from, pos);
+            self.entity_section_moved(lp, entity.id().get(), Some(from), pos);
         }
-        self.entity_section_moved_id(lp, entity.id());
+        self.entity_section_moved_id(lp, entity.id().get());
         self.tell_entity_sections(lp);
+        Ok(())
+    }
+
+    /// The key and family of the entity `entity` names, when the shared entity walk covers it.
+    fn walked_entity(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+    ) -> Option<(EntityKey, Family)> {
+        let key = self.server_entity_key(lp, entity)?;
+        let family = kind_spec(lp.common.lv.store.base(key)?.kind)?.family;
+        matches!(
+            family,
+            Family::Mob
+                | Family::Item
+                | Family::Orb
+                | Family::Projectile
+                | Family::Trident
+                | Family::Rocket
+                | Family::Tnt
+                | Family::Falling
+                | Family::Boat
+                | Family::Cart
+                | Family::ArmorStand
+                | Family::General
+        )
+        .then_some((key, family))
+    }
+
+    /// Places the stored entity `key` at `to` through one journaled server edit.
+    fn set_stored_position(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        to: Vec3,
+    ) -> Result<(), MoveWriteError> {
+        let Ok(pin) = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+        else {
+            return Err(MoveWriteError::Unavailable);
+        };
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        edit.set_position(ServerOccupant::Entity(key), to);
+        edit.commit();
         Ok(())
     }
 
@@ -401,17 +439,16 @@ impl crate::game::ServerGame<'_> {
             return self
                 .in_target_level(lp, t, |game, lp| {
                     game.in_this_levels_colliders(lp, |game, lp| {
-                        game.move_player_by(lp, t, conn, entity.id(), mover, delta)
+                        game.move_player_by(lp, t, conn, entity.id().get(), mover, delta)
                     })
                 })
                 .ok_or(MoveWriteError::Unavailable)?;
         }
-        let handle = self
-            .common
-            .native_walk_entity(&lp.common, entity.id())
+        let (key, _) = self
+            .walked_entity(lp, entity)
             .ok_or(MoveWriteError::Unavailable)?;
         let [x, y, z] = delta;
-        let moved = self.move_listed_entity(lp, handle, mover, Vec3::new(x, y, z));
+        let moved = self.move_listed_entity(lp, key, mover, Vec3::new(x, y, z));
         Ok(moved.components())
     }
     /// Turns the entity to `yaw` and `pitch` in degrees (`Entity.setYRot`,
@@ -444,14 +481,7 @@ impl crate::game::ServerGame<'_> {
                 }) == Some(true)
             }
             Target::Mob(id) => {
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                else {
+                let Some(m) = mob_body_mut(lp, id) else {
                     return false;
                 };
                 m.yaw = yaw;
@@ -460,17 +490,17 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Target::Other(id) => {
-                let Some(i) = lp.lv.others.0.iter().position(|o| o.id == id) else {
+                let lv = &mut lp.common.lv;
+                let Some(o) = body_by_id_mut(&lv.store, &mut lv.bodies.others, id) else {
                     return false;
                 };
-                lp.lv.others.0.update(i, |o| {
-                    o.yaw = yaw;
-                    o.pitch = pitch;
-                });
+                o.yaw = yaw;
+                o.pitch = pitch;
                 true
             }
             Target::General(id) => {
-                let Some(row) = lp.common.lv.entities.general.row_mut(id) else {
+                let lv = &mut lp.common.lv;
+                let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) else {
                     return false;
                 };
                 row.rotation = [yaw, pitch];
@@ -494,23 +524,9 @@ impl crate::game::ServerGame<'_> {
             return Some(g.body.presence.head_yaw);
         }
         match t {
-            Target::Mob(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
-                    .head_yaw,
-            ),
+            Target::Mob(id) => Some(mob_body(lp, id)?.head_yaw),
             Target::Stand(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == id)?
-                    .head_yaw,
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.armor_stands, id)?.head_yaw,
             ),
             _ => Some(0.0),
         }
@@ -522,25 +538,13 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<f32> {
         match self.native_entity_target(lp, entity)? {
-            Target::Mob(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
-                    .body_yaw,
-            ),
+            Target::Mob(id) => Some(mob_body(lp, id)?.body_yaw),
             Target::Stand(id) => Some(
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == id)?
-                    .body_yaw,
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.armor_stands, id)?.body_yaw,
             ),
-            Target::Dragon(_) => Some(lp.common.lv.entities.dragon.as_ref()?.body_yaw),
+            Target::Dragon(id) => {
+                Some(body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.dragons, id)?.body_yaw)
+            }
             t @ (Target::Player | Target::Guest(_)) => {
                 Some(self.native_player_body(lp, t)?.body_yaw)
             }
@@ -557,14 +561,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<bool, mod_api::LevelWriteError> {
         Ok(match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => {
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                else {
+                let Some(m) = mob_body_mut(lp, id) else {
                     return Ok(false);
                 };
                 use sunrise_sim::mobs::Species;
@@ -579,14 +576,8 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(Target::Stand(id)) => {
-                let Some(a) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == id)
-                else {
+                let lv = &mut lp.common.lv;
+                let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) else {
                     return Ok(false);
                 };
                 a.previous_yaw = yaw;
@@ -595,10 +586,13 @@ impl crate::game::ServerGame<'_> {
                 a.previous_head_yaw = yaw;
                 true
             }
-            Some(Target::Dragon(_)) => lp.common.lv.entities.dragon.as_mut().is_some_and(|d| {
-                d.body_yaw = yaw;
-                true
-            }),
+            Some(Target::Dragon(id)) => {
+                let lv = &mut lp.common.lv;
+                body_by_id_mut(&lv.store, &mut lv.bodies.dragons, id).is_some_and(|d| {
+                    d.body_yaw = yaw;
+                    true
+                })
+            }
             Some(t @ (Target::Player | Target::Guest(_))) => {
                 self.native_player_body_mut(lp, t).is_some_and(|p| {
                     p.body_yaw = yaw;
@@ -621,23 +615,14 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         match self.native_entity_target(lp, entity) {
-            Some(Target::Mob(id)) => {
-                match lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id)
-                {
-                    Some(m) => {
-                        m.head_yaw = yaw;
-                        m.needs_sync = true;
-                        true
-                    }
-                    None => false,
+            Some(Target::Mob(id)) => match mob_body_mut(lp, id) {
+                Some(m) => {
+                    m.head_yaw = yaw;
+                    m.needs_sync = true;
+                    true
                 }
-            }
+                None => false,
+            },
             Some(t @ (Target::Player | Target::Guest(_))) => {
                 let conn = match t {
                     Target::Player => self.server.players.actor_conn(),
@@ -713,20 +698,40 @@ impl crate::game::ServerGame<'_> {
                 .ok_or(MoveWriteError::Unavailable)?;
             return Ok(());
         }
-        let h = self
-            .common
-            .native_walk_entity(&lp.common, entity.id())
+        let (key, family) = self
+            .walked_entity(lp, entity)
             .ok_or(MoveWriteError::Unavailable)?;
-        let next = with_entity!(lp.common, h, e => e.velocity().add_vector(add));
+        let velocity = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .ok_or(MoveWriteError::Unavailable)?
+            .velocity;
+        let next = velocity.add_vector(add);
         if !next.is_finite() {
             return Err(MoveWriteError::NotFinite);
         }
-        with_entity_mut!(lp.common, h, e => *e.velocity_mut() = next);
-        match h {
-            EntityHandle::Mob(i) => lp.common.lv.entities.mobs[i].needs_sync = true,
-            EntityHandle::Item(i) => lp.common.lv.entities.dropped[i].needs_sync = true,
+        self.edit_actor(lp, key, |actor| actor.set_velocity(next))
+            .ok_or(MoveWriteError::Unavailable)?;
+        let bodies = &mut lp.common.lv.bodies;
+        match family {
+            Family::Mob => {
+                if let Some(m) = bodies.mobs.get_mut(key) {
+                    m.needs_sync = true;
+                }
+            }
+            Family::Item => {
+                if let Some(i) = bodies.items.get_mut(key) {
+                    i.needs_sync = true;
+                }
+            }
             _ => {
-                lp.common.lv.persist.needs_sync_entities.insert(entity.id());
+                lp.common
+                    .lv
+                    .persist
+                    .needs_sync_entities
+                    .insert(entity.id().get());
             }
         }
         Ok(())
@@ -758,7 +763,7 @@ impl crate::game::ServerGame<'_> {
             .lv
             .persist
             .sync_velocity_entities
-            .insert(entity.id());
+            .insert(entity.id().get());
         Ok(())
     }
     /// Update the resolved player's body, in place for its own turn or in its guest record.
@@ -1007,7 +1012,7 @@ pub(in crate::game) mod tests {
                             .summon_with_nbt(lp, &kind, [4.0, y, 4.0], &nbt)
                             .unwrap()
                             .unwrap();
-                        game.resident_target_id(lp, target).unwrap()
+                        sunrise_gameplay_common::game::commands_common::target_id(target).unwrap()
                     };
                     let a = summon(game, lp, 1, 62.0);
                     let a = game.entity(lp, a).unwrap();
@@ -1071,28 +1076,37 @@ pub(in crate::game) mod tests {
                         .unwrap()
                         .unwrap();
                     let source = game
-                        .entity(lp, game.resident_target_id(lp, source).unwrap())
+                        .entity(
+                            lp,
+                            sunrise_gameplay_common::game::commands_common::target_id(source)
+                                .unwrap(),
+                        )
                         .unwrap();
                     let destination = game
                         .summon_with_nbt(lp, kind, [8.0, 66.0, 8.0], "{}")
                         .unwrap()
                         .unwrap();
-                    let destination = game.resident_target_id(lp, destination).unwrap();
+                    let destination =
+                        sunrise_gameplay_common::game::commands_common::target_id(destination)
+                            .unwrap();
                     assert_eq!(
                         game.entity_move_by(lp, source, [0.0, 4.0, 0.0], MoveCause::SelfMovement)
                             .unwrap(),
                         [0.0, 4.0, 0.0]
                     );
-                    let entry = game
-                        .common
-                        .resident_entities
-                        .table
-                        .get_mut()
-                        .section_entry_order();
-                    assert!(
-                        entry(source.id()).unwrap() > entry(destination).unwrap(),
-                        "{kind}"
-                    );
+                    let store = &lp.common.lv.store;
+                    let seat = |id: u32| {
+                        let key = sunrise_gameplay_common::game::commands_common::entity_key_of(
+                            store, id,
+                        )?;
+                        store
+                            .sections()
+                            .section_of(sunrise_sim::store::occupant::ServerOccupant::Entity(key))
+                    };
+                    let (moved, resting) =
+                        (seat(source.id().get()).unwrap(), seat(destination).unwrap());
+                    assert_eq!(moved.section, resting.section, "{kind}");
+                    assert!(moved.at > resting.at, "{kind}");
                 }
             })
         });
@@ -1102,9 +1116,48 @@ pub(in crate::game) mod tests {
     #[ignore = "daily"]
     fn moves_and_pushes_a_live_mob() {
         use crate::game::native_entity_refs::tests::{fixture_resident_column, with_game};
-        use sunrise_core::geometry::Vec3;
+        use sunrise_core::geometry::{Aabb, Vec3};
         use sunrise_gameplay_common::game::SideGame as _;
         use sunrise_sim::mobs::Mob;
+        use sunrise_sim::store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+            entity_store::FamilyBody,
+        };
+
+        fn admit(
+            game: &mut crate::game::ServerGame<'_>,
+            lp: &mut crate::game::server_side::ServerTurn,
+            kind: &str,
+            insert: impl FnOnce(
+                &mut sunrise_gameplay_common::game::resident_state::LevelBodies,
+                sunrise_sim::store::key::EntityKey,
+            ),
+        ) -> u32 {
+            let id = game.take_entity_id();
+            let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+            let base = EntityBase::new(
+                mod_api::EntityId::new(id).unwrap(),
+                kind,
+                [0, 0, 0, id as i32],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            );
+            let bounds = Aabb::new(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0));
+            crate::game::server_side::entity_io::admit_loaded_body(
+                game,
+                lp,
+                base,
+                ColdBase::new(),
+                bounds,
+                FamilyBody::for_kind(kind),
+                &[],
+                true,
+                insert,
+            )
+            .unwrap();
+            id
+        }
 
         with_game(|game| {
             game.with_turn(|game, lp| {
@@ -1114,7 +1167,7 @@ pub(in crate::game) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut mob = Mob::new(12, kind, Vec3::ZERO, 0.0);
+                let mut mob = Mob::new(kind, 0.0);
                 mob.ai.nav.path = Some(sunrise_sim::mobs::path::Path {
                     nodes: Vec::new(),
                     next: 0,
@@ -1125,22 +1178,30 @@ pub(in crate::game) mod tests {
                 mob.extra.mount = Some(42);
                 mob.extra.passenger = true;
                 mob.fall_distance = 5.0;
-                mob.core.velocity.y = -2.0;
+                let mob_id = game.take_entity_id();
+                let mut base = EntityBase::new(
+                    mod_api::EntityId::new(mob_id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, mob_id as i32],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                base.velocity.y = -2.0;
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                lp.common.lv.entities.mobs.push(mob);
-                let entity = game.entity(lp, 12).unwrap();
+                let mob_key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let entity = game.entity(lp, mob_id).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (0, -1));
                 assert!(entity.teleport_to(
                     &mut game.at(lp),
                     [5.0, 70.0, -3.0],
                     Some([90.0, 120.0])
                 ));
-                let mob = &lp.common.lv.entities.mobs[0];
+                let mob = lp.common.lv.bodies.mobs.get(mob_key).unwrap();
                 assert!(mob.ai.nav.path.is_none());
                 assert!(mob.extra.mount.is_none());
                 assert!(!mob.extra.passenger);
                 assert_eq!(mob.fall_distance, 5.0);
-                assert_eq!(mob.core.velocity.y, 0.0);
+                assert_eq!(lp.common.lv.store.base(mob_key).unwrap().velocity.y, 0.0);
                 assert_eq!(entity.position(&game.at_ref(lp)), Some([5.0, 70.0, -3.0]));
                 assert_eq!(entity.rotation(&game.at_ref(lp)), Some([90.0, 90.0]));
                 assert_eq!(entity.head_yaw(&game.at_ref(lp)), Some(90.0));
@@ -1166,48 +1227,50 @@ pub(in crate::game) mod tests {
                     entity.push(&mut game.at(lp), [0.0, f64::INFINITY, 0.0]),
                     Err(mod_api::MoveWriteError::NotFinite)
                 );
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(13, Vec3::ZERO, 0.0));
-                let stand = game.entity(lp, 13).unwrap();
-                assert!(!stand.set_rotation(&mut game.at(lp), 30.0, 10.0));
-                lp.lv.others.0.push(super::super::commands::OtherEntity {
-                    size_answer: None,
-                    attachment_lifetime: Default::default(),
-                    knot_check: None,
-                    eye: None,
-                    join: Default::default(),
-                    display: None,
-                    interaction: None,
-                    id: 14,
-                    kind: "minecraft:marker".into(),
-                    position: Vec3::ZERO,
-                    yaw: 60.0,
-                    pitch: 0.0,
+                let stand_id = admit(game, lp, "minecraft:armor_stand", |bodies, key| {
+                    bodies
+                        .armor_stands
+                        .insert(key, sunrise_sim::entities::ArmorStand::new(Vec3::ZERO, 0.0));
                 });
-                let marker = game.entity(lp, 14).unwrap();
+                let stand = game.entity(lp, stand_id).unwrap();
+                assert!(!stand.set_rotation(&mut game.at(lp), 30.0, 10.0));
+                let marker_id = admit(game, lp, "minecraft:marker", |bodies, key| {
+                    bodies.others.insert(
+                        key,
+                        super::super::commands::OtherEntity {
+                            size_answer: None,
+                            attachment_lifetime: Default::default(),
+                            knot_check: None,
+                            eye: None,
+                            interaction: None,
+                            id: 0,
+                            kind: "minecraft:marker".into(),
+                            position: Vec3::ZERO,
+                            yaw: 60.0,
+                            pitch: 0.0,
+                        },
+                    );
+                });
+                let marker = game.entity(lp, marker_id).unwrap();
                 assert_eq!(marker.head_yaw(&game.at_ref(lp)), Some(0.0));
                 assert!(!marker.set_head_yaw(&mut game.at(lp), 10.0));
-                lp.common
-                    .lv
-                    .entities
-                    .paintings
-                    .push(sunrise_sim::entities::Painting {
-                        attachment_lifetime: Default::default(),
-                        join: Default::default(),
-                        id: 15,
-                        pos: [0, 64, 0],
-                        facing: 0,
-                        variant: Some("minecraft:kebab".into()),
-                        asset: None,
-                        width: 1,
-                        height: 1,
-                        check_interval: 0,
-                        ticks: 0,
-                    });
-                let painting = game.entity(lp, 15).unwrap();
+                let painting_id = admit(game, lp, "minecraft:painting", |bodies, key| {
+                    bodies.paintings.insert(
+                        key,
+                        sunrise_sim::entities::Painting {
+                            attachment_lifetime: Default::default(),
+                            pos: [0, 64, 0],
+                            facing: 0,
+                            variant: Some("minecraft:kebab".into()),
+                            asset: None,
+                            width: 1,
+                            height: 1,
+                            check_interval: 0,
+                            ticks: 0,
+                        },
+                    );
+                });
+                let painting = game.entity(lp, painting_id).unwrap();
                 assert!(!painting.teleport_to(&mut game.at(lp), [1.0, 64.0, 0.0], None));
                 assert!(!painting.set_rotation(&mut game.at(lp), 30.0, 10.0));
             })

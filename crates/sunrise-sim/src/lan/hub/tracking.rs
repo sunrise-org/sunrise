@@ -25,7 +25,6 @@ impl Hub {
         // A caller that consumes raw events must resume the inbox before
         // running level/maintenance work. Game uses the split methods.
         if !self.packets_paused() {
-            self.sync_initial_health_data(ctx.level, slab);
             for i in 0..self.guests.len() {
                 if self.here(ctx.level, &self.guests[i]) {
                     self.sync_progress(i, slab);
@@ -317,9 +316,11 @@ impl Hub {
             self.sync_containers(level, ctx.world, players)
         });
         self.sync_hidden(&*players);
-        crate::spans::time("lan_track_entities", || {
-            self.track_entities(ctx, entity_attachments, players)
-        });
+        if !ctx.entities.is_empty() {
+            crate::spans::time("lan_track_entities", || {
+                self.track_entities(ctx, entity_attachments, players)
+            });
+        }
         if publish_players {
             if self.native_tracking.iter().any(|b| !b.held.is_empty()) {
                 // The mods hear the pass's pairings first (`finish_tracking_pass`).

@@ -1,5 +1,6 @@
 //! Sound delivery, seed order and emitter lifetime through the real hub.
 use super::*;
+use mod_api::__private::entity_types;
 use sunrise_core::random::RandomSource;
 
 fn decode_packet(bytes: &[u8]) -> C {
@@ -55,7 +56,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
     let trident = EntityState {
         id: 37,
         uuid: 37,
-        kind: "minecraft:trident".into(),
+        kind: entity_types::TRIDENT,
         position: [0.5, 65.5, 0.5],
         velocity: [0.25, 0.0, 0.0],
         ..EntityState::default()
@@ -129,7 +130,7 @@ fn a_captured_sound_reaches_the_client_before_its_emitter_is_removed() {
     let mooshroom = EntityState {
         id: 37,
         uuid: 37,
-        kind: "minecraft:mooshroom".into(),
+        kind: entity_types::MOOSHROOM,
         position: [0.5, 64.0, 0.5],
         ..EntityState::default()
     };
@@ -220,7 +221,7 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
             let old = EntityState {
                 id: 37,
                 uuid: 37,
-                kind: "minecraft:mooshroom".into(),
+                kind: entity_types::MOOSHROOM,
                 position: [0.5, 64.0, 0.5],
                 ..EntityState::default()
             };
@@ -232,7 +233,7 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
             let fresh = EntityState {
                 id: 38,
                 uuid: 38,
-                kind: "minecraft:happy_ghast".into(),
+                kind: entity_types::HAPPY_GHAST,
                 ..old.clone()
             };
             let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
@@ -670,7 +671,7 @@ fn a_late_spawn_pairs_with_the_only_held_viewer_before_the_next_pass() {
     let trident = EntityState {
         id: 37,
         uuid: 37,
-        kind: "minecraft:trident".into(),
+        kind: entity_types::TRIDENT,
         position: [0.5, 65.5, 0.5],
         ..EntityState::default()
     };
@@ -748,7 +749,7 @@ fn late_pairing_is_one_publication_amid_concurrent_reliable_replies() {
     let trident = EntityState {
         id: 37,
         uuid: 37,
-        kind: "minecraft:trident".into(),
+        kind: entity_types::TRIDENT,
         position: [0.5, 65.5, 0.5],
         ..EntityState::default()
     };

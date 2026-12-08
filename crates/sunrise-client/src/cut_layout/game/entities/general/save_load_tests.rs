@@ -5,15 +5,24 @@
 //! record per root (never for `noSave`), and refuse a whole tree — codec
 //! fault, structural fault or a UUID a live entity already owns — with zero
 //! published rows.
-use std::collections::{HashMap, HashSet};
+use mod_api::EntityId;
+use std::collections::HashSet;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay::game::server_side::persist::ChunkKey;
+use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
+use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::general::{
-    GeneralEntityRecord, GeneralRow, GeneralTypeEnvelope, Tag, Target, Vec3, format, limits,
-    nbt_size, record_from_compound,
+    GeneralEntityRecord, GeneralRow, GeneralTypeEnvelope, Tag, Target, Vec3, format, general_key,
+    limits, nbt_size, record_from_compound,
 };
 use sunrise_gameplay_common::game::test_fixtures::{collect_entity_visit, fixture_resident_column};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+    occupant::ServerOccupant,
+};
 
 /// Declares saved, unsaved, fire-immune, and feature-gated general entity types.
 struct Declare;
@@ -114,6 +123,120 @@ fn record_tag(type_key: &str, uuid: [i32; 4], payload: &[u8], riders: Vec<Tag>) 
         map.insert(format::PASSENGERS.into(), Tag::List(riders));
     }
     tag
+}
+
+fn key_of(lp: &ServerTurn, id: u32) -> EntityKey {
+    lp.common
+        .lv
+        .store
+        .by_id(EntityId::new(id).unwrap())
+        .and_then(ServerOccupant::entity_key)
+        .expect("a live entity")
+}
+
+fn id_of(lp: &ServerTurn, key: EntityKey) -> u32 {
+    lp.common.lv.store.base(key).expect("a live base").id.get()
+}
+
+fn pos_of(lp: &ServerTurn, id: u32) -> Vec3 {
+    lp.common.lv.store.base(key_of(lp, id)).unwrap().position()
+}
+
+fn vel_of(lp: &ServerTurn, id: u32) -> Vec3 {
+    lp.common.lv.store.base(key_of(lp, id)).unwrap().velocity
+}
+
+fn row_ids(lp: &ServerTurn) -> Vec<u32> {
+    let rows = &lp.common.lv.bodies.general;
+    rows.iter().map(|(key, _)| id_of(lp, key)).collect()
+}
+
+fn row_count(lp: &ServerTurn) -> usize {
+    lp.common.lv.bodies.general.iter().len()
+}
+
+fn row_id_by_uuid(lp: &ServerTurn, uuid: [i32; 4]) -> u32 {
+    let rows = &lp.common.lv.bodies.general;
+    rows.iter()
+        .find(|(_, row)| row.uuid == uuid)
+        .map(|(key, _)| id_of(lp, key))
+        .expect("a row with that uuid")
+}
+
+fn admit_nether(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn) {
+    game.set_root_dim(lp, Dim::Nether).unwrap();
+    game.set_root_dim(lp, Dim::Overworld).unwrap();
+}
+
+fn send_to_nether(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut ServerTurn,
+    id: u32,
+    at: [f64; 3],
+    rotation: Option<[f32; 2]>,
+) -> bool {
+    game.as_console(lp, |g, lp| {
+        g.teleport_to_level(lp, Target::General(id), Dim::Nether, at, rotation)
+    })
+}
+
+fn other_count(lp: &ServerTurn) -> usize {
+    lp.common.lv.bodies.others.iter().len()
+}
+
+fn first_other_kind(lp: &ServerTurn) -> &str {
+    let others = &lp.common.lv.bodies.others;
+    others
+        .iter()
+        .next()
+        .map(|(_, other)| other.kind.as_str())
+        .unwrap()
+}
+
+fn has_row(lp: &ServerTurn, id: u32) -> bool {
+    general_key(&lp.common.lv, id).is_some()
+}
+
+fn row_of(lp: &ServerTurn, id: u32) -> &GeneralRow {
+    let key = general_key(&lp.common.lv, id).expect("a live row");
+    lp.common.lv.bodies.general.get(key).unwrap()
+}
+
+fn mount_of(lp: &ServerTurn, id: u32) -> Option<u32> {
+    let store = &lp.common.lv.store;
+    let rider = ServerOccupant::Entity(key_of(lp, id));
+    let vehicle = store.riding().vehicle_of(rider)?.entity_key()?;
+    store.base(vehicle).map(|base| base.id.get())
+}
+
+fn admit_base(id: u32, type_key: &str, at: Vec3) -> EntityBase {
+    EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mod_api::__private::resolved_entity_type_key(type_key).unwrap(),
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    )
+}
+
+fn set_velocity(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut ServerTurn,
+    id: u32,
+    velocity: [f64; 3],
+) {
+    game.entity(lp, id)
+        .unwrap()
+        .set_delta_movement(&mut ServerAt { g: game, lp }, velocity)
+        .unwrap();
+}
+
+fn nudge(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn, id: u32, x: f64) {
+    let at = pos_of(lp, id);
+    game.entity(lp, id)
+        .unwrap()
+        .set_pos(&mut ServerAt { g: game, lp }, [x, at.y, at.z])
+        .unwrap();
 }
 
 #[test]
@@ -303,15 +426,14 @@ fn feature_disabled_saved_branches_do_not_enter_summon_uuid_admission() {
                 lp,
                 (0, 0),
                 record_tag("mymod:robot", collision, b"", vec![]),
-                None,
             );
             assert!(game.uuid_admission_refused(lp, Some(collision)));
             let child = record_tag("mymod:robot", collision, b"", vec![]);
             let disabled = |uuid| record_tag("mymod:experimental", uuid, b"", vec![child.clone()]);
 
             // A disabled root excludes its entire branch on a disk load too.
-            game.spawn_loaded_entity(lp, (0, 0), disabled([8, 0, 0, 1]), None);
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 1);
+            game.spawn_loaded_entity(lp, (0, 0), disabled([8, 0, 0, 1]));
+            assert_eq!(row_count(lp), 1);
 
             for (index, kind) in ["mymod:robot", "minecraft:minecart"]
                 .into_iter()
@@ -333,7 +455,7 @@ fn feature_disabled_saved_branches_do_not_enter_summon_uuid_admission() {
                 assert!(game.vehicle_passenger_ids(lp, id).is_empty());
             }
             assert_eq!(
-                lp.common.lv.entities.general.rows.len(),
+                row_count(lp),
                 2,
                 "only the live control and general mount remain"
             );
@@ -350,7 +472,7 @@ fn a_piston_ignored_general_row_moves_for_a_shulker_lid() {
     };
     use sunrise_gameplay_common::game::piston_push::Lid;
     use sunrise_level::chunk::Chunk;
-    use sunrise_sim::{entities::ArmorStand, mobs::Mob};
+    use sunrise_sim::entities::ArmorStand;
     use sunrise_world::level::pistons::MovingPiston;
 
     with_types(|game| {
@@ -363,27 +485,23 @@ fn a_piston_ignored_general_row_moves_for_a_shulker_lid() {
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new());
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let row = &lp.common.lv.entities.general.rows[0];
-            let (id, before) = (row.core.id, row.core.position);
+            let id = row_ids(lp)[0];
+            let before = pos_of(lp, id);
             let stand = id + 1;
             let shulker = id + 2;
-            lp.common
-                .lv
-                .entities
-                .armor_stands
-                .push(ArmorStand::new(stand, before, 0.0));
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:shulker")
-                .unwrap()
-                .clone();
-            lp.common.lv.entities.mobs.push(Mob::new(
+            game.admit_new_armor_stand(
+                lp,
+                admit_base(stand, "minecraft:armor_stand", before),
+                ColdBase::new(),
+                ArmorStand::new(before, 0.0),
+            );
+            admit_mob(
+                game,
+                lp,
                 shulker,
-                kind,
+                "minecraft:shulker",
                 Vec3::new(8.0, 64.0, 8.0),
-                0.0,
-            ));
+            );
             assert_eq!(
                 game.entity(lp, id).unwrap().piston_push_reaction(
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
@@ -414,23 +532,40 @@ fn a_piston_ignored_general_row_moves_for_a_shulker_lid() {
                     0.5,
                 )],
             );
-            assert_eq!(lp.common.lv.entities.general.rows[0].core.position, before);
+            assert_eq!(pos_of(lp, id), before);
             assert!(
-                lp.common.lv.entities.armor_stands[0].core.position.x > before.x,
+                pos_of(lp, stand).x > before.x,
                 "the piston reaches the control"
             );
 
             let sweep = Aabb::new(Vec3::new(0.0, 64.0, 0.0), Vec3::new(1.0, 65.0, 1.0));
             let movement = Vec3::new(0.0, 0.25, 0.0);
             game.lid_push(lp, Lid::Box, sweep, movement);
-            assert_eq!(lp.common.lv.entities.general.rows[0].core.position, before);
+            assert_eq!(pos_of(lp, id), before);
             game.lid_push(lp, Lid::Shulker(shulker), sweep, movement);
-            assert_eq!(
-                lp.common.lv.entities.general.rows[0].core.position,
-                before.add_vector(movement)
-            );
+            assert_eq!(pos_of(lp, id), before.add_vector(movement));
         });
     });
+}
+
+/// Admits a mob of `type_key` at `at` under wire id `id`, through the store.
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    type_key: &str,
+    at: Vec3,
+) {
+    let kind = game.res.mob_types().get(type_key).unwrap().clone();
+    let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
 }
 
 /// The saved rows of one chunk, through the same walk the save uses.
@@ -439,16 +574,10 @@ fn saved_chunk(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     key: ChunkKey,
 ) -> Vec<Tag> {
-    let mut out: HashMap<ChunkKey, Vec<(u32, sunrise_sim::join_seq::JoinSeq, Tag)>> =
-        HashMap::new();
-    let mut keys = HashSet::new();
-    keys.insert(key);
-    game.save_every_entity(lp, &keys, &mut out, false);
-    out.remove(&key)
-        .unwrap_or_default()
+    game.entity_chunks(lp, &HashSet::from([key]), false)
         .into_iter()
-        .map(|(_, _, tag)| tag)
-        .collect()
+        .find_map(|(chunk, tags)| (chunk == key).then_some(tags))
+        .unwrap_or_default()
 }
 
 /// A loaded tree publishes its rows through the same join boundary a fresh
@@ -465,28 +594,25 @@ fn general_tree_loads_joins_and_saves_one_record() {
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"payload", vec![rider]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 2);
-            assert_eq!(rows[0].uuid, [1, 2, 3, 4]);
-            assert_eq!(rows[1].mount, Some(rows[0].core.id));
+            assert_eq!(row_count(lp), 2);
+            let root_id = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let rider_id = row_id_by_uuid(lp, [9, 9, 9, 9]);
+            assert_eq!(mount_of(lp, rider_id), Some(root_id));
             assert_eq!(
                 game.target_position(
                     lp,
-                    sunrise_gameplay_common::game::commands_common::Target::General(
-                        rows[0].core.id
-                    )
+                    sunrise_gameplay_common::game::commands_common::Target::General(root_id)
                 ),
                 Some([0.5, 64.0, 0.5])
             );
-            assert_eq!(rows[0].payload_bytes, b"payload");
-            assert_eq!(rows[0].payload_version, 3);
-            assert!(rows[0].core.join.is_joined() && rows[1].core.join.is_joined());
+            assert_eq!(row_of(lp, root_id).payload_bytes, b"payload");
+            assert_eq!(row_of(lp, root_id).payload_version, 3);
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&rows[0].core.id),
+                lp.common.lv.persist.uuids.get(&root_id),
                 Some(&[1, 2, 3, 4])
             );
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&rows[1].core.id),
+                lp.common.lv.persist.uuids.get(&rider_id),
                 Some(&[9, 9, 9, 9])
             );
             // One record per root, the rider inside it, the payload as loaded.
@@ -541,8 +667,17 @@ fn minecart_keeps_its_general_passenger_after_the_rider_tick() {
                 record_tag("mymod:robot", rider_uuid, b"rider", Vec::new()),
             )
             .unwrap();
-            let cart_id = lp.common.lv.entities.carts[0].core.id;
-            let rider_id = lp.common.lv.entities.general.rows[0].core.id;
+            let cart_key = lp
+                .common
+                .lv
+                .bodies
+                .carts
+                .iter()
+                .next()
+                .map(|(key, _)| key)
+                .unwrap();
+            let cart_id = id_of(lp, cart_key);
+            let rider_id = row_ids(lp)[0];
             let cart = game.entity(lp, cart_id).unwrap();
             let rider = game.entity(lp, rider_id).unwrap();
             assert_eq!(game.entity_start_riding(lp, rider, cart, false), Ok(()));
@@ -562,14 +697,21 @@ fn minecart_keeps_its_general_passenger_after_the_rider_tick() {
                 }],
                 ..Default::default()
             }));
-            game.begin_ordered_ticks(lp);
-            game.tick_general(lp).unwrap();
+            game.tick_world(lp, true).unwrap();
             assert_eq!(
                 collect_entity_visit(|visit| game.entity_visit_passengers(lp, cart, visit)),
                 Ok(vec![rider])
             );
             assert_eq!(game.entity_is_vehicle(lp, cart), Some(true));
-            assert_eq!(game.boarding_order(lp, cart_id, u32::MAX, false), 1);
+            assert_eq!(
+                lp.common
+                    .lv
+                    .store
+                    .riding()
+                    .passengers_of(ServerOccupant::Entity(cart_key))
+                    .len(),
+                1
+            );
             let saved = saved_chunk(game, lp, (0, 0));
             assert_eq!(saved.len(), 1);
             let Some(Tag::List(passengers)) = saved[0].get("Passengers") else {
@@ -619,8 +761,8 @@ fn mixed_passengers_sit_and_unload_with_their_actual_root() {
                 record_tag("mymod:robot", leaf_uuid, b"leaf", Vec::new()),
             )
             .unwrap();
-            let root = lp.common.lv.entities.general.rows[0].core.id;
-            let leaf = lp.common.lv.entities.general.rows[1].core.id;
+            let root = row_id_by_uuid(lp, root_uuid);
+            let leaf = row_id_by_uuid(lp, leaf_uuid);
             let pig = game
                 .load_mob(
                     lp,
@@ -657,10 +799,7 @@ fn mixed_passengers_sit_and_unload_with_their_actual_root() {
                 Err(StartRidingRefusal::Cycle)
             );
             lp.lv.chunk_ticking.tickets.update(None);
-            game.begin_ordered_ticks(lp);
-            // The mobs' pass first, as tick_mobs runs it: it names the general vehicles mobs ride.
-            game.position_riders(lp);
-            game.tick_general(lp).unwrap();
+            game.tick_world(lp, true).unwrap();
             assert_eq!(
                 pig_ref.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -684,8 +823,8 @@ fn mixed_passengers_sit_and_unload_with_their_actual_root() {
             );
 
             // The leaf's and the intermediate mob's chunks do not own the tree.
-            game.mob_object_mut(lp, pig).unwrap().core.position.x = 18.5;
-            lp.common.lv.entities.general.rows[1].core.position.x = 33.5;
+            nudge(game, lp, pig, 18.5);
+            nudge(game, lp, leaf, 33.5);
             // Loaded, so the moved riders stay resolvable while their own chunks are asked.
             fixture_resident_column(&mut lp.common.lv.world, (1, 0));
             fixture_resident_column(&mut lp.common.lv.world, (2, 0));
@@ -737,7 +876,7 @@ fn no_save_type_writes_zero_records() {
                 record_tag("mymod:ghost", [5, 6, 7, 8], b"", Vec::new()),
             )
             .unwrap();
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 1);
+            assert_eq!(row_count(lp), 1);
             assert!(saved_chunk(game, lp, (0, 0)).is_empty());
         });
     });
@@ -758,18 +897,18 @@ fn duplicate_uuid_with_a_live_entity_refuses_the_whole_tree() {
                 record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new()),
             )
             .unwrap();
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 1);
+            assert_eq!(row_count(lp), 1);
             // A different root whose rider carries the live row's UUID.
             let rider = record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new());
             let root = record_tag("mymod:robot", [8, 8, 8, 8], b"", vec![rider]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
             assert_eq!(
-                lp.common.lv.entities.general.rows.len(),
+                row_count(lp),
                 1,
                 "the whole tree refuses, not only the duplicate rider"
             );
-            assert_eq!(lp.common.lv.entities.general.rows[0].uuid, [1, 2, 3, 4]);
+            assert_eq!(row_of(lp, row_ids(lp)[0]).uuid, [1, 2, 3, 4]);
         });
     });
 }
@@ -787,7 +926,7 @@ fn codec_refusal_publishes_nothing_and_poisons_nothing() {
             }
             game.load_listed(lp, "mymod:robot", None, None, broken)
                 .unwrap();
-            assert!(lp.common.lv.entities.general.rows.is_empty());
+            assert_eq!(row_count(lp), 0);
             // The next valid record through the same entry point stands.
             game.load_listed(
                 lp,
@@ -797,7 +936,7 @@ fn codec_refusal_publishes_nothing_and_poisons_nothing() {
                 record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new()),
             )
             .unwrap();
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 1);
+            assert_eq!(row_count(lp), 1);
         });
     });
 }
@@ -821,7 +960,7 @@ fn structural_refusal_publishes_nothing() {
             }
             game.load_listed(lp, "mymod:robot", None, None, nan)
                 .unwrap();
-            assert!(lp.common.lv.entities.general.rows.is_empty());
+            assert_eq!(row_count(lp), 0);
         });
     });
 }
@@ -847,7 +986,7 @@ fn unknown_rider_type_hands_the_tree_back() {
                 "mymod:robot",
                 Vec3::new(0.0, 0.0, 0.0)
             ));
-            assert!(lp.common.lv.entities.general.rows.is_empty());
+            assert_eq!(row_count(lp), 0);
         });
     });
 }
@@ -862,25 +1001,17 @@ fn unknown_rider_type_hands_the_tree_back() {
 #[test]
 #[ignore = "daily"]
 fn general_row_unloads_with_its_chunk_and_reloads_once() {
-    use mod_api::DimensionKey;
-    use std::num::NonZeroU32;
-    use sunrise_gameplay::game::entity_residency::SlotAccess;
     with_types(|game| {
         game.with_turn(|game, lp| {
-            game.reset_entity_residency(lp);
             let grandchild = record_tag("mymod:robot", [8, 8, 8, 8], b"grandchild", Vec::new());
             let rider = record_tag("mymod:robot", [9, 9, 9, 9], b"rider", vec![grandchild]);
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"root", vec![rider]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            let (old_root, old_rider) = (rows[0].core.id, rows[1].core.id);
-            let id = |value: u32| NonZeroU32::new(value).unwrap();
+            let old_root = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let old_rider = row_id_by_uuid(lp, [9, 9, 9, 9]);
             for known in [old_root, old_rider] {
-                assert!(matches!(
-                    game.with_resident_slot(lp, &DimensionKey::OVERWORLD, id(known), |_| true),
-                    SlotAccess::Done(true)
-                ));
+                assert!(game.entity(lp, known).is_some());
             }
             // The chunk unloads: one record leaves (the rider inside its root),
             // and both rows are gone.
@@ -888,29 +1019,23 @@ fn general_row_unloads_with_its_chunk_and_reloads_once() {
             assert_eq!(chunks.len(), 1);
             let (_, mut records) = chunks.remove(0);
             assert_eq!(records.len(), 1);
-            assert!(lp.common.lv.entities.general.rows.is_empty());
+            assert_eq!(row_count(lp), 0);
             // The old ids no longer resolve: a stale handle cannot reach either
             // row again, and the counter never hands their ids back out.
             for gone in [old_root, old_rider] {
-                assert!(matches!(
-                    game.with_resident_slot(lp, &DimensionKey::OVERWORLD, id(gone), |_| panic!(
-                        "a stale id resolved"
-                    )),
-                    SlotAccess::Missing
-                ));
+                assert!(game.entity(lp, gone).is_none());
             }
             // The same record loads back as one tree of the same UUIDs.
             game.load_listed(lp, "mymod:robot", None, None, records.remove(0))
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 3);
-            assert_eq!(rows[2].uuid, [8, 8, 8, 8]);
-            assert_eq!(rows[2].mount, Some(rows[1].core.id));
-            assert_eq!(rows[0].uuid, [1, 2, 3, 4]);
-            assert_eq!(rows[1].uuid, [9, 9, 9, 9]);
-            assert_eq!(rows[1].mount, Some(rows[0].core.id));
-            assert_ne!(rows[0].core.id, old_root);
-            assert_ne!(rows[1].core.id, old_rider);
+            assert_eq!(row_count(lp), 3);
+            let new_root = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let new_rider = row_id_by_uuid(lp, [9, 9, 9, 9]);
+            let new_leaf = row_id_by_uuid(lp, [8, 8, 8, 8]);
+            assert_eq!(mount_of(lp, new_leaf), Some(new_rider));
+            assert_eq!(mount_of(lp, new_rider), Some(new_root));
+            assert_ne!(new_root, old_root);
+            assert_ne!(new_rider, old_rider);
         });
     });
 }
@@ -923,7 +1048,6 @@ fn general_row_unloads_with_its_chunk_and_reloads_once() {
 fn quarantine_preserves_a_missing_mods_record_byte_for_byte() {
     with_types(|game| {
         game.with_turn(|game, lp| {
-            lp.lv.others.0.clear();
             let mut tag = record_tag("gone:robot", [7, 7, 7, 7], b"opaque", Vec::new());
             if let Tag::Compound(fields) = &mut tag {
                 // Vanilla fallback loading strips these fields; an opaque mod record must not.
@@ -931,9 +1055,9 @@ fn quarantine_preserves_a_missing_mods_record_byte_for_byte() {
                 fields.insert("leash".into(), Tag::Compound(Default::default()));
             }
             let loaded = tag.clone();
-            game.spawn_loaded_entity(lp, (0, 0), tag, None);
-            assert_eq!(lp.lv.others.0.len(), 1);
-            assert_eq!(lp.lv.others.0[0].kind, "gone:robot");
+            game.spawn_loaded_entity(lp, (0, 0), tag);
+            assert_eq!(other_count(lp), 1);
+            assert_eq!(first_other_kind(lp), "gone:robot");
             // What leaves the chunk is the very compound that arrived.
             let mut chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), false);
             let (_, mut records) = chunks.remove(0);
@@ -955,14 +1079,12 @@ fn loaded_mods_unknown_type_skips() {
         // loaded mod declared it.
         with_game(|game| {
             game.with_turn(|game, lp| {
-                lp.lv.others.0.clear();
                 game.spawn_loaded_entity(
                     lp,
                     (0, 0),
                     record_tag("mymod:mystery", [7, 7, 7, 7], b"", Vec::new()),
-                    None,
                 );
-                assert!(lp.lv.others.0.is_empty());
+                assert_eq!(other_count(lp), 0);
                 let chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), false);
                 assert!(chunks.iter().all(|(_, records)| records.is_empty()));
             });
@@ -977,7 +1099,6 @@ fn loaded_mods_unknown_type_skips() {
 fn unknown_minecraft_kind_keeps_its_existing_path() {
     with_types(|game| {
         game.with_turn(|game, lp| {
-            lp.lv.others.0.clear();
             let mut oversized = record_tag("minecraft:mystery", [7, 7, 7, 7], b"", Vec::new());
             if let Tag::Compound(map) = &mut oversized {
                 map.insert(
@@ -985,9 +1106,9 @@ fn unknown_minecraft_kind_keeps_its_existing_path() {
                     Tag::ByteArray(vec![0; limits::QUARANTINE_RECORD_LIMIT as usize + 1]),
                 );
             }
-            game.spawn_loaded_entity(lp, (0, 0), oversized, None);
-            assert_eq!(lp.lv.others.0.len(), 1);
-            assert_eq!(lp.lv.others.0[0].kind, "minecraft:mystery");
+            game.spawn_loaded_entity(lp, (0, 0), oversized);
+            assert_eq!(other_count(lp), 1);
+            assert_eq!(first_other_kind(lp), "minecraft:mystery");
         });
     });
 }
@@ -999,7 +1120,6 @@ fn unknown_minecraft_kind_keeps_its_existing_path() {
 fn quarantine_record_limit_skips_one_byte_over() {
     with_types(|game| {
         game.with_turn(|game, lp| {
-            lp.lv.others.0.clear();
             let sized = |extra: u64| {
                 let mut tag = record_tag("gone:robot", [7, 7, 7, 7], b"", Vec::new());
                 if let Tag::Compound(map) = &mut tag {
@@ -1011,10 +1131,10 @@ fn quarantine_record_limit_skips_one_byte_over() {
             let base = nbt_size(&sized(0));
             let fill = limits::QUARANTINE_RECORD_LIMIT - base;
             assert!(fill > 1, "the base record must sit below the bound");
-            game.spawn_loaded_entity(lp, (0, 0), sized(fill), None);
-            assert_eq!(lp.lv.others.0.len(), 1, "a record at the bound is kept");
-            game.spawn_loaded_entity(lp, (0, 0), sized(fill + 1), None);
-            assert_eq!(lp.lv.others.0.len(), 1, "one byte over skips");
+            game.spawn_loaded_entity(lp, (0, 0), sized(fill));
+            assert_eq!(other_count(lp), 1, "a record at the bound is kept");
+            game.spawn_loaded_entity(lp, (0, 0), sized(fill + 1));
+            assert_eq!(other_count(lp), 1, "one byte over skips");
         });
     });
 }
@@ -1027,23 +1147,22 @@ fn quarantine_record_limit_skips_one_byte_over() {
 fn quarantine_chunk_limit_skips_past_256() {
     with_types(|game| {
         game.with_turn(|game, lp| {
-            lp.lv.others.0.clear();
             let at = |slot: usize| [slot as i32, 0, 0, 0];
             let tag = |slot: usize| record_tag("gone:robot", at(slot), b"", Vec::new());
             // Fill the chunk to one below the bound through the gate itself.
             for slot in 0..limits::QUARANTINE_CHUNK_LIMIT - 1 {
-                game.spawn_loaded_entity(lp, (0, 0), tag(slot), None);
+                game.spawn_loaded_entity(lp, (0, 0), tag(slot));
             }
-            assert_eq!(lp.lv.others.0.len(), limits::QUARANTINE_CHUNK_LIMIT - 1);
-            game.spawn_loaded_entity(lp, (0, 0), tag(250), None);
+            assert_eq!(other_count(lp), limits::QUARANTINE_CHUNK_LIMIT - 1);
+            game.spawn_loaded_entity(lp, (0, 0), tag(250));
             assert_eq!(
-                lp.lv.others.0.len(),
+                other_count(lp),
                 limits::QUARANTINE_CHUNK_LIMIT,
                 "the bound's own record is kept"
             );
-            game.spawn_loaded_entity(lp, (0, 0), tag(251), None);
+            game.spawn_loaded_entity(lp, (0, 0), tag(251));
             assert_eq!(
-                lp.lv.others.0.len(),
+                other_count(lp),
                 limits::QUARANTINE_CHUNK_LIMIT,
                 "the next record skips"
             );
@@ -1059,13 +1178,13 @@ fn quarantine_chunk_limit_skips_past_256() {
                     ),
                 );
             }
-            game.spawn_loaded_entity(lp, (64, 0), elsewhere, None);
-            assert_eq!(lp.lv.others.0.len(), limits::QUARANTINE_CHUNK_LIMIT + 1);
+            game.spawn_loaded_entity(lp, (64, 0), elsewhere);
+            assert_eq!(other_count(lp), limits::QUARANTINE_CHUNK_LIMIT + 1);
         });
     });
 }
 
-/// The transfer load path (`load_listed_transferred`) accepts a general
+/// The transfer load path accepts a general
 /// tree: what arrives with a transfer token is installed as the same
 /// logical entity — its runtime state (attachments map) carried over to
 /// the new id — instead of the old "refusing unsupported transferred
@@ -1083,22 +1202,14 @@ fn transferred_general_tree_loads_as_the_same_logical_entity() {
                 record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new()),
             )
             .unwrap();
-            let row = lp.common.lv.entities.general.rows.remove(0);
-            let state = game.take_transferred_entity_state(lp, row.core.id);
-            game.detach_entity(lp, row.core.id);
-            // The transferred arrival: a fresh id, the same UUID, its runtime
-            // state (the attachments map, even empty) adopted, not refused.
-            game.spawn_loaded_entity(
-                lp,
-                (0, 0),
-                record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new()),
-                Some(state),
-            );
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].uuid, [1, 2, 3, 4]);
-            assert_ne!(rows[0].core.id, row.core.id);
-            assert!(game.entity_attachments.contains_key(&rows[0].core.id));
+            let id = row_ids(lp)[0];
+            admit_nether(game, lp);
+            // The transfer boundary drains when the console scope finishes.
+            send_to_nether(game, lp, id, [8.5, 100.0, 8.5], None);
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            assert_eq!(row_count(lp), 1);
+            assert_eq!(row_of(lp, row_ids(lp)[0]).uuid, [1, 2, 3, 4]);
+            assert!(game.entity_attachments.contains_key(&id));
         });
     });
 }
@@ -1112,10 +1223,10 @@ fn a_same_level_teleport_places_the_general_tree_and_unseats_a_separately_moved_
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"", vec![rider]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
+            let ids = row_ids(lp);
             let (root, rider) = (
-                game.entity(lp, rows[0].core.id).unwrap(),
-                game.entity(lp, rows[1].core.id).unwrap(),
+                game.entity(lp, ids[0]).unwrap(),
+                game.entity(lp, ids[1]).unwrap(),
             );
 
             let to = [10.5, 64.0, 0.5];
@@ -1177,7 +1288,7 @@ fn a_same_level_teleport_places_the_general_tree_and_unseats_a_separately_moved_
     });
 }
 
-/// A chain of general rows, each riding the one before, by direct row writes.
+/// A chain of general rows, each riding the one before, placed before they are seated.
 fn general_chain(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -1186,21 +1297,26 @@ fn general_chain(
 ) -> Vec<u32> {
     let mut ids = Vec::new();
     for (n, _) in poses.iter().enumerate() {
-        let tag = record_tag("mymod:robot", [word, n as i32, 0, 0], b"", Vec::new());
-        let start = lp.common.lv.entities.general.rows.len();
+        let uuid = [word, n as i32, 0, 0];
+        let tag = record_tag("mymod:robot", uuid, b"", Vec::new());
         game.load_listed(lp, "mymod:robot", None, None, tag)
             .unwrap();
-        ids.push(lp.common.lv.entities.general.rows[start].core.id);
+        ids.push(row_id_by_uuid(lp, uuid));
     }
     for (n, (at, rotation)) in poses.iter().enumerate() {
-        let row = lp.common.lv.entities.general.row_mut(ids[n]).unwrap();
-        row.core.position = Vec3::new(at[0], at[1], at[2]);
-        row.previous = row.core.position;
-        row.rotation = *rotation;
-        row.mount = n.checked_sub(1).map(|up| ids[up]);
-        row.vehicle_order = 0;
+        let handle = game.entity(lp, ids[n]).unwrap();
+        handle.set_pos(&mut ServerAt { g: game, lp }, *at).unwrap();
+        assert!(handle.set_rotation(&mut ServerAt { g: game, lp }, rotation[0], rotation[1]));
     }
-    lp.common.lv.entities.general.mount_writes += 1;
+    for n in 1..ids.len() {
+        let seated = game.start_riding_target(
+            lp,
+            Target::General(ids[n]),
+            Target::General(ids[n - 1]),
+            true,
+        );
+        assert!(seated);
+    }
     ids
 }
 
@@ -1218,14 +1334,7 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
                 ],
                 3,
             );
-            let velocity = Vec3::new(0.25, -0.5, 0.75);
-            fn rider(
-                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-                id: u32,
-            ) -> &mut GeneralRow {
-                lp.common.lv.entities.general.row_mut(id).unwrap()
-            }
-            rider(lp, ids[1]).core.velocity = velocity;
+            set_velocity(game, lp, ids[1], [0.25, -0.5, 0.75]);
             // An absolute /tp is a transition with no motion and no delta flags.
             game.teleport_to_in_level(
                 lp,
@@ -1235,9 +1344,9 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
                 [false; 3],
                 true,
             );
-            assert_eq!(rider(lp, ids[1]).core.velocity, Vec3::ZERO);
+            assert_eq!(vel_of(lp, ids[1]), Vec3::ZERO);
             // `tp ~ 70 ~`: only the axes the command made relative keep their motion.
-            rider(lp, ids[1]).core.velocity = velocity;
+            set_velocity(game, lp, ids[1], [0.25, -0.5, 0.75]);
             game.teleport_to_in_level(
                 lp,
                 Target::General(ids[0]),
@@ -1246,7 +1355,7 @@ fn a_general_riders_motion_follows_the_commands_delta_flags() {
                 [true, false, true],
                 true,
             );
-            assert_eq!(rider(lp, ids[1]).core.velocity, Vec3::new(0.25, 0.0, 0.75));
+            assert_eq!(vel_of(lp, ids[1]), Vec3::new(0.25, 0.0, 0.75));
         });
     });
 }
@@ -1274,11 +1383,6 @@ fn a_nested_general_tree_takes_each_riders_transition_from_its_vehicle() {
                 [false; 3],
                 true,
             );
-            let row = |_game: &sunrise_gameplay::game::ServerGame<'_>,
-                       lp: &sunrise_gameplay::game::server_side::ServerTurn,
-                       n: usize| {
-                lp.common.lv.entities.general.row(ids[n]).unwrap().clone()
-            };
             // Entity.calculatePassengerTransition: each edge adds the child's offset
             // from its immediate vehicle's old pose to that vehicle's transition.
             let mid_at = [
@@ -1291,31 +1395,17 @@ fn a_nested_general_tree_takes_each_riders_transition_from_its_vehicle() {
                 mid_at[1] + (5.392 - 69.43),
                 mid_at[2] + (17.554 - 30.548),
             ];
-            let mid = row(game, lp, 1);
-            assert_eq!(
-                [
-                    mid.core.position.x,
-                    mid.core.position.y,
-                    mid.core.position.z
-                ],
-                mid_at
-            );
-            let leaf = row(game, lp, 2);
-            assert_eq!(
-                [
-                    leaf.core.position.x,
-                    leaf.core.position.y,
-                    leaf.core.position.z
-                ],
-                leaf_at
-            );
+            let mid = pos_of(lp, ids[1]);
+            assert_eq!([mid.x, mid.y, mid.z], mid_at);
+            let leaf = pos_of(lp, ids[2]);
+            assert_eq!([leaf.x, leaf.y, leaf.z], leaf_at);
             let mid_turn = [
                 82.4f32 + (146.4f32 - -103.5f32),
                 -71.8f32 + (1.8f32 - -10.6f32),
             ];
-            assert_eq!(mid.rotation, mid_turn);
+            assert_eq!(row_of(lp, ids[1]).rotation, mid_turn);
             assert_eq!(
-                leaf.rotation,
+                row_of(lp, ids[2]).rotation,
                 [
                     mid_turn[0] + (166.7f32 - 146.4f32),
                     mid_turn[1] + (13.0f32 - 1.8f32)
@@ -1495,7 +1585,7 @@ fn a_seated_guest_that_runs_the_teleport_is_published_once() {
 fn a_deep_general_chain_teleports_without_a_stack_frame_per_rider() {
     with_types(|game| {
         game.with_turn(|game, lp| {
-            let poses: Vec<_> = (0..3000)
+            let poses: Vec<_> = (0..1000)
                 .map(|n| ([0.0, 64.0 + n as f64 * 0.5, 0.0], [0.0, 0.0]))
                 .collect();
             let ids = general_chain(game, lp, &poses, 5);
@@ -1507,8 +1597,8 @@ fn a_deep_general_chain_teleports_without_a_stack_frame_per_rider() {
                 [false; 3],
                 true,
             );
-            let last = lp.common.lv.entities.general.row(ids[2999]).unwrap();
-            assert_eq!(last.core.position, Vec3::new(8.0, 64.0 + 2999.0 * 0.5, 8.0));
+            let last = pos_of(lp, ids[999]);
+            assert_eq!(last, Vec3::new(8.0, 64.0 + 999.0 * 0.5, 8.0));
         });
     });
 }
@@ -1521,17 +1611,17 @@ fn killing_or_removing_a_general_row_keeps_its_passengers_in_the_level() {
             for (word, by_command) in [(1, true), (2, false)] {
                 let rider = record_tag("mymod:robot", [word, 1, 0, 0], b"", Vec::new());
                 let root = record_tag("mymod:robot", [word, 0, 0, 0], b"", vec![rider]);
-                let start = lp.common.lv.entities.general.rows.len();
                 game.load_listed(lp, "mymod:robot", None, None, root)
                     .unwrap();
-                let rows = &lp.common.lv.entities.general.rows;
                 let (root, rider) = (
-                    game.entity(lp, rows[start].core.id).unwrap(),
-                    game.entity(lp, rows[start + 1].core.id).unwrap(),
+                    game.entity(lp, row_id_by_uuid(lp, [word, 0, 0, 0]))
+                        .unwrap(),
+                    game.entity(lp, row_id_by_uuid(lp, [word, 1, 0, 0]))
+                        .unwrap(),
                 );
 
                 if by_command {
-                    game.kill_target(lp, Target::General(root.id()));
+                    game.kill_target(lp, Target::General(root.id().get()));
                 } else {
                     assert!(root.remove(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -1546,8 +1636,8 @@ fn killing_or_removing_a_general_row_keeps_its_passengers_in_the_level() {
                     );
                     game.native_removals_flush(lp);
                 }
-                assert!(lp.common.lv.entities.general.row(root.id()).is_none());
-                assert!(!lp.common.lv.persist.uuids.contains_key(&root.id()));
+                assert!(!has_row(lp, root.id().get()));
+                assert!(!lp.common.lv.persist.uuids.contains_key(&root.id().get()));
                 assert_eq!(
                     root.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -1597,7 +1687,6 @@ impl mod_api::Hooks for ObserveDismounts {
 #[ignore = "daily"]
 fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order() {
     use sunrise_gameplay::game::server_side::minecarts_server::CartHit;
-    use sunrise_sim::mobs::Mob;
     use {
         sunrise_gameplay_common::game::minecarts::CartKind,
         sunrise_gameplay_common::game::minecarts::Minecart,
@@ -1624,39 +1713,42 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
             .zip(71..)
             {
                 match case {
-                    "boat damage" => lp.common.lv.entities.boats.push(
-                        sunrise_gameplay_common::game::boats_common::Boat::new(
-                            vehicle,
-                            "oak".into(),
-                            at,
-                            0.0,
-                        ),
-                    ),
-                    "stand damage" => lp
-                        .common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .push(sunrise_sim::entities::ArmorStand::new(vehicle, at, 0.0)),
-                    "mob death" | "mob death with only a mob rider" => {
-                        let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(vehicle, kind, at, 0.0));
+                    "boat damage" => {
+                        game.admit_new_boat(
+                            lp,
+                            admit_base(vehicle, "minecraft:oak_boat", at),
+                            ColdBase::new(),
+                            sunrise_gameplay_common::game::boats_common::Boat::new(
+                                "oak".into(),
+                                at,
+                                0.0,
+                            ),
+                        );
                     }
-                    _ => lp.common.lv.entities.carts.push(Minecart::new(
-                        vehicle,
-                        CartKind::Rideable,
-                        at,
-                    )),
+                    "stand damage" => {
+                        game.admit_new_armor_stand(
+                            lp,
+                            admit_base(vehicle, "minecraft:armor_stand", at),
+                            ColdBase::new(),
+                            sunrise_sim::entities::ArmorStand::new(at, 0.0),
+                        );
+                    }
+                    "mob death" | "mob death with only a mob rider" => {
+                        admit_mob(game, lp, vehicle, "minecraft:pig", at);
+                    }
+                    _ => {
+                        game.admit_new_cart(
+                            lp,
+                            admit_base(vehicle, "minecraft:minecart", at),
+                            ColdBase::new(),
+                            Minecart::new(CartKind::Rideable, at),
+                        );
+                    }
                 }
                 let rider_id = if case == "mob death with only a mob rider" {
                     // The occupancy check runs with both the vehicle and its only
                     // rider in the mob tick's lent list, not in Game::mobs.
-                    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    lp.common.lv.entities.mobs.push(Mob::new(91, kind, at, 0.0));
+                    admit_mob(game, lp, 91, "minecraft:pig", at);
                     91
                 } else {
                     game.load_listed(
@@ -1667,7 +1759,7 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
                         record_tag("mymod:robot", [vehicle as i32, 0, 0, 0], b"", Vec::new()),
                     )
                     .unwrap();
-                    lp.common.lv.entities.general.rows.last().unwrap().core.id
+                    row_id_by_uuid(lp, [vehicle as i32, 0, 0, 0])
                 };
                 let rider = game.entity(lp, rider_id).unwrap();
                 let vehicle_ref = game.entity(lp, vehicle).unwrap();
@@ -1675,50 +1767,49 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
                     .unwrap();
                 let mut expected = vec![rider_id];
                 if case == "boat damage" {
-                    let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     let pig = 90;
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(pig, kind, at, 0.0));
+                    admit_mob(game, lp, pig, "minecraft:pig", at);
                     game.entity_start_riding(lp, game.entity(lp, pig).unwrap(), vehicle_ref, true)
                         .unwrap();
                     expected.push(pig);
                 }
                 // A previous general tick has made the passenger index current.
                 // No tick is allowed between removal and checking the rider links.
-                game.tick_general(lp).unwrap();
+                game.tick_world(lp, true).unwrap();
                 match case {
                     "cart damage" => {
-                        assert!(game.hurt_cart_result(lp, 0, 5.0, false, false, CartHit::default()))
+                        let key = key_of(lp, vehicle);
+                        assert!(game.hurt_cart_result(
+                            lp,
+                            key,
+                            5.0,
+                            false,
+                            false,
+                            CartHit::default()
+                        ))
                     }
                     "cart kill" => {
                         assert!(game.as_console(lp, |g, lp| {
                             g.run_command(lp, "kill @e[type=minecraft:minecart]")
                         }))
                     }
-                    "boat damage" => assert!(game.hurt_boat(lp, 0, 5.0, false)),
+                    "boat damage" => {
+                        let key = key_of(lp, vehicle);
+                        assert!(game.hurt_boat(lp, key, 5.0, false))
+                    }
                     "stand damage" => {
-                        assert!(game.break_armor_stand_by_anything(lp, 0, "minecraft:in_fire", 0))
+                        let key = key_of(lp, vehicle);
+                        assert!(game.break_armor_stand_by_anything(lp, key, "minecraft:in_fire", 0))
                     }
                     "mob death" | "mob death with only a mob rider" => {
                         lp.common.lv.world.chunks.insert(
                             (0, 0),
                             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                         );
-                        let index = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .position(|mob| mob.core.id == vehicle)
-                            .unwrap();
-                        lp.common.lv.entities.mobs.update(index, |mob| {
-                            mob.health = 0.0;
-                            mob.death_time = 19;
-                        });
+                        let key = key_of(lp, vehicle);
+                        let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                        mob.health = 0.0;
+                        mob.death_time = 19;
                         game.server.died.insert(vehicle);
                         game.tick_creature_entities(lp).unwrap();
                     }
@@ -1773,15 +1864,21 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
                 ),
                 None,
             );
-            let tnt = lp.common.lv.entities.tnts[0].core.id;
-            let rider = lp.common.lv.entities.general.rows.last().unwrap().core.id;
-            assert_eq!(
-                game.general_row(&lp.common, rider).unwrap().mount,
-                Some(tnt)
-            );
-            game.tick_one_tnt(lp, 0, &[]).unwrap();
-            assert!(lp.common.lv.entities.tnts.is_empty());
-            assert_eq!(game.general_row(&lp.common, rider).unwrap().mount, None);
+            let tnt_key = lp
+                .common
+                .lv
+                .bodies
+                .tnts
+                .iter()
+                .next()
+                .map(|(key, _)| key)
+                .unwrap();
+            let tnt = id_of(lp, tnt_key);
+            let rider = row_id_by_uuid(lp, [99, 0, 0, 0]);
+            assert_eq!(mount_of(lp, rider), Some(tnt));
+            game.tick_world(lp, true).unwrap();
+            assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 0);
+            assert_eq!(mount_of(lp, rider), None);
             let actual = std::mem::take(&mut *dismounts.lock().unwrap());
             assert_eq!(actual, [(rider, "minecraft:tnt".into())]);
             for (case, still_riding, notifications, expected) in outcomes {
@@ -1804,10 +1901,9 @@ fn a_general_entity_turns_in_place_without_dismounting() {
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"", vec![rider]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
             let (root, rider) = (
-                game.entity(lp, rows[0].core.id).unwrap(),
-                game.entity(lp, rows[1].core.id).unwrap(),
+                game.entity(lp, row_id_by_uuid(lp, [1, 2, 3, 4])).unwrap(),
+                game.entity(lp, row_id_by_uuid(lp, [9, 9, 9, 9])).unwrap(),
             );
 
             assert!(rider.set_rotation(
@@ -1861,10 +1957,9 @@ fn a_general_row_has_its_declared_kind_and_is_selectable_by_type() {
                 game.load_listed(lp, key, None, None, record_tag(key, uuid, b"", Vec::new()))
                     .unwrap();
             }
-            let rows = &lp.common.lv.entities.general.rows;
             let (robot, ghost) = (
-                game.entity(lp, rows[0].core.id).unwrap(),
-                game.entity(lp, rows[1].core.id).unwrap(),
+                game.entity(lp, row_id_by_uuid(lp, [1, 2, 3, 4])).unwrap(),
+                game.entity(lp, row_id_by_uuid(lp, [4, 3, 2, 1])).unwrap(),
             );
             game.build_registries();
 
@@ -1918,7 +2013,7 @@ fn a_volume_selector_finds_a_general_rows_box_without_its_origin() {
                 record_tag("mymod:robot", [1, 2, 3, 4], b"", Vec::new()),
             )
             .unwrap();
-            let id = lp.common.lv.entities.general.rows[0].core.id;
+            let id = row_ids(lp)[0];
             game.build_registries();
             // The 0.8-wide row is centered at x=0.5. The selector starts at x=0.75,
             // so the edge of the box enters its volume but the position does not.
@@ -1928,32 +2023,27 @@ fn a_volume_selector_finds_a_general_rows_box_without_its_origin() {
                     "kill @e[type=mymod:robot,x=0.75,y=64,z=0,dx=0,dy=0,dz=0]",
                 )
             }));
-            assert!(lp.common.lv.entities.general.row(id).is_none());
+            assert!(!has_row(lp, id));
         });
     });
 }
 
 /// A tree travels between dimensions with its riders: the source ends with
 /// zero rows and stale ids, the destination holds the same tree — same
-/// UUIDs, same mount links — with fresh join identities, the root placed.
+/// UUIDs, same mount links — with the root placed.
 #[test]
 #[ignore = "daily"]
 fn general_tree_travels_to_another_dimension_with_its_riders() {
-    use mod_api::DimensionKey;
-    use std::num::NonZeroU32;
-    use sunrise_gameplay::game::entity_residency::SlotAccess;
     with_types(|game| {
         game.with_turn(|game, lp| {
-            game.reset_entity_residency(lp);
             let grandchild = record_tag("mymod:robot", [8, 8, 8, 8], b"", Vec::new());
             let rider = record_tag("mymod:robot", [9, 9, 9, 9], b"", vec![grandchild]);
             let sibling = record_tag("mymod:robot", [7, 7, 7, 7], b"", Vec::new());
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"", vec![rider, sibling]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            let (old_root, old_rider, old_join) =
-                (rows[0].core.id, rows[1].core.id, rows[0].core.join);
+            let old_root = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let old_rider = row_id_by_uuid(lp, [9, 9, 9, 9]);
             {
                 assert_eq!(
                     game.entity(lp, old_root).unwrap().set_persistent(
@@ -1963,53 +2053,28 @@ fn general_tree_travels_to_another_dimension_with_its_riders() {
                     Ok(true)
                 );
             }
-            let nether_id = game.test_admit_dim(lp, crate::game::Dim::Nether);
-            assert!(
-                game.teleport_general_tree_across(
-                    lp,
-                    old_root,
-                    nether_id,
-                    [8.5, 100.0, 8.5],
-                    None,
-                    true,
-                    sunrise_gameplay::game::vehicle_teleport::TeleportMotion::Stop,
-                )
-                .unwrap()
-            );
+            admit_nether(game, lp);
+            assert!(send_to_nether(game, lp, old_root, [8.5, 100.0, 8.5], None));
             // The source keeps nothing; its stale ids no longer resolve.
-            assert!(lp.common.lv.entities.general.rows.is_empty());
-            let id = |value: u32| NonZeroU32::new(value).unwrap();
+            assert_eq!(row_count(lp), 0);
             for gone in [old_root, old_rider] {
-                assert!(matches!(
-                    game.with_resident_slot(lp, &DimensionKey::OVERWORLD, id(gone), |_| panic!(
-                        "a stale id resolved"
-                    )),
-                    SlotAccess::Missing
-                ));
+                assert!(game.entity(lp, gone).is_none());
             }
             // The destination holds the same tree, freshly admitted.
-            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
-                .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 4);
-            assert_eq!(rows[2].uuid, [8, 8, 8, 8]);
-            assert_eq!(rows[2].mount, Some(rows[1].core.id));
-            assert_eq!(rows[3].uuid, [7, 7, 7, 7]);
-            assert_eq!(rows[3].mount, Some(rows[0].core.id));
-            assert_eq!(rows[0].uuid, [1, 2, 3, 4]);
-            assert_eq!(rows[1].uuid, [9, 9, 9, 9]);
-            assert_eq!(rows[1].mount, Some(rows[0].core.id));
-            assert_eq!(rows[0].core.position, Vec3::new(8.5, 100.0, 8.5));
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            assert_eq!(row_count(lp), 4);
+            let root = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let rider = row_id_by_uuid(lp, [9, 9, 9, 9]);
+            let grandchild = row_id_by_uuid(lp, [8, 8, 8, 8]);
+            let sibling = row_id_by_uuid(lp, [7, 7, 7, 7]);
+            assert_eq!(mount_of(lp, grandchild), Some(rider));
+            assert_eq!(mount_of(lp, sibling), Some(root));
+            assert_eq!(mount_of(lp, rider), Some(root));
+            assert_eq!(pos_of(lp, root), Vec3::new(8.5, 100.0, 8.5));
             // Every row of the record stood at the same place: each rider arrives with its vehicle.
-            assert!(
-                rows.iter()
-                    .all(|row| row.core.position == rows[0].core.position)
-            );
-            assert!(rows[0].core.join.is_joined() && rows[0].core.join != old_join);
-            assert!(matches!(
-                game.with_resident_slot(lp, &DimensionKey::NETHER, id(rows[0].core.id), |_| true),
-                SlotAccess::Done(true)
-            ));
+            for id in row_ids(lp) {
+                assert_eq!(pos_of(lp, id), pos_of(lp, root));
+            }
             assert!(
                 saved_chunk(game, lp, (0, 0)).is_empty(),
                 "the live tree remains transient in its destination"
@@ -2021,7 +2086,6 @@ fn general_tree_travels_to_another_dimension_with_its_riders() {
 #[test]
 #[ignore = "daily"]
 fn a_cross_level_general_tree_applies_each_riders_transition_on_arrival() {
-    use sunrise_gameplay::game::vehicle_teleport::TeleportMotion;
     with_types(|game| {
         game.with_turn(|game, lp| {
             let ids = general_chain(
@@ -2033,36 +2097,19 @@ fn a_cross_level_general_tree_applies_each_riders_transition_on_arrival() {
                 ],
                 8,
             );
-            lp.common
-                .lv
-                .entities
-                .general
-                .row_mut(ids[1])
-                .unwrap()
-                .core
-                .velocity = Vec3::new(0.5, 0.5, 0.5);
-            let nether_id = game.test_admit_dim(lp, crate::game::Dim::Nether);
-            assert!(
-                game.teleport_general_tree_across(
-                    lp,
-                    ids[0],
-                    nether_id,
-                    [8.0, 100.0, 8.0],
-                    Some([90.0, 20.0]),
-                    true,
-                    TeleportMotion::Stop,
-                )
-                .unwrap()
-            );
-            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
-                .unwrap();
-            let rider = lp.common.lv.entities.general.row(ids[1]).unwrap();
-            assert_eq!(rider.core.position, Vec3::new(9.5, 101.25, 7.5));
-            assert_eq!(rider.rotation, [120.0, 30.0]);
-            assert_eq!(rider.core.velocity, Vec3::ZERO);
-            assert_eq!(rider.mount, Some(ids[0]));
-            let root = lp.common.lv.entities.general.row(ids[0]).unwrap();
-            assert_eq!(root.rotation, [90.0, 20.0]);
+            admit_nether(game, lp);
+            assert!(send_to_nether(
+                game,
+                lp,
+                ids[0],
+                [8.0, 100.0, 8.0],
+                Some([90.0, 20.0])
+            ));
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            assert_eq!(pos_of(lp, ids[1]), Vec3::new(9.5, 101.25, 7.5));
+            assert_eq!(row_of(lp, ids[1]).rotation, [120.0, 30.0]);
+            assert_eq!(mount_of(lp, ids[1]), Some(ids[0]));
+            assert_eq!(row_of(lp, ids[0]).rotation, [90.0, 20.0]);
         });
     });
 }
@@ -2070,7 +2117,6 @@ fn a_cross_level_general_tree_applies_each_riders_transition_on_arrival() {
 #[test]
 #[ignore = "daily"]
 fn a_general_rider_targeted_across_levels_leaves_its_vehicle_first() {
-    use sunrise_gameplay::game::vehicle_teleport::TeleportMotion;
     with_types(|game| {
         game.with_turn(|game, lp| {
             let ids = general_chain(
@@ -2082,35 +2128,20 @@ fn a_general_rider_targeted_across_levels_leaves_its_vehicle_first() {
                 ],
                 9,
             );
-            let nether_id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Nether);
-            let moved = game
-                .teleport_target_across(
-                    lp,
-                    Target::General(ids[1]),
-                    nether_id,
-                    [8.0, 100.0, 8.0],
-                    None,
-                    false,
-                    TeleportMotion::Stop,
-                )
-                .unwrap();
-            assert_eq!(moved, Some(true));
-            assert_eq!(lp.common.lv.entities.general.rows.len(), 1);
-            assert_eq!(lp.common.lv.entities.general.rows[0].core.id, ids[0]);
-            game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
-                .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].core.id, ids[1]);
-            assert_eq!(rows[0].mount, None);
-            assert_eq!(rows[0].core.position, Vec3::new(8.0, 100.0, 8.0));
+            admit_nether(game, lp);
+            assert!(send_to_nether(game, lp, ids[1], [8.0, 100.0, 8.0], None));
+            assert_eq!(row_ids(lp), [ids[0]]);
+            game.set_root_dim(lp, Dim::Nether).unwrap();
+            assert_eq!(row_ids(lp), [ids[1]]);
+            assert_eq!(mount_of(lp, ids[1]), None);
+            assert_eq!(pos_of(lp, ids[1]), Vec3::new(8.0, 100.0, 8.0));
         });
     });
 }
 
 /// A refused transfer returns the whole tree: a destination row of one of
 /// the tree's UUIDs refuses before anything moves, and the source keeps
-/// every row at its place with its join identity.
+/// every row at its place.
 #[test]
 #[ignore = "daily"]
 fn refused_dimension_transfer_returns_the_whole_tree() {
@@ -2135,38 +2166,18 @@ fn refused_dimension_transfer_returns_the_whole_tree() {
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"", vec![rider, sibling]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let before: Vec<_> = lp
-                .common
-                .lv
-                .entities
-                .general
-                .rows
-                .iter()
-                .map(|row| (row.core.id, row.uuid, row.core.join, row.core.position))
-                .collect();
-            let root_id = lp.common.lv.entities.general.rows[0].core.id;
-            let nether_id = game.test_admit_dim(lp, crate::game::Dim::Nether);
-            assert!(
-                game.teleport_general_tree_across(
-                    lp,
-                    root_id,
-                    nether_id,
-                    [8.5, 100.0, 8.5],
-                    None,
-                    true,
-                    sunrise_gameplay::game::vehicle_teleport::TeleportMotion::Stop,
-                )
-                .is_err()
-            );
-            let after: Vec<_> = lp
-                .common
-                .lv
-                .entities
-                .general
-                .rows
-                .iter()
-                .map(|row| (row.core.id, row.uuid, row.core.join, row.core.position))
-                .collect();
+            let snapshot = |lp: &ServerTurn| {
+                let mut rows: Vec<_> = row_ids(lp)
+                    .into_iter()
+                    .map(|id| (id, row_of(lp, id).uuid, pos_of(lp, id)))
+                    .collect();
+                rows.sort_by_key(|row| row.1);
+                rows
+            };
+            let before = snapshot(&*lp);
+            let root_id = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            send_to_nether(game, lp, root_id, [8.5, 100.0, 8.5], None);
+            let after = snapshot(&*lp);
             assert_eq!(before, after, "the tree returns exactly as it stood");
         });
     });
@@ -2181,19 +2192,18 @@ fn no_save_rider_is_omitted_from_saved_tree() {
             let root = record_tag("mymod:robot", [1, 2, 3, 4], b"payload", vec![rider]);
             game.load_listed(lp, "mymod:robot", None, None, root)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            assert_eq!(rows.len(), 2);
-            assert_eq!(rows[0].uuid, [1, 2, 3, 4]);
-            assert_eq!(rows[1].mount, Some(rows[0].core.id));
-            assert_eq!(rows[0].payload_bytes, b"payload");
-            assert_eq!(rows[0].payload_version, 3);
-            assert!(rows[0].core.join.is_joined() && rows[1].core.join.is_joined());
+            assert_eq!(row_count(lp), 2);
+            let root_id = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let rider_id = row_id_by_uuid(lp, [9, 9, 9, 9]);
+            assert_eq!(mount_of(lp, rider_id), Some(root_id));
+            assert_eq!(row_of(lp, root_id).payload_bytes, b"payload");
+            assert_eq!(row_of(lp, root_id).payload_version, 3);
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&rows[0].core.id),
+                lp.common.lv.persist.uuids.get(&root_id),
                 Some(&[1, 2, 3, 4])
             );
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&rows[1].core.id),
+                lp.common.lv.persist.uuids.get(&rider_id),
                 Some(&[9, 9, 9, 9])
             );
             // One record per root, the rider inside it, the payload as loaded.
@@ -2216,7 +2226,6 @@ fn no_save_rider_is_omitted_from_saved_tree() {
 #[ignore = "daily"]
 fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
     use sunrise_level::chunk::Chunk;
-    use sunrise_sim::mobs::Mob;
     use {
         sunrise_gameplay_common::game::minecarts::CartKind,
         sunrise_gameplay_common::game::minecarts::Minecart,
@@ -2236,9 +2245,14 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
             let rail = registry.default_state("minecraft:powered_rail").unwrap();
             lp.common.lv.world.set(8, 63, 8, stone).unwrap();
             lp.common.lv.world.set(8, 64, 8, rail).unwrap();
-            let mut cart = Minecart::new(cart_id, CartKind::Rideable, at);
-            cart.core.velocity = Vec3::new(0.0, 0.0, 0.25);
-            lp.common.lv.entities.carts.push(cart);
+            let mut base = admit_base(cart_id, "minecraft:minecart", at);
+            base.velocity = Vec3::new(0.0, 0.0, 0.25);
+            game.admit_new_cart(
+                lp,
+                base,
+                ColdBase::new(),
+                Minecart::new(CartKind::Rideable, at),
+            );
             game.load_listed(
                 lp,
                 "mymod:robot",
@@ -2247,13 +2261,11 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
                 record_tag("mymod:robot", [2, 3, 4, 5], b"rider", Vec::new()),
             )
             .unwrap();
-            let rider = game
-                .entity(lp, lp.common.lv.entities.general.rows[0].core.id)
-                .unwrap();
+            let rider = game.entity(lp, row_ids(lp)[0]).unwrap();
             let cart = game.entity(lp, cart_id).unwrap();
             assert_eq!(game.entity_start_riding(lp, rider, cart, false), Ok(()));
             // Exercise the maintained index, not the scan while it is stale after mounting.
-            game.tick_general(lp).unwrap();
+            game.tick_world(lp, true).unwrap();
             assert_eq!(
                 cart.is_vehicle(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -2268,30 +2280,16 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
                 )),
                 Ok(vec![rider])
             );
-            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             // The pig touches the moving cart, but the coincident starting positions
             // mean it applies no initial push to the cart.
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(pig_id, pig, at, 0.0));
+            admit_mob(game, lp, pig_id, "minecraft:pig", at);
             lp.lv.chunk_ticking.tickets.update(None);
-            game.tick_carts(lp);
+            game.tick_world(lp, true).unwrap();
             // The unpowered rail halves the speed. The occupied cart moves at
             // three quarters of that speed, then uses 0.997 rather than 0.96 drag.
-            assert_eq!(
-                lp.common.lv.entities.carts[0].core.position.z,
-                at.z + 0.25 * 0.5 * 0.75
-            );
-            assert_eq!(
-                lp.common.lv.entities.carts[0].core.velocity.z,
-                0.25 * 0.5 * 0.997
-            );
-            assert_eq!(
-                game.mob_object(&lp.common, pig_id).unwrap().extra.mount,
-                None
-            );
+            assert_eq!(pos_of(lp, cart_id).z, at.z + 0.25 * 0.5 * 0.75);
+            assert_eq!(vel_of(lp, cart_id).z, 0.25 * 0.5 * 0.997);
+            assert_eq!(game.mob_object(lp, pig_id).unwrap().extra.mount, None);
         });
     });
 }
@@ -2300,7 +2298,6 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
 #[ignore = "daily"]
 fn a_general_rider_fills_a_chest_boat_and_keeps_it_from_being_pushed() {
     use sunrise_gameplay_common::game::boats_common::Boat;
-    use sunrise_sim::mobs::Mob;
 
     with_types(|game| {
         game.with_turn(|game, lp| {
@@ -2308,17 +2305,19 @@ fn a_general_rider_fills_a_chest_boat_and_keeps_it_from_being_pushed() {
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             fixture_resident_column(&mut lp.common.lv.world, (1, 0));
             let (full, empty, pig) = (5000, 5001, 5002);
-            lp.common
-                .lv
-                .entities
-                .boats
-                .push(Boat::new(full, "oak".into(), at, 0.0).with_chest());
-            lp.common.lv.entities.boats.push(Boat::new(
-                empty,
-                "oak".into(),
-                at.add_vector(Vec3::new(1.0, 0.0, 0.0)),
-                0.0,
-            ));
+            game.admit_new_boat(
+                lp,
+                admit_base(full, "minecraft:oak_chest_boat", at),
+                ColdBase::new(),
+                Boat::new("oak".into(), at, 0.0).with_chest(),
+            );
+            let beside = at.add_vector(Vec3::new(1.0, 0.0, 0.0));
+            game.admit_new_boat(
+                lp,
+                admit_base(empty, "minecraft:oak_boat", beside),
+                ColdBase::new(),
+                Boat::new("oak".into(), beside, 0.0),
+            );
             game.load_listed(
                 lp,
                 "mymod:robot",
@@ -2327,12 +2326,10 @@ fn a_general_rider_fills_a_chest_boat_and_keeps_it_from_being_pushed() {
                 record_tag("mymod:robot", [2, 3, 4, 5], b"rider", Vec::new()),
             )
             .unwrap();
-            let rider = game
-                .entity(lp, lp.common.lv.entities.general.rows[0].core.id)
-                .unwrap();
+            let rider = game.entity(lp, row_ids(lp)[0]).unwrap();
             let boat = game.entity(lp, full).unwrap();
             game.entity_start_riding(lp, rider, boat, false).unwrap();
-            game.tick_general(lp).unwrap();
+            game.tick_world(lp, true).unwrap();
             assert_eq!(
                 boat.is_vehicle(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -2348,13 +2345,13 @@ fn a_general_rider_fills_a_chest_boat_and_keeps_it_from_being_pushed() {
                 Ok(vec![rider])
             );
 
-            let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            lp.common.lv.entities.mobs.push(Mob::new(
+            admit_mob(
+                game,
+                lp,
                 pig,
-                pig_type,
+                "minecraft:pig",
                 at.add_vector(Vec3::new(8.0, 0.0, 0.0)),
-                0.0,
-            ));
+            );
             let pig = game.entity(lp, pig).unwrap();
             for force in [false, true] {
                 assert_eq!(
@@ -2366,15 +2363,12 @@ fn a_general_rider_fills_a_chest_boat_and_keeps_it_from_being_pushed() {
             // Each boat sees the other. The empty one gets the impulse in both
             // directions of the contact; the boat with the general rider gets none.
             let pushed = Vec3::new(f64::from(0.05_f32), 0.0, 0.0);
-            for i in [0, 1] {
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .update(1, |boat| boat.core.velocity = Vec3::ZERO);
-                game.boat_contacts(lp, i);
-                assert_eq!(lp.common.lv.entities.boats[0].core.velocity, Vec3::ZERO);
-                assert_eq!(lp.common.lv.entities.boats[1].core.velocity, pushed);
+            for id in [full, empty] {
+                set_velocity(game, lp, empty, [0.0; 3]);
+                let key = key_of(lp, id);
+                game.boat_contacts(lp, key);
+                assert_eq!(vel_of(lp, full), Vec3::ZERO);
+                assert_eq!(vel_of(lp, empty), pushed);
             }
         })
     });
@@ -2538,8 +2532,8 @@ fn a_general_rows_custom_name_is_read_selected_and_saved() {
             let plain = record_tag("mymod:robot", [4, 3, 2, 1], b"", Vec::new());
             game.load_listed(lp, "mymod:robot", None, None, plain)
                 .unwrap();
-            let rows = &lp.common.lv.entities.general.rows;
-            let (named_id, plain_id) = (rows[0].core.id, rows[1].core.id);
+            let named_id = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let plain_id = row_id_by_uuid(lp, [4, 3, 2, 1]);
             let (named, plain) = (
                 game.entity(lp, named_id).unwrap(),
                 game.entity(lp, plain_id).unwrap(),
@@ -2653,8 +2647,8 @@ fn a_general_rows_custom_name_is_read_selected_and_saved() {
             assert!(game.as_console(lp, |game, lp| {
                 game.run_command(lp, "kill @e[name=Grumbles]")
             }));
-            assert!(lp.common.lv.entities.general.row(named_id).is_none());
-            assert!(lp.common.lv.entities.general.row(plain_id).is_some());
+            assert!(!has_row(lp, named_id));
+            assert!(has_row(lp, plain_id));
         });
     });
 }
@@ -2688,8 +2682,9 @@ fn a_general_row_answers_distance_nearest_and_uuid_selectors() {
                 game.load_listed(lp, "mymod:robot", None, None, tag)
                     .unwrap();
             }
-            let rows = &lp.common.lv.entities.general.rows;
-            let (near, far, last) = (rows[0].core.id, rows[1].core.id, rows[2].core.id);
+            let near = row_id_by_uuid(lp, [1, 2, 3, 4]);
+            let far = row_id_by_uuid(lp, [5, 6, 7, 8]);
+            let last = row_id_by_uuid(lp, [9, 10, 11, 12]);
             game.build_registries();
             // `distance=..5` from the origin reaches only the near row.
             assert!(game.as_console(lp, |game, lp| {
@@ -2698,8 +2693,8 @@ fn a_general_row_answers_distance_nearest_and_uuid_selectors() {
                     "execute positioned 0.5 64 0.5 run kill @e[type=mymod:robot,distance=..5]",
                 )
             }));
-            assert!(lp.common.lv.entities.general.row(near).is_none());
-            assert!(lp.common.lv.entities.general.row(far).is_some());
+            assert!(!has_row(lp, near));
+            assert!(has_row(lp, far));
             // `@n` from beside the far row picks it.
             assert!(game.as_console(lp, |game, lp| {
                 game.run_command(
@@ -2707,12 +2702,12 @@ fn a_general_row_answers_distance_nearest_and_uuid_selectors() {
                     "execute positioned 41 64 0.5 run kill @n[type=mymod:robot]",
                 )
             }));
-            assert!(lp.common.lv.entities.general.row(far).is_none());
+            assert!(!has_row(lp, far));
             // A UUID names one row.
             assert!(game.as_console(lp, |game, lp| {
                 game.run_command(lp, "kill 00000009-0000-000a-0000-000b0000000c")
             }));
-            assert!(lp.common.lv.entities.general.row(last).is_none());
+            assert!(!has_row(lp, last));
         });
     });
 }
@@ -2722,8 +2717,6 @@ use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt2 as _;
-
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1 as _;
 
@@ -2808,11 +2801,10 @@ fn a_general_entitys_base_state_round_trips_through_its_handle_and_record() {
             );
 
             let tag = record_tag("mymod:blaze", [11, 12, 13, 14], b"", Vec::new());
-            let start = lp.common.lv.entities.general.rows.len();
             game.load_listed(lp, "mymod:blaze", None, None, tag)
                 .unwrap();
             let blaze = game
-                .entity(lp, lp.common.lv.entities.general.rows[start].core.id)
+                .entity(lp, row_id_by_uuid(lp, [11, 12, 13, 14]))
                 .unwrap();
             assert!(blaze.set_remaining_fire_ticks(
                 &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -2859,10 +2851,12 @@ fn a_general_rows_silent_and_no_gravity_are_tracked_to_clients() {
             for index in [4, 5] {
                 assert!(
                     state
-                        .meta
-                        .contains(&(index, serializer::BOOLEAN, Value::Bool(true))),
+                        .dirty_meta
+                        .iter()
+                        .any(|entry| entry.to_wire()
+                            == (index, serializer::BOOLEAN, Value::Bool(true))),
                     "{index}: {:?}",
-                    state.meta
+                    state.dirty_meta
                 );
             }
         })

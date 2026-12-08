@@ -42,26 +42,23 @@ pub(crate) mod honey_overflow_tests {
                 lp.common.pl.selected = 0;
                 let bottles = ItemStack::new("minecraft:glass_bottle", 2);
                 lp.common.pl.inventory[0] = Some(bottles.clone());
-                lp.common.lv.entities.dropped.clear();
+                lp.common.lv.bodies.items = Default::default();
 
                 assert!(game.use_beehive(lp, [8, 64, 10], Some(&bottles)).unwrap());
                 let eye = game.eye_position(&lp.common).unwrap();
                 let honey: Vec<_> = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .filter(|e| &*e.stack.item == "minecraft:honey_bottle")
+                    .filter(|(_, e)| &*e.stack.item == "minecraft:honey_bottle")
                     .collect();
                 assert_eq!(honey.len(), 1);
-                let e = honey[0];
-                assert!((e.core.position.y - (eye[1] - f64::from(0.3f32))).abs() < 1e-9);
-                assert!(
-                    e.core.velocity.z > 0.2,
-                    "thrown ahead: {:?}",
-                    e.core.velocity
-                );
+                let (key, e) = honey[0];
+                let base = lp.common.lv.store.base(key).unwrap();
+                assert!((base.position().y - (eye[1] - f64::from(0.3f32))).abs() < 1e-9);
+                assert!(base.velocity.z > 0.2, "thrown ahead: {:?}", base.velocity);
                 assert_eq!(e.thrower, None);
                 assert_eq!(e.pickup_delay, 40);
             });
@@ -128,14 +125,14 @@ pub(crate) mod stay_tests {
                 game.set_day_time(&lp.common.lv, 13_000);
                 game.tick_beehive(lp, key);
                 assert_eq!(
-                    (inside(lp), lp.common.lv.entities.mobs.len()),
+                    (inside(lp), lp.common.lv.bodies.mobs.iter().len()),
                     (3, 0),
                     "night"
                 );
                 game.set_day_time(&lp.common.lv, 1_000);
                 game.tick_beehive(lp, key);
                 assert_eq!(
-                    (inside(lp), lp.common.lv.entities.mobs.len()),
+                    (inside(lp), lp.common.lv.bodies.mobs.iter().len()),
                     (0, 3),
                     "day"
                 );
@@ -152,7 +149,10 @@ pub(crate) mod changed_tests {
     use sunrise_level::containers::BlockEntity;
     use sunrise_sim::{
         beehive::{Beehive, Occupant},
-        mobs::Mob,
+        store::{
+            base::{DEFAULT_MAX_AIR, EntityBase},
+            cold::ColdBase,
+        },
     };
 
     fn hive_at(
@@ -209,7 +209,7 @@ pub(crate) mod changed_tests {
             };
             assert!(h.bees.is_empty(), "the ready bee was let out");
             assert_eq!(
-                lp.common.lv.entities.mobs.len(),
+                lp.common.lv.bodies.mobs.iter().len(),
                 1,
                 "the bee reached the level"
             );
@@ -232,11 +232,15 @@ pub(crate) mod changed_tests {
         game.with_turn(|game, lp| {
             hive_at(game, lp, key, Beehive::default());
             let kind = game.res.mob_types().get("minecraft:bee").unwrap().clone();
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .push(Mob::new(42, kind, Vec3::new(8.0, 64.0, 8.0), 0.0));
+            let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+            let base = EntityBase::new(
+                mod_api::EntityId::new(42).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 42],
+                Vec3::new(8.0, 64.0, 8.0),
+                DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, ColdBase::new(), mob);
             lp.common.lv.world.modified.clear();
 
             game.bee_enter_hive(lp, 42, [8, 64, 8]);

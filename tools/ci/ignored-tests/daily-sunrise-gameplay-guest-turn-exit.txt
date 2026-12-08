@@ -14,7 +14,7 @@ sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::ex
 sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_late_callback_fault_supersedes_early_callback_fault lib daily resources
 sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_messaged_body_fault_restores_capture_and_sends_chat lib daily resources
 sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_messaged_late_fault_suppresses_body_chat lib daily resources
-sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_nested_residency_journal_and_attachment_registrations lib daily resources
+sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_nested_attachment_registrations lib daily resources
 sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_nested_scratch_returns_to_each_actor lib daily resources
 sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_nested_success_restores_then_saves_distinct_player_records lib daily resources
 sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::exit_contract::guest_turn_exit_nested_turn_leaves_the_outer_rotation_flag lib daily resources

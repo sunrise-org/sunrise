@@ -479,6 +479,28 @@ impl LootGeneration {
         })
     }
 
+    /// Binds one level based value alone, into a generation of no named values.
+    pub fn bind_level_value(
+        value: &Value,
+        sources: &dyn GenerationSources,
+        path: &str,
+    ) -> Result<(Self, LevelValueId), BindError> {
+        let mut binder = Binder::new(sources, None, None, Arenas::default());
+        let id = binder.b_level_value(value, path)?;
+        Ok((binder.into_generation(), id))
+    }
+
+    /// Binds one enchantment value effect alone, into a generation of no named values.
+    pub fn bind_value_effect(
+        value: &Value,
+        sources: &dyn GenerationSources,
+        path: &str,
+    ) -> Result<(Self, ValueEffectId), BindError> {
+        let mut binder = Binder::new(sources, None, None, Arenas::default());
+        let id = binder.b_value_effect(value, path)?;
+        Ok((binder.into_generation(), id))
+    }
+
     /// Binds one value (a command argument) on top of this generation without changing it.
     pub fn bind_inline(
         &self,
@@ -579,6 +601,15 @@ fn color_channel(value: f32) -> i32 {
 }
 
 impl<'a> Binder<'a> {
+    fn into_generation(self) -> LootGeneration {
+        let Self { arenas, local, .. } = self;
+        LootGeneration {
+            arenas: arenas.freeze(),
+            names: Arc::new(local),
+            effects: Arc::default(),
+        }
+    }
+
     fn new(
         sources: &'a dyn GenerationSources,
         raw: Option<&'a NamedValues>,

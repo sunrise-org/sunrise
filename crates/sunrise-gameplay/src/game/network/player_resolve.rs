@@ -355,18 +355,24 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn acting_record(&self, lp: &ServerTurn) -> (PlayerKey, BodyGuard) {
         let key = self.server.players.actor().unwrap_or(PlayerKey::CONSOLE);
         let body = PlayerId::acting(lp, self)
-            .map_or_else(|| self.console_guard(), PlayerId::journal_guard);
+            .map(PlayerId::journal_guard)
+            .or_else(|| self.console_guard())
+            .expect("the console has a settled body");
         (key, body)
     }
 
-    fn console_guard(&self) -> BodyGuard {
-        BodyGuard::Console(self.common.resident_entities.local_player.join())
+    fn console_guard(&self) -> Option<BodyGuard> {
+        let body = self
+            .server
+            .players
+            .current_player_body(PlayerKey::CONSOLE)?;
+        Some(BodyGuard::Console(body))
     }
 
     /// The body `key`'s record has now; none once the record or its row is gone.
     pub(in crate::game) fn record_body(&self, key: PlayerKey) -> Option<BodyGuard> {
         if key == PlayerKey::CONSOLE {
-            return Some(self.console_guard());
+            return self.console_guard();
         }
         let conn = self.server.players.identity(key)?.conn;
         let guest = self.server.lan.as_ref()?.hub.guest(conn)?;

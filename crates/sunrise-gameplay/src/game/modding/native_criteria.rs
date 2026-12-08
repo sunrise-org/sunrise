@@ -2,13 +2,21 @@
 //! "Advancement triggers"). An advancement of a content mod or a world's data
 //! pack names a trigger of the mod's (`mymod:pipe_connected`); the tree keeps
 //! it as it keeps vanilla's, and the mod fires it where its event happens.
-use super::advancements::item_view;
+use super::advancements::{View, item_view};
+use crate::game::loot_facts::{level_id_for_loan, loot_operands_with};
+use crate::game::server_side::level_loan::LevelLoanScope;
 use mod_api::{
     CriterionContext, CriterionTest, CriterionTestError, Identifier, PlayerRef,
     TriggerCriterionError,
 };
 use serde_json::Value;
+use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_items::items::Items;
+use sunrise_items::random_sequences::RandomSequences;
+use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::advancements as adv;
+use sunrise_world::loot::access::{LootCx, LootFacts, LootOps, LootParam, ParamSet};
 
 /// One open criterion of a mod's trigger, as the mod's test sees it.
 struct NativeCriterion<'a> {
@@ -102,13 +110,14 @@ impl crate::game::ServerGame<'_> {
         }
         let target = self
             .player_handle_view(lp, player)
-            .and_then(|_| self.native_entity_target(lp, player.entity()))
+            .and_then(|_| self.server_player_body(lp, player))
+            .and_then(|body| self.native_entity_target(lp, body.entity()))
             .ok_or(TriggerCriterionError::PlayerUnavailable)?;
         self.for_player(lp, target, fire)
             .ok_or(TriggerCriterionError::PlayerUnavailable)
     }
 
-    /// `trigger` for a mod's trigger, for the player in place.
+    /// `trigger` for a mod's trigger, for the player in place: the tests run on the lent level random, then the hits are awarded with it back.
     fn trigger_mod_criteria(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -117,6 +126,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<(), TriggerCriterionError> {
         self.load_advancements(lp);
         if !self.common.adv.tree.by_trigger.contains_key(trigger) {
+            return Ok(());
+        }
+        if self.server.players.actor_fake() || self.no_player_here(lp) {
             return Ok(());
         }
         let me = self.player_entity_for(lp, trigger);
@@ -128,59 +140,156 @@ impl crate::game::ServerGame<'_> {
             target: None,
             interacting: None,
         };
-        let mut refused = None;
-        // The level's random is lent to the tests and given back advanced, as a loot roll does.
-        let mut random = lp.common.lv.world.random.clone();
-        let loot = self.server.server_loot.0.get();
-        let clocks = self.loot_clock_ticks(&lp.common);
-        self.trigger_custom(lp, trigger, |criterion, world| {
-            if refused.is_some() {
-                return false;
-            }
-            let context = NativeCriterion {
-                conditions: &criterion.conditions,
-                world,
-            };
-            match mod_api::__private::game::run_criterion_test(trigger, test, &context) {
-                Ok(matched) => {
-                    matched
-                        && criterion.player.as_ref().is_none_or(|pred| {
-                            let tags: &dyn sunrise_world::loot::LootTags = match &loot {
-                                Some(data) => &**data,
-                                None => &NoTags,
-                            };
-                            pred.test(
-                                &player,
-                                world,
-                                &mut adv::LootRuntime {
-                                    random: &mut random,
-                                    tags,
-                                    data: loot.as_deref(),
-                                    clocks: &clocks,
-                                },
-                            )
-                        })
-                }
-                Err(error) => {
-                    refused = Some(error);
-                    false
-                }
-            }
-        });
-        lp.common.lv.world.random = random;
-        refused.map_or(Ok(()), Err)
+        let tree = self.common.adv.tree.clone();
+        let list = tree.by_trigger.get(trigger).map_or(&[][..], Vec::as_slice);
+        let pass = Pass {
+            trigger,
+            tree: &tree,
+            list,
+            player: &player,
+        };
+        let level = level_id_for_loan(self, lp).ok_or(TriggerCriterionError::PlayerUnavailable)?;
+        let mut scope = LevelLoanScope::<RandomLoan>::open(&mut *self, lp, level)
+            .map_err(|_| TriggerCriterionError::PlayerUnavailable)?;
+        let ran = scope.run(|game, lp, loan| match_criteria(&*game, &*lp, loan, &pass, test));
+        let settled = scope.finish();
+        let matched = match (ran, settled) {
+            (Ok(matched), Ok(())) => matched,
+            _ => return Err(TriggerCriterionError::PlayerUnavailable),
+        };
+        self.trigger_criteria_with(lp, &tree, &matched.hits, |_, _| true);
+        matched.refused.map_or(Ok(()), Err)
     }
 }
 
-/// No tag registry is bound: no tag has members.
-struct NoTags;
-impl sunrise_world::loot::LootTags for NoTags {
-    fn members(&self, _registry: &str, _tag: &str) -> Option<Vec<String>> {
-        None
+/// One trigger's open criteria and the player entity their loot-style conditions read.
+struct Pass<'a> {
+    trigger: &'a str,
+    tree: &'a adv::Tree,
+    list: &'a [(usize, usize)],
+    player: &'a adv::Entities<'a>,
+}
+
+/// The criteria that matched before any refusal, and the refusal that ended the pass.
+struct Matched {
+    hits: Vec<(usize, usize)>,
+    refused: Option<TriggerCriterionError>,
+}
+
+impl Matched {
+    fn refused(error: TriggerCriterionError) -> Self {
+        Self {
+            hits: Vec::new(),
+            refused: Some(error),
+        }
     }
-    fn item_tag_names(&self) -> Option<&sunrise_world::loot::ItemTagNames> {
-        None
+}
+
+/// Tests each open criterion in tree order on the lent level random, as `SimpleInstance.player` draws from the level's.
+fn match_criteria(
+    game: &crate::game::ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    loan: &mut RandomLoan,
+    pass: &Pass<'_>,
+    test: &mut dyn CriterionTest,
+) -> Matched {
+    let Some(tables) = game.server.world_tables.0.as_ref() else {
+        return Matched::refused(TriggerCriterionError::Test(CriterionTestError::Refused(
+            "the world's loot tables are not loaded".into(),
+        )));
+    };
+    let items: &Items = match &game.common.server_items {
+        Some(items) => items,
+        None => &tables.items,
+    };
+    let mut unreached = RandomSequences::default();
+    let mut operands = loot_operands_with(
+        &game.common,
+        tables.tag_generation(),
+        items,
+        &mut unreached,
+        lp,
+    );
+    let (tags, scores) = (operands.tags, operands.scores());
+    let Some(subject) = game.loot_subject(lp, Target::Player) else {
+        return Matched::refused(TriggerCriterionError::PlayerUnavailable);
+    };
+    let Some(this) = subject.reads(lp, tags, scores) else {
+        return Matched::refused(TriggerCriterionError::PlayerUnavailable);
+    };
+    let [x, y, z] = pass.player.origin;
+    let facts = LootFacts {
+        set: ParamSet::default()
+            .with(LootParam::ThisEntity)
+            .with(LootParam::Origin),
+        origin: Some(Vec3::new(x, y, z)),
+        this: Some(this.facts()),
+        interacting: None,
+        attacker: None,
+        direct_attacker: None,
+        last_damage_player: None,
+        damage: None,
+        tool: None,
+        explosion_radius: None,
+        block: None,
+        enchantment_level: None,
+        luck: 0.0,
+    };
+    let (reads, _pool, mut effects, caps) = operands.split();
+    let mut cx = LootCx {
+        ops: LootOps {
+            facts: &facts,
+            reads: &reads,
+            items: &caps,
+            dynamic: None,
+            effects: &mut effects,
+        },
+        stream: &mut loan.random,
+    };
+    let view = View(game, lp);
+    let mut matched = Matched {
+        hits: Vec::new(),
+        refused: None,
+    };
+    for &(ai, ci) in pass.list {
+        let advancement = &pass.tree.list[ai];
+        let criterion = &advancement.criteria[ci];
+        let progress = &lp.common.pl.adv_progress;
+        if progress.has(&advancement.id, &criterion.name) || progress.done(advancement) {
+            continue;
+        }
+        let context = NativeCriterion {
+            conditions: &criterion.conditions,
+            world: &view,
+        };
+        let hit = match mod_api::__private::game::run_criterion_test(
+            pass.trigger,
+            &mut *test,
+            &context,
+        ) {
+            Ok(true) => match &criterion.player {
+                None => true,
+                Some(pred) => match pred.test(pass.player, &view, &mut cx) {
+                    Ok(hit) => hit,
+                    Err(error) => {
+                        matched.refused = Some(TriggerCriterionError::Test(
+                            CriterionTestError::Refused(error.to_string()),
+                        ));
+                        break;
+                    }
+                },
+            },
+            Ok(false) => false,
+            Err(error) => {
+                matched.refused = Some(error);
+                break;
+            }
+        };
+        if hit {
+            matched.hits.push((ai, ci));
+        }
     }
+    matched
 }
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;

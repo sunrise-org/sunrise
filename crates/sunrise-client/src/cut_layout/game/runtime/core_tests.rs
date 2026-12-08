@@ -485,12 +485,6 @@ fn a_falling_block_keeps_its_model_offset() {
         sync_velocity: false,
         attachment_lifetime: Default::default(),
         rotation: [0.0, 0.0],
-        core: sunrise_sim::entity_core::EntityCore::new(
-            mod_api::__private::entity_types::FALLING_BLOCK,
-            0,
-            at,
-            Vec3::ZERO,
-        ),
         state: BlockStateId(7),
         blocks_building: true,
         start_pos: BlockPos::new(3, 72, -2),
@@ -509,10 +503,10 @@ fn a_falling_block_keeps_its_model_offset() {
         assert_eq!(state, BlockStateId(7));
         ((x, z) == (3, -2)).then_some([0.125, 0.0, -0.0625])
     };
-    let origin = falling.model_origin(0.5, offset);
+    let origin = falling.model_origin(at, 0.5, offset);
     assert_eq!(origin, glam::DVec3::new(3.125, 70.625, -2.0625));
     // Blocks without a random offset are drawn centred on the entity.
-    let origin = falling.model_origin(1.0, |_, _, _| None);
+    let origin = falling.model_origin(at, 1.0, |_, _, _| None);
     assert_eq!(origin, glam::DVec3::new(3.0, 70.25, -2.0));
 }
 
@@ -1031,6 +1025,7 @@ pub(crate) mod wind_charge_burst_tests {
     use sunrise_core::position::ChunkPos;
     use sunrise_gameplay::game::wind::above_the_top;
     use sunrise_level::chunk::{Chunk, LevelShape};
+    use sunrise_sim::store::column::OccupantKey as _;
     use sunrise_sim::{
         mobs::Who,
         projectiles::{Hit, Projectile, ProjectileKind},
@@ -1117,12 +1112,17 @@ pub(crate) mod wind_charge_burst_tests {
                 lp.common.lv.world.shape = LevelShape::NETHER;
                 game.start_audio_capture();
                 let at = Vec3::new(2.5, 300.5, 2.5);
-                game.add_projectile(
-                    lp,
-                    Projectile::new(ProjectileKind::WindCharge, at, Some(Who::Player)),
-                );
+                let (charge, _) = game
+                    .add_projectile(
+                        lp,
+                        Projectile::new(ProjectileKind::WindCharge, at, Some(Who::Player)),
+                        Vec3::ZERO,
+                        sunrise_core::random::EntityRandom::own(
+                            sunrise_core::random::LegacyRandom::new(0),
+                        ),
+                    )
+                    .unwrap();
                 game.server.ticked_entities_through = game.server.next_entity;
-                let id = lp.common.lv.entities.projectiles.last().unwrap().core.id;
                 game.tick_projectiles(lp).unwrap();
                 let bursts: Vec<_> = std::mem::take(&mut game.server.pending_sounds)
                     .into_iter()
@@ -1131,12 +1131,7 @@ pub(crate) mod wind_charge_burst_tests {
                 assert_eq!(bursts.len(), 1, "the charge bursts once");
                 assert_eq!(bursts[0].position, [at.x, at.y, at.z]);
                 assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .projectiles
-                        .iter()
-                        .any(|p| p.core.id == id),
+                    !lp.common.lv.bodies.projectiles.contains(charge),
                     "the charge is spent"
                 );
             });
@@ -1155,12 +1150,30 @@ pub(crate) mod wind_charge_burst_tests {
                     lp,
                     "summon pig 2.5 200.5 2.5 {UUID:[I;116,0,0,97],NoAI:1b,NoGravity:1b,Health:1f}"
                 ));
-                let id = lp.common.lv.entities.mobs.last().expect("the pig").core.id;
+                let pig_key = lp
+                    .common
+                    .lv
+                    .store
+                    .by_uuid(sunrise_sim::store::base::uuid_to_u128([116, 0, 0, 97]))
+                    .and_then(|occupant| occupant.entity_key())
+                    .expect("the pig");
+                let id = lp.common.lv.store.base(pig_key).unwrap().id.get();
                 let at = Vec3::new(2.5, 200.5, 2.5);
                 let mut p = Projectile::new(ProjectileKind::WindCharge, at, Some(Who::Player));
                 p.previous = at;
+                let (charge, _) = game
+                    .add_projectile(
+                        lp,
+                        p.clone(),
+                        Vec3::ZERO,
+                        sunrise_core::random::EntityRandom::own(
+                            sunrise_core::random::LegacyRandom::new(0),
+                        ),
+                    )
+                    .unwrap();
                 game.wind_charge_hit(
                     lp,
+                    charge,
                     &p,
                     Hit::Entity {
                         who: Who::Mob(id),
@@ -1168,14 +1181,7 @@ pub(crate) mod wind_charge_burst_tests {
                     },
                 )
                 .unwrap();
-                let pig = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .expect("the pig");
+                let pig = lp.common.lv.bodies.mobs.get(pig_key).expect("the pig");
                 assert!(!pig.alive(), "a point of damage kills 1 health");
                 let hit = pig.combat.entries.last().expect("the hit").source;
                 assert_eq!(

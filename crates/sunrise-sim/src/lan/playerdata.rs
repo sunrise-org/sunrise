@@ -9,8 +9,10 @@ use crate::{
     items::ItemStack,
     save::{
         Level, back_up_unreadable_player,
-        ownership::{SaveFile, WriteOutcome, WriterFailed},
-        ownership_log::{PublicationCandidate, Published, SharedOwnership, WorldOwnership},
+        ownership::{Obligations, RecordGen, SaveFile, WriteOutcome, WriterFailed},
+        ownership_log::{
+            OccurrenceIndex, PublicationCandidate, Published, SharedOwnership, WorldOwnership,
+        },
         put, read_dat, read_doubles,
         root::{RelPath, RootHandle, RootReadError, RootWriteError},
         uuid_from_tag, uuid_tag, write_dat,
@@ -212,9 +214,51 @@ pub fn publish_player(
     ))
 }
 
+/// Reserves the player file's next target and builds the snapshot's candidate from it: `build` names the tree roots the snapshot holds and the receipts, retirements and holds it carries.
+pub fn player_candidate(
+    ownership: &mut WorldOwnership,
+    uuid: u128,
+    build: impl FnOnce(&RecordGen) -> (OccurrenceIndex, Obligations),
+) -> std::io::Result<PublicationCandidate> {
+    let target = ownership.reserve_target(&SaveFile::Player(uuid_ints(uuid)));
+    let (occurrences, obligations) = build(&target);
+    PublicationCandidate::new(target, occurrences, obligations).map_err(|refused| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{refused:?}"))
+    })
+}
+
+/// [`publish_player`] carrying tree obligations: the candidate is built against the target this publication reserves.
+pub fn publish_player_with_obligations(
+    ownership: &mut WorldOwnership,
+    uuid: u128,
+    tag: Tag,
+    build: impl FnOnce(&RecordGen) -> (OccurrenceIndex, Obligations),
+) -> std::io::Result<Published> {
+    let candidate = player_candidate(ownership, uuid, build)?;
+    publish_player(ownership, uuid, tag, Some(candidate))
+}
+
 /// Login reads a player file only after every publication for that player is decided.
 pub fn settle_for_read(ownership: &mut WorldOwnership, uuid: u128) -> std::io::Result<()> {
     ownership.settle_readers(&SaveFile::Player(uuid_ints(uuid)))
+}
+
+/// Reconnect: every publication of the player's file is decided, and so is every publication naming a handoff still open toward it.
+pub fn settle_player_for_reconnect(
+    ownership: &mut WorldOwnership,
+    uuid: u128,
+) -> std::io::Result<()> {
+    ownership.settle_handoffs_to(&SaveFile::Player(uuid_ints(uuid)))
+}
+
+/// `ServerPlayer.saveParentVehicle`'s `RootVehicle`: `Attach` always, `Entity` only when the route saved the root, so a refusal leaves just the attach UUID.
+pub fn build_root_vehicle_tag(attach_uuid: [i32; 4], entity_tag: Option<Tag>) -> Tag {
+    let mut vehicle = sunrise_core::nbt::Compound::new();
+    vehicle.insert("Attach".into(), Tag::IntArray(attach_uuid.to_vec()));
+    if let Some(entity) = entity_tag {
+        vehicle.insert("Entity".into(), entity);
+    }
+    Tag::Compound(vehicle)
 }
 
 /// [`load`] behind the world's reader fence: every publication of the player's file is decided before it is read.
@@ -884,48 +928,99 @@ struct Snapshot {
     file: PathBuf,
     tag: Tag,
     ownership: Option<SharedOwnership>,
+    candidate: Option<PublicationCandidate>,
 }
 
+/// A player file the writer made durable; `outcome` is the ownership log's decision, none for an in-place write.
 pub struct SavedPlayer {
     pub uuid: u128,
     pub name: String,
+    pub outcome: Option<WriteOutcome>,
 }
 
-fn publish_snapshot(ownership: &SharedOwnership, uuid: u128, tag: Tag) -> Result<(), String> {
+/// A player file that did not reach a durable decision; a rolled back or undecided publication keeps its outcome.
+pub struct PlayerSaveFailure {
+    pub uuid: u128,
+    pub name: String,
+    pub message: String,
+    pub outcome: Option<WriteOutcome>,
+}
+
+type PlayerWrite = Result<SavedPlayer, PlayerSaveFailure>;
+
+fn publish_snapshot(
+    ownership: &SharedOwnership,
+    uuid: u128,
+    tag: Tag,
+    candidate: Option<PublicationCandidate>,
+) -> Result<WriteOutcome, String> {
     let mut world = ownership
         .lock()
         .map_err(|_| "the ownership log is poisoned".to_string())?;
-    let published = publish_player(&mut world, uuid, tag, None).map_err(|e| e.to_string())?;
-    match published.outcome {
-        WriteOutcome::Durable { .. } => Ok(()),
-        WriteOutcome::RolledBack { error, .. } => Err(format!("rolled back: {error}")),
-        WriteOutcome::Uncertain { commit, .. } => {
-            Err(format!("publication {} is undecided", commit.0))
-        }
+    let published = publish_player(&mut world, uuid, tag, candidate).map_err(|e| e.to_string())?;
+    if !published.refused.is_empty() {
+        log::warn!(
+            "Sunrise: the ownership authority refused player {uuid:032x}'s tree obligations: {:?}",
+            published.refused
+        );
     }
+    Ok(published.outcome)
 }
 
-fn write_snapshot(snapshot: Snapshot) -> Result<SavedPlayer, String> {
+fn write_snapshot(snapshot: Snapshot) -> PlayerWrite {
     let Snapshot {
         uuid,
         name,
         file,
         tag,
         ownership,
+        candidate,
     } = snapshot;
     back_up_unreadable_player(&file);
-    let written = match ownership {
-        Some(ownership) => publish_snapshot(&ownership, uuid, tag),
-        None => write_dat(&file, tag).map_err(|e| e.to_string()),
+    let failure = |message: String, outcome: Option<WriteOutcome>| PlayerSaveFailure {
+        uuid,
+        name: name.clone(),
+        message: format!("{} is not saved: {message}", file.display()),
+        outcome,
     };
-    written
-        .map(|()| SavedPlayer { uuid, name })
-        .map_err(|e| format!("{} is not saved: {e}", file.display()))
+    let outcome = match (ownership, candidate) {
+        (Some(ownership), candidate) => {
+            publish_snapshot(&ownership, uuid, tag, candidate).map_err(|e| failure(e, None))?
+        }
+        (None, Some(_)) => {
+            return Err(failure(
+                "tree obligations need the world's ownership log".into(),
+                None,
+            ));
+        }
+        (None, None) => {
+            write_dat(&file, tag).map_err(|e| failure(e.to_string(), None))?;
+            return Ok(SavedPlayer {
+                uuid,
+                name,
+                outcome: None,
+            });
+        }
+    };
+    match &outcome {
+        WriteOutcome::Durable { .. } => Ok(SavedPlayer {
+            uuid,
+            name,
+            outcome: Some(outcome),
+        }),
+        WriteOutcome::RolledBack { error, .. } => {
+            Err(failure(format!("rolled back: {error}"), Some(outcome)))
+        }
+        WriteOutcome::Uncertain { commit, .. } => Err(failure(
+            format!("publication {} is undecided", commit.0),
+            Some(outcome),
+        )),
+    }
 }
 
 struct PlayerWriter {
     send: std::sync::mpsc::Sender<Snapshot>,
-    done: std::sync::mpsc::Receiver<Result<SavedPlayer, String>>,
+    done: std::sync::mpsc::Receiver<PlayerWrite>,
     thread: std::thread::JoinHandle<()>,
 }
 
@@ -937,6 +1032,7 @@ pub struct Autosaves {
     pending: usize,
     error: Option<String>,
     ready: Vec<SavedPlayer>,
+    failed: Vec<PlayerSaveFailure>,
     ownership: Option<SharedOwnership>,
 }
 
@@ -979,16 +1075,72 @@ impl Autosaves {
         items: &crate::items::Items,
         encode_context: CodecContext<'_>,
     ) {
-        let file = path(world, guest.uuid);
+        let snapshot = self.snapshot(
+            guest,
+            player,
+            body,
+            progress,
+            mode,
+            world,
+            items,
+            encode_context,
+            None,
+        );
+        self.enqueue_snapshot(snapshot);
+    }
+
+    /// `enqueue_with_context` where the player file carries a tree's receipt, retirement or hold; `completed(true)` is the barrier before the tree retires.
+    pub fn enqueue_with_obligations(
+        &mut self,
+        guest: &Guest,
+        player: PlayerPartsRef<'_>,
+        body: BodyPartsRef<'_>,
+        progress: ProgressPartsRef<'_>,
+        mode: ModePartsRef<'_>,
+        world: &Path,
+        items: &crate::items::Items,
+        encode_context: CodecContext<'_>,
+        candidate: PublicationCandidate,
+    ) {
+        let snapshot = self.snapshot(
+            guest,
+            player,
+            body,
+            progress,
+            mode,
+            world,
+            items,
+            encode_context,
+            Some(candidate),
+        );
+        self.enqueue_snapshot(snapshot);
+    }
+
+    fn snapshot(
+        &self,
+        guest: &Guest,
+        player: PlayerPartsRef<'_>,
+        body: BodyPartsRef<'_>,
+        progress: ProgressPartsRef<'_>,
+        mode: ModePartsRef<'_>,
+        world: &Path,
+        items: &crate::items::Items,
+        encode_context: CodecContext<'_>,
+        candidate: Option<PublicationCandidate>,
+    ) -> Snapshot {
         let tag =
             player_tag_with_context(guest, player, body, progress, mode, items, encode_context);
-        let snapshot = Snapshot {
+        Snapshot {
             uuid: guest.uuid,
             name: guest.name.clone(),
-            file,
+            file: path(world, guest.uuid),
             tag,
             ownership: self.ownership.clone(),
-        };
+            candidate,
+        }
+    }
+
+    fn enqueue_snapshot(&mut self, snapshot: Snapshot) {
         if self.writer.is_none() {
             let (send, receive) = std::sync::mpsc::channel::<Snapshot>();
             let (complete, done) = std::sync::mpsc::channel();
@@ -1021,13 +1173,23 @@ impl Autosaves {
         } else {
             snapshot
         };
-        match write_snapshot(snapshot) {
+        self.settle(write_snapshot(snapshot));
+    }
+
+    fn settle(&mut self, write: PlayerWrite) {
+        match write {
             Ok(player) => self.ready.push(player),
-            Err(error) => {
-                log::warn!("Sunrise: {error}");
-                self.error = Some(error);
+            Err(failure) => {
+                log::warn!("Sunrise: {}", failure.message);
+                self.error = Some(failure.message.clone());
+                self.failed.push(failure);
             }
         }
+    }
+
+    /// Players whose file reached no durable decision since the last call, each with the log's outcome when it made one.
+    pub fn take_failures(&mut self) -> Vec<PlayerSaveFailure> {
+        std::mem::take(&mut self.failed)
     }
 
     /// Drain completions on the tick thread; `wait` is the durability barrier
@@ -1047,10 +1209,7 @@ impl Autosaves {
                     self.pending -= 1;
                     match result {
                         Ok(player) => saved.push(player),
-                        Err(error) => {
-                            log::warn!("Sunrise: {error}");
-                            self.error = Some(error);
-                        }
+                        Err(failure) => self.settle(Err(failure)),
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -1092,11 +1251,7 @@ impl Autosaves {
             drop(writer.send);
             while self.pending > 0 {
                 match writer.done.recv() {
-                    Ok(Ok(player)) => self.ready.push(player),
-                    Ok(Err(error)) => {
-                        log::warn!("Sunrise: {error}");
-                        self.error = Some(error);
-                    }
+                    Ok(write) => self.settle(write),
                     Err(_) => {
                         failed = Some(WriterFailed {
                             kind: std::io::ErrorKind::BrokenPipe,
@@ -2701,6 +2856,20 @@ mod tests {
         assert_eq!(
             again.player_tag(&Default::default()).get("RootVehicle"),
             Some(&root)
+        );
+    }
+
+    #[test]
+    fn a_root_vehicle_tag_keeps_the_entity_only_when_the_route_saved_it() {
+        let horse = Tag::compound([("id", Tag::String("minecraft:horse".into()))]);
+        let attach = || Tag::IntArray(vec![1, 2, 3, 4]);
+        assert_eq!(
+            build_root_vehicle_tag([1, 2, 3, 4], Some(horse.clone())),
+            Tag::compound([("Attach", attach()), ("Entity", horse)])
+        );
+        assert_eq!(
+            build_root_vehicle_tag([1, 2, 3, 4], None),
+            Tag::compound([("Attach", attach())])
         );
     }
 

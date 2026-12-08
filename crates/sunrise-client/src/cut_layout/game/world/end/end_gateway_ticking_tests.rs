@@ -11,20 +11,14 @@ use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::entities::ItemEntity;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::entity_store::FamilyBody;
 
-fn item(id: u32, at: Vec3) -> ItemEntity {
+fn item(at: Vec3) -> ItemEntity {
     ItemEntity {
         size_answer: None,
         attachment_lifetime: Default::default(),
-        fall_distance: 0.0,
-        random: sunrise_core::random::LegacyRandom::new(0),
-        rotation: [0.0, 0.0],
-        core: sunrise_sim::entity_core::EntityCore::new(
-            mod_api::__private::entity_types::ITEM,
-            id,
-            at,
-            Vec3::ZERO,
-        ),
         no_gravity: true,
         thrower: None,
         target: None,
@@ -35,7 +29,6 @@ fn item(id: u32, at: Vec3) -> ItemEntity {
             extra: None,
         },
         health: 5,
-        fire_ticks: 0,
         previous: at,
         ground: Default::default(),
         vertical_collision: false,
@@ -45,11 +38,42 @@ fn item(id: u32, at: Vec3) -> ItemEntity {
         lifespan: ItemEntity::LIFETIME,
         pickup_delay: 0,
         bob_offset: 0.0,
-        ticks: 97,
         needs_sync: false,
         stuck: Vec3::ZERO,
         was_touching_water: false,
     }
+}
+
+fn admit_item(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    at: Vec3,
+) {
+    let kind = mod_api::__private::entity_types::ITEM;
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    let body = item(at);
+    let bounds = body.bounds_at(at);
+    sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.items.insert(key, body);
+        },
+    )
+    .expect("the test's item id and UUID are free");
 }
 
 #[test]
@@ -86,11 +110,7 @@ fn items_past_the_simulation_distance_enter_no_end_gateway() {
                 .insert((cx, 0), Arc::new(Chunk::empty(cx, 0)));
             lp.common.load_ticking_neighbourhood(cx, 0);
             lp.common.lv.world.set(x, 64, 8, gateway).unwrap();
-            lp.common
-                .lv
-                .entities
-                .dropped
-                .push(item(id, Vec3::new(f64::from(x) + 0.5, 64.2, 8.5)));
+            admit_item(game, lp, id, Vec3::new(f64::from(x) + 0.5, 64.2, 8.5));
         }
         game.update_chunk_tickets(lp);
         let ticking = game.entity_ticking_area(lp);
@@ -110,7 +130,17 @@ fn items_past_the_simulation_distance_enter_no_end_gateway() {
         );
         // It waits there: the gateways' pass leaves it alone.
         game.handle_end_gateway_portals(lp);
-        assert!(lp.common.lv.entities.dropped.iter().any(|d| d.core.id == 2));
+        assert!(
+            lp.common.lv.bodies.items.iter().any(|(key, _)| lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .unwrap()
+                .id
+                .get()
+                == 2)
+        );
     });
 }
 

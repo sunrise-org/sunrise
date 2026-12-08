@@ -47,7 +47,10 @@ mod tests {
             level.visit_online_players(
                 &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                 &mut |player| {
-                    players.push((player.uuid(), player.entity().id()));
+                    players.push((
+                        player.uuid(),
+                        game.player_body(lp, player).unwrap().id().get(),
+                    ));
                     ControlFlow::Continue(())
                 }
             ),
@@ -235,7 +238,10 @@ mod tests {
                     )
                     .unwrap();
                 let pig = game.entity(lp, id).unwrap();
-                let own = game.player(lp, 12).unwrap().entity();
+                let own = game
+                    .player_body(lp, game.player(lp, 12).unwrap())
+                    .unwrap()
+                    .entity();
                 for _ in 0..10 {
                     game.tick_lan(lp, false);
                 }
@@ -316,8 +322,11 @@ mod tests {
                     Ok(ControlFlow::Continue(()))
                 );
 
-                let stale =
-                    mod_api::EntityRef::new(WorldEpoch::new(pig.epoch().get() + 1), pig.id());
+                let stale = mod_api::EntityRef::new(
+                    WorldEpoch::new(pig.epoch().get() + 1),
+                    pig.id(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert_eq!(
                     stale.visit_trackers(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -332,7 +341,10 @@ mod tests {
                 host.hub.guests.update(moved, |g| {
                     g.dimension = "minecraft:the_nether".to_owned();
                 });
-                let parked = game.player(lp, 13).unwrap().entity();
+                let parked = game
+                    .player_body(lp, game.player(lp, 13).unwrap())
+                    .unwrap()
+                    .entity();
                 assert_eq!(
                     parked.visit_trackers(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

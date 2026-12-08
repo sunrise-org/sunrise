@@ -1,26 +1,23 @@
 //! Minecart handles for native server mods.
 use super::{
-    commands::Target,
+    commands::{Target, entity_key_of},
     minecarts::{CartKind, Minecart, display_offset},
 };
 use mod_api::{EntityRef, MinecartKind, MinecartRef};
+use sunrise_sim::store::key::EntityKey;
 use sunrise_world::registry::BlockStateId;
 
 impl crate::game::ServerGame<'_> {
-    fn native_minecart_index(
+    fn native_minecart_key(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         cart: MinecartRef,
-    ) -> Option<usize> {
+    ) -> Option<EntityKey> {
         let Target::Cart(id) = self.native_entity_target(lp, cart.entity())? else {
             return None;
         };
-        lp.common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .position(|c| c.core.id == id)
+        let key = entity_key_of(&lp.common.lv.store, id)?;
+        lp.common.lv.bodies.carts.contains(key).then_some(key)
     }
 
     fn native_minecart<'a>(
@@ -30,13 +27,13 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<&'a Minecart> {
         lp.common
             .lv
-            .entities
+            .bodies
             .carts
-            .get(self.native_minecart_index(lp, cart)?)
+            .get(self.native_minecart_key(lp, cart)?)
     }
 
     /// Edits a cart, of one kind if `kind` is given. False for another kind
-    /// or a handle that no longer resolves, including while held out of storage.
+    /// or a handle that no longer resolves.
     fn native_minecart_edit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -44,13 +41,16 @@ impl crate::game::ServerGame<'_> {
         kind: Option<CartKind>,
         edit: impl FnOnce(&mut Minecart),
     ) -> bool {
-        let Some(index) = self.native_minecart_index(lp, cart) else {
+        let Some(key) = self.native_minecart_key(lp, cart) else {
             return false;
         };
-        if kind.is_some_and(|kind| lp.common.lv.entities.carts[index].kind != kind) {
+        let Some(body) = lp.common.lv.bodies.carts.get_mut(key) else {
+            return false;
+        };
+        if kind.is_some_and(|kind| body.kind != kind) {
             return false;
         }
-        lp.common.lv.entities.carts.update(index, edit);
+        edit(body);
         true
     }
 
@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<MinecartRef> {
         let cart = MinecartRef::new(entity);
-        self.native_minecart_index(lp, cart).map(|_| cart)
+        self.native_minecart_key(lp, cart).map(|_| cart)
     }
 
     /// Which `AbstractMinecart` subclass the cart is.
@@ -284,10 +284,13 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         cart: MinecartRef,
     ) -> bool {
-        let Some(index) = self.native_minecart_index(lp, cart) else {
+        let Some(key) = self.native_minecart_key(lp, cart) else {
             return false;
         };
-        if lp.common.lv.entities.carts[index].kind != CartKind::Tnt
+        let Some(current) = lp.common.lv.bodies.carts.get(key) else {
+            return false;
+        };
+        if current.kind != CartKind::Tnt
             || !self
                 .common
                 .ui
@@ -296,8 +299,8 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
-        let mut primed = lp.common.lv.entities.carts[index].clone();
-        self.prime_cart(lp, &mut primed);
+        let mut primed = current.clone();
+        self.prime_cart(lp, key, &mut primed);
         self.native_minecart_edit(lp, cart, Some(CartKind::Tnt), |c| c.fuse = primed.fuse)
     }
 
@@ -346,7 +349,9 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = self
             .native_minecart(lp, cart)
             .filter(|c| c.kind == CartKind::CommandBlock)
-            .map(|c| c.core.id)
+            .and_then(|_| self.native_minecart_key(lp, cart))
+            .and_then(|key| lp.common.lv.store.base(key))
+            .map(|base| base.id.get())
         else {
             return false;
         };

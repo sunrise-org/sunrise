@@ -156,11 +156,8 @@ fn sync_spectated_movement_speed(game: &mut Game<'_>, lp: &mut crate::game::Clie
 fn spectated_player_fov_uses_their_own_attributes_and_item_use() {
     with_spectator("minecraft:player", |game, lp, calls| {
         sync_spectated_movement_speed(game, lp);
-        let m = game
-            .common
-            .mob_index
-            .get_mut(&mut lp.common.lv.entities.mobs, 31)
-            .unwrap();
+        let key = game.client.replicas.key_by_wire_i32(31).unwrap();
+        let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
         m.extra.sprinting = true;
         m.extra.using_item = 11;
         m.extra.using_off_hand = true;

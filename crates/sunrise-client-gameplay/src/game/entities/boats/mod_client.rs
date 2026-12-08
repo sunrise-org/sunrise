@@ -3,11 +3,16 @@ use std::collections::HashMap;
 use std::{f32::consts::PI, sync::Arc};
 use sunrise_client::mesher::Vertex;
 use sunrise_client::mobs::Part;
-use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_core::{
+    geometry::Vec3,
+    random::{EntityRandom, RandomSource},
+};
 use sunrise_gameplay_common::game::boats_common::{
     Boat, HEIGHT, PLAYER_RIDING_OFFSET, Status, WIDTH,
 };
 use sunrise_sim::mobs::anim::Poses;
+use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 #[cfg_attr(test, derive(Clone))]
 pub(in crate::game) struct BoatModels {
@@ -53,41 +58,99 @@ impl BoatModels {
         }
     }
 }
+fn fixture_boat(lp: &mut crate::game::ClientTurn, key: EntityKey) -> &mut Boat {
+    lp.common
+        .lv
+        .bodies
+        .boats
+        .get_mut(key)
+        .expect("fixture boat is live")
+}
+
 impl crate::game::ClientGame<'_> {
+    /// Writes a replica boat's position and velocity through the replica store.
+    fn set_boat_motion(&mut self, key: EntityKey, pos: Vec3, vel: Vec3) {
+        let mut edit = self.client.replica_store.edit();
+        edit.set_position(ClientOccupant(key), pos);
+        if let Some((mut live, _)) = edit.turn_view(key) {
+            live.set_velocity(vel);
+        }
+        edit.commit();
+    }
+
+    /// Ticks the fixture's boat as its driver, then stores its body and motion back.
+    fn tick_fixture_boat(&mut self, lp: &mut crate::game::ClientTurn, key: EntityKey) {
+        let base = *self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .expect("boat key is a live replica");
+        let (id, mut pos, mut vel) = (base.id.get(), base.position(), base.velocity);
+        let mut boat = lp
+            .common
+            .lv
+            .bodies
+            .boats
+            .remove(key)
+            .expect("boat key is live");
+        self.tick_boat(lp, id, &mut boat, &mut pos, &mut vel, true);
+        self.common.store_boat_back(&mut lp.common, key, id, boat);
+        self.set_boat_motion(key, pos, vel);
+    }
+
     pub(in crate::game) fn record_boat_lid_movement(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
         delta: Vec3,
     ) {
-        if self.record_driven_boat_lid_movement(lp, i, delta) {
+        if self.record_driven_boat_lid_movement(lp, key, delta) {
             return;
         }
-        let boat = &lp.common.lv.entities.boats[i];
-        if let Some(lerp) = self
+        let base = *self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .expect("boat key is a live replica");
+        let id = base.id.get();
+        let boat = lp
+            .common
+            .lv
+            .bodies
+            .boats
+            .get(key)
+            .expect("boat key is live");
+        let Some([x, y, z]) = self
             .client
             .remote
             .as_ref()
-            .and_then(|r| r.lerps.get(&(boat.core.id as i32)))
-            && lerp.steps > 0
+            .and_then(|r| r.lerps.get(&(id as i32)))
+            .filter(|lerp| lerp.steps > 0)
+            .map(|lerp| lerp.target)
+        else {
+            return;
+        };
+        let to = Vec3::new(x, y, z).add_vector(delta);
+        if self.boat_lerp_target_fits(lp, id, boat, base.position(), to)
+            && let Some(lerp) = self
+                .client
+                .remote
+                .as_mut()
+                .and_then(|r| r.lerps.get_mut(&(id as i32)))
         {
-            let [x, y, z] = lerp.target;
-            let to = Vec3::new(x, y, z).add_vector(delta);
-            if self.boat_lerp_target_fits(lp, boat, to) {
-                self.client
-                    .remote
-                    .as_mut()
-                    .unwrap()
-                    .lerps
-                    .get_mut(&(boat.core.id as i32))
-                    .unwrap()
-                    .target = to.components();
-            }
+            lerp.target = to.components();
         }
     }
 
     /// `AbstractBoat.tick` advances the oars even when this client does not move the hull.
-    pub(in crate::game::client_side) fn tick_boat_paddles(b: &mut Boat, audio: &mut super::Audio) {
+    pub(in crate::game::client_side) fn tick_boat_paddles(
+        b: &mut Boat,
+        pos: Vec3,
+        random: &mut EntityRandom,
+        audio: &mut super::Audio,
+    ) {
         // Paddle sounds at the top of each stroke.
         for i in 0..2 {
             if b.paddle_state(i) {
@@ -103,17 +166,8 @@ impl crate::game::ClientGame<'_> {
                     if let Some(sound) = sound {
                         let v = view_vector(b.yaw, 0.0);
                         let (dx, dz) = if i == 1 { (-v[2], v[0]) } else { (v[2], -v[0]) };
-                        let pitch = 0.8 + 0.4 * b.random.next_float();
-                        audio.play(
-                            sound,
-                            Some([
-                                b.core.position.x + dx,
-                                b.core.position.y,
-                                b.core.position.z + dz,
-                            ]),
-                            1.0,
-                            pitch,
-                        );
+                        let pitch = 0.8 + 0.4 * random.next_float();
+                        audio.play(sound, Some([pos.x + dx, pos.y, pos.z + dz]), 1.0, pitch);
                     }
                 }
                 b.paddles[i] += PI / 8.0;
@@ -127,11 +181,17 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn boat_bubble_splash(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
     ) {
         use sunrise_level::particle_options::{ParticleOptions, ParticleType};
-        let p = lp.common.lv.entities.boats[i].core.position;
-        let pitch = 0.8 + 0.4 * lp.common.lv.world.random.next_float();
+        let p = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .expect("boat key is a live replica")
+            .position();
+        let pitch = 0.8 + 0.4 * lp.common.lv.world.random.get_mut().next_float();
         self.play_audio(
             lp,
             "minecraft:entity.generic.splash",
@@ -139,8 +199,8 @@ impl crate::game::ClientGame<'_> {
             1.0,
             pitch,
         );
-        let x = p.x + f64::from(lp.common.lv.world.random.next_float());
-        let z = p.z + f64::from(lp.common.lv.world.random.next_float());
+        let x = p.x + f64::from(lp.common.lv.world.random.get_mut().next_float());
+        let z = p.z + f64::from(lp.common.lv.world.random.get_mut().next_float());
         self.client.particles.0.add(
             &ParticleOptions::simple(ParticleType::Splash),
             [x, p.y + 0.7, z],
@@ -154,33 +214,53 @@ impl crate::game::ClientGame<'_> {
         camera: glam::DVec3,
         alpha: f64,
         out: &mut Vec<Vertex>,
-        run: std::ops::Range<usize>,
+        run: &[EntityKey],
     ) {
         let a = alpha as f32;
         let range = super::entity_culling::default_range(
             glam::DVec3::new(WIDTH, HEIGHT, WIDTH),
             self.view_scale(),
         );
-        for b in &lp.common.lv.entities.boats[run] {
+        for &key in run {
+            let base = *self
+                .client
+                .replica_store
+                .view()
+                .base(key)
+                .expect("boat key is a live replica");
+            let (old_pos, old_yaw) = self
+                .client
+                .replicas
+                .live_pose(key)
+                .map(|pose| (pose.old_pos, pose.old_yaw))
+                .expect("boat key has a live pose");
+            let b = lp
+                .common
+                .lv
+                .bodies
+                .boats
+                .get(key)
+                .expect("boat key is live");
+            let id = base.id.get();
             // LevelExtractor: the camera entity is not drawn from its own eyes.
-            if self.hides_as_camera(lp, b.core.id) {
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
             // EntityRenderer.shouldRender.
-            let (previous, position) = (at(b.previous), at(b.core.position));
+            let (previous, position) = (at(old_pos), at(base.position()));
             if !self.standing_entity_in_view(
                 camera, previous, position, alpha, WIDTH, HEIGHT, range, 0.0,
             ) {
                 continue;
             }
-            let culling = self.entity_cull_decision(lp, b, alpha);
+            let culling = self.entity_cull_decision(lp, key, alpha);
             if culling.hides_entity() {
                 continue;
             }
             let entity_start = out.len();
             self.mark_motion(
                 entity_start,
-                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(b.core.id),
+                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
             );
             let models = if b.chest {
                 &self.client.boat_models.chest_models
@@ -201,17 +281,18 @@ impl crate::game::ClientGame<'_> {
             else {
                 continue;
             };
+            let now = base.position();
             let p = glam::DVec3::new(
-                b.previous.x + (b.core.position.x - b.previous.x) * alpha,
-                b.previous.y + (b.core.position.y - b.previous.y) * alpha,
-                b.previous.z + (b.core.position.z - b.previous.z) * alpha,
+                old_pos.x + (now.x - old_pos.x) * alpha,
+                old_pos.y + (now.y - old_pos.y) * alpha,
+                old_pos.z + (now.z - old_pos.z) * alpha,
             ) - camera;
-            let yaw = b.previous_yaw + (b.yaw - b.previous_yaw) * a;
+            let yaw = old_yaw + (b.yaw - old_yaw) * a;
             if super::native_render_state_modifiers::any_render_state_modifiers() {
                 let kind = b.entity_type();
-                self.run_stock_render_state_modifiers(lp, &kind, b.core.id, || {
+                self.run_stock_render_state_modifiers(lp, &kind, id, || {
                     super::native_render_state_modifiers::basic_entity_render_state(
-                        b.core.id,
+                        id,
                         a,
                         b.age as f32 + a,
                         yaw,
@@ -261,9 +342,9 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             let l = lp.common.lv.world.light(
-                b.core.position.x.floor() as i32,
-                (b.core.position.y + 0.3).floor() as i32,
-                b.core.position.z.floor() as i32,
+                now.x.floor() as i32,
+                (now.y + 0.3).floor() as i32,
+                now.z.floor() as i32,
             );
             let packed = (u32::from(l >> 4) * 16) | ((u32::from(l & 15) * 16) << 8);
             sunrise_client::mobs::render::draw(
@@ -300,68 +381,88 @@ impl crate::game::ClientGame<'_> {
                     out,
                 );
             }
-            self.finish_entity_occlusion(lp, culling, b, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, key, out, entity_start);
         }
     }
 
     pub(in crate::game) fn client_boat_can_simulate_movement(
         &self,
-        lp: &crate::game::ClientTurn,
+        _lp: &crate::game::ClientTurn,
         id: u32,
     ) -> bool {
-        self.controls_boat(lp, id)
+        self.client
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .is_some_and(|key| self.controls_boat(key))
     }
 
     pub(in crate::game) fn client_tick_boat_leash(&mut self, _b: &mut Boat) {}
 
-    /// Client-side `AbstractBoat.canAddPassenger` from `Remote::passenger_seats` + local rider.
+    /// Client-side `AbstractBoat.canAddPassenger` from the riding graph + local rider.
     pub(in crate::game) fn client_boat_has_room(
         &self,
         lp: &crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
     ) -> bool {
-        let b = &lp.common.lv.entities.boats[i];
+        let b = lp
+            .common
+            .lv
+            .bodies
+            .boats
+            .get(key)
+            .expect("boat key is live");
         if b.under_water() {
             return false;
         }
-        let Some(remote) = self.client.remote.as_ref() else {
-            return usize::from(lp.common.pl.riding == Some(b.core.id)) < b.max_passengers();
-        };
-        let local_id = remote.entity_id as u32;
-        let mut count = 0usize;
-        let mut local_seated = false;
-        for (pid, _) in remote.passenger_seats(b.core.id) {
-            count += 1;
-            if pid == local_id {
-                local_seated = true;
-            }
-        }
-        if lp.common.pl.riding == Some(b.core.id) && !local_seated {
-            count += 1;
-        }
-        count < b.max_passengers()
+        let wire = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .expect("boat key is a live replica")
+            .id
+            .get();
+        let passengers = self.client.riding.passengers_of(key);
+        let local_seated = self
+            .client
+            .replicas
+            .local()
+            .is_some_and(|(local, _)| passengers.contains(&local));
+        let local_riding = lp.common.pl.riding == Some(wire) && !local_seated;
+        passengers.len() + usize::from(local_riding) < b.max_passengers()
     }
 
-    /// Client-side `player_boat_seat` from `Remote::passenger_seats` + local rider.
+    /// Client-side `player_boat_seat` from the riding graph + local rider.
     pub(in crate::game) fn client_player_boat_seat(
         &self,
         lp: &crate::game::ClientTurn,
-        i: usize,
+        key: EntityKey,
     ) -> Vec3 {
-        let b = &lp.common.lv.entities.boats[i];
-        let (index, count) = if let Some(remote) = self.client.remote.as_ref() {
-            let local_id = remote.entity_id as u32;
-            let mut seats: Vec<_> = remote.passenger_seats(b.core.id).collect();
-            seats.sort_unstable_by_key(|&(_, idx)| idx);
-            if let Some(pos) = seats.iter().position(|&(pid, _)| pid == local_id) {
-                (pos, seats.len().max(1))
-            } else {
-                (0, seats.len() + 1)
-            }
-        } else {
-            (0, 1)
+        let b = lp
+            .common
+            .lv
+            .bodies
+            .boats
+            .get(key)
+            .expect("boat key is live");
+        let pos = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .expect("boat key is a live replica")
+            .position();
+        let passengers = self.client.riding.passengers_of(key);
+        let (index, count) = match self
+            .client
+            .replicas
+            .local()
+            .and_then(|(local, _)| passengers.iter().position(|&p| p == local))
+        {
+            Some(index) => (index, passengers.len().max(1)),
+            None => (0, passengers.len() + 1),
         };
-        b.seat(index, count, false, PLAYER_RIDING_OFFSET, false)
+        b.seat(pos, index, count, false, PLAYER_RIDING_OFFSET, false)
     }
 
     pub(in crate::game) fn run_boat_authority_fixture(
@@ -418,48 +519,48 @@ impl crate::game::ClientGame<'_> {
             )?;
             indexed.extend(std::mem::take(&mut *attacks.lock().unwrap()));
         }
+        self.spawn_entity(lp, 1, "minecraft:oak_boat", [0.0, 100.0, 0.0], [0.0; 3]);
+        let boat_key = self
+            .client
+            .replicas
+            .key_by_wire_i32(1)
+            .expect("boat replica spawned above");
         for (index, case) in cases.into_iter().enumerate() {
             if case.attack.is_some() {
                 continue;
             }
-            lp.common.lv.entities.boats.clear();
-            let mut boat = Boat::new(1, "oak".into(), Vec3::new(0.0, 100.0, 0.0), 0.0);
             let [x, y, z] = case.velocity;
-            boat.core.velocity = Vec3::new(x, y, z);
+            let at = self
+                .client
+                .replica_store
+                .view()
+                .base(boat_key)
+                .expect("boat key is a live replica")
+                .position();
+            self.set_boat_motion(boat_key, at, Vec3::new(x, y, z));
+            let mut boat = Boat::new("oak".into(), Vec3::new(0.0, 100.0, 0.0), 0.0);
             boat.delta_rotation = case.spin;
-            lp.common.lv.entities.boats.push(boat);
+            lp.common.lv.bodies.boats.insert(boat_key, boat);
             let mut steps = Vec::new();
             if let Some(paddles) = case.paddles {
                 lp.common.pl.riding = None;
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .update(0, |b| b.paddles = paddles.initial);
+                fixture_boat(lp, boat_key).paddles = paddles.initial;
                 for step in paddles.steps {
-                    lp.common
-                        .lv
-                        .entities
-                        .boats
-                        .update(0, |b| b.paddling = step.flags);
-                    lp.common.lv.entities.boats.update(0, |b| {
-                        b.paddle_controller = step.occupied && step.first_player
-                    });
+                    let boat = fixture_boat(lp, boat_key);
+                    boat.paddling = step.flags;
+                    boat.paddle_controller = step.occupied && step.first_player;
                     lp.common.pl.riding = step.owned.then_some(1);
                     if step.owned {
-                        lp.common.lv.entities.boats.update(0, |b| {
-                            b.input = [
-                                step.flags[1] && !step.flags[0],
-                                step.flags[0] && !step.flags[1],
-                                step.flags[0] && step.flags[1],
-                                false,
-                            ]
-                        });
-                        let boat = self.tick_boat(lp, lp.common.lv.entities.boats[0].clone(), true);
-                        self.common.store_boat_back(&mut lp.common, 0, boat);
+                        fixture_boat(lp, boat_key).input = [
+                            step.flags[1] && !step.flags[0],
+                            step.flags[0] && !step.flags[1],
+                            step.flags[0] && step.flags[1],
+                            false,
+                        ];
+                        self.tick_fixture_boat(lp, boat_key);
                     }
                     self.tick_remote_boat_bubbles(lp);
-                    let boat = &lp.common.lv.entities.boats[0];
+                    let boat = fixture_boat(lp, boat_key);
                     let rowing = [0.0, 0.25, 0.5, 1.0].map(|a| {
                         [0, 1].map(|side| format!("{:08x}", boat.rowing_time(side, a).to_bits()))
                     });
@@ -474,16 +575,21 @@ impl crate::game::ClientGame<'_> {
             for owned in case.owned {
                 lp.common.pl.riding = owned.then_some(1);
                 if owned {
-                    let boat = lp.common.lv.entities.boats.remove(0);
-                    let boat = self.tick_boat(lp, boat, true);
-                    lp.common.lv.entities.boats.push(boat);
+                    self.tick_fixture_boat(lp, boat_key);
                 }
                 self.tick_remote_boat_bubbles(lp);
-                let boat = &lp.common.lv.entities.boats[0];
+                let velocity = self
+                    .client
+                    .replica_store
+                    .view()
+                    .base(boat_key)
+                    .expect("boat key is a live replica")
+                    .velocity;
+                let boat = fixture_boat(lp, boat_key);
                 steps.push(json!({
                     "owned": owned,
                     "spin": format!("{:08x}", boat.delta_rotation.to_bits()),
-                    "velocity": boat.core.velocity.components().map(|v| format!("{:016x}", v.to_bits())),
+                    "velocity": velocity.components().map(|v| format!("{:016x}", v.to_bits())),
                 }));
             }
             indexed.push((index, json!({"name": case.name, "steps": steps})));

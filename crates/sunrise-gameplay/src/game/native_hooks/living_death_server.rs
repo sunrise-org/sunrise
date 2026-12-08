@@ -29,6 +29,7 @@ impl crate::game::ServerGame<'_> {
     pub(crate) fn mob_death_canceled(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
         mob: &sunrise_sim::mobs::Mob,
     ) -> bool {
         if mob.death_canceled {
@@ -41,7 +42,7 @@ impl crate::game::ServerGame<'_> {
             .accepted_hit
             .as_ref()
             .filter(|hit| hit.belongs_to(mob.last_damage));
-        let (_, causing) = self.mob_damage_source(lp, mob);
+        let (_, causing) = self.mob_damage_source(lp, id, mob);
         let attack = self.attack_of(lp, causing as i32);
         let fallback = mob.last_damage.map_or(
             HurtSource {
@@ -60,27 +61,14 @@ impl crate::game::ServerGame<'_> {
         let weapon = weapon.and_then(|stack| stack.try_into_api().ok());
         let kind = super::mob_kind(mob);
         let mut cancel = false;
-        self.native_living_death(
-            lp,
-            mob.core.id,
-            &kind,
-            &source,
-            weapon.as_ref(),
-            &mut cancel,
-        );
+        self.native_living_death(lp, id, &kind, &source, weapon.as_ref(), &mut cancel);
         if cancel
-            && let Some(body) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == mob.core.id)
+            && let Some(body) = crate::game::server_side::native_mob_refs::mob_body_mut(lp, id)
         {
             body.death_canceled = body.health <= 0.0;
             if !body.death_canceled {
                 body.death_time = 0;
-                self.server.died.remove(&mob.core.id);
+                self.server.died.remove(&id);
             }
         }
         cancel

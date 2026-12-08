@@ -1,6 +1,7 @@
 //! Mob controls: `MoveControl` (with the flying and smooth-swimming
 //! variants), `LookControl`, `JumpControl` and `BodyRotationControl`.
 use super::{Mob, MobWorld, Species, living::wrap};
+use crate::store::base::EntityBase;
 use sunrise_core::geometry::trig;
 
 /// `2.5000003E-7F` widened: the squared distance controls treat as arrived.
@@ -132,9 +133,9 @@ impl Mob {
         self.ai.look.set_look_at(at, y_speed, x_max);
     }
     /// Mob.lookAt(entity, yMax, xMax): rotate the body yaw/pitch directly.
-    pub fn turn_to(&mut self, at: [f64; 3], y_max: f32, x_max: f32) {
-        let (dx, dz) = (at[0] - self.core.position.x, at[2] - self.core.position.z);
-        let dy = at[1] - self.eye_y();
+    pub fn turn_to(&mut self, base: &EntityBase, at: [f64; 3], y_max: f32, x_max: f32) {
+        let (dx, dz) = (at[0] - base.position().x, at[2] - base.position().z);
+        let dy = at[1] - self.eye_y(base);
         let sd = (dx * dx + dz * dz).sqrt();
         let y_rot = trig::atan2_degrees(dz, dx) - 90.0;
         let x_rot = -trig::atan2_degrees(dy, sd);
@@ -142,9 +143,14 @@ impl Mob {
         self.yaw = rotate_toward_max(self.yaw, y_rot, y_max);
     }
     /// MoveControl.tick (and the flying / smooth-swimming variants).
-    pub fn move_control_tick(&mut self, w: &MobWorld, events: &mut Vec<super::MobEvent>) {
+    pub fn move_control_tick(
+        &mut self,
+        base: &mut EntityBase,
+        w: &MobWorld,
+        events: &mut Vec<super::MobEvent>,
+    ) {
         if self.species() == super::Species::Rabbit {
-            return super::rabbit::move_control(self, w);
+            return super::rabbit::move_control(self, base, w);
         }
         // Fox.FoxMoveControl.tick: still while asleep, sitting or faceplanted.
         if self.species() == super::Species::Fox && !super::fox::can_move(self) {
@@ -157,27 +163,24 @@ impl Mob {
             return;
         }
         if self.species() == super::Species::Turtle {
-            return super::turtle::move_control(self);
+            return super::turtle::move_control(self, base);
         }
         // Camel.CamelMoveControl.tick: a walk target stands it up first.
         if super::camel::is_camel(self.species()) {
-            return super::camel::move_control(self, w, events);
+            return super::camel::move_control(self, base, w, events);
         }
         let attr_speed = self.movement_speed();
         match self.ai.mov.kind {
-            MoveKind::Custom => super::ai::custom_move_control(self, w, events),
-            MoveKind::Ground => self.ground_move_tick(w, attr_speed),
+            MoveKind::Custom => super::ai::custom_move_control(self, base, w, events),
+            MoveKind::Ground => self.ground_move_tick(base, w, attr_speed),
             MoveKind::Flying { max_turn, hovers } => {
                 let m = &mut self.ai.mov;
                 if m.operation == Operation::MoveTo {
                     m.operation = Operation::Wait;
                     self.no_gravity = true;
                     let [wx, wy, wz] = self.ai.mov.wanted;
-                    let (xd, yd, zd) = (
-                        wx - self.core.position.x,
-                        wy - self.core.position.y,
-                        wz - self.core.position.z,
-                    );
+                    let position = base.position();
+                    let (xd, yd, zd) = (wx - position.x, wy - position.y, wz - position.z);
                     if xd * xd + yd * yd + zd * zd < ARRIVED {
                         self.ai.yya = 0.0;
                         self.ai.zza = 0.0;
@@ -217,15 +220,12 @@ impl Mob {
                 gravity,
             } => {
                 if gravity && self.fluids.in_water {
-                    self.core.velocity.y += 0.005;
+                    base.velocity.y += 0.005;
                 }
                 if self.ai.mov.operation == Operation::MoveTo && !self.ai.nav.is_done() {
                     let [wx, wy, wz] = self.ai.mov.wanted;
-                    let (xd, yd, zd) = (
-                        wx - self.core.position.x,
-                        wy - self.core.position.y,
-                        wz - self.core.position.z,
-                    );
+                    let position = base.position();
+                    let (xd, yd, zd) = (wx - position.x, wy - position.y, wz - position.z);
                     if xd * xd + yd * yd + zd * zd < ARRIVED {
                         self.ai.zza = 0.0;
                     } else {
@@ -266,7 +266,7 @@ impl Mob {
         self.ai.speed = speed;
         self.ai.zza = speed;
     }
-    pub(crate) fn ground_move_tick(&mut self, w: &MobWorld, attr_speed: f64) {
+    pub(crate) fn ground_move_tick(&mut self, base: &EntityBase, w: &MobWorld, attr_speed: f64) {
         match self.ai.mov.operation {
             Operation::Strafe => {
                 let speed = self.ai.mov.speed_modifier as f32 * attr_speed as f32;
@@ -282,7 +282,7 @@ impl Mob {
                 let (s, c) = (trig::sin(angle), trig::cos(angle));
                 let dx = xa * c - za * s;
                 let dz = za * c + xa * s;
-                if !self.walkable(w, dx, dz) {
+                if !self.walkable(base, w, dx, dz) {
                     self.ai.mov.strafe_forwards = 1.0;
                     self.ai.mov.strafe_right = 0.0;
                 }
@@ -294,11 +294,8 @@ impl Mob {
             Operation::MoveTo => {
                 self.ai.mov.operation = Operation::Wait;
                 let [wx, wy, wz] = self.ai.mov.wanted;
-                let (xd, yd, zd) = (
-                    wx - self.core.position.x,
-                    wy - self.core.position.y,
-                    wz - self.core.position.z,
-                );
+                let position = base.position();
+                let (xd, yd, zd) = (wx - position.x, wy - position.y, wz - position.z);
                 if xd * xd + yd * yd + zd * zd < ARRIVED {
                     self.ai.zza = 0.0;
                     return;
@@ -306,10 +303,11 @@ impl Mob {
                 let y_rot = trig::atan2_degrees(zd, xd) - 90.0;
                 self.yaw = rotlerp(self.yaw, y_rot, 90.0);
                 self.set_speed((self.ai.mov.speed_modifier * attr_speed) as f32);
+                let position = base.position();
                 let (bx, by, bz) = (
-                    self.core.position.x.floor() as i32,
-                    self.core.position.y.floor() as i32,
-                    self.core.position.z.floor() as i32,
+                    position.x.floor() as i32,
+                    position.y.floor() as i32,
+                    position.z.floor() as i32,
                 );
                 let state = w.world.block(bx, by, bz);
                 // `getCollisionShape(level, pos).max(Y)`: a published shape's (#1666).
@@ -318,7 +316,7 @@ impl Mob {
                 let door_or_fence = name.ends_with("_door") || name.ends_with("fence");
                 if yd > self.kind.step_height
                     && xd * xd + zd * zd < f64::from(self.width().max(1.0))
-                    || top > 0.0 && self.core.position.y < top + f64::from(by) && !door_or_fence
+                    || top > 0.0 && position.y < top + f64::from(by) && !door_or_fence
                 {
                     self.ai.jump = true;
                     self.ai.mov.operation = Operation::Jumping;
@@ -333,14 +331,15 @@ impl Mob {
             Operation::Wait => self.ai.zza = 0.0,
         }
     }
-    fn walkable(&self, w: &MobWorld, dx: f32, dz: f32) -> bool {
-        let x = (self.core.position.x + f64::from(dx)).floor() as i32;
-        let z = (self.core.position.z + f64::from(dz)).floor() as i32;
-        let y = self.core.position.y.floor() as i32;
+    fn walkable(&self, base: &EntityBase, w: &MobWorld, dx: f32, dz: f32) -> bool {
+        let position = base.position();
+        let x = (position.x + f64::from(dx)).floor() as i32;
+        let z = (position.z + f64::from(dz)).floor() as i32;
+        let y = position.y.floor() as i32;
         w.path_type_static(x, y, z) == super::path::PathType::Walkable
     }
     /// LookControl.tick (and SmoothSwimmingLookControl).
-    pub fn look_control_tick(&mut self) {
+    pub fn look_control_tick(&mut self, base: &EntityBase) {
         // Phantom.PhantomLookControl.tick is empty: the pitch the move control
         // sets from the flight stays.
         if self.species() == super::Species::Phantom {
@@ -353,9 +352,9 @@ impl Mob {
             return;
         }
         if look.kind == LookKind::HappyGhast {
-            return super::happy_ghast::look_control(self);
+            return super::happy_ghast::look_control(self, base);
         }
-        let (x_d, y_d) = self.look_angles(look.wanted);
+        let (x_d, y_d) = self.look_angles(base, look.wanted);
         match look.kind {
             LookKind::HappyGhast => {}
             LookKind::SmoothSwimming(max) => {
@@ -389,7 +388,7 @@ impl Mob {
                 self.head_pitch = 0.0;
                 if look.cooldown > 0 {
                     self.ai.look.cooldown -= 1;
-                    if let Some(y) = super::shulker::look_yaw(self, look.wanted) {
+                    if let Some(y) = super::shulker::look_yaw(self, base, look.wanted) {
                         self.head_yaw = rotate_towards(self.head_yaw, y, look.y_max_rot_speed);
                     }
                 } else {
@@ -427,11 +426,12 @@ impl Mob {
                 rotate_if_necessary(self.head_yaw, self.body_yaw, self.kind.max_head_y_rot);
         }
     }
-    fn look_angles(&self, at: [f64; 3]) -> (Option<f32>, Option<f32>) {
+    fn look_angles(&self, base: &EntityBase, at: [f64; 3]) -> (Option<f32>, Option<f32>) {
+        let position = base.position();
         let (xd, yd, zd) = (
-            at[0] - self.core.position.x,
-            at[1] - self.eye_y(),
-            at[2] - self.core.position.z,
+            at[0] - position.x,
+            at[1] - self.eye_y(base),
+            at[2] - position.z,
         );
         let sd = (xd * xd + zd * zd).sqrt();
         let x = (yd.abs() > EPSILON || sd.abs() > EPSILON).then(|| -trig::atan2_degrees(yd, sd));
@@ -440,15 +440,15 @@ impl Mob {
         (x, y)
     }
     /// JumpControl.tick.
-    pub fn jump_control_tick(&mut self) {
+    pub fn jump_control_tick(&mut self, base: &EntityBase) {
         if self.species() == super::Species::Rabbit {
-            return super::rabbit::jump_control(self);
+            return super::rabbit::jump_control(self, base);
         }
         self.ai.jumping = self.ai.jump;
         self.ai.jump = false;
     }
     /// BodyRotationControl.clientTick (Mob.tickHeadTurn).
-    pub fn body_rotation_tick(&mut self) {
+    pub fn body_rotation_tick(&mut self, base: &EntityBase) {
         // Shulker.ShulkerBodyRotationControl.clientTick is empty: the body
         // stays at 0 (recreateFromPacket), only the head turns.
         if self.species() == super::Species::Shulker {
@@ -456,8 +456,9 @@ impl Mob {
             self.previous_body_yaw = 0.0;
             return;
         }
-        let dx = self.core.position.x - self.previous.x;
-        let dz = self.core.position.z - self.previous.z;
+        let position = base.position();
+        let dx = position.x - self.previous.x;
+        let dz = position.z - self.previous.z;
         self.ai.body.tick(
             dx * dx + dz * dz,
             self.yaw,
@@ -508,12 +509,12 @@ mod goat_head_tests {
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
 
-    fn mob(species: Species) -> Mob {
+    fn mob(species: Species) -> crate::mobs::TestMob {
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.species = species;
         // Mob.getMaxHeadYRot: 15 for a goat (Goat.getMaxHeadYRot), 75 otherwise.
         kind.max_head_y_rot = if species == Species::Goat { 15.0 } else { 75.0 };
-        Mob::new(1, Arc::new(kind), Vec3::ZERO, 0.0)
+        crate::mobs::TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0)
     }
 
     /// `Goat.setYHeadRot`: whatever the look control asks for, a goat's head
@@ -530,7 +531,7 @@ mod goat_head_tests {
             m.ai.look.y_max_rot_speed = 1000.0;
             m.ai.look.x_max_rot_angle = 40.0;
             m.ai.look.cooldown = 20;
-            m.look_control_tick();
+            m.mob.look_control_tick(&m.base);
             wrap(m.head_yaw - m.body_yaw)
         };
         let goat = turned(Species::Goat);

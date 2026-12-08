@@ -12,7 +12,10 @@ use sunrise_client::{
     hud::{HudAtlas, HudBatch, HudVertex},
     mesher::Vertex,
 };
+use sunrise_core::geometry::Vec3;
 use sunrise_game_data::{scoreboard as sb, text::Text};
+use sunrise_sim::store::column::SlotColumn;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{mobs::Mob, save::uuid_text};
 
 /// The world size of one text pixel in a name tag: `Matrix4f.scale(0.025F, -0.025F, 0.025F)`.
@@ -127,16 +130,38 @@ impl crate::game::ClientGame<'_> {
         t.push(objective.display_text());
         Some(t)
     }
+    /// A replica's wire id and its positions last tick and this one.
+    fn replica_site(&self, key: EntityKey) -> Option<(u32, Vec3, Vec3)> {
+        let wire = self.client.replicas.wire_of_key(key)?.get();
+        let now = self.client.replica_store.view().base(key)?.position();
+        let old = self.client.replicas.live_pose(key)?.old_pos;
+        Some((wire, old, now))
+    }
+    /// A mob's name-tag view of its replica.
+    fn tag_mob<'a>(&self, key: EntityKey, m: &'a Mob) -> Option<TagMob<'a>> {
+        let (wire, old, now) = self.replica_site(key)?;
+        Some(TagMob {
+            key,
+            wire,
+            m,
+            old,
+            now,
+        })
+    }
     /// The other players' models and names: the players a server sends.
     pub(in crate::game::client_side) fn other_players<'a>(
         &self,
         lp: &'a crate::game::ClientTurn,
-    ) -> Vec<(&'a Mob, String)> {
+    ) -> Vec<(TagMob<'a>, String)> {
         let mut out = Vec::new();
-        let indices = first_mob_indices(&lp.common.lv.entities.mobs);
         for (id, name) in self.remote_player_names() {
-            if let Some(&index) = indices.get(&id) {
-                out.push((&lp.common.lv.entities.mobs[index], name));
+            let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
+                continue;
+            };
+            if let Some(m) = lp.common.lv.bodies.mobs.get(key)
+                && let Some(t) = self.tag_mob(key, m)
+            {
+                out.push((t, name));
             }
         }
         out
@@ -147,7 +172,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn own_name_tag(
         &self,
         lp: &crate::game::ClientTurn,
-    ) -> Option<(&Mob, String)> {
+    ) -> Option<(TagMob<'_>, String)> {
         if !self.client.settings.extras.own_name_tag
             || !self.controls_camera()
             || self.client.camera_type.is_first_person()
@@ -159,7 +184,8 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         let m = self.client.player_model.as_ref()?;
-        Some((m, self.own_profile_name(lp)))
+        let (key, _) = self.client.replicas.local()?;
+        Some((self.tag_mob(key, m)?, self.own_profile_name(lp)))
     }
     /// The names the name tags show this frame (the control socket's status).
     pub fn shown_name_tags(
@@ -200,17 +226,19 @@ impl crate::game::ClientGame<'_> {
     ) -> Vec<NameTag> {
         let target = self
             .mob_hit(lp)
-            .map(|(i, _, _)| lp.common.lv.entities.mobs[i].core.id);
+            .and_then(|(key, _, _)| self.client.replicas.wire_of_key(key))
+            .map(|id| id.get());
         // Asked once a frame: a mod loaded without this hook costs the tags nothing.
         let name_format = hooks && mod_api::__private::listened(mod_api::HookId::PlayerNameFormat);
         let viewer = self.client_player_team();
         let mut tags = Vec::new();
         let players = self.other_players(lp);
         let player_ids = named_by_player_list(&players);
-        let named = lp.common.lv.entities.mobs.iter().filter_map(|m| {
+        let named = lp.common.lv.bodies.mobs.iter().filter_map(|(key, m)| {
+            let t = self.tag_mob(key, m)?;
             // Already named by the player list: a second tag would sit on the
             // first (`named_by_player_list`). A mob a mod's pre hook canceled has none.
-            if player_ids.contains(&m.core.id) || self.render_canceled(m.core.id) {
+            if player_ids.contains(&key) || self.render_canceled(t.wire) {
                 return None;
             }
             // A mannequin with no name still shows its description.
@@ -224,33 +252,39 @@ impl crate::game::ClientGame<'_> {
             // The tag's per-entity distance (vanilla's default is 64) is
             // measured to the entity: copy the name only for a mob the frame
             // can show it on.
-            let at = glam::DVec3::new(m.core.position.x, m.core.position.y, m.core.position.z);
+            let at = glam::DVec3::new(t.now.x, t.now.y, t.now.z);
             let max = m.name_tag_distance();
-            (at.distance_squared(camera) < max * max).then_some((m, name, false))
+            (at.distance_squared(camera) < max * max).then_some((t, name, false))
         });
         let own = self.own_name_tag(lp);
-        let own_id = own.as_ref().map(|(m, _)| m.core.id);
+        let own_key = own.as_ref().map(|(t, _)| t.key);
         let players = players
             .into_iter()
-            .filter(|(m, _)| !self.render_canceled(m.core.id))
+            .filter(|(t, _)| !self.render_canceled(t.wire))
             .chain(own)
-            .map(|(m, name)| (m, name, true));
+            .map(|(t, name)| (t, name, true));
         // Who is riding whom: asked once per tag below, and rescanning every entity
         // for each tag made this quadratic in the number of loaded entities.
-        let local_entity_id = self.client.remote.as_ref().map(|r| r.entity_id as u32);
         let ridden = collect_vehicle_ids(
-            &lp.common.lv.entities.mobs,
+            &lp.common.lv.bodies.mobs,
+            |key| self.client.replicas.wire_of_key(key).map(|id| id.get()),
             self.remote_vehicle_ids(),
             lp.common.pl.riding,
-            local_entity_id,
         );
-        for (m, name, player) in named.chain(players) {
+        for (t, name, player) in named.chain(players) {
+            let TagMob {
+                key,
+                wire,
+                m,
+                old,
+                now,
+            } = t;
             if !m.alive() {
                 continue;
             }
             // EntityAttachment.NAME_TAG: 0.5 above the box of the current pose.
-            let p = name_tag_at(m, alpha);
-            let feet = m.previous.lerp(m.core.position, alpha);
+            let p = name_tag_at(m, old, now, alpha);
+            let feet = old.lerp(now, alpha);
             let origin = glam::DVec3::new(feet.x, feet.y, feet.z);
             let kind = if player {
                 TagKind::Fixed("minecraft:player")
@@ -258,12 +292,13 @@ impl crate::game::ClientGame<'_> {
                 TagKind::Mob(m.kind.clone())
             };
             // The name tag distance is measured to the entity.
-            let distance_sqr =
-                glam::DVec3::new(m.core.position.x, m.core.position.y, m.core.position.z)
-                    .distance_squared(camera);
+            let distance_sqr = glam::DVec3::new(now.x, now.y, now.z).distance_squared(camera);
             // Match the model's renderer-specific box, not the tag anchor: the
             // name must survive when only the entity's feet are in view.
-            let (lo, hi) = super::entity_culling::cull_box(m, alpha);
+            let Some(base) = self.client.replica_store.view().base(key) else {
+                continue;
+            };
+            let (lo, hi) = super::entity_culling::cull_box(m, base, alpha);
             let inflate = glam::DVec3::splat(0.5);
             if !name_tag_in_view(
                 frustum,
@@ -278,20 +313,14 @@ impl crate::game::ClientGame<'_> {
             let holder = if player {
                 Some(name.clone())
             } else {
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .get(&m.core.id)
-                    .map(|u| uuid_text(*u))
+                lp.common.lv.persist.uuids.get(&wire).map(|u| uuid_text(*u))
             };
+            // LivingEntityRenderer.shouldShowName with team rules, then MobRenderer's name or crosshair check.
             let team = if player {
                 self.common.score.board.players_team(&name)
             } else {
-                self.client_mob_team_of(lp, m)
+                self.client_mob_team(lp, wire)
             };
-            // LivingEntityRenderer.shouldShowName (team rules included), then
-            // MobRenderer: a visible name, or the mob under the crosshair.
             let invisible = sb::invisible_to(
                 team,
                 viewer,
@@ -305,8 +334,8 @@ impl crate::game::ClientGame<'_> {
                 distance_sqr,
                 invisible_to_viewer: invisible,
                 hud_hidden: self.client.chat_ui.hide_gui,
-                is_camera: self.live_remote_camera_id() == Some(m.core.id),
-                is_vehicle: ridden.contains(&m.core.id),
+                is_camera: self.live_remote_camera_id() == Some(wire),
+                is_vehicle: ridden.contains(&wire),
             };
             // MobRenderer.shouldShowName: a visible name, or the mob under the
             // crosshair; players (LivingEntityRenderer) need neither.
@@ -318,17 +347,17 @@ impl crate::game::ClientGame<'_> {
             .then(|| m.extra.description.component())
             .flatten()
             .map(|tag| sunrise_sim::entity_nbt::name_text(&tag).resolve_legacy());
-            let is_own = Some(m.core.id) == own_id;
+            let is_own = own_key == Some(key);
             let name_shown = sb::name_shown(team, viewer, view)
                 && (!is_own || !view.is_vehicle)
-                && (player || m.name_visible || Some(m.core.id) == target)
+                && (player || m.name_visible || Some(wire) == target)
                 && (player || m.custom_name.is_some());
             let mut visible = name_shown;
             let mut text = None;
             if hooks {
                 self.native_render_name_tag_can_render(
                     lp,
-                    m.core.id,
+                    wire,
                     if player {
                         "minecraft:player"
                     } else {
@@ -342,16 +371,16 @@ impl crate::game::ClientGame<'_> {
             if !visible {
                 if let Some(text) = description {
                     let l = lp.common.lv.world.light(
-                        m.core.position.x.floor() as i32,
-                        (m.core.position.y + f64::from(m.height())).floor() as i32,
-                        m.core.position.z.floor() as i32,
+                        now.x.floor() as i32,
+                        (now.y + f64::from(m.height())).floor() as i32,
+                        now.z.floor() as i32,
                     );
                     tags.push(NameTag {
                         at: p,
                         lines: vec![(text, 0.0)],
                         light: l,
                         discrete,
-                        entity_id: m.core.id,
+                        entity_id: wire,
                         kind,
                         origin,
                         score: true,
@@ -376,7 +405,7 @@ impl crate::game::ClientGame<'_> {
             // Every frame: build the username only for a mod that listens.
             if player
                 && name_format
-                && let Some(uuid) = self.remote_player_uuid(m.core.id)
+                && let Some(uuid) = self.remote_player_uuid(wire)
             {
                 shown = self.common.player_text(&name, uuid);
             }
@@ -401,9 +430,9 @@ impl crate::game::ClientGame<'_> {
             }
             lines.push((shown, lift));
             let l = lp.common.lv.world.light(
-                m.core.position.x.floor() as i32,
-                (m.core.position.y + f64::from(m.height())).floor() as i32,
-                m.core.position.z.floor() as i32,
+                now.x.floor() as i32,
+                (now.y + f64::from(m.height())).floor() as i32,
+                now.z.floor() as i32,
             );
             let score = lines.len() == 2;
             tags.push(NameTag {
@@ -411,7 +440,7 @@ impl crate::game::ClientGame<'_> {
                 lines,
                 light: l,
                 discrete,
-                entity_id: m.core.id,
+                entity_id: wire,
                 kind,
                 origin,
                 score,
@@ -420,8 +449,11 @@ impl crate::game::ClientGame<'_> {
         drop(player_ids);
         // Armor stands name themselves: an invisible one with a visible name
         // is a hologram (its model is skipped, its name tag is not).
-        for a in &lp.common.lv.entities.armor_stands {
-            if self.hides_as_camera(lp, a.core.id) {
+        for (key, a) in lp.common.lv.bodies.armor_stands.iter() {
+            let Some((wire, _, now)) = self.replica_site(key) else {
+                continue;
+            };
+            if self.hides_as_camera(lp, wire) {
                 continue;
             }
             if !hooks {
@@ -437,10 +469,8 @@ impl crate::game::ClientGame<'_> {
                 (false, true) => 0.9875,
                 (false, false) => 1.975,
             };
-            let distance_sqr =
-                glam::DVec3::new(a.core.position.x, a.core.position.y, a.core.position.z)
-                    .distance_squared(camera);
-            let position = a.render_position(alpha);
+            let distance_sqr = glam::DVec3::new(now.x, now.y, now.z).distance_squared(camera);
+            let position = a.render_position(now, alpha);
             // Same dimensions and dragon-head growth as armor_stand_geometry.
             let width = if a.marker {
                 0.0
@@ -464,7 +494,7 @@ impl crate::game::ClientGame<'_> {
             ) {
                 continue;
             }
-            let team = self.client_mob_team(lp, a.core.id);
+            let team = self.client_mob_team(lp, wire);
             // `ArmorStandRenderer.shouldShowName` overrides the living
             // entity's rule with `isCustomNameVisible` alone: no team
             // visibility, no F1, no invisibility.
@@ -474,7 +504,7 @@ impl crate::game::ClientGame<'_> {
             if hooks {
                 self.native_render_name_tag_can_render(
                     lp,
-                    a.core.id,
+                    wire,
                     "minecraft:armor_stand",
                     name_shown,
                     &mut visible,
@@ -495,13 +525,7 @@ impl crate::game::ClientGame<'_> {
                 .unwrap_or(shown);
             let mut lines = Vec::new();
             let mut lift = 0.0;
-            let holder = lp
-                .common
-                .lv
-                .persist
-                .uuids
-                .get(&a.core.id)
-                .map(|u| uuid_text(*u));
+            let holder = lp.common.lv.persist.uuids.get(&wire).map(|u| uuid_text(*u));
             if distance_sqr < a.below_name_distance().powi(2)
                 && let Some(score) = holder.and_then(|h| self.below_name_text(&h))
             {
@@ -510,7 +534,7 @@ impl crate::game::ClientGame<'_> {
             }
             lines.push((shown, lift));
             // The tag rides with the body, between last tick's position and this one's.
-            let at = a.render_position(alpha);
+            let at = a.render_position(now, alpha);
             let l = lp.common.lv.world.light(
                 at.x.floor() as i32,
                 (at.y + height).floor() as i32,
@@ -522,7 +546,7 @@ impl crate::game::ClientGame<'_> {
                 lines,
                 light: l,
                 discrete: false,
-                entity_id: a.core.id,
+                entity_id: wire,
                 kind: TagKind::Fixed("minecraft:armor_stand"),
                 origin: glam::DVec3::new(at.x, at.y, at.z),
                 score,
@@ -537,14 +561,14 @@ impl crate::game::ClientGame<'_> {
                 self.before_block(lp, *distance)
                     && self.mob_hit(lp).is_none_or(|(_, d, _)| d > *distance)
             })
-            .map(|(index, _)| index);
-        let frames = if hooks {
-            0..lp.common.lv.entities.item_frames.len()
-        } else {
-            targeted_frame.map_or(0..0, |index| index..index + 1)
-        };
-        for index in frames {
-            let frame = &lp.common.lv.entities.item_frames[index];
+            .map(|(key, _)| key);
+        for (key, frame) in lp.common.lv.bodies.item_frames.iter() {
+            if !hooks && targeted_frame != Some(key) {
+                continue;
+            }
+            let Some(wire) = self.client.replicas.wire_of_key(key).map(|id| id.get()) else {
+                continue;
+            };
             let name = frame.item.as_ref().and_then(|item| item.custom_name());
             if !hooks && name.is_none() {
                 continue;
@@ -552,15 +576,14 @@ impl crate::game::ClientGame<'_> {
             let (lo, hi) = frame.bounds();
             let center = glam::DVec3::from_array(std::array::from_fn(|a| (lo[a] + hi[a]) / 2.0));
             if center.distance_squared(camera) < 64.0 * 64.0 {
-                let name_shown = !self.client.chat_ui.hide_gui
-                    && targeted_frame == Some(index)
-                    && name.is_some();
+                let name_shown =
+                    !self.client.chat_ui.hide_gui && targeted_frame == Some(key) && name.is_some();
                 let mut visible = name_shown;
                 let mut text = None;
                 if hooks {
                     self.native_render_name_tag_can_render(
                         lp,
-                        frame.id,
+                        wire,
                         frame.kind(),
                         name_shown,
                         &mut visible,
@@ -586,7 +609,7 @@ impl crate::game::ClientGame<'_> {
                     at: offset(0.75),
                     // ItemFrameRenderer.getRenderOffset: the pose the tag is drawn in.
                     origin: offset(-0.25),
-                    entity_id: frame.id,
+                    entity_id: wire,
                     kind: TagKind::Fixed(frame.kind()),
                     score: false,
                     lines: vec![(
@@ -946,19 +969,8 @@ pub(in crate::game::client_side) fn name_tag_in_view(
         && frustum.is_none_or(|view| view.intersects(min, max))
 }
 
-pub(in crate::game::client_side) fn first_mob_indices(
-    mobs: &[Mob],
-) -> std::collections::HashMap<u32, usize> {
-    let mut indices = std::collections::HashMap::with_capacity(mobs.len());
-    for (index, mob) in mobs.iter().enumerate() {
-        // Match iter().find even if a transient snapshot contains duplicate IDs.
-        indices.entry(mob.core.id).or_insert(index);
-    }
-    indices
-}
-
 /// Collect entity IDs of all vehicles: entities that have passengers
-/// (`passenger_vehicles`: what every entity the server sent rides, text displays,
+/// (`ridden_vehicles`: what every entity the server sent rides, text displays,
 /// armor stands, item displays and interactions included; vanilla's `isVehicle` is
 /// any passenger at all).
 ///
@@ -967,29 +979,24 @@ pub(in crate::game::client_side) fn first_mob_indices(
 /// In vanilla `LivingEntityRenderer.shouldShowName`, a vehicle does not show its default
 /// name tag (`!entity.isVehicle()`).
 ///
-/// If the local player's remote entity ID is in the set, ID 0 (`player_model`) is also
-/// added so that Sunrise's own name tag extra (`ownNameTag`) recognizes that the player
-/// is ridden and suppresses the duplicate tag (#9477).
+/// The local player's own model is keyed on its replica, so its ride shows here too (#9477).
 pub(in crate::game::client_side) fn collect_vehicle_ids(
-    mobs: &[Mob],
-    passenger_vehicles: impl IntoIterator<Item = u32>,
+    mobs: &SlotColumn<Mob>,
+    wire_of: impl Fn(EntityKey) -> Option<u32>,
+    ridden_vehicles: impl IntoIterator<Item = u32>,
     local_riding: Option<u32>,
-    local_entity_id: Option<u32>,
 ) -> std::collections::HashSet<u32> {
     let mut ridden: std::collections::HashSet<u32> = mobs
         .iter()
-        .filter_map(|o| o.extra.mount)
-        .chain(mobs.iter().filter_map(|m| m.extra.rider.map(|_| m.core.id)))
-        .chain(passenger_vehicles)
+        .filter_map(|(_, o)| o.extra.mount)
+        .chain(
+            mobs.iter()
+                .filter_map(|(key, m)| m.extra.rider.and_then(|_| wire_of(key))),
+        )
+        .chain(ridden_vehicles)
         .collect();
     if let Some(riding) = local_riding {
         ridden.insert(riding);
-    }
-    if let Some(id) = local_entity_id
-        && ridden.contains(&id)
-    {
-        // The local player's model has id 0 (player_model).
-        ridden.insert(0);
     }
     ridden
 }
@@ -1009,9 +1016,9 @@ pub(in crate::game::client_side) fn collect_vehicle_ids(
 /// the players in view -- and `other_players` has already allocated a name
 /// string for each, so skipping it saved very little.
 pub(in crate::game::client_side) fn named_by_player_list(
-    players: &[(&Mob, String)],
-) -> std::collections::HashSet<u32> {
-    players.iter().map(|(player, _)| player.core.id).collect()
+    players: &[(TagMob<'_>, String)],
+) -> std::collections::HashSet<EntityKey> {
+    players.iter().map(|(player, _)| player.key).collect()
 }
 /// `EntityAttachment.NAME_TAG` of the entity's current pose
 /// (`Mob::name_tag_height`), which `SubmitNodeCollector.submitNameTag` lifts
@@ -1019,12 +1026,21 @@ pub(in crate::game::client_side) fn named_by_player_list(
 /// `Pose::dimensions(1.0)`.
 /// shortcut: the scale attribute is not in the tag height, add `model_scale`
 /// when tags on scaled players matter.
-pub fn name_tag_at(m: &Mob, alpha: f64) -> glam::DVec3 {
+pub fn name_tag_at(m: &Mob, old: Vec3, now: Vec3, alpha: f64) -> glam::DVec3 {
     glam::DVec3::new(
-        m.previous.x + (m.core.position.x - m.previous.x) * alpha,
-        m.previous.y + (m.core.position.y - m.previous.y) * alpha + m.name_tag_height() + 0.5,
-        m.previous.z + (m.core.position.z - m.previous.z) * alpha,
+        old.x + (now.x - old.x) * alpha,
+        old.y + (now.y - old.y) * alpha + m.name_tag_height() + 0.5,
+        old.z + (now.z - old.z) * alpha,
     )
+}
+
+/// A mob a name tag can belong to: its key, its replica's wire id and its positions.
+pub(in crate::game::client_side) struct TagMob<'a> {
+    key: EntityKey,
+    wire: u32,
+    m: &'a Mob,
+    old: Vec3,
+    now: Vec3,
 }
 
 /// A name tag: where it hangs, its lines (text, lift), the packed light at
@@ -1080,7 +1096,7 @@ pub(in crate::game) mod tests {
             return;
         };
         let cow = Arc::new(types.types["minecraft:cow"].clone());
-        let mut m = Mob::new(1, cow, Vec3::new(0.0, 64.0, 0.0), 0.0);
+        let mut m = Mob::new(cow, 0.0);
         m.custom_name = Some("RED NAME".into());
         let plain = sunrise_protocol::text::literal("RED NAME");
         assert_eq!(name_component(&m, "RED NAME"), plain);
@@ -1281,27 +1297,6 @@ pub(in crate::game) mod tests {
         ));
     }
 
-    #[test]
-    fn name_tag_id_lookup_matches_scan_on_randomized_duplicate_lists() {
-        let mut seed = 4664_u32;
-        for len in [0, 1, 10, 150, 300] {
-            let mut mobs = Vec::new();
-            for _ in 0..len {
-                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                let mut mob = player_mob();
-                mob.core.id = seed % 80;
-                mobs.push(mob);
-            }
-            let indices = first_mob_indices(&mobs);
-            for id in 0..100 {
-                assert_eq!(
-                    indices.get(&id).copied(),
-                    mobs.iter().position(|m| m.core.id == id)
-                );
-            }
-        }
-    }
-
     /// The player model `perspective::player_type` builds from the prepared
     /// resources, without them: its box only needs the id and the pointer.
     fn player_mob() -> Mob {
@@ -1351,7 +1346,7 @@ pub(in crate::game) mod tests {
             tempt: Default::default(),
             passenger_attachments: Vec::new(),
         };
-        Mob::new(0, Arc::new(kind), Vec3::ZERO, 0.0)
+        Mob::new(Arc::new(kind), 0.0)
     }
 
     /// A server that names its players -- a rank prefix, a nickname -- sets a
@@ -1366,20 +1361,27 @@ pub(in crate::game) mod tests {
     #[test]
     fn a_listed_player_is_named_once_whatever_custom_name_a_server_sets() {
         let mut listed = player_mob();
-        listed.core.id = 7;
         listed.custom_name = Some("[MVP+] Steve".to_owned());
-        let mut unlisted = player_mob();
-        unlisted.core.id = 9;
-        unlisted.custom_name = Some("Shopkeeper".to_owned());
+        let listed_key = EntityKey::from_parts(7, 0);
+        let unlisted_key = EntityKey::from_parts(9, 0);
         // The player list names 7 and knows nothing of 9.
-        let players = vec![(&listed, "Steve".to_owned())];
+        let players = vec![(
+            TagMob {
+                key: listed_key,
+                wire: 7,
+                m: &listed,
+                old: Vec3::ZERO,
+                now: Vec3::ZERO,
+            },
+            "Steve".to_owned(),
+        )];
         let named = named_by_player_list(&players);
         assert!(
-            named.contains(&listed.core.id),
+            named.contains(&listed_key),
             "the player list names 7, so its custom name must not add a second tag"
         );
         assert!(
-            !named.contains(&unlisted.core.id),
+            !named.contains(&unlisted_key),
             "9 is named by nothing else, so its custom name is its only tag"
         );
     }
@@ -1391,7 +1393,7 @@ pub(in crate::game) mod tests {
     #[test]
     fn a_name_tag_hangs_from_the_pose_box_not_the_sneak_flag() {
         let mut m = player_mob();
-        let at_y = |m: &Mob| name_tag_at(m, 1.0).y;
+        let at_y = |m: &Mob| name_tag_at(m, Vec3::ZERO, Vec3::ZERO, 1.0).y;
         m.extra.crouching = true;
         m.extra.avatar_pose = Pose::Swimming;
         assert!((at_y(&m) - 1.1).abs() < 1e-6, "0.6 + 0.5, not 2.0");
@@ -1407,34 +1409,26 @@ pub(in crate::game) mod tests {
     /// (e.g. rank prefixes on multiplayer lobbies), vanilla's `LivingEntityRenderer.shouldShowName`
     /// hides the default nametag because `entity.isVehicle()` is true.
     ///
-    /// For the local player with `ownNameTag: true`, `player_model` has ID 0 while
-    /// the server sends passengers for `local_entity_id`. `collect_vehicle_ids`
-    /// maps `local_entity_id -> 0` so that `ownNameTag` is not drawn twice over the
-    /// server's rider nametag.
+    /// The local player's own model is keyed on its replica, so `ownNameTag` sees the ride too.
     #[test]
     fn vehicle_with_text_display_or_armor_stand_passenger_is_marked_ridden() {
-        let mut remote_player = player_mob();
-        remote_player.core.id = 42;
-        let mobs = vec![remote_player];
+        let mut mobs = SlotColumn::<Mob>::default();
+        mobs.insert(EntityKey::from_parts(42, 0), player_mob());
+        let wire_of = |key: EntityKey| Some(key.slot());
 
         // 1. TextDisplay riding remote player 42
-        let ridden = collect_vehicle_ids(&mobs, vec![42], None, Some(100));
+        let ridden = collect_vehicle_ids(&mobs, wire_of, vec![42], None);
         assert!(
             ridden.contains(&42),
             "remote player 42 is ridden by text display"
         );
         assert!(!ridden.contains(&100), "local player 100 has no passenger");
-        assert!(!ridden.contains(&0), "local model 0 has no passenger");
 
-        // 2. ArmorStand riding local player 100 -> model 0 must be in ridden
-        let ridden_local = collect_vehicle_ids(&mobs, vec![100], None, Some(100));
+        // 2. ArmorStand riding local player 100 is what its own model's ownNameTag checks (#9477)
+        let ridden_local = collect_vehicle_ids(&mobs, wire_of, vec![100], None);
         assert!(
             ridden_local.contains(&100),
             "local player 100 is ridden by armor stand"
-        );
-        assert!(
-            ridden_local.contains(&0),
-            "local player model (id 0) must be mapped to vehicle so ownNameTag is suppressed (#9477)"
         );
 
         // 3. Name tag is suppressed for vehicles when team is None

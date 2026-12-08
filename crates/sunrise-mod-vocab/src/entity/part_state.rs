@@ -131,7 +131,9 @@ pub enum EntityResidency {
 impl PartStateHolder for EntityRef {
     fn part_state_holder(self, host: &dyn Host) -> Result<Holder, PartStateError> {
         match self.residency(host) {
-            EntityResidency::InPlace | EntityResidency::OtherLevel => Ok(Holder::Entity(self.id())),
+            EntityResidency::InPlace | EntityResidency::OtherLevel => {
+                Ok(Holder::Entity(self.id().get()))
+            }
             EntityResidency::Busy => Err(PartStateError::HolderBusy),
             EntityResidency::Gone => Err(PartStateError::Stale),
         }
@@ -269,7 +271,11 @@ mod tests {
         impl Host for Bare {}
         crate::impl_host_areas!(Bare);
 
-        let entity = EntityRef::new(WorldEpoch::new(1), 7);
+        let entity = EntityRef::new(
+            WorldEpoch::new(1),
+            EntityId::new(7).unwrap(),
+            Incarnation::ENTITY,
+        );
         assert_eq!(entity.residency(&Bare), EntityResidency::Gone);
         assert_eq!(entity.part_state_holder(&Bare), Err(PartStateError::Stale));
 

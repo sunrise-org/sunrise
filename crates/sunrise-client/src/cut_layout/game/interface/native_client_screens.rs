@@ -484,9 +484,18 @@ pub(crate) mod client_screen_tests {
                 game.poll_stationary_client(lp).unwrap();
                 sent(&mut reader); // PlayerLoaded precedes the inventory action.
                 let kind = game.res.mob_types().get("minecraft:horse").unwrap().clone();
-                let mut horse = Mob::new(42, kind, Vec3::new(0.5, 65.0, 0.5), 0.0);
+                let mut horse = Mob::new(kind, 0.0);
                 horse.extra.tame = true;
-                lp.common.lv.entities.mobs.push(horse);
+                let at = Vec3::new(0.5, 65.0, 0.5);
+                let key = game.admit_object_replica(
+                    lp,
+                    42,
+                    horse.kind.type_key,
+                    at,
+                    [0.0, 0.0],
+                    horse.bounds_at(at),
+                );
+                lp.common.lv.bodies.mobs.insert(key, horse);
                 lp.common.pl.riding = Some(42);
                 // An overlay counts as an open screen even when a mount would otherwise
                 // make open_inventory report that its command was queued.

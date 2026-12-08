@@ -162,6 +162,10 @@ pub trait EventsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     ) {
         <Self::State as SideOps>::side_tx_journal_menus(lp, self, player)
     }
+
+    fn side_tx_entity_watermark(&self) -> u32 {
+        <Self::State as SideOps>::side_tx_entity_watermark(self)
+    }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> EventsSideGameExt<'__sg> for T {}
 
@@ -258,4 +262,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &mut Self::Game<'_>,
         player: mod_api::PlayerRef,
     );
+    /// The inclusive `EntityId` watermark entity joins have been announced through; the client has none.
+    fn side_tx_entity_watermark(_game: &Self::Game<'_>) -> u32 {
+        0
+    }
 }

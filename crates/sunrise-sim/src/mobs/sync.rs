@@ -20,6 +20,7 @@ use super::{
     equine, frog, goat, golem, guardian, piglin, ravager, shulker, sniffer, tame, undead, villager,
     warden,
 };
+use crate::store::base::EntityBase;
 
 // `Pose.id` of the poses mobs take.
 pub const STANDING: u8 = 0;
@@ -65,17 +66,17 @@ pub fn set_pose(m: &mut Mob, id: u8) {
 /// The per tick animation steps of a client's mobs (after `m.age` moved on),
 /// for the species whose server runs them in `ai_step`. `game_time` is the
 /// client level's.
-pub fn client_tick(m: &mut Mob, game_time: i64, events: &mut Vec<MobEvent>) {
+pub fn client_tick(m: &mut Mob, base: &EntityBase, game_time: i64, events: &mut Vec<MobEvent>) {
     match m.species() {
         // The warden's digging particles are the client's own
         // (`Warden.clientDiggingParticles`), so the events have to leave here.
-        Species::Warden => warden::client_tick(m, events),
+        Species::Warden => warden::client_tick(m, base, events),
         Species::Sniffer => sniffer::animate(m),
         // Breeze.tick and Mob.baseTick: the whirl and idle sounds are local
         // sounds, so the client makes its own.
         Species::Breeze => {
-            breeze::ai_step(m);
-            breeze::client_sounds(m, events);
+            breeze::ai_step(m, base);
+            breeze::client_sounds(m, base, events);
         }
         Species::Camel | Species::CamelHusk => camel::client_tick(m, game_time),
         Species::Shulker => shulker::client_tick(m),
@@ -87,14 +88,14 @@ pub fn client_tick(m: &mut Mob, game_time: i64, events: &mut Vec<MobEvent>) {
             m.anim.vo = m.anim.v;
             allay::animate(m);
         }
-        Species::Axolotl => axolotl::tick_animation(m),
+        Species::Axolotl => axolotl::tick_animation(m, base),
         Species::Guardian | Species::ElderGuardian => {
             m.anim.vo = m.anim.v;
             guardian::tail_and_spikes(m);
         }
         // The head spin's sound is the server's.
         Species::CopperGolem if !m.no_ai => {
-            copper_golem::animate(m);
+            copper_golem::animate(m, base);
         }
         Species::Armadillo => armadillo::tick(m),
         Species::Frog => frog::tick(m),

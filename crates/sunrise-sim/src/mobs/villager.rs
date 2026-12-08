@@ -6,6 +6,8 @@ use super::{
     anim::{Poses, State},
 };
 use crate::items::{ItemStack, Items};
+use crate::store::base::EntityBase;
+use crate::store::key::EntityKey;
 use std::f32::consts::PI;
 use sunrise_core::geometry::trig::Mth;
 use sunrise_core::random::RandomSource;
@@ -108,13 +110,18 @@ pub fn register(m: &mut Mob) {
 }
 
 /// `LivingEntity.addParticlesAroundSelf`: five particles about the body.
-pub fn particles_around(m: &mut Mob, kind: &'static str, events: &mut Vec<MobEvent>) {
+pub fn particles_around(
+    m: &mut Mob,
+    base: &EntityBase,
+    kind: &'static str,
+    events: &mut Vec<MobEvent>,
+) {
     let (w, h) = (f64::from(m.width()), f64::from(m.height()));
     for _ in 0..5 {
         let at = [
-            m.core.position.x + w * (2.0 * m.random.next_double() - 1.0),
-            m.core.position.y + h * m.random.next_double() + 1.0,
-            m.core.position.z + w * (2.0 * m.random.next_double() - 1.0),
+            base.position().x + w * (2.0 * m.random.next_double() - 1.0),
+            base.position().y + h * m.random.next_double() + 1.0,
+            base.position().z + w * (2.0 * m.random.next_double() - 1.0),
         ];
         events.push(MobEvent::Particles { kind, at, count: 0 });
     }
@@ -153,7 +160,13 @@ pub fn sleeping(m: &Mob) -> bool {
 }
 /// `LivingEntity.startSleeping`: lie in the bed (`setPosToBed`), whose
 /// head becomes `occupied`.
-pub fn start_sleeping(m: &mut Mob, p: [i32; 3], w: &MobWorld, events: &mut Vec<MobEvent>) -> bool {
+pub fn start_sleeping(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    p: [i32; 3],
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) -> bool {
     if w.prop(p[0], p[1], p[2], "occupied") == Some("true") {
         return false;
     }
@@ -166,9 +179,10 @@ pub fn start_sleeping(m: &mut Mob, p: [i32; 3], w: &MobWorld, events: &mut Vec<M
         pos: p,
         occupied: true,
     });
-    m.core.velocity = sunrise_core::geometry::Vec3::ZERO;
+    base.velocity = sunrise_core::geometry::Vec3::ZERO;
     super::living::teleports::set_pos_with(
         m,
+        base,
         crate::bed_geometry::pos_to_bed(p, 0.5625),
         w.section_writer.clone(),
     );
@@ -176,15 +190,15 @@ pub fn start_sleeping(m: &mut Mob, p: [i32; 3], w: &MobWorld, events: &mut Vec<M
 }
 /// `LivingEntity.baseTick`: first-tick `setPosToBed` for a loaded sleeper.
 /// Reuse normal sleep positioning without its motion, memory or bed events.
-pub(super) fn refresh_sleeping_position(m: &mut Mob, w: &MobWorld) {
+pub(super) fn refresh_sleeping_position(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
     if let Some(position) = sleeping_pos(m).and_then(|p| w.sleeping_position(p)) {
-        super::living::teleports::set_pos_with(m, position, w.section_writer.clone());
+        super::living::teleports::set_pos_with(m, base, position, w.section_writer.clone());
     }
 }
 /// `LivingEntity.stopSleeping`: the bed is no longer `occupied`, and the
 /// sleeper stands at `AbstractBedBlock.findStandUpPosition` for its yaw,
 /// else 0.1 above the block over the bed.
-pub fn stop_sleeping(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn stop_sleeping(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     let level = crate::stand_up::StandUpLevel {
         world: w.world,
         registry: w.registry,
@@ -193,7 +207,7 @@ pub fn stop_sleeping(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
         block_tags: w.block_tags,
         border: w.border,
     };
-    if let Some(pos) = wake(m, w.game_time, Some(&level), w.section_writer.clone()) {
+    if let Some(pos) = wake(m, base, w.game_time, Some(&level), w.section_writer.clone()) {
         events.push(MobEvent::BedOccupied {
             pos,
             occupied: false,
@@ -203,6 +217,7 @@ pub fn stop_sleeping(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
 
 pub fn wake(
     m: &mut Mob,
+    base: &mut EntityBase,
     game_time: i64,
     level: Option<&crate::stand_up::StandUpLevel<'_, '_>>,
     observer: Option<super::living::section_writes::Observer>,
@@ -216,7 +231,7 @@ pub fn wake(
         let stand = level
             .bed_stand_up(crate::stand_up::StandUpType::VILLAGER, p, forward, m.yaw)
             .unwrap_or_else(|| crate::stand_up::stand_up_fallback(p));
-        set_wake_pose(m, p, stand, observer);
+        set_wake_pose(m, base, p, stand, observer);
     }
     m.extra.ints[1] = 0;
     if let Some(extra) = m.extra.villager.as_deref_mut() {
@@ -228,6 +243,7 @@ pub fn wake(
 /// Rotation part of `LivingEntity.stopSleeping`, after choosing where to stand.
 fn set_wake_pose(
     m: &mut Mob,
+    base: &mut EntityBase,
     bed: [i32; 3],
     stand: sunrise_core::geometry::Vec3,
     observer: Option<super::living::section_writes::Observer>,
@@ -247,7 +263,7 @@ fn set_wake_pose(
     if yaw < -180.0 {
         yaw += 360.0;
     }
-    super::living::teleports::set_pos_with(m, stand, observer);
+    super::living::teleports::set_pos_with(m, base, stand, observer);
     m.yaw = yaw as f32;
     m.head_pitch = 0.0;
 }
@@ -305,7 +321,7 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld) {
     }
 }
 /// `Villager.setUnhappy`: shake the head for two seconds and say no.
-pub fn set_unhappy(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn set_unhappy(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     m.extra.ints[0] = 40;
     let sound = if m.species() == Species::WanderingTrader {
         "entity.wandering_trader.no"
@@ -313,7 +329,7 @@ pub fn set_unhappy(m: &mut Mob, events: &mut Vec<MobEvent>) {
         "entity.villager.no"
     };
     // Mob.makeSound: the sound volume and the voice pitch (babies ~1.5).
-    m.voice(sound, events);
+    m.voice(base, sound, events);
 }
 /// `VillagerModel.setupAnim`.
 pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
@@ -845,98 +861,95 @@ pub struct Meeting {
     pub to: sunrise_core::geometry::Vec3,
     pub gossiped: bool,
 }
-/// `TradeWithVillager.tick` for villagers `a` and `b` (indices into `mobs`):
-/// `Villager.gossip` (at most once in 1200 ticks for both), then surplus
-/// food and wanted wares taken out of `a`'s inventory, by the food values
-/// and stack sizes of `items`.
+/// `TradeWithVillager.tick` for villagers `a` and `b`; `None` when a row is missing or `a == b`.
 pub fn meet(
-    mobs: &mut crate::join_seq::JoinList<Mob>,
-    a: usize,
-    b: usize,
+    mobs: &mut impl super::MobRows,
+    a: EntityKey,
+    b: EntityKey,
     now: i64,
     items: &Items,
     table: &ResolvedProfessions,
-) -> Meeting {
+) -> Option<Meeting> {
+    let ((a_mob, a_base), (b_mob, b_base)) = mobs.pair_mut(a, b)?;
     let max_stack = |item: &str| items.get(item).map_or(64, |i| i.max_stack);
-    let ready = ext(&mobs[a]).is_none_or(|e| e.can_gossip(now))
-        && ext(&mobs[b]).is_none_or(|e| e.can_gossip(now));
+    let ready = ext(a_mob).is_none_or(|e| e.can_gossip(now))
+        && ext(b_mob).is_none_or(|e| e.can_gossip(now));
     if ready {
-        let source = ext(&mobs[b]).map(|e| e.gossips.clone()).unwrap_or_default();
-        let me = &mut mobs[a];
-        let mut random = me.random.clone();
-        let e = ext_mut(me);
+        let source = ext(b_mob).map(|e| e.gossips.clone()).unwrap_or_default();
+        let mut random = a_mob.random.clone();
+        let e = ext_mut(a_mob);
         e.gossips.transfer_from(&source, &mut random, 10);
         e.last_gossip_time = now;
-        me.random = random;
-        ext_mut(&mut mobs[b]).last_gossip_time = now;
+        a_mob.random = random;
+        ext_mut(b_mob).last_gossip_time = now;
     }
     // Surplus food goes to a hungry neighbour (farmers hand it to anyone).
-    let farmer = is_farmer(&mobs[a]);
-    let wants_more = ext(&mobs[b]).is_none_or(|e| e.wants_more_food(items));
-    let excess = ext(&mobs[a]).is_some_and(|e| e.has_excess_food(items));
+    let farmer = is_farmer(a_mob);
+    let wants_more = ext(b_mob).is_none_or(|e| e.wants_more_food(items));
+    let excess = ext(a_mob).is_some_and(|e| e.has_excess_food(items));
     let mut thrown = Vec::new();
     if excess
         && (farmer || wants_more)
-        && let Some(s) = ext_mut(&mut mobs[a])
+        && let Some(s) = ext_mut(a_mob)
             .take_half_stack(|s| s.villager_food(items.get(&s.item)).is_some(), max_stack)
     {
         thrown.push(s);
     }
     // A farmer's wheat.
     if farmer
-        && ext(&mobs[a]).is_some_and(|e| e.count_item("minecraft:wheat") > 32)
+        && ext(a_mob).is_some_and(|e| e.count_item("minecraft:wheat") > 32)
         && let Some(s) =
-            ext_mut(&mut mobs[a]).take_half_stack(|s| &*s.item == "minecraft:wheat", max_stack)
+            ext_mut(a_mob).take_half_stack(|s| &*s.item == "minecraft:wheat", max_stack)
     {
         thrown.push(s);
     }
     // Wares the neighbour's profession asks for and ours does not.
-    let theirs = requested_items(&mobs[b], table);
-    let mine = requested_items(&mobs[a], table);
+    let theirs = requested_items(b_mob, table);
+    let mine = requested_items(a_mob, table);
     let wanted: Vec<&str> = theirs
         .iter()
         .map(String::as_str)
         .filter(|i| !mine.iter().any(|item| item == *i))
         .collect();
     if !wanted.is_empty()
-        && let Some(s) =
-            ext_mut(&mut mobs[a]).take_half_stack(|s| wanted.contains(&&*s.item), max_stack)
+        && let Some(s) = ext_mut(a_mob).take_half_stack(|s| wanted.contains(&&*s.item), max_stack)
     {
         thrown.push(s);
     }
-    Meeting {
+    Some(Meeting {
         thrown,
-        from: mobs[a].core.position,
-        eye: mobs[a].eye_y(),
-        to: mobs[b].core.position,
+        from: a_base.position(),
+        eye: a_mob.eye_y(a_base),
+        to: b_base.position(),
         gossiped: ready,
-    }
+    })
 }
-/// `Villager.spawnGolemIfNeeded` up to the spawn: villager `i` wants a golem
-/// and so do at least `needed` of the villagers whose boxes meet its own grown
-/// by 10 blocks. Returns all of those villagers: once the golem stands, they
-/// remember it ([`super::villager_brain::golem_detected`]).
-pub fn golem_summoners(mobs: &[Mob], i: usize, now: i64, needed: usize) -> Option<Vec<usize>> {
-    if !ext(&mobs[i]).is_some_and(|e| e.wants_golem(now)) {
+/// `Villager.spawnGolemIfNeeded` up to the spawn: the villagers within 10 blocks, when `needed` want a golem.
+pub fn golem_summoners(
+    mobs: &impl super::MobRows,
+    key: EntityKey,
+    now: i64,
+    needed: usize,
+) -> Option<Vec<EntityKey>> {
+    let (m, base) = mobs.row(key)?;
+    if !ext(m).is_some_and(|e| e.wants_golem(now)) {
         return None;
     }
-    let area = mobs[i]
-        .bounds()
+    let area = m
+        .bounds(base)
         .inflate(sunrise_core::geometry::Vec3::new(10.0, 10.0, 10.0));
-    let near: Vec<usize> = mobs
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| {
-            m.species() == Species::Villager && !m.removed && m.bounds().intersects(area)
-        })
-        .map(|(j, _)| j)
-        .collect();
-    let wanting = near
-        .iter()
-        .filter(|&&j| ext(&mobs[j]).is_some_and(|e| e.wants_golem(now)))
-        .take(5)
-        .count();
-    (wanting >= needed).then_some(near)
+    let mut near = Vec::new();
+    let mut wanting = 0;
+    mobs.for_each(&mut |other, other_base| {
+        if other.species() == Species::Villager
+            && !other.removed
+            && other.bounds(other_base).intersects(area)
+        {
+            near.push(other_base.id.get());
+            wanting += usize::from(ext(other).is_some_and(|e| e.wants_golem(now)));
+        }
+    });
+    (wanting.min(5) >= needed).then(|| near.into_iter().filter_map(|id| mobs.key_of(id)).collect())
 }
 /// `SpawnUtil.Strategy.LEGACY_IRON_GOLEM`'s refused floors.
 fn golem_floor_ok(name: &str) -> bool {
@@ -1274,11 +1287,12 @@ pub fn read_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
 /// `Villager.customServerAiStep`'s brain tick, on the level's random.
 pub(crate) fn tick_brain(
     m: &mut Mob,
+    base: &mut EntityBase,
     w: &MobWorld,
     level_random: &mut crate::health::DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
-    super::villager_brain::tick(m, w, level_random, events);
+    super::villager_brain::tick(m, base, w, level_random, events);
 }
 
 #[cfg(test)]
@@ -1418,8 +1432,8 @@ mod tests {
         assert_eq!(vec.len(), 8);
     }
 
-    fn memory_fixture() -> Mob {
-        let mut m = villager();
+    fn memory_fixture() -> (Mob, EntityBase) {
+        let (mut m, base) = villager();
         super::super::villager_brain::init(&mut m, 0, 0, 1);
         let mm = &mut ext_mut(&mut m).brain.as_mut().unwrap().mem;
         mm.golem_detected_recently.set_ttl(true, 42);
@@ -1427,13 +1441,13 @@ mod tests {
         mm.last_woken.set(202);
         mm.last_worked_at_poi.set_ttl(303, 7);
         mm.potential_job_site.set_ttl([4, 5, 6], 9);
-        m
+        (m, base)
     }
 
     #[test]
     fn villager_memory_nbt_shape() {
         use sunrise_core::nbt::Tag;
-        let m = memory_fixture();
+        let (m, _) = memory_fixture();
         let mut entries = Vec::new();
         write_memories(&m, &mut entries);
         let actual = Tag::compound(entries);
@@ -1477,7 +1491,7 @@ mod tests {
             (Tag::Int(200), -56),
             (Tag::Byte(12), 12),
         ] {
-            let mut loaded = villager();
+            let (mut loaded, _) = villager();
             read_nbt(&mut loaded, &Tag::compound([("FoodLevel", saved)]));
             assert_eq!(ext(&loaded).unwrap().food_level, expected);
         }
@@ -1486,7 +1500,7 @@ mod tests {
     #[test]
     fn villager_memory_round_trip() {
         use sunrise_core::nbt::Tag;
-        let m = memory_fixture();
+        let (m, _) = memory_fixture();
         let mut entries = Vec::new();
         write_memories(&m, &mut entries);
         entries.push((
@@ -1497,7 +1511,7 @@ mod tests {
             "Brain",
             Tag::compound([("memories", Tag::compound(entries))]),
         )]);
-        let mut loaded = villager();
+        let (mut loaded, _) = villager();
         read_nbt(&mut loaded, &tag);
         super::super::villager_brain::init(&mut loaded, 500, 0, 1);
         let mm = &mut ext_mut(&mut loaded).brain.as_mut().unwrap().mem;
@@ -1532,7 +1546,7 @@ mod tests {
         assert!(!mm.golem_detected_recently.present());
     }
 
-    fn villager() -> Mob {
+    fn villager() -> (Mob, EntityBase) {
         use crate::mobs::{Anim, Brain, Flags, MobType, Species};
         use std::sync::Arc;
         let kind = Arc::new(MobType {
@@ -1577,26 +1591,28 @@ mod tests {
             tempt: Arc::default(),
             passenger_attachments: Vec::new(),
         });
-        Mob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0)
+        let m = Mob::new(kind, 0.0);
+        let base = crate::mobs::living::test_base(&m, 1, sunrise_core::geometry::Vec3::ZERO);
+        (m, base)
     }
     #[test]
     fn waking_faces_the_bed_and_resets_pitch_without_moving_the_chosen_position() {
-        let mut m = villager();
+        let (mut m, mut base) = villager();
         m.yaw = -25.0;
         m.head_pitch = 23.0;
         let stand = sunrise_core::geometry::Vec3::new(3.5, 200.0, 6.5);
-        set_wake_pose(&mut m, [2, 200, 6], stand, None);
+        set_wake_pose(&mut m, &mut base, [2, 200, 6], stand, None);
         // Fresh official 26.3 occupied-bed interaction.
         assert_eq!(m.yaw, 89.99999);
         assert_eq!(m.head_pitch, 0.0);
-        assert_eq!(m.core.position, stand);
+        assert_eq!(base.position(), stand);
     }
     /// A sleeper's box is 0.2 high, but `LivingEntityRenderer` moves it
     /// toward the foot of the bed by its standing eye height, so its head
     /// lies on the pillow.
     #[test]
     fn a_sleeper_lies_by_its_standing_eye_height() {
-        let mut m = villager();
+        let (mut m, _) = villager();
         m.extra.ints[1] = bed_facing_code(Some("east"));
         assert!(sleeping(&m));
         assert_eq!(m.eye_height(), f64::from(0.2_f32));
@@ -1606,17 +1622,17 @@ mod tests {
     /// its bed (`sleeping_pos`) and loads asleep in it.
     #[test]
     fn a_sleeper_is_saved_asleep_in_its_bed() {
-        let mut m = villager();
+        let (mut m, base) = villager();
         m.extra.ints[1] = bed_facing_code(Some("north"));
         ext_mut(&mut m).sleeping_pos = Some([3, 64, -7]);
         let save = |m: &Mob| {
-            crate::entity_nbt::mob_to_nbt(m, [0; 4], None, None, |_| None, &Default::default())
+            crate::entity_nbt::mob_to_nbt(m, &base, None, None, |_| None, &Default::default())
         };
-        let mut loaded = villager();
+        let (mut loaded, _) = villager();
         read_nbt(&mut loaded, &save(&m));
         assert!(sleeping(&loaded));
         assert_eq!(sleeping_pos(&loaded), Some([3, 64, -7]));
-        let mut awake = villager();
+        let (mut awake, _) = villager();
         let saved = save(&awake);
         assert!(saved.get("sleeping_pos").is_none());
         read_nbt(&mut awake, &saved);
@@ -1626,7 +1642,7 @@ mod tests {
     fn saved_sleeping_position_follows_live_state_over_stale_input() {
         use sunrise_core::nbt::Tag;
         for asleep in [false, true] {
-            let mut m = villager();
+            let (mut m, base) = villager();
             if asleep {
                 m.extra.ints[1] = bed_facing_code(Some("north"));
                 ext_mut(&mut m).sleeping_pos = Some([3, 64, -7]);
@@ -1640,7 +1656,7 @@ mod tests {
                 }
                 let saved = crate::entity_nbt::mob_to_nbt(
                     &m,
-                    [0; 4],
+                    &base,
                     Some(&Tag::Compound(map)),
                     None,
                     |_| None,
@@ -1692,16 +1708,17 @@ mod tests {
         let ran = with_built_test_world(&[], build, |w, types| {
             for posed in [false, true] {
                 let kind = std::sync::Arc::new(types.types["minecraft:villager"].clone());
-                let mut m = Mob::new(1, kind, Vec3::new(4.5, 100.6875, 4.5), 0.0);
+                let mut m = Mob::new(kind, 0.0);
+                let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(4.5, 100.6875, 4.5));
                 ext_mut(&mut m).sleeping_pos = Some(bed);
                 if posed {
                     m.extra.ints[1] = bed_facing_code(Some("north"));
                 }
                 let mut events = Vec::new();
-                stop_sleeping(&mut m, w, &mut events);
+                stop_sleeping(&mut m, &mut base, w, &mut events);
                 woke.push((
                     posed,
-                    m.core.position,
+                    base.position(),
                     m.yaw,
                     m.head_pitch,
                     events,
@@ -1736,10 +1753,10 @@ mod tests {
     #[test]
     fn the_unhappy_sound_uses_the_voice_pitch() {
         let sound_pitch = |age: i32| {
-            let mut m = villager();
+            let (mut m, base) = villager();
             m.extra.age = age;
             let mut events = Vec::new();
-            set_unhappy(&mut m, &mut events);
+            set_unhappy(&mut m, &base, &mut events);
             match events[0] {
                 MobEvent::Sound(_, _, _, pitch) => pitch,
                 _ => panic!("expected a sound"),
@@ -1750,7 +1767,7 @@ mod tests {
     }
     #[test]
     fn a_new_profession_rolls_new_offers() {
-        let mut m = villager();
+        let (mut m, _) = villager();
         set_profession(&mut m, profession_table(), 1);
         // Offers made for the first profession.
         m.extra.trade.get_or_insert_default().unset = false;
@@ -1777,7 +1794,7 @@ mod tests {
     /// it shakes its head instead of opening the trading menu.
     #[test]
     fn a_villager_that_loses_its_job_site_offers_its_new_profession_trades() {
-        let mut m = villager();
+        let (mut m, _) = villager();
         // The composter's job: the villager is a farmer.
         set_profession(&mut m, profession_table(), 5);
         assert_eq!(m.extra.profession.index().unwrap_or(0), 5);
@@ -1847,7 +1864,7 @@ mod tests {
             "minecraft:villager_food",
             Some(Tag::compound([("nutrition", Tag::Int(i32::MAX))])),
         );
-        let mut m = villager();
+        let (mut m, _) = villager();
         let e = ext_mut(&mut m);
         e.inventory.push(rich.clone());
         assert_eq!(e.food_in_inventory(items), -2);
@@ -1971,10 +1988,10 @@ mod tests {
     fn a_snapshot_counts_food_by_its_own_registry() {
         let vanilla = vanilla_food();
         let starved = crate::test_resources::villager_food_items(&[("minecraft:bread", 0)]);
-        let mut m = villager();
+        let (mut m, base) = villager();
         ext_mut(&mut m).inventory.push(stack("minecraft:bread", 3));
-        let fed = m.seen(None, &vanilla);
-        let hungry = m.seen(None, &starved);
+        let fed = m.seen(&base, None, &vanilla);
+        let hungry = m.seen(&base, None, &starved);
         assert_eq!(fed.villager.as_ref().map(|v| v.food_points), Some(12));
         assert!(fed.in_love && !fed.villager.unwrap().wants_more_food());
         assert_eq!(hungry.villager.as_ref().map(|v| v.food_points), Some(0));

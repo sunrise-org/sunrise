@@ -24,6 +24,7 @@ pub(crate) mod tests {
                     health::{DamageLevel, LentLevel},
                     mobs::{Mob, ai},
                     motion::MotionWorld,
+                    store::base::{DEFAULT_MAX_AIR, EntityBase},
                 };
 
                 let trace = Trace::default();
@@ -45,7 +46,7 @@ pub(crate) mod tests {
                             let [x, y, z] = FIELD;
                             lp2.common.lv.world.set(x, y, z, farmland).unwrap();
                             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                            let mut lent = LentLevel::take(&mut lp2.common.lv.world);
+                            let mut lent = LentLevel::take(&mut lp2.common.lv.world).unwrap();
                             {
                                 let host = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 };
                                 let view = host.mob_world_base(&[]);
@@ -67,19 +68,22 @@ pub(crate) mod tests {
                                         // Even the smallest random draw cannot pass this short fall.
                                         (64.125, Vec3::new(0.0, -0.5, 0.0))
                                     };
-                                    let mut mob = Mob::new(
-                                        LANDING,
-                                        pig.clone(),
+                                    let mut mob = Mob::new(pig.clone(), 0.0);
+                                    let mut base = EntityBase::new(
+                                        mod_api::EntityId::new(LANDING).unwrap(),
+                                        mob.kind.type_key,
+                                        [0, 0, 0, LANDING as i32],
                                         Vec3::new(1.5, start_y, 1.5),
-                                        0.0,
+                                        DEFAULT_MAX_AIR,
                                     );
                                     mob.ai.goals = Default::default();
                                     mob.ai.targets = Default::default();
                                     mob.ground.on_ground = walking;
-                                    mob.core.velocity = velocity;
+                                    base.velocity = velocity;
                                     let mut trample = None;
                                     let progress = ai::tick_until_consumption(
                                         &mut mob,
+                                        &mut base,
                                         &view,
                                         &mut level,
                                         &mut Vec::new(),
@@ -91,12 +95,12 @@ pub(crate) mod tests {
                                         "walking={walking}: {progress:?}"
                                     );
                                     assert!(mob.ground.on_ground);
-                                    assert_eq!(mob.core.position.y, LANDING_Y);
+                                    assert_eq!(base.position().y, LANDING_Y);
                                     assert_eq!(mob.fall_distance, 0.0);
-                                    assert_eq!(mob.core.position.x > 1.5, walking);
+                                    assert_eq!(base.position().x > 1.5, walking);
                                 }
                             }
-                            lent.give_back(&mut lp2.common.lv.world);
+                            lent.give_back(&mut lp2.common.lv.world).unwrap();
 
                             // The guest motion pass finishes a short fall by itself:
                             // `None` means no continuation and no return to the owning host.

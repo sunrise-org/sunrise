@@ -163,7 +163,8 @@ mod tests {
                 Dim::Overworld.id()
             );
             assert_ne!(original_level, replacement_level);
-            assert_eq!(replacement.entity().position(host), Some([0.0; 3]));
+            let replacement_entity = replacement.body(&*host).unwrap().entity();
+            assert_eq!(replacement_entity.position(host), Some([0.0; 3]));
             let _ = replacement_level
                 .visit_online_players(host, &mut |found| {
                     assert_ne!(
@@ -178,7 +179,7 @@ mod tests {
             assert_eq!(replacement_data.get(&persisted), Some(&persisted_value));
             let mut replacement_count = 0;
             assert_eq!(
-                mod_api::LivingRef::new(replacement.entity()).visit_effects(host, &mut |_| {
+                mod_api::LivingRef::new(replacement_entity).visit_effects(host, &mut |_| {
                     replacement_count += 1;
                     std::ops::ControlFlow::Continue(())
                 }),
@@ -766,10 +767,10 @@ mod tests {
                         if death {
                             game.guest_respawn(lp, 12);
                             let mut drops: Vec<_> = lp.common.lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .map(|item| (item.stack.item.to_string(), item.stack.count))
+                                .map(|(_, item)| (item.stack.item.to_string(), item.stack.count))
                                 .collect();
                             drops.sort();
                             assert_eq!(

@@ -11,6 +11,7 @@ use super::api_values::TryIntoApi;
 use super::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use super::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 use super::{Dim, SideGame};
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 use mod_api::{
     __private::VanillaValueDecoder, BlockKey, BlockPredicateValue, BlockState,
     BlockStateProviderValue, DatapackValueError, HolderSetValue, IntProviderValue, LevelRef,
@@ -577,9 +578,8 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
     level: LevelRef,
     cell: Aabb,
     mut obstructs: impl FnMut(Aabb) -> bool,
-    skip_mob: impl Fn(&sunrise_sim::mobs::Mob) -> bool,
+    skip_mob: impl Fn(mod_api::EntityRef, &sunrise_sim::mobs::Mob) -> bool,
 ) -> Result<bool, PlacementQueryError> {
-    let common = game.common();
     let mut mob_obstructs = false;
     let _ = game
         .level_visit_entities_in(
@@ -588,14 +588,16 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
             cell.min_position().components(),
             cell.max_position().components(),
             &mut |entity| {
-                let Some(index) = common
-                    .mob_index
-                    .find_ref(&lp.common.lv.entities.mobs, entity.id())
-                else {
+                let Some(key) = game.side_entity_key(lp, entity) else {
                     return std::ops::ControlFlow::Continue(());
                 };
-                let mob = &lp.common.lv.entities.mobs[index];
-                if !mob.removed && !skip_mob(mob) && obstructs(mob.bounds()) {
+                let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
+                    return std::ops::ControlFlow::Continue(());
+                };
+                let Some(base) = game.side_entity_base(lp, key) else {
+                    return std::ops::ControlFlow::Continue(());
+                };
+                if !base.is_removed() && !skip_mob(entity, mob) && obstructs(mob.bounds(base)) {
                     mob_obstructs = true;
                     return std::ops::ControlFlow::Break(());
                 }
@@ -606,42 +608,33 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
     if mob_obstructs {
         return Ok(false);
     }
-    Ok(!obstruction_tail(&lp.common.lv.entities, obstructs))
+    Ok(!obstruction_tail(
+        &lp.common.lv.store,
+        &lp.common.lv.bodies,
+        obstructs,
+    ))
 }
 
 /// Whether `obstructs` hits the dragon body or any non-mob `blocksBuilding` entity, in that order; mobs are the caller's search.
 pub fn obstruction_tail(
-    entities: &crate::game::entity_store::EntityStore,
+    store: &sunrise_sim::store::entity_store::EntityStore<
+        sunrise_sim::store::occupant::ServerOccupant,
+    >,
+    bodies: &crate::game::resident_state::LevelBodies,
     mut obstructs: impl FnMut(Aabb) -> bool,
 ) -> bool {
-    if entities
-        .dragon
-        .as_ref()
-        .is_some_and(|dragon| obstructs(dragon.body_bounds()))
+    if bodies
+        .dragons
+        .iter()
+        .next()
+        .is_some_and(|(_, dragon)| obstructs(dragon.body_bounds()))
     {
         return true;
     }
-    let lists = crate::game::entity::EntityLists {
-        mobs: &entities.mobs,
-        dropped: &entities.dropped,
-        boats: &entities.boats,
-        carts: &entities.carts,
-        armor_stands: &entities.armor_stands,
-        tnts: &entities.tnts,
-        falling: &entities.falling,
-        orbs: &entities.orbs,
-        projectiles: &entities.projectiles,
-        rockets: &entities.rockets,
-        tridents: &entities.tridents,
-        general: &entities.general.rows,
-    };
-    lists
+    bodies
         .non_mob_building_blocker_boxes(
-            entities
-                .carts
-                .iter()
-                .map(crate::game::minecarts::Minecart::bounds),
-            &entities.crystals,
+            store,
+            bodies.carts.iter().filter_map(|(key, _)| store.bounds(key)),
         )
         .any(obstructs)
 }

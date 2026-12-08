@@ -71,7 +71,7 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> std::result::Result<Option<BlockStateId>, sunrise_world::level::DirectionalRefusal> {
         self.with_placement_preview_level(lp, |behaviours, level, ticks| {
             let mut dry = DryLevel::new(level);
-            dry.random = (*level.world.random).clone();
+            dry.random = (**level.world.random.get()).clone();
             dry.reads = Some(ticks);
             behaviours.state_for_resolved_placement(&mut dry, ticks, block, context)
         })

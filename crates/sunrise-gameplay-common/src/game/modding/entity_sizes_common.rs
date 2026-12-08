@@ -1,6 +1,6 @@
 //! Shared `entity_size` helpers used by both server and client sizing passes.
 
-use mod_api::{EntityRef, Pose};
+use mod_api::Pose;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::pose::{Dimensions, SizeAnswer};
 
@@ -34,7 +34,7 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if previous.is_some_and(|answer| answer.asked(pose, vanilla)) {
             return None;
         }
-        let entity = EntityRef::new(self.native_lifecycle.epoch()?, id);
+        let entity = self.side_mint_entity(lp, id)?;
         let old = previous.map_or(vanilla, |answer| answer.effective());
         let mut size = vanilla;
         self.native_entity_size(lp, entity, pose, old, &mut size);
@@ -94,3 +94,5 @@ pub trait EntitySizesCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 impl<'__sg, G: crate::game::SideGame<'__sg>> EntitySizesCommonGameExt1<'__sg> for G {}
 
 use crate::game::native_hooks::entity_size::GameHooks as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;

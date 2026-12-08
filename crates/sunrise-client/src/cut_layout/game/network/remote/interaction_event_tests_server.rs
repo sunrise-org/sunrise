@@ -535,12 +535,19 @@ fn air_event_skips_the_item_and_consuming_results_end_the_click() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                42,
-                kind,
+            let base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(42).unwrap(),
+                kind.type_key,
+                [0, 0, 0, 42],
                 Vec3::new(0.5, 64.0, 5.5),
-                0.0,
-            ));
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(
+                lp,
+                base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                sunrise_sim::mobs::Mob::new(kind, 0.0),
+            );
             assert!(
                 game.right_click_item(lp, Hand::Main, &ItemStack::new("minecraft:stick", 1))
                     .is_none()

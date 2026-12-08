@@ -97,6 +97,7 @@ impl crate::game::ServerGame<'_> {
                 .lv
                 .world
                 .random
+                .get_mut()
                 .next_int_between_inclusive(min, max),
         }
         .unwrap_or(min);

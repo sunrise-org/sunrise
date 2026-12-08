@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests {
     use super::super::native_entity_refs::tests::{with_game, with_resident_game};
-    use mod_api::{EntityRef, GoalSpec, MobFilter, MobRef, WorldEpoch};
+    use mod_api::{EntityId, EntityRef, GoalSpec, Incarnation, MobFilter, MobRef, WorldEpoch};
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
@@ -11,6 +11,11 @@ mod tests {
     use sunrise_gameplay_common::game::tables::GameItems;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
 
     /// A mob of `kind` in the game's list, its species goals registered by
     /// `Mob::new`, as a handle.
@@ -21,11 +26,25 @@ mod tests {
         id: u32,
     ) -> MobRef {
         let t = game.res.mob_types().get(kind).unwrap().clone();
-        let mut m = Mob::new(id, t, Vec3::new(3.5, 65.0, 3.5), 0.0);
+        let mut m = Mob::new(t, 0.0);
         m.ground.on_ground = true;
-        lp.common.lv.entities.mobs.push(m);
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            m.kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::new(3.5, 65.0, 3.5),
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), m);
         let entity = game.entity(lp, id).unwrap();
         game.mob(lp, entity).unwrap()
+    }
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
     }
 
     /// Whether the mob's goal selector holds a goal of kind `id`.
@@ -152,7 +171,8 @@ mod tests {
                         prefers_shallow: false,
                     },
                 ] {
-                    lp.common.lv.entities.mobs[0].ai.nav.kind = nav;
+                    let key = entity_key(lp, 501).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().ai.nav.kind = nav;
                     assert!(!game.mob_add_goal(lp, mob, 0, &goal));
                     assert!(!game.mob_add_target_goal(lp, mob, 0, &goal));
                 }
@@ -161,7 +181,8 @@ mod tests {
                     sunrise_sim::mobs::nav::NavKind::WallClimber,
                     sunrise_sim::mobs::nav::NavKind::Flying,
                 ] {
-                    lp.common.lv.entities.mobs[0].ai.nav.kind = nav;
+                    let key = entity_key(lp, 501).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().ai.nav.kind = nav;
                     assert!(game.mob_add_goal(lp, mob, 0, &goal));
                     assert!(game.mob_add_target_goal(lp, mob, 0, &goal));
                 }
@@ -188,28 +209,36 @@ mod tests {
             }
             fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
                 m.extra.followers = cx.w.others.len() as i32;
-                m.health = cx.level.random().next_int_bound(1000).unwrap() as f32;
+                m.health = cx.level.random().unwrap().next_int_bound(1000).unwrap() as f32;
             }
         }
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let handle = mob_in_game(game, lp, "minecraft:zombie", 99);
                 mob_in_game(game, lp, "minecraft:zombie", 100);
-                let mut mobs = lp.common.lv.entities.mobs.lift();
-                let snapshot: Vec<_> = mobs
+                let snapshot: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
                     .iter()
-                    .map(|m| {
+                    .map(|(key, m)| {
+                        let base = lp.common.lv.store.base(key).unwrap();
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
+                            base,
                             game.level.player_uuid,
                             game.items(),
                         )
                     })
                     .collect();
+                let key = entity_key(lp, 99).unwrap();
+                let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
+                let mut base = *lp.common.lv.store.base(key).unwrap();
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
-                let mut selector = std::mem::take(&mut mobs[0].ai.goals);
+                let mut selector = std::mem::take(&mut mob.ai.goals);
                 selector.clear();
                 selector.add(0, StopProbe);
                 {
@@ -219,19 +248,17 @@ mod tests {
                     };
                     let world = at.mob_world_base(&snapshot);
                     let mut cx = Cx {
+                        base: &mut base,
                         w: &world,
                         level: &mut level,
                         events: &mut events,
                     };
-                    selector.tick(&mut mobs[0], &mut cx);
+                    selector.tick(&mut mob, &mut cx);
                 }
-                mobs[0].ai.goals = selector;
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                let mut expected = lp.common.lv.world.random.clone();
+                mob.ai.goals = selector;
+                lp.common.lv.bodies.mobs.insert(key, mob);
+                game.commit_base(lp, key, &base);
+                let mut expected = lp.common.lv.world.random.get().clone();
                 let draw = expected.next_int_bound(1000).unwrap();
                 let next = expected.next_int_bound(1000).unwrap();
                 assert_eq!(
@@ -241,10 +268,23 @@ mod tests {
                     ),
                     Some(1)
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.followers, 2);
-                assert_eq!(lp.common.lv.entities.mobs[0].health, draw as f32);
+                let key = entity_key(lp, 99).unwrap();
                 assert_eq!(
-                    lp.common.lv.world.random.next_int_bound(1000).unwrap(),
+                    lp.common.lv.bodies.mobs.get(key).unwrap().extra.followers,
+                    2
+                );
+                assert_eq!(
+                    lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                    draw as f32
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .world
+                        .random
+                        .get_mut()
+                        .next_int_bound(1000)
+                        .unwrap(),
                     next
                 );
             });
@@ -263,23 +303,37 @@ mod tests {
             game.with_turn(|game, lp| {
                 let handle = mob_in_game(game, lp, "minecraft:pillager", 99);
                 mob_in_game(game, lp, "minecraft:pillager", 100);
-                let mut mobs = lp.common.lv.entities.mobs.lift();
-                raider::state_mut(&mut mobs[0]).patrolling = true;
-                mobs[0].ai.target = Some(Who::Player);
-                let snapshot: Vec<_> = mobs
+                let key = entity_key(lp, 99).unwrap();
+                let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
+                let mut base = *lp.common.lv.store.base(key).unwrap();
+                raider::state_mut(&mut mob).patrolling = true;
+                mob.ai.target = Some(Who::Player);
+                let mut snapshot: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
                     .iter()
-                    .map(|m| {
+                    .map(|(key, m)| {
+                        let base = lp.common.lv.store.base(key).unwrap();
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
+                            base,
                             game.level.player_uuid,
                             game.items(),
                         )
                     })
                     .collect();
+                snapshot.push(sunrise_gameplay_common::game::creatures::seen(
+                    &mob,
+                    &base,
+                    game.level.player_uuid,
+                    game.items(),
+                ));
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
-                let mut selector = std::mem::take(&mut mobs[0].ai.goals);
+                let mut selector = std::mem::take(&mut mob.ai.goals);
                 selector.clear();
                 selector.add(0, HoldGroundAttack::new(8.0));
                 {
@@ -289,19 +343,17 @@ mod tests {
                     };
                     let world = at.mob_world_base(&snapshot);
                     let mut cx = Cx {
+                        base: &mut base,
                         w: &world,
                         level: &mut level,
                         events: &mut events,
                     };
-                    selector.tick(&mut mobs[0], &mut cx);
+                    selector.tick(&mut mob, &mut cx);
                 }
                 assert!(selector.is_running("HoldGroundAttack"));
-                mobs[0].ai.goals = selector;
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                mob.ai.goals = selector;
+                lp.common.lv.bodies.mobs.insert(key, mob);
+                game.commit_base(lp, key, &base);
                 assert_eq!(
                     handle.remove_goal(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -309,8 +361,12 @@ mod tests {
                     ),
                     Some(1)
                 );
-                assert!(lp.common.lv.entities.mobs[1].ai.aggressive);
-                assert_eq!(lp.common.lv.entities.mobs[1].ai.target, Some(Who::Player));
+                let key = entity_key(lp, 100).unwrap();
+                assert!(lp.common.lv.bodies.mobs.get(key).unwrap().ai.aggressive);
+                assert_eq!(
+                    lp.common.lv.bodies.mobs.get(key).unwrap().ai.target,
+                    Some(Who::Player)
+                );
             });
         });
     }
@@ -323,17 +379,45 @@ mod tests {
             game.with_turn(|game, lp| {
                 let follower = mob_in_game(game, lp, "minecraft:cod", 99);
                 let _leader = mob_in_game(game, lp, "minecraft:cod", 100);
-                let mut mobs = lp.common.lv.entities.mobs.lift();
-                mobs[0].extra.leader = Some(100);
-                mobs[1].extra.followers = 1;
-                let snapshot: Vec<_> = mobs
+                let leader_key = entity_key(lp, 100).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(leader_key)
+                    .unwrap()
+                    .extra
+                    .followers = 1;
+                let key = entity_key(lp, 99).unwrap();
+                let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
+                let mut base = *lp.common.lv.store.base(key).unwrap();
+                mob.extra.leader = Some(100);
+                let mut snapshot: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
                     .iter()
-                    .map(|m| m.seen(game.level.player_uuid, game.items()))
+                    .map(|(key, m)| {
+                        let base = lp.common.lv.store.base(key).unwrap();
+                        sunrise_gameplay_common::game::creatures::seen(
+                            m,
+                            base,
+                            game.level.player_uuid,
+                            game.items(),
+                        )
+                    })
                     .collect();
+                snapshot.push(sunrise_gameplay_common::game::creatures::seen(
+                    &mob,
+                    &base,
+                    game.level.player_uuid,
+                    game.items(),
+                ));
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
-                let mut selector = std::mem::take(&mut mobs[0].ai.goals);
+                let mut selector = std::mem::take(&mut mob.ai.goals);
                 selector.clear();
                 selector.add(0, FollowFlockLeader::new(0));
                 {
@@ -343,23 +427,21 @@ mod tests {
                     };
                     let world = at.mob_world_base(&snapshot);
                     let mut context = Cx {
+                        base: &mut base,
                         w: &world,
                         level: &mut level,
                         events: &mut events,
                     };
-                    selector.tick(&mut mobs[0], &mut context);
+                    selector.tick(&mut mob, &mut context);
                 }
                 assert!(selector.is_running("FollowFlockLeaderGoal"));
                 assert!(
                     events.is_empty(),
                     "starting an established follower must not change the school"
                 );
-                mobs[0].ai.goals = selector;
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+                mob.ai.goals = selector;
+                lp.common.lv.bodies.mobs.insert(key, mob);
+                game.commit_base(lp, key, &base);
                 assert_eq!(
                     follower.remove_goal(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -368,11 +450,27 @@ mod tests {
                     Some(1)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].extra.leader, None,
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 99).unwrap())
+                        .unwrap()
+                        .extra
+                        .leader,
+                    None,
                     "the actual stop method must run"
                 );
                 assert_eq!(
-                    lp.common.lv.entities.mobs[1].extra.followers, 0,
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 100).unwrap())
+                        .unwrap()
+                        .extra
+                        .followers,
+                    0,
                     "stopping a follower must decrement its leader"
                 );
             });
@@ -382,8 +480,8 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn goals_read_add_remove_and_refuse_what_the_mob_does_not_hold() {
-        crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, lp, balance| {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
                 lp.common
                     .lv
                     .world
@@ -496,13 +594,13 @@ mod tests {
                     }
                 ));
                 // Remove: the species' melee attack goes, and only that one.
-                crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                game,
-                lp, balance,
-                |game, lp| {
-                    assert_eq!(zombie.remove_goal(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, "melee_attack"), Some(1));
-                },
-            );
+                assert_eq!(
+                    zombie.remove_goal(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        "melee_attack"
+                    ),
+                    Some(1)
+                );
                 assert!(!has(game, lp, zombie, "melee_attack"));
                 assert_eq!(
                     zombie.remove_goal(
@@ -519,7 +617,11 @@ mod tests {
                     Some(1)
                 );
                 // A stale handle and a mob whose copy is held out.
-                let stale = MobRef::new(EntityRef::new(WorldEpoch::new(999), 99));
+                let stale = MobRef::new(EntityRef::new(
+                    WorldEpoch::new(999),
+                    EntityId::new(99).unwrap(),
+                    Incarnation::ENTITY,
+                ));
                 assert!(!stale.add_goal(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     1,
@@ -533,7 +635,8 @@ mod tests {
                         })
                         .is_none()
                 );
-                let taken = lp.common.lv.entities.mobs.lift();
+                let zombie_key = entity_key(lp, 99).unwrap();
+                let held_out = lp.common.lv.bodies.mobs.remove(zombie_key).unwrap();
                 assert!(
                     zombie
                         .goals(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -549,12 +652,8 @@ mod tests {
                     ),
                     None
                 );
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-            },
-        );
+                lp.common.lv.bodies.mobs.insert(zombie_key, held_out);
+            });
+        });
     }
 }

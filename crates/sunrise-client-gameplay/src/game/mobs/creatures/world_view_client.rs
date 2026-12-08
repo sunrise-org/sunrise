@@ -100,36 +100,25 @@ impl crate::game::ClientGame<'_> {
             .flatten()
             .any(|s| gold_tag.is_some_and(|t| t.contains(&*s.item)));
         let vehicle = lp.common.pl.riding.and_then(|id| {
-            if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
+            let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+            let base = self.client.replica_store.base(key)?;
+            if lp.common.lv.bodies.boats.contains(key) {
+                let at = base.position();
                 let w = 0.6875;
                 return Some(Vehicle {
                     nautilus: false,
                     bounds: Aabb::new(
-                        Vec3::new(
-                            b.core.position.x - w,
-                            b.core.position.y,
-                            b.core.position.z - w,
-                        ),
-                        Vec3::new(
-                            b.core.position.x + w,
-                            b.core.position.y + 0.5625,
-                            b.core.position.z + w,
-                        ),
+                        Vec3::new(at.x - w, at.y, at.z - w),
+                        Vec3::new(at.x + w, at.y + 0.5625, at.z + w),
                     ),
-                    velocity: b.core.velocity,
+                    velocity: base.velocity,
                 });
             }
-            let m = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)?;
+            let m = lp.common.lv.bodies.mobs.get(key)?;
             matches!(m.species(), Species::Nautilus | Species::ZombieNautilus).then(|| Vehicle {
                 nautilus: true,
-                bounds: m.bounds(),
-                velocity: m.core.velocity,
+                bounds: m.bounds(base),
+                velocity: base.velocity,
             })
         });
         Some(PlayerView {
@@ -247,6 +236,7 @@ impl crate::game::ClientGame<'_> {
         lp: &'s crate::game::ClientTurn,
         others: &'s [Seen],
         side: &'s dyn sunrise_sim::motion::SideLevel,
+        actors: &'s dyn sunrise_sim::mobs::teams::ActorTeams,
     ) -> MobWorld<'s> {
         let at = lp
             .common
@@ -264,7 +254,8 @@ impl crate::game::ClientGame<'_> {
                 player: self.client_player_view(lp),
                 player_identity: None,
                 leash_boats: &[],
-                teams: Arc::new(self.client_mob_teams(lp)),
+                teams: self.client_mob_teams(actors),
+                armor_stands: None,
                 lid_openers: EMPTY_LID_OPENERS.get_or_init(HashMap::new),
                 mod_effects: None,
                 mob_hooks: None,

@@ -172,7 +172,8 @@ impl ServerGame<'_> {
             ScoreHolder::Name(name) => return Some((name.clone(), Some(literal(name)))),
             ScoreHolder::Player(player) => {
                 self.player_name(lp, *player)?;
-                self.native_entity_target(lp, player.entity())?
+                let body = self.server_player_body(lp, *player)?;
+                self.native_entity_target(lp, body.entity())?
             }
             ScoreHolder::Entity(entity) => self.native_entity_target(lp, *entity)?,
         };

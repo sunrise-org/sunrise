@@ -228,15 +228,9 @@ impl crate::game::ServerGame<'_> {
         self.check_passage_cross(lp, gi, id, from)?;
         let host = self.server.lan.as_ref().expect("checked");
         let g = &host.hub.guests[gi];
-        let epoch = self
-            .common
-            .native_lifecycle
-            .epoch()
+        let player = self
+            .server_player_ref(lp, g.player)
             .ok_or(Refusal::UnknownPassage)?;
-        let player = mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, g.entity_id as u32),
-            g.uuid,
-        );
         let mut cancel = false;
         let at = Vec3::new(from[0], from[1], from[2]);
         self.native_player_passage_cross(lp, player, id, at, &mut cancel);

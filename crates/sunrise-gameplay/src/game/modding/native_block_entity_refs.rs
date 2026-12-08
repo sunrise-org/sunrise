@@ -105,12 +105,15 @@ impl ServerGame<'_> {
         {
             return Ok(false);
         }
+        let Some(key) = self.server_player_key(lp, player) else {
+            return Ok(false);
+        };
         let Some(conn) = self.server.lan.as_ref().and_then(|host| {
             host.hub
                 .guests
                 .iter()
                 .find(|guest| {
-                    guest.uuid == player.fields().uuid
+                    guest.player == key
                         && guest.placed
                         && !guest.disconnect_pending
                         && guest.dimension == entity.fields().level.dimension_id()
@@ -136,6 +139,7 @@ impl ServerGame<'_> {
         player: PlayerRef,
         entity: BlockEntityRef,
     ) -> Result<bool, BlockEntityError> {
+        let key = self.server_player_key(lp, player);
         if !self.handle_is_installed(lp, entity.fields().level)
             || self
                 .server
@@ -144,7 +148,7 @@ impl ServerGame<'_> {
                 .and_then(|host| host.hub.guest(conn))
                 .is_none_or(|guest| {
                     guest.disconnect_pending
-                        || guest.uuid != player.uuid()
+                        || Some(guest.player) != key
                         || guest.dimension != entity.fields().level.dimension_id()
                 })
             || self.player_handle_view(lp, player).is_none()
@@ -915,7 +919,6 @@ impl ServerGame<'_> {
             return None;
         }
         self.native_block_entity_target(lp, entity)?;
-        let epoch = self.common.native_lifecycle.epoch()?;
         let fields = entity.fields();
         let level = fields.level;
         let [x, y, z] = fields.position;
@@ -946,10 +949,7 @@ impl ServerGame<'_> {
                         menus.menu_holds(g.menu.as_ref(), key, fields.generation)
                     })
             })
-            .map(|g| {
-                let id = sunrise_gameplay_common::game::entity_ids::entity_id_bits(g.entity_id);
-                player_ref(mod_api::EntityRef::new(epoch, id), g.uuid)
-            })
+            .filter_map(|g| self.server_player_ref(lp, g.player))
             .collect();
         if self.handle_is_installed(lp, level)
             && !self.server.players.actor_fake()
@@ -1537,7 +1537,7 @@ mod tests {
                     Ok(true)
                 );
                 lp.common.lv.world.modified.clear();
-                lp.common.lv.entities.dropped.clear();
+                let items_before = lp.common.lv.bodies.items.len();
 
                 assert_eq!(mod_ref.remove(&mut game.at(lp)), Ok(()));
                 assert_eq!(lp.common.lv.world.block(1, 64, 1), stone);
@@ -1550,8 +1550,9 @@ mod tests {
                 assert_eq!(mod_ref.lock(&game.at_ref(lp)), None);
                 assert!(!lp.common.lv.world.block_names.contains_key(&mod_key));
                 assert!(lp.common.lv.world.block_lock(mod_key).is_none());
-                assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
+                assert_eq!(
+                    lp.common.lv.bodies.items.len(),
+                    items_before,
                     "preRemoveSideEffects must not run"
                 );
                 assert!(
@@ -1578,7 +1579,7 @@ mod tests {
                     Ok(true)
                 );
                 lp.common.lv.world.modified.clear();
-                lp.common.lv.entities.dropped.clear();
+                let items_before = lp.common.lv.bodies.items.len();
 
                 assert_eq!(chest_ref.remove(&mut game.at(lp)), Ok(()));
                 assert_eq!(lp.common.lv.world.block(2, 64, 1), chest_state);
@@ -1587,8 +1588,9 @@ mod tests {
                     chest_ref.remove(&mut game.at(lp)),
                     Err(BlockEntityError::Stale)
                 );
-                assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
+                assert_eq!(
+                    lp.common.lv.bodies.items.len(),
+                    items_before,
                     "chest contents must not drop"
                 );
                 assert!(!lp.common.lv.world.modified.contains(&(0, 0)));
@@ -2052,7 +2054,7 @@ mod tests {
                     .block_entities
                     .insert((3, 64, 1), BlockEntity::Chest(chest_slots));
                 let suppress_ref = game.block_entity(lp, level, suppress_pos).unwrap();
-                lp.common.lv.entities.dropped.clear();
+                let items_before = lp.common.lv.bodies.items.len();
 
                 let host: &mut dyn ServerHost = &mut game.at(lp);
                 let committed: Result<(), TransactionError<()>> = host.transaction(|host, _| {
@@ -2066,8 +2068,9 @@ mod tests {
                 assert_eq!(committed, Ok(()));
                 assert_eq!(lp.common.lv.world.block(3, 64, 1), air);
                 assert!(game.block_entity(lp, level, suppress_pos).is_none());
-                assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
+                assert_eq!(
+                    lp.common.lv.bodies.items.len(),
+                    items_before,
                     "remove followed by set_block(air) in one tx must not drop chest items"
                 );
 
@@ -2082,7 +2085,6 @@ mod tests {
                     .world
                     .block_entities
                     .insert((4, 64, 1), BlockEntity::Chest(replay_slots));
-                lp.common.lv.entities.dropped.clear();
 
                 let host: &mut dyn ServerHost = &mut game.at(lp);
                 let committed: Result<(), TransactionError<()>> = host.transaction(|host, _| {
@@ -2106,10 +2108,10 @@ mod tests {
                 assert!(
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .any(|item| &*item.stack.item == "minecraft:gold_ingot"),
+                        .any(|(_, item)| &*item.stack.item == "minecraft:gold_ingot"),
                     "first chest's preRemoveSideEffects must still replay at commit"
                 );
 

@@ -5,12 +5,52 @@ use mod_api::{
     RegistrationContext,
 };
 use std::{ops::ControlFlow, path::Path, sync::Arc};
+use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::native_registry_entries::NativeRegistryReads;
+use sunrise_world::{
+    loot::{
+        bind::{GenerationSources, LootRegistry},
+        kinds::RegistryKind,
+    },
+    rows::{RegistryRows, RowRegistry},
+};
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
 };
+
+struct NoSources;
+
+impl RegistryRows for NoSources {
+    fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+        None
+    }
+    fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+        false
+    }
+}
+
+impl GenerationSources for NoSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+        false
+    }
+    fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+        false
+    }
+    fn has_param_set(&self, _: &Identifier) -> bool {
+        false
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
 
 struct RegistryMod;
 #[mod_api::__subscriptions]
@@ -519,6 +559,8 @@ fn generic_client_entries_use_only_builtin_synced_and_negotiated_tables() {
                         &game.res.core.item_data,
                         game.items(),
                         &game.pack_files(),
+                        &game.items().loot_generation_arc(),
+                        &NoSources,
                     )
                     .unwrap();
                     let mut received = sync.dynamic.clone();

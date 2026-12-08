@@ -1,6 +1,6 @@
 #![cfg(test)]
 use mod_api::{
-    CanPerformActionEvent, Hooks, Identifier, ItemAbilityContext, ItemPart, Registrar,
+    CanPerformActionEvent, EntityId, Hooks, Identifier, ItemAbilityContext, ItemPart, Registrar,
     RegistrationContext,
 };
 use std::sync::Arc;
@@ -9,6 +9,9 @@ use sunrise_core::use_animation::UseAnimation;
 use sunrise_gameplay_common::game::item_abilities::ability;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 
 /// A part of `item` that grants the abilities in `grants` and denies the ones in `denies`.
 #[derive(Clone)]
@@ -111,27 +114,30 @@ fn add_sheep(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     x: f64,
-) -> usize {
+) -> EntityKey {
     let kind = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
     game.server.next_entity += 1;
-    lp.common.lv.entities.mobs.push(Mob::new(
-        game.server.next_entity,
-        kind,
+    let id = game.server.next_entity;
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
         Vec3::new(x, 64.0, 0.5),
-        0.0,
-    ));
-    lp.common.lv.entities.mobs.len() - 1
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
 }
 
-/// Right click on the sheep at `index` holding `stack`.
+/// Right click on the sheep at `key` holding `stack`.
 fn click_sheep(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    index: usize,
+    key: EntityKey,
     stack: &ItemStack,
 ) -> bool {
     lp.common.pl.inventory[lp.common.pl.selected] = Some(stack.clone());
-    let id = lp.common.lv.entities.mobs[index].core.id as i32;
+    let id = lp.common.lv.store.base(key).unwrap().id.get() as i32;
     game.interact_mob(
         lp,
         Some(sunrise_gameplay_common::game::InteractTarget {
@@ -252,11 +258,11 @@ fn parts_grant_and_deny_the_abilities_vanilla_asks_of_an_item_isolated() {
                 let rod = ItemStack::new("minecraft:blaze_rod", 1);
                 let sheep = add_sheep(game, lp, 8.5);
                 assert!(!click_sheep(game, lp, sheep, &shears));
-                assert!(!lp.common.lv.entities.mobs[sheep].extra.sheared);
+                assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
                 assert!(!click_sheep(game, lp, sheep, &rod));
-                assert!(!lp.common.lv.entities.mobs[sheep].extra.sheared);
+                assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
                 assert!(click_sheep(game, lp, sheep, &stick));
-                assert!(lp.common.lv.entities.mobs[sheep].extra.sheared);
+                assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
 
                 // A dispenser at (7, 64, 0) facing a sheep at (8, 64, 0): the denied shears and the
                 // rod are dropped instead of shearing it, the stick shears it.
@@ -265,12 +271,12 @@ fn parts_grant_and_deny_the_abilities_vanilla_asks_of_an_item_isolated() {
                     let _ = game
                         .dispense_item(lp, (7, 64, 0), Direction::East, held.clone())
                         .unwrap();
-                    assert!(!lp.common.lv.entities.mobs[sheep].extra.sheared);
+                    assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
                 }
                 let _ = game
                     .dispense_item(lp, (7, 64, 0), Direction::East, stick.clone())
                     .unwrap();
-                assert!(lp.common.lv.entities.mobs[sheep].extra.sheared);
+                assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
             });
         });
     });
@@ -308,18 +314,18 @@ fn without_parts_the_vanilla_item_checks_stand() {
 
             let sheep = add_sheep(game, lp, 8.5);
             assert!(!click_sheep(game, lp, sheep, &stick));
-            assert!(!lp.common.lv.entities.mobs[sheep].extra.sheared);
+            assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
             assert!(click_sheep(game, lp, sheep, &shears));
-            assert!(lp.common.lv.entities.mobs[sheep].extra.sheared);
+            assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
             let sheep = add_sheep(game, lp, 8.5);
             let _ = game
                 .dispense_item(lp, (7, 64, 0), Direction::East, stick)
                 .unwrap();
-            assert!(!lp.common.lv.entities.mobs[sheep].extra.sheared);
+            assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
             let _ = game
                 .dispense_item(lp, (7, 64, 0), Direction::East, shears)
                 .unwrap();
-            assert!(lp.common.lv.entities.mobs[sheep].extra.sheared);
+            assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
         });
     });
 }

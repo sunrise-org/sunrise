@@ -8,7 +8,7 @@ use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 mod tests {
     use super::super::native_entity_refs::tests::with_game;
     use super::*;
-    use mod_api::{EntityRef, WorldEpoch};
+    use mod_api::{PlayerRecord, WorldEpoch};
     use sunrise_core::geometry::Vec3;
     use sunrise_items::items::ItemStack;
     use sunrise_sim::motion::PlayerMotion;
@@ -81,7 +81,8 @@ mod tests {
                     .unwrap();
                 assert_eq!((xp.level, xp.total), (0, 0));
                 let stale = mod_api::__private::game::player_ref(
-                    EntityRef::new(WorldEpoch::new(u64::MAX), 7),
+                    WorldEpoch::new(u64::MAX),
+                    PlayerRecord::new(7).unwrap(),
                     player.uuid(),
                 );
                 assert_eq!(
@@ -360,7 +361,8 @@ mod tests {
             game.with_turn(|game, lp| {
                 let player = acting_player(game, lp);
                 let stale = mod_api::__private::game::player_ref(
-                    EntityRef::new(WorldEpoch::new(u64::MAX), 7),
+                    WorldEpoch::new(u64::MAX),
+                    PlayerRecord::new(7).unwrap(),
                     player.uuid(),
                 );
                 assert!(!game.player_give_experience_points(lp, stale, 10));

@@ -18,6 +18,17 @@ pub(crate) mod tests {
 
     use sunrise_sim::merchant;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn changing_an_open_merchant_to_an_unknown_profession_closes_without_trading() {
@@ -92,12 +103,35 @@ pub(crate) mod tests {
                     );
                 }
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].extra.profession.id(),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .extra
+                        .profession
+                        .id(),
                     "example:engineer"
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.villager_level, 4);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .extra
+                        .villager_level,
+                    4
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
                         .extra
                         .trade
                         .as_ref()
@@ -113,9 +147,10 @@ pub(crate) mod tests {
                     _ => false,
                 }));
                 assert_eq!(game.server.missing_professions.len(), 1);
+                let key = entity_key(lp, 40).unwrap();
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                    &lp.common.lv.entities.mobs[0],
-                    [0; 4],
+                    lp.common.lv.bodies.mobs.get(key).unwrap(),
+                    lp.common.lv.store.base(key).unwrap(),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,
@@ -129,9 +164,10 @@ pub(crate) mod tests {
                 .unwrap();
                 assert_eq!(game.server.missing_professions.len(), 1);
                 let second = spawn(game, lp, 41, "minecraft:villager");
+                let key41 = entity_key(lp, 41).unwrap();
                 let mut tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                    &lp.common.lv.entities.mobs[1],
-                    [0; 4],
+                    lp.common.lv.bodies.mobs.get(key41).unwrap(),
+                    lp.common.lv.store.base(key41).unwrap(),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,
@@ -150,7 +186,7 @@ pub(crate) mod tests {
                 game.apply_entity_nbt(
                     lp,
                     sunrise_gameplay_common::game::commands_common::Target::Mob(
-                        second.entity().id(),
+                        second.entity().id().get(),
                     ),
                     tag.clone(),
                 )
@@ -160,14 +196,19 @@ pub(crate) mod tests {
                 game.apply_entity_nbt(
                     lp,
                     sunrise_gameplay_common::game::commands_common::Target::Mob(
-                        second.entity().id(),
+                        second.entity().id().get(),
                     ),
                     tag,
                 )
                 .unwrap();
                 assert_eq!(game.server.missing_professions.len(), 1);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
                         .extra
                         .trade
                         .as_ref()
@@ -234,10 +275,30 @@ pub(crate) mod tests {
                 ]);
                 game.apply_entity_nbt(lp, target, sunrise_sim::data_cmd::merged(&old, &patch))
                     .unwrap();
-                let trade = lp.common.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
+                let trade = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(entity_key(lp, 40).unwrap())
+                    .unwrap()
+                    .extra
+                    .trade
+                    .as_ref()
+                    .unwrap();
                 assert_eq!(trade.offers, vec![replacement]);
                 assert_eq!(trade.xp, 9);
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.villager_level, 4);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .extra
+                        .villager_level,
+                    4
+                );
             });
         });
     }
@@ -323,7 +384,12 @@ pub(crate) mod tests {
                 // The mob's offers are the screen's (the brain restocks them).
                 let live = vec![changed.clone(), second.clone()];
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
                         .extra
                         .trade
                         .as_ref()
@@ -374,9 +440,29 @@ pub(crate) mod tests {
                     .take()
                     .unwrap();
                 game.merchant_closed(lp, &mut gm.merchant);
-                let trade = lp.common.lv.entities.mobs[0].extra.trade.as_ref().unwrap();
+                let trade = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(entity_key(lp, 40).unwrap())
+                    .unwrap()
+                    .extra
+                    .trade
+                    .as_ref()
+                    .unwrap();
                 assert_eq!((trade.offers.clone(), trade.xp), (vec![changed], 40));
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.villager_level, 3);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .extra
+                        .villager_level,
+                    3
+                );
                 assert_eq!(
                     villager.trading_player(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -469,7 +555,17 @@ pub(crate) mod tests {
                     game.lan_trade_session(lp, 12).unwrap().variant,
                     "minecraft:swamp"
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.variant, 5);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .extra
+                        .variant,
+                    5
+                );
                 assert_eq!(
                     villager
                         .villager_type(&sunrise_gameplay::game::server_side::ServerAtRef {

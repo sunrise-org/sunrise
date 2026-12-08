@@ -44,8 +44,13 @@ impl ClientGame<'_> {
             return;
         };
         let partial = alpha as f32;
-        for f in &lp.common.lv.entities.fangs.list {
-            if !f.started || self.hides_as_camera(lp, f.id) {
+        let store = self.client.replica_store.view();
+        for (key, f) in lp.common.lv.bodies.fangs.iter() {
+            let (Some(base), Some(wire)) = (store.base(key), self.client.replicas.wire_of_key(key))
+            else {
+                continue;
+            };
+            if !f.started || self.hides_as_camera(lp, wire.get()) {
                 continue;
             }
             // getAnimationProgress.
@@ -71,20 +76,22 @@ impl ClientGame<'_> {
             root[6] = pre;
             root[7] = pre;
             root[8] = pre;
+            let pos = base.position();
+            let at = [pos.x, pos.y, pos.z];
             let light = lp.common.lv.world.light(
-                f.pos[0].floor() as i32,
-                f.pos[1].floor() as i32,
-                f.pos[2].floor() as i32,
+                at[0].floor() as i32,
+                at[1].floor() as i32,
+                at[2].floor() as i32,
             );
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-            let base =
-                glam::Mat4::from_translation((glam::DVec3::from_array(f.pos) - camera).as_vec3())
-                    * glam::Mat4::from_rotation_y((90.0 - f.yaw).to_radians())
+            let base_matrix =
+                glam::Mat4::from_translation((glam::DVec3::from_array(at) - camera).as_vec3())
+                    * glam::Mat4::from_rotation_y((90.0 - base.yaw).to_radians())
                     * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
                     * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
             sunrise_client::mobs::render::draw(
                 model,
-                base,
+                base_matrix,
                 &poses,
                 [r.u0, r.v0, r.u1, r.v1],
                 0xFFFF_FFFF,
@@ -103,23 +110,24 @@ impl ClientGame<'_> {
         id: u32,
         event: i8,
     ) {
-        let sound = lp
-            .common
-            .lv
-            .entities
-            .fangs
-            .list
-            .iter()
-            .position(|f| f.id == id)
-            .and_then(|i| {
-                lp.common.lv.entities.fangs.list.update(i, |f| {
-                    if event != 4 {
-                        return None;
-                    }
-                    f.started = true;
-                    let pitch = fang_attack_pitch(&mut f.random);
-                    Some((f.pos, pitch))
-                })
+        let sound = self
+            .client
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .and_then(|key| {
+                if event != 4 {
+                    return None;
+                }
+                let at = self.client.replica_store.view().base(key)?.position();
+                let f = lp.common.lv.bodies.fangs.get_mut(key)?;
+                f.started = true;
+                let random = self
+                    .client
+                    .replica_store
+                    .random_mut(key)
+                    .expect("a fang replica carries its random");
+                let pitch = fang_attack_pitch(random);
+                Some(([at.x, at.y, at.z], pitch))
             });
         if let Some((pos, pitch)) = sound {
             self.play_audio_unshared(
@@ -138,18 +146,27 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
     ) {
         let mut bursts = Vec::new();
-        lp.common.lv.entities.fangs.list.for_each_mut(|f| {
-            if f.started {
-                f.life -= 1;
-                if f.life == 14 {
-                    let mut crits = Vec::with_capacity(12);
-                    for _ in 0..12 {
-                        crits.push(fang_crit(&mut f.random, f.pos));
+        {
+            let store = &mut self.client.replica_store;
+            for (key, f) in lp.common.lv.bodies.fangs.iter_mut() {
+                let Some(p) = store.base(key).map(|base| base.position()) else {
+                    continue;
+                };
+                if f.started {
+                    f.life -= 1;
+                    if f.life == 14 {
+                        let random = store
+                            .random_mut(key)
+                            .expect("a fang replica carries its random");
+                        let mut crits = Vec::with_capacity(12);
+                        for _ in 0..12 {
+                            crits.push(fang_crit(random, [p.x, p.y, p.z]));
+                        }
+                        bursts.push(crits);
                     }
-                    bursts.push(crits);
                 }
             }
-        });
+        }
         let crit = ParticleOptions::simple(ParticleType::Crit);
         for crits in bursts {
             for (at, velocity) in crits {

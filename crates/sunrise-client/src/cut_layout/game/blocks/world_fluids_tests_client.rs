@@ -30,7 +30,7 @@ impl mod_api::BlockPart for LiquidPart {
     ) -> Option<bool> {
         self.0.queried.lock().unwrap().push((
             matches!(level, mod_api::LevelSide::Client(_)),
-            event.user.map(mod_api::LivingRef::id),
+            event.user.map(|user| user.id().get()),
             event.fluid,
         ));
         Some(true)

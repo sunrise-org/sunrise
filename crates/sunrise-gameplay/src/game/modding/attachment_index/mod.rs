@@ -1,7 +1,7 @@
 //! Per-dimension attachment indexes, retained independently of level swaps.
 
 use super::Dim;
-use mod_api::{AttachmentHolder, ChunkRef, LevelRef};
+use mod_api::{AttachmentHolder, ChunkRef, EntityId, EntityRef, Incarnation, LevelRef};
 use std::sync::Arc;
 use sunrise_gameplay_common::game::{CommonLevel, attachment_indexes::Indexes};
 use sunrise_mod_runtime::attachments::{
@@ -21,6 +21,9 @@ impl crate::game::ServerGame<'_> {
         if !self.native_authoritative() {
             return;
         }
+        let Some(entity_id) = EntityId::new(id) else {
+            return;
+        };
         let Some(level) = self.level(lp, lp.common.lv.dim().id()) else {
             return;
         };
@@ -40,7 +43,11 @@ impl crate::game::ServerGame<'_> {
         slot.bind(
             map,
             index,
-            AttachmentHolder::Entity(mod_api::EntityRef::new(level.epoch(), id)),
+            AttachmentHolder::Entity(EntityRef::new(
+                level.epoch(),
+                entity_id,
+                Incarnation::ENTITY,
+            )),
         );
     }
 }

@@ -397,17 +397,26 @@ pub(crate) mod tests {
                 );
                 assert!(events.lock().unwrap().is_empty());
                 if case == "mount" {
-                    lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                        31,
-                        game.common
-                            .res
-                            .mob_types()
-                            .get("minecraft:horse")
-                            .unwrap()
-                            .clone(),
+                    let kind = game
+                        .common
+                        .res
+                        .mob_types()
+                        .get("minecraft:horse")
+                        .unwrap()
+                        .clone();
+                    let base = sunrise_sim::store::base::EntityBase::new(
+                        mod_api::EntityId::new(31).unwrap(),
+                        kind.type_key,
+                        [0, 0, 0, 31],
                         sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0),
-                        0.0,
-                    ));
+                        sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(
+                        lp,
+                        base,
+                        sunrise_sim::store::cold::ColdBase::new(),
+                        sunrise_sim::mobs::Mob::new(kind, 0.0),
+                    );
                     game.lan_open_mount(lp, 1, 31);
                     assert_eq!(
                         open_menu_of(
@@ -916,7 +925,14 @@ pub(crate) mod tests {
                         .fill(Some(ItemStack::new("minecraft:stone", 64)));
                     opener.common.inventory[0] = Some(ItemStack::new("minecraft:stone", 62));
                     opener.common.carried = Some(ItemStack::new("minecraft:stone", 4));
-                    let dropped = lp.common.lv.entities.dropped.len();
+                    let dropped: Vec<_> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .map(|(key, _)| key)
+                        .collect();
                     game.as_player(lp, 2, |game, lp| {
                         game.as_player(lp, 1, |game, lp| {
                             open(game, lp, 1, "new", MenuReplace::CloseFirst)
@@ -925,11 +941,16 @@ pub(crate) mod tests {
                     })
                     .unwrap();
                     assert_eq!(*heard.lock().unwrap(), ["drop", "close", "open"]);
-                    assert_eq!(lp.common.lv.entities.dropped.len(), dropped + 1);
-                    assert_eq!(
-                        lp.common.lv.entities.dropped[dropped].stack,
-                        ItemStack::new("minecraft:stone", 2)
-                    );
+                    let fresh: Vec<_> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .filter(|(key, _)| !dropped.contains(key))
+                        .collect();
+                    assert_eq!(fresh.len(), 1);
+                    assert_eq!(fresh[0].1.stack, ItemStack::new("minecraft:stone", 2));
                     assert_eq!(
                         rec(game, 0).common.inventory[3],
                         None,
@@ -1370,11 +1391,11 @@ pub(crate) mod tests {
                     let dropped: u32 = lp
                         .common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .filter(|entity| &*entity.stack.item == CONTENT)
-                        .map(|entity| entity.stack.count)
+                        .filter(|(_, entity)| &*entity.stack.item == CONTENT)
+                        .map(|(_, entity)| entity.stack.count)
                         .sum();
                     assert_eq!(
                         dropped, COUNT,

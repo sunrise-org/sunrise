@@ -1,5 +1,6 @@
 use super::piston_push::Lid;
 use super::{Dim, entity_culling::EntityCullDecision, native_mob_draw::PlayerRender};
+use crate::game::client_side::replicas::OwnedPose;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::{graphics::EntityCullingMode, mesher::Vertex};
 use sunrise_client_render::render_geometry::EntitySpan;
@@ -20,6 +21,7 @@ use sunrise_gameplay_common::game::wither_common::skull_kind;
 use sunrise_sim::{
     mobs::{Mob, MobEvent, Species, Who},
     projectiles::{Projectile, ProjectileKind},
+    store::key::EntityKey,
 };
 
 #[path = "living_draw_client.rs"]
@@ -168,19 +170,14 @@ impl crate::game::ClientGame<'_> {
                 ))
             }
             Who::Mob(id) => {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?;
+                let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+                let m = lp.common.lv.bodies.mobs.get(key)?;
+                let old = self.client.replicas.live_pose(key)?.old_pos;
+                let p = self.client.replica_store.base(key)?.position();
                 Some(glam::DVec3::new(
-                    m.previous.x + (m.core.position.x - m.previous.x) * alpha,
-                    m.previous.y
-                        + (m.core.position.y - m.previous.y) * alpha
-                        + f64::from(m.height()) * 0.5,
-                    m.previous.z + (m.core.position.z - m.previous.z) * alpha,
+                    old.x + (p.x - old.x) * alpha,
+                    old.y + (p.y - old.y) * alpha + f64::from(m.height()) * 0.5,
+                    old.z + (p.z - old.z) * alpha,
                 ))
             }
         }
@@ -189,24 +186,30 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         frame: &MobDrawFrame<'_>,
-        range: std::ops::Range<usize>,
+        run: &[EntityKey],
         out: &mut Vec<Vertex>,
     ) {
         if frame.precheck {
-            self.mob_run::<true>(lp, &frame.living, range, out);
+            self.mob_run::<true>(lp, &frame.living, run, out);
         } else {
-            self.mob_run::<false>(lp, &frame.living, range, out);
+            self.mob_run::<false>(lp, &frame.living, run, out);
         }
     }
     pub(in crate::game) fn mob_run<const PRECHECK: bool>(
         &self,
         lp: &crate::game::ClientTurn,
         frame: &LivingFrame<'_>,
-        range: std::ops::Range<usize>,
+        run: &[EntityKey],
         out: &mut Vec<Vertex>,
     ) {
-        for mob in &lp.common.lv.entities.mobs[range] {
-            self.living_geometry::<PRECHECK>(lp, mob, frame, out);
+        for &key in run {
+            let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
+                continue;
+            };
+            let Some(pose) = self.replica_owned_pose(key, mob) else {
+                continue;
+            };
+            self.living_geometry::<PRECHECK>(lp, key, &pose, mob, frame, out);
         }
     }
     pub fn begin_mob_geometry(
@@ -227,7 +230,7 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .is_some_and(|culler| culler.camera_is_stationary())
             && self.client.settings.sunrise.entity_culling_precheck != 0
-            && lp.common.lv.entities.mobs.len()
+            && lp.common.lv.bodies.mobs.len()
                 >= self.client.settings.sunrise.entity_culling_precheck as usize
             && !self.client.occlusion.0.shadow_casters.0
             && mod_api::__private::mods().is_empty();
@@ -385,11 +388,15 @@ impl crate::game::ClientGame<'_> {
         use sunrise_sim::mobs::guardian;
         let mut swimming = Vec::new();
         let mut beams = Vec::new();
-        for m in &lp.common.lv.entities.mobs {
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = self.client.replica_store.base(key) else {
+                continue;
+            };
             if !m.alive() || !matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
                 continue;
             }
-            let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let p = base.position();
+            let at = [p.x, p.y, p.z];
             if m.extra.flag2 && m.fluids.in_water {
                 let (width, height, _) = m.dims();
                 swimming.push((at, width, height, m.view_vector()));
@@ -397,7 +404,11 @@ impl crate::game::ClientGame<'_> {
             if let Some((_, scale)) = guardian::beam(m, 0.0)
                 && let Some(t) = self.beam_target(lp, m.ai.target, 1.0)
             {
-                beams.push(([at[0], m.eye_y(), at[2]], [t.x, t.y, t.z], f64::from(scale)));
+                beams.push((
+                    [at[0], m.eye_y(base), at[2]],
+                    [t.x, t.y, t.z],
+                    f64::from(scale),
+                ));
             }
         }
         let bubble = ParticleOptions::simple(ParticleType::Bubble);
@@ -504,7 +515,7 @@ impl crate::game::ClientGame<'_> {
                             self.client.particles.0.add(&options, at, [0.0; 3]);
                         }
                         for _ in 0..count {
-                            let r = &mut lp.common.lv.world.random;
+                            let r = lp.common.lv.world.random.get_mut();
                             let p = [
                                 at[0] + (f64::from(r.next_float()) - 0.5),
                                 at[1] + (f64::from(r.next_float()) - 0.5) * 0.5,
@@ -575,25 +586,151 @@ impl crate::game::ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        // ItemPickupParticle: a picked-up arrow flying to its collector.
-        let taken = self
-            .client
-            .pickups
-            .0
-            .live
-            .iter()
-            .filter_map(|p| match &p.taken {
-                super::pickups::Taken::Arrow(a) => Some((&**a, super::pickups::position(p, alpha))),
-                _ => None,
-            });
-        self.projectile_geometry(lp, camera, alpha, taken, out);
+        // ItemPickupParticle: a picked-up arrow flying to its collector, lit where it was taken.
+        for p in &self.client.pickups.0.live {
+            let super::pickups::Taken::Arrow(a) = &p.taken else {
+                continue;
+            };
+            let start = out.len();
+            self.mark_entity(start, a.entity_type());
+            let outline = self.thing_outline(lp, p.wire, a.kind.id());
+            let pose = &p.pose;
+            self.arrow_geometry(
+                lp,
+                camera,
+                alpha,
+                p.wire,
+                pose.pos,
+                pose.yaw,
+                pose.old_yaw,
+                pose.pitch,
+                pose.old_pitch,
+                a,
+                super::pickups::position(p, alpha),
+                out,
+            );
+            if let Some(rgb) = outline {
+                self.mark_outline(&out[start..], rgb);
+            }
+        }
+    }
+    /// The light a projectile is drawn with, and its packed form, probed at `pos`.
+    fn projectile_light(
+        lp: &crate::game::ClientTurn,
+        a: &Projectile,
+        pos: Vec3,
+        at: [f64; 3],
+        alpha: f64,
+    ) -> (u8, u32) {
+        // EntityRenderer.getPackedLightCoords: the block the light probe (the eye) is in.
+        let light = lp.common.lv.world.light(
+            at[0].floor() as i32,
+            a.light_probe_y(pos, alpha).floor() as i32,
+            at[2].floor() as i32,
+        );
+        let mut packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+        // EntityRenderer.getBlockLightLevel: a shulker bullet and anything on fire are at 15 block light.
+        if let Some(block) = a.block_light_override() {
+            packed = (packed & 0xFF) | (u32::from(block) * 16) << 8;
+        }
+        (light, packed)
+    }
+    /// ArrowRenderer for one arrow drawn at `at`, its light probed at `pos`, turned from its old and current rotation.
+    fn arrow_geometry(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+        wire: u32,
+        pos: Vec3,
+        base_yaw: f32,
+        old_yaw: f32,
+        base_pitch: f32,
+        old_pitch: f32,
+        a: &Projectile,
+        at: [f64; 3],
+        out: &mut Vec<Vertex>,
+    ) {
+        let atlas = &self.client.gui.atlas;
+        let p = glam::DVec3::from_array(at) - camera;
+        let c = p.as_vec3();
+        let (light, packed) = Self::projectile_light(lp, a, pos, at, alpha);
+        self.run_stock_render_state_modifiers(lp, a.kind.id(), wire, || {
+            let partial = alpha as f32;
+            let [width, height, eye_height] = a
+                .size_answer
+                .filter(|s| s.vanilla == a.kind.dimensions())
+                .and_then(|s| s.size)
+                .unwrap_or_else(|| a.kind.dimensions());
+            crate::game::client_side::native_render_state_modifiers::basic_entity_render_state(
+                wire,
+                partial,
+                a.age as f32 + partial,
+                old_yaw + partial * (base_yaw - old_yaw),
+                old_pitch + partial * (base_pitch - old_pitch),
+                at,
+                [width, height],
+                eye_height,
+                camera,
+            )
+        });
+        let Some(model) = self.client.arrow_model.as_ref() else {
+            return;
+        };
+        // SpectralArrowRenderer, and TippableArrowRenderer's `getColor() > 0`.
+        let texture = if a.is_spectral_arrow() {
+            "entity/projectiles/arrow_spectral"
+        } else if a.arrow.as_ref().is_some_and(|s| s.effect_color > 0) {
+            "entity/projectiles/arrow_tipped"
+        } else {
+            "entity/projectiles/arrow"
+        };
+        let Some(r) = atlas.sprites.get(texture).copied() else {
+            return;
+        };
+        // ArrowRenderer: `Mth.lerp(partialTick, state.yRotO, state.yRot)`, and the same for the pitch.
+        let alpha32 = alpha as f32;
+        let yaw = old_yaw + alpha32 * (base_yaw - old_yaw);
+        let pitch = old_pitch + alpha32 * (base_pitch - old_pitch);
+        let m = glam::Mat4::from_translation(c)
+            * glam::Mat4::from_rotation_y((yaw - 90.0).to_radians())
+            * glam::Mat4::from_rotation_z(pitch.to_radians());
+        // ArrowRenderer: `state.shake = shakeTime - partialTicks`; ArrowModel.setupAnim rolls the root.
+        let shake = a
+            .arrow
+            .as_ref()
+            .map_or(0.0, |s| s.shake as f32 - alpha as f32);
+        let roll = if shake > 0.0 {
+            -(shake * 3.0).msin() * shake * (std::f32::consts::PI / 180.0)
+        } else {
+            0.0
+        };
+        let pose_for = |part: &sunrise_client::mobs::Part| {
+            let mut pose = part.pose;
+            if std::ptr::eq(part, model) {
+                pose[5] += roll;
+            }
+            pose
+        };
+        sunrise_client::mobs::render_model(
+            model,
+            m,
+            &pose_for,
+            [r.u0, r.v0, r.u1, r.v1],
+            packed,
+            0,
+            out,
+        );
+        if a.arrow.as_ref().is_some_and(|s| s.on_fire()) {
+            flame_geometry(atlas, c, 0.5, 0.5, lp.common.pl.yaw, light, out);
+        }
     }
     pub(in crate::game) fn projectile_geometry<'a>(
         &self,
         lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
-        projectiles: impl Iterator<Item = (&'a Projectile, [f64; 3])>,
+        projectiles: impl Iterator<Item = (EntityKey, &'a Projectile, [f64; 3])>,
         out: &mut Vec<Vertex>,
     ) {
         let atlas = &self.client.gui.atlas;
@@ -604,132 +741,41 @@ impl crate::game::ClientGame<'_> {
         );
         // A glowing projectile's outline: what it drew up to the next one.
         let mut glowing = None;
-        for (a, at) in projectiles {
+        for (key, a, at) in projectiles {
             if let Some((start, rgb)) = glowing.take() {
                 self.mark_outline(&out[start..], rgb);
             }
+            let (Some(wire), Some(base), Some(live)) = (
+                self.client.replicas.wire_of_key(key).map(|id| id.get()),
+                self.client.replica_store.base(key),
+                self.client.replicas.live_pose(key),
+            ) else {
+                continue;
+            };
             self.mark_entity(out.len(), a.entity_type());
-            if a.core.id != 0
-                && let Some(rgb) = self.thing_outline(lp, a.core.id, a.kind.id())
-            {
+            if let Some(rgb) = self.thing_outline(lp, wire, a.kind.id()) {
                 glowing = Some((out.len(), rgb));
+            }
+            if a.is_arrow() {
+                self.arrow_geometry(
+                    lp,
+                    camera,
+                    alpha,
+                    wire,
+                    base.position(),
+                    base.yaw,
+                    live.old_yaw,
+                    base.pitch,
+                    live.old_pitch,
+                    a,
+                    at,
+                    out,
+                );
+                continue;
             }
             let p = glam::DVec3::from_array(at) - camera;
             let c = p.as_vec3();
-            // EntityRenderer.getPackedLightCoords: the block its light probe
-            // (the eye) is in, at the position this frame draws rather than
-            // this tick's, and not the one under its feet.
-            let light = lp.common.lv.world.light(
-                at[0].floor() as i32,
-                a.light_probe_y(alpha).floor() as i32,
-                at[2].floor() as i32,
-            );
-            let mut packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-            // EntityRenderer.getBlockLightLevel: a shulker bullet and anything
-            // on fire are drawn at 15 block light (the fireball renderers'
-            // own override); the sky light stays the level's.
-            if let Some(block) = a.block_light_override() {
-                packed = (packed & 0xFF) | (u32::from(block) * 16) << 8;
-            }
-            if a.is_arrow() {
-                self.run_stock_render_state_modifiers(lp, a.kind.id(), a.core.id, || {
-                    let partial = alpha as f32;
-                    let [width, height, eye_height] = a
-                        .size_answer
-                        .filter(|s| s.vanilla == a.kind.dimensions())
-                        .and_then(|s| s.size)
-                        .unwrap_or_else(|| a.kind.dimensions());
-                    crate::game::client_side::native_render_state_modifiers::basic_entity_render_state(
-                        a.core.id,
-                        partial,
-                        a.age as f32 + partial,
-                        a.previous_yaw + partial * (a.yaw - a.previous_yaw),
-                        a.previous_pitch + partial * (a.pitch - a.previous_pitch),
-                        at,
-                        [width, height],
-                        eye_height,
-                        camera,
-                    )
-                });
-                let Some(model) = self.client.arrow_model.as_ref() else {
-                    continue;
-                };
-                // SpectralArrowRenderer, and TippableArrowRenderer's `getColor() > 0`.
-                let texture = if a.is_spectral_arrow() {
-                    "entity/projectiles/arrow_spectral"
-                } else if a.arrow.as_ref().is_some_and(|s| s.effect_color > 0) {
-                    "entity/projectiles/arrow_tipped"
-                } else {
-                    "entity/projectiles/arrow"
-                };
-                let Some(r) = atlas.sprites.get(texture).copied() else {
-                    continue;
-                };
-                // ArrowRenderer: `Mth.lerp(partialTick, state.yRotO, state.yRot)`
-                // and the same for the pitch, so a turning arrow is drawn
-                // between the two ticks it turned over.
-                let alpha32 = alpha as f32;
-                let yaw = a.previous_yaw + alpha32 * (a.yaw - a.previous_yaw);
-                let pitch = a.previous_pitch + alpha32 * (a.pitch - a.previous_pitch);
-                let m = glam::Mat4::from_translation(c)
-                    * glam::Mat4::from_rotation_y((yaw - 90.0).to_radians())
-                    * glam::Mat4::from_rotation_z(pitch.to_radians());
-                // ArrowRenderer: `state.shake = shakeTime - partialTicks`; ArrowModel.setupAnim
-                // rolls the root while the shake timer runs.
-                let shake = a
-                    .arrow
-                    .as_ref()
-                    .map_or(0.0, |s| s.shake as f32 - alpha as f32);
-                let roll = if shake > 0.0 {
-                    -(shake * 3.0).msin() * shake * (std::f32::consts::PI / 180.0)
-                } else {
-                    0.0
-                };
-                let pose_for = |part: &sunrise_client::mobs::Part| {
-                    let mut pose = part.pose;
-                    if std::ptr::eq(part, model) {
-                        pose[5] += roll;
-                    }
-                    pose
-                };
-                sunrise_client::mobs::render_model(
-                    model,
-                    m,
-                    &pose_for,
-                    [r.u0, r.v0, r.u1, r.v1],
-                    packed,
-                    0,
-                    out,
-                );
-                if a.arrow.as_ref().is_some_and(|s| s.on_fire()) {
-                    flame_geometry(atlas, c, 0.5, 0.5, lp.common.pl.yaw, light, out);
-                }
-                continue;
-            }
-            // ThrownTridentRenderer.
-            if matches!(a.kind, ProjectileKind::Trident) {
-                let Some(model) = self.client.trident_model.as_ref() else {
-                    continue;
-                };
-                let Some(r) = atlas.sprites.get("entity/trident/trident").copied() else {
-                    continue;
-                };
-                let m = glam::Mat4::from_translation(c)
-                    * glam::Mat4::from_rotation_y((a.yaw - 90.0).to_radians())
-                    * glam::Mat4::from_rotation_z((a.pitch + 90.0).to_radians());
-                let poses = sunrise_sim::mobs::anim::Poses::new(model);
-                sunrise_client::mobs::render::draw(
-                    model,
-                    m,
-                    &poses,
-                    [r.u0, r.v0, r.u1, r.v1],
-                    0xFFFF_FFFF,
-                    packed,
-                    0,
-                    out,
-                );
-                continue;
-            }
+            let (light, packed) = Self::projectile_light(lp, a, base.position(), at, alpha);
             // WindChargeRenderer.
             if matches!(
                 a.kind,
@@ -748,8 +794,8 @@ impl crate::game::ClientGame<'_> {
                     use sunrise_core::geometry::trig;
                     let tc = a.age as f32 + alpha as f32;
                     let mut poses = sunrise_sim::mobs::anim::Poses::new(model);
-                    poses.yrot("main", a.yaw.to_radians());
-                    poses.xrot("main", a.pitch.to_radians());
+                    poses.yrot("main", base.yaw.to_radians());
+                    poses.xrot("main", base.pitch.to_radians());
                     let light = (packed & 0xFF) | ((15 * 16) << 8);
                     let base = glam::Mat4::from_translation(c)
                         * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.15, 0.0))
@@ -801,8 +847,8 @@ impl crate::game::ClientGame<'_> {
                 };
                 if let (Some(model), Some(r)) = (model, atlas.sprites.get(tex).copied()) {
                     let mut poses = sunrise_sim::mobs::anim::Poses::new(model);
-                    poses.yrot("head", a.yaw.to_radians());
-                    poses.xrot("head", a.pitch.to_radians());
+                    poses.yrot("head", base.yaw.to_radians());
+                    poses.xrot("head", base.pitch.to_radians());
                     let base = glam::Mat4::from_translation(c)
                         * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
                     sunrise_client::mobs::render::draw(
@@ -818,7 +864,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 continue;
             }
-            if self.thrown_item_geometry(lp, a, alpha, at, camera, c, packed, out) {
+            if self.thrown_item_geometry(lp, key, a, alpha, at, camera, c, packed, out) {
                 continue;
             }
             // `Entity.displayFireAnimation`: a thrown item that flew through a
@@ -835,7 +881,7 @@ impl crate::game::ClientGame<'_> {
             // renderer's full bright.
             if let Some(stack) = a.item.as_ref() {
                 let mut owner = super::item_draw::owner_at(at, 0.0, a.kind.id());
-                owner.entity_id = Some(a.core.id);
+                owner.entity_id = Some(wire);
                 let state = self.resolve_item(lp, stack, DisplayContext::Ground, Some(&owner), 0);
                 let pose = glam::Mat4::from_translation(c)
                     * glam::Mat4::from_quat(self.camera_orientation(lp))
@@ -888,7 +934,15 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) {
         let frame = self.begin_mob_geometry(lp, camera, alpha);
-        self.mob_run_geometry(lp, &frame, 0..lp.common.lv.entities.mobs.len(), out);
+        let run: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        self.mob_run_geometry(lp, &frame, &run, out);
         self.mark_motion(out.len(), 0);
         self.other_creature_geometry(lp, camera, alpha, out);
     }
@@ -904,17 +958,23 @@ impl crate::game::ClientGame<'_> {
         let live = lp
             .common
             .lv
-            .entities
+            .bodies
             .projectiles
             .iter()
-            .filter(|a| !self.hides_as_camera(lp, a.core.id))
-            .map(|a| {
+            .filter_map(|(key, a)| {
+                let wire = self.client.replicas.wire_of_key(key)?.get();
+                if self.hides_as_camera(lp, wire) {
+                    return None;
+                }
+                let base = self.client.replica_store.base(key)?;
+                let old = self.client.replicas.live_pose(key)?.old_pos;
+                let p = base.position();
                 let at = [
-                    a.previous.x + (a.core.position.x - a.previous.x) * alpha,
-                    a.previous.y + (a.core.position.y - a.previous.y) * alpha,
-                    a.previous.z + (a.core.position.z - a.previous.z) * alpha,
+                    old.x + (p.x - old.x) * alpha,
+                    old.y + (p.y - old.y) * alpha,
+                    old.z + (p.z - old.z) * alpha,
                 ];
-                (a, at)
+                Some((key, a, at))
             });
         self.projectile_geometry(lp, camera, alpha, live, out);
     }

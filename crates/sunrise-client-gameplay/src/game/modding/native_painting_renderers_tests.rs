@@ -2,6 +2,7 @@
 //! `minecraft:painting` draws in place of the painting's quads, reading the facing and size; with no
 //! renderer the family's own geometry is unchanged; an `Err` leaves its quads for just that draw.
 use super::native_entity_renderers::{EntityRendererTable, RegisteredEntityRenderer};
+use mod_api::__private::entity_types as vt;
 use mod_api::{
     BlockEntityDrawContext, Direction, EntityRenderState, EntityRenderer, Hooks,
     RegisterEntityRenderersEvent, RegistrationContext,
@@ -11,6 +12,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 use sunrise_client::mesher::Vertex;
+use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_sim::entities::Painting;
 
 /// One stone quad a block wide, `height` blocks above the entity.
@@ -93,11 +95,9 @@ fn verts(out: &[Vertex]) -> Vec<([f32; 3], [f32; 2], u32, u32, u32, [i8; 4], [f3
         .collect()
 }
 
-fn hanging(id: u32) -> Painting {
+fn hanging() -> Painting {
     Painting {
         attachment_lifetime: Default::default(),
-        join: Default::default(),
-        id,
         pos: [0, 64, 0],
         facing: FACING,
         variant: Some(Arc::from("minecraft:kebab")),
@@ -109,14 +109,35 @@ fn hanging(id: u32) -> Painting {
     }
 }
 
+/// Admits the painting replica under wire `wire` with `painting` as its body, as the packet path does.
+fn admit_painting(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    wire: u32,
+    painting: Painting,
+) {
+    let (lo, hi) = painting.bounds();
+    let at = Vec3::new(
+        (lo[0] + hi[0]) / 2.0,
+        (lo[1] + hi[1]) / 2.0,
+        (lo[2] + hi[2]) / 2.0,
+    );
+    let bounds = Aabb::new(
+        Vec3::new(lo[0], lo[1], lo[2]),
+        Vec3::new(hi[0], hi[1], hi[2]),
+    );
+    let key = game.admit_object_replica(lp, wire, vt::PAINTING, at, [0.0, 0.0], bounds);
+    lp.common.lv.bodies.paintings.insert(key, painting);
+}
+
 /// The vertices one frame of paintings draws for a single entity.
 fn painting_frame(
     game: &mut crate::game::ClientGame<'_>,
     lp: &mut crate::game::ClientTurn,
     id: u32,
 ) -> Vec<Vertex> {
-    lp.common.lv.entities.paintings.clear();
-    lp.common.lv.entities.paintings.push(hanging(id));
+    lp.common.lv.bodies.clear();
+    admit_painting(game, lp, id, hanging());
     let mut out = Vec::new();
     game.painting_geometry(lp, CAMERA, ALPHA, &mut out);
     out
@@ -391,10 +412,10 @@ fn a_registered_painting_draws_its_renderer_in_place_of_the_quads() {
         "a_registered_painting_draws_its_renderer_in_place_of_the_quads",
         |game, lp, heard, _| {
             // A lived-ticks counter and a non-zero partial so age is ticks + partial, not 0.
-            let mut painting = hanging(91);
+            let mut painting = hanging();
             painting.ticks = 6;
-            lp.common.lv.entities.paintings.clear();
-            lp.common.lv.entities.paintings.push(painting);
+            lp.common.lv.bodies.clear();
+            admit_painting(game, lp, 91, painting);
             let mut drawn = Vec::new();
             game.painting_geometry(lp, CAMERA, ALPHA, &mut drawn);
             assert_eq!(drawn.len(), 4, "one quad and no painting: {drawn:?}");
@@ -460,7 +481,7 @@ fn an_unregistered_painting_is_byte_identical_to_the_vanilla_route() {
             );
             assert_eq!(
                 verts(&first),
-                verts(&expected_quads(game, lp, &hanging(92), CAMERA)),
+                verts(&expected_quads(game, lp, &hanging(), CAMERA)),
                 "matches the independent painting baseline"
             );
             let second = painting_frame(game, lp, 92);

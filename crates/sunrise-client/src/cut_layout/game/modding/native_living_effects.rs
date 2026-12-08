@@ -3,13 +3,44 @@
 #[cfg(test)]
 pub(crate) mod tests {
     use super::super::native_entity_refs::tests::with_game;
-    use mod_api::{ActiveEffect, EntityReadError, EntityRef, Host, LivingRef, WorldEpoch};
+    use mod_api::{
+        ActiveEffect, EntityId, EntityReadError, EntityRef, Host, Incarnation, LivingRef,
+        WorldEpoch,
+    };
     use std::ops::ControlFlow;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::native_living_body::NativeLivingBodyGameExt2;
     use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn admit_mob(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        mob: Mob,
+    ) {
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    }
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
 
     pub(crate) fn collect_effects(
         host: &dyn Host,
@@ -51,11 +82,7 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(21, kind, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 21, Mob::new(kind, 0.0));
                 let zombie = game.living(lp, game.entity(lp, 21).unwrap()).unwrap();
                 // The same load-owned slot is used for application, enumeration and diagnostics.
                 let speed = ActiveEffect::new(
@@ -109,11 +136,18 @@ pub(crate) mod tests {
                 );
                 assert_eq!(first, [speed]);
 
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(ArmorStand::new(22, Vec3::ZERO, 0.0));
+                game.admit_new_armor_stand(
+                    lp,
+                    EntityBase::new(
+                        EntityId::new(22).unwrap(),
+                        mod_api::__private::entity_types::ARMOR_STAND,
+                        [0, 0, 0, 22],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    ),
+                    ColdBase::new(),
+                    ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let stand = game.living(lp, game.entity(lp, 22).unwrap()).unwrap();
                 assert_eq!(
                     stand.visit_effects(
@@ -136,11 +170,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(23, kind, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 23, Mob::new(kind, 0.0));
                 lp.common
                     .pl
                     .player
@@ -184,16 +214,18 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(22, kind, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 22, Mob::new(kind, 0.0));
                 let cow = game.living(lp, game.entity(lp, 22).unwrap()).unwrap();
                 let key = mod_platform::__private::part_tests::effect_key("speed");
                 assert!(game.living_add_effect(lp, cow, &effect("speed", 2, 1)));
                 assert!(!game.living_add_effect(lp, cow, &effect("speed", 5, 0)));
-                let mob = &lp.common.lv.entities.mobs[0];
+                let mob = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(entity_key(lp, 22).unwrap())
+                    .unwrap();
                 assert_eq!(mob.extra.effect_chains[0].id, "minecraft:speed");
                 assert_eq!(mob.extra.effect_chains[0].registry_index, Some(0));
                 assert_eq!(game.living_effect(lp, cow, key).unwrap().id, key);
@@ -211,19 +243,22 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(24, kind, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 24, Mob::new(kind, 0.0));
                 let cow = game.living(lp, game.entity(lp, 24).unwrap()).unwrap();
                 let speed = mod_platform::__private::part_tests::effect_key("speed");
                 assert!(game.living_add_effect(lp, cow, &effect("speed", 200, 0)));
-                lp.common.lv.entities.mobs[0].removed = true;
+                let key = entity_key(lp, 24).unwrap();
+                lp.common.lv.bodies.mobs.get_mut(key).unwrap().removed = true;
                 assert!(!game.living_add_effect(lp, cow, &effect("slowness", 200, 0)));
                 assert!(!game.living_remove_effect(lp, cow, speed));
                 assert!(!game.living_remove_all_effects(lp, cow));
-                let held: Vec<_> = lp.common.lv.entities.mobs[0]
+                let held: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .unwrap()
                     .extra
                     .effects
                     .iter()
@@ -243,26 +278,30 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 12, Mob::new(kind, 0.0));
                 let cow = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
                 let item = |id| ItemStack::new(id, 1);
-                let mut expected = lp.common.lv.entities.mobs[0].random.clone();
-                let mut level_random = lp.common.lv.world.random.clone();
+                let key = entity_key(lp, 12).unwrap();
+                let mut expected = lp.common.lv.bodies.mobs.get(key).unwrap().random.clone();
+                let mut level_random = lp.common.lv.world.random.get().clone();
                 expected.next_float();
                 assert_eq!(
                     game.living_apply_consume_effect(lp, cow, &item("minecraft:pufferfish"), 0),
                     Some(true)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].random.next_float(),
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(key)
+                        .unwrap()
+                        .random
+                        .next_float(),
                     expected.next_float()
                 );
                 assert_eq!(
-                    lp.common.lv.world.random.next_float(),
+                    lp.common.lv.world.random.get_mut().next_float(),
                     level_random.next_float()
                 );
                 assert!(game.living_potion_affected(
@@ -309,7 +348,8 @@ pub(crate) mod tests {
                 );
                 let stale = LivingRef::new(EntityRef::new(
                     WorldEpoch::new(cow.entity().epoch().get() + 1),
-                    12,
+                    EntityId::new(12).unwrap(),
+                    Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     game.living_apply_consume_effect(lp, stale, &item("minecraft:pufferfish"), 0),
@@ -331,11 +371,7 @@ pub(crate) mod tests {
                     (14, "minecraft:cow"),
                 ] {
                     let kind = game.res.mob_types().get(kind).unwrap().clone();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                    admit_mob(game, lp, id, Mob::new(kind, 0.0));
                 }
                 let zombie = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
                 let spider = game.living(lp, game.entity(lp, 13).unwrap()).unwrap();
@@ -410,13 +446,23 @@ pub(crate) mod tests {
                     zombie,
                     &effect("minecraft:absorption", 100, 1)
                 ));
-                lp.common.lv.entities.mobs[0].absorption = 8.0;
+                let zombie_key = entity_key(lp, 12).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(zombie_key)
+                    .unwrap()
+                    .absorption = 8.0;
                 assert!(game.living_remove_effect(
                     lp,
                     zombie,
                     mod_platform::__private::part_tests::effect_key("minecraft:absorption")
                 ));
-                assert_eq!(lp.common.lv.entities.mobs[0].absorption, 0.0);
+                assert_eq!(
+                    lp.common.lv.bodies.mobs.get(zombie_key).unwrap().absorption,
+                    0.0
+                );
                 assert!(!game.living_remove_effect(
                     lp,
                     zombie,
@@ -445,7 +491,11 @@ pub(crate) mod tests {
                 assert!(!game.living_remove_all_effects(lp, zombie));
 
                 // A stale handle reads nothing and writes nothing.
-                let stale = EntityRef::new(WorldEpoch::new(zombie.entity().epoch().get() + 1), 12);
+                let stale = EntityRef::new(
+                    WorldEpoch::new(zombie.entity().epoch().get() + 1),
+                    EntityId::new(12).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 let stale = LivingRef::new(stale);
                 assert!(!game.living_add_effect(lp, stale, &effect("minecraft:speed", 100, 0)));
                 assert_eq!(

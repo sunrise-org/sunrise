@@ -996,6 +996,15 @@ impl PublicationCandidate {
     }
 }
 
+fn names_any(intent: &PublishIntent, handoffs: &[HandoffGen]) -> bool {
+    intent
+        .receives
+        .iter()
+        .any(|r| handoffs.contains(&r.handoff))
+        || intent.retires.iter().any(|r| handoffs.contains(&r.0))
+        || intent.holds.iter().any(|h| handoffs.contains(&h.handoff))
+}
+
 fn payload_matches(payload: Option<&[u8]>, g: &Generation) -> bool {
     match payload {
         Some(bytes) => g.len as usize == bytes.len() && sunrise_core::md5::md5(bytes) == g.digest,
@@ -1306,6 +1315,31 @@ impl WorldOwnership {
             ));
         }
         Ok(())
+    }
+
+    /// The reconnect barrier of a destination record: `settle_readers`, then every undecided publication that names a handoff still open toward it.
+    pub fn settle_handoffs_to(&mut self, file: &SaveFile) -> io::Result<()> {
+        self.settle_readers(file)?;
+        let open = self.authority.open_handoffs_to(file);
+        if open.is_empty() {
+            return Ok(());
+        }
+        for id in self.authority.reconcile_order() {
+            let names_open = self
+                .authority
+                .publications()
+                .intent(id)
+                .is_some_and(|intent| names_any(intent, &open));
+            if names_open {
+                self.reconcile(id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Save-all compaction of the log; true when entries were dropped.
+    pub fn compact_log(&mut self) -> io::Result<bool> {
+        self.log.compact()
     }
 
     /// `settle_readers` for every record of one physical region, before its header is listed.

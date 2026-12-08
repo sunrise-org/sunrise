@@ -5,12 +5,14 @@
 //! near it and one in `#minecraft:extinguishes_entities` puts out burning
 //! entities. Only plain water is in those tags in vanilla.
 use crate::game::ServerGame;
+use crate::game::potent_sulfur::keys_in_area;
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3},
     position::BlockPos,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Damage, Species, Who};
+use sunrise_sim::store::{family::Family, occupant::ServerOccupant, query::FamilyTest};
 use sunrise_world::{chunk::BlockState, registry::BlockStateId};
 
 impl ServerGame<'_> {
@@ -158,25 +160,32 @@ impl ServerGame<'_> {
             );
             let attacker = by_player.then_some(Who::Player);
             let attack = self.attack_of_who(lp, attacker);
-            for index in 0..lp.common.lv.entities.mobs.len() {
-                let m = &lp.common.lv.entities.mobs[index];
+            let mut mobs = Vec::new();
+            keys_in_area(lp, reach, &FamilyTest(Family::Mob), &mut mobs);
+            for key in mobs {
+                let (Some(base), Some(m)) = (
+                    lp.common.lv.store.base(key),
+                    lp.common.lv.bodies.mobs.get(key),
+                ) else {
+                    continue;
+                };
                 // WATER_SENSITIVE_OR_ON_FIRE.
                 let sensitive = m.kind.flags.water_sensitive;
-                if m.removed
-                    || !(sensitive || m.is_on_fire())
-                    || !reach.intersects(m.bounds())
-                    || !near(m.core.position)
-                {
+                if base.is_removed() || !(sensitive || m.is_on_fire()) || !near(base.position()) {
                     continue;
                 }
                 if hurts && sensitive {
-                    let mob_id = m.core.id;
+                    let mob_id = base.id.get();
                     let invulnerable = m.invulnerable_flag;
+                    let mut hurt_base = *base;
                     let plan = self.prepare_knockback_credit(lp, mob_id as i32, attacker, &attack);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                     let hit_dim = lp.common.lv.dim();
-                    let m = &mut lp.common.lv.entities.mobs[index];
+                    let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                        continue;
+                    };
                     m.damage(
+                        &mut hurt_base,
                         crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &attack,
@@ -186,46 +195,54 @@ impl ServerGame<'_> {
                         1.0,
                         source,
                     );
-                    self.complete_mob_hurt(lp, index, false);
-                    let Some(m) = lp.common.lv.entities.mobs.get_mut(index) else {
+                    self.commit_base(lp, key, &hurt_base);
+                    self.complete_mob_hurt(lp, key, false);
+                    let passenger = lp
+                        .common
+                        .lv
+                        .store
+                        .riding()
+                        .is_passenger(ServerOccupant::Entity(key));
+                    let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                         continue;
                     };
-                    // `Enderman.hurtServer` for a thrown potion: the hit is
-                    // `Enderman.hurtWithCleanWater`, then
-                    // `Enderman.repeatedlyTryToTeleport`, which does nothing
-                    // while it rides or once it is dead (`teleport` needs
-                    // `isAlive`) and which the AI step runs.
-                    if m.species() == Species::Enderman
-                        && !invulnerable
-                        && m.alive()
-                        && !m.extra.passenger
+                    // `Enderman.hurtServer` for a thrown potion: the clean-water hit, then a teleport the AI step runs unless it rides or is dead.
+                    if m.species() == Species::Enderman && !invulnerable && m.alive() && !passenger
                     {
                         m.extra.counter2 = 64;
                     }
-                    self.finish_mob_damage_at(lp, index);
+                    self.finish_mob_damage_at(lp, key);
                 }
-                let m = &mut lp.common.lv.entities.mobs[index];
+                let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                    continue;
+                };
                 if extinguishes && m.is_on_fire() && m.alive() {
-                    m.extinguish_fire();
+                    let Some(base) = lp.common.lv.store.base(key) else {
+                        continue;
+                    };
+                    m.extinguish_fire(base);
                 }
             }
         }
         if extinguishes {
             self.for_each_player(lp, |g, lp| g.extinguish_player_in_splash(lp, reach, at));
             // Armor stands are living entities too.
+            let mut stands = Vec::new();
+            keys_in_area(lp, reach, &FamilyTest(Family::ArmorStand), &mut stands);
             let mut put_out = Vec::new();
-            for stand in lp.common.lv.entities.armor_stands.iter_mut() {
-                if stand.fire_ticks > 0
-                    && stand.health > 0.5
-                    && reach.intersects(stand.bounds())
-                    && near(stand.core.position)
-                {
-                    stand.fire_ticks = 0;
-                    put_out.push([
-                        stand.core.position.x,
-                        stand.core.position.y,
-                        stand.core.position.z,
-                    ]);
+            for key in stands {
+                let (Some(base), Some(stand)) = (
+                    lp.common.lv.store.base(key),
+                    lp.common.lv.bodies.armor_stands.get(key),
+                ) else {
+                    continue;
+                };
+                if base.fire_ticks > 0 && stand.health > 0.5 && near(base.position()) {
+                    let p = base.position();
+                    if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+                        actor.set_fire_ticks(0);
+                        put_out.push([p.x, p.y, p.z]);
+                    }
                 }
             }
             for stand_at in put_out {
@@ -238,17 +255,22 @@ impl ServerGame<'_> {
                 [at.x - 0.125 - 4.0, at.y - 2.0, at.z - 0.125 - 4.0],
                 [at.x + 0.125 + 4.0, at.y + 0.25 + 2.0, at.z + 0.125 + 4.0],
             );
-            for m in lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .filter(|m| m.species() == Species::Axolotl && !m.removed)
-            {
+            let mut mobs = Vec::new();
+            keys_in_area(lp, reach, &FamilyTest(Family::Mob), &mut mobs);
+            for key in mobs {
+                let Some(position) = lp.common.lv.store.base(key).map(|base| base.position())
+                else {
+                    continue;
+                };
+                let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                    continue;
+                };
+                if m.species() != Species::Axolotl {
+                    continue;
+                }
                 let (w, h, _) = m.dims();
                 let half = w / 2.0;
-                let (x, y, z) = (m.core.position.x, m.core.position.y, m.core.position.z);
+                let (x, y, z) = (position.x, position.y, position.z);
                 if x - half < hi[0]
                     && x + half > lo[0]
                     && y < hi[1]

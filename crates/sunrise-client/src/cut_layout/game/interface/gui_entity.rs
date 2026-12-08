@@ -62,7 +62,11 @@ pub(crate) mod tests {
                 data.insert("id".into(), Tag::String("minecraft:skeleton".into()));
                 let other = GuiEntity::with_data("minecraft:zombie", data);
                 assert_eq!(refused(&other, view), Err(GuiEntityError::BadData));
-                let stale = mod_api::EntityRef::new(mod_api::WorldEpoch::new(999), 5);
+                let stale = mod_api::EntityRef::new(
+                    mod_api::WorldEpoch::new(999),
+                    mod_api::EntityId::new(5).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert_eq!(
                     refused(&GuiEntity::existing(stale), view),
                     Err(GuiEntityError::NoEntity)

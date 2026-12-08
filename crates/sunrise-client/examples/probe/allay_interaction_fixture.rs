@@ -8,7 +8,6 @@ use sunrise_client::{
         allay::interaction::{Interaction, predict},
     },
 };
-use sunrise_core::geometry::Vec3;
 
 fn kind() -> Arc<MobType> {
     Arc::new(MobType {
@@ -74,7 +73,7 @@ pub fn main() -> Result<()> {
                     for dancing in [false, true] {
                         for ready in [false, true] {
                             for creative in [false, true] {
-                                let mut mob = Mob::new(37, kind(), Vec3::ZERO, 0.0);
+                                let mut mob = Mob::new(kind(), 0.0);
                                 mob.extra.flag = dancing;
                                 mob.extra.egg_time = i32::from(!ready);
                                 if holding {

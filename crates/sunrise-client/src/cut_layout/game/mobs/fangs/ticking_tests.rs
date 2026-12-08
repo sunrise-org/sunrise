@@ -10,6 +10,10 @@ use sunrise_level::chunk::Chunk;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::motion::PlayerMotion;
 
+fn position_bits(p: Vec3) -> [u64; 3] {
+    [p.x, p.y, p.z].map(f64::to_bits)
+}
+
 fn load_witness() -> TickingGateWitness {
     let path = std::env::var_os("SUNRISE_FANGS_TICKING_GATE_WITNESS").unwrap_or_else(|| {
         panic!(
@@ -116,9 +120,9 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_outside_the_ticking_chunks_d
                 .set_live(PlayerMotion::new(game.motion, Vec3::new(px, py, pz)));
 
             for case in &witness.cases {
-                lp.common.lv.entities.fangs.list.clear();
-                lp.common.lv.entities.ominous_spawners.clear();
-                lp.common.lv.entities.dropped.clear();
+                lp.common.lv.bodies.fangs = Default::default();
+                lp.common.lv.bodies.ominous_spawners = Default::default();
+                lp.common.lv.bodies.items = Default::default();
                 lp.lv.streaming.forced.clear();
 
                 match case {
@@ -137,22 +141,22 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_outside_the_ticking_chunks_d
                         game.update_chunk_tickets(lp);
                         game.add_fangs(lp, *pos, 0.0, *initial_warmup, 0);
                         for _ in 0..*ticks {
-                            game.tick_fangs(lp);
+                            game.tick_entities_walk(lp, true).unwrap();
                         }
-                        let fangs = lp.common.lv.entities.fangs.list.first();
+                        let fangs = lp.common.lv.bodies.fangs.iter().next();
                         assert_eq!(
-                            lp.common.lv.entities.fangs.list.len(),
+                            lp.common.lv.bodies.fangs.iter().len(),
                             usize::from(*expected_present),
                             "case {name}: fangs count"
                         );
                         assert_eq!(
-                            fangs.map(|f| f.warmup),
+                            fangs.map(|(_, f)| f.warmup),
                             *expected_warmup,
                             "case {name}: fangs warmup"
                         );
-                        if let Some(fangs) = fangs {
+                        if let Some((key, _)) = fangs {
                             assert_eq!(
-                                fangs.pos.map(f64::to_bits),
+                                position_bits(lp.common.lv.store.base(key).unwrap().position()),
                                 pos.map(f64::to_bits),
                                 "case {name}: fangs position bits"
                             );
@@ -179,26 +183,26 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_outside_the_ticking_chunks_d
                             *spawn_item_after_ticks,
                         );
                         for _ in 0..*ticks {
-                            game.tick_ominous_item_spawners(lp);
+                            game.tick_entities_walk(lp, true).unwrap();
                         }
                         assert_eq!(
-                            lp.common.lv.entities.ominous_spawners.len(),
+                            lp.common.lv.bodies.ominous_spawners.iter().len(),
                             usize::from(*expected_present),
                             "case {name}: spawner count"
                         );
-                        if let Some(spawner) = lp.common.lv.entities.ominous_spawners.first() {
+                        if let Some((key, _)) = lp.common.lv.bodies.ominous_spawners.iter().next() {
                             assert_eq!(
-                                spawner.position.map(f64::to_bits),
+                                position_bits(lp.common.lv.store.base(key).unwrap().position()),
                                 pos.map(f64::to_bits),
                                 "case {name}: spawner position bits"
                             );
                         }
                         assert_eq!(
-                            lp.common.lv.entities.dropped.len(),
+                            lp.common.lv.bodies.items.iter().len(),
                             *expected_spawned_items,
                             "case {name}: spawned items"
                         );
-                        for dropped in lp.common.lv.entities.dropped.iter() {
+                        for (_, dropped) in lp.common.lv.bodies.items.iter() {
                             assert_eq!(
                                 dropped.stack.item.as_ref(),
                                 item.as_str(),
@@ -350,31 +354,35 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 stage.name
             );
 
-            let t_fangs = lp.common.lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.pos.map(f64::to_bits) == pause.target_fangs_pos.map(f64::to_bits));
+            let t_fangs = lp.common.lv.bodies.fangs.iter().find(|(key, _)| {
+                position_bits(lp.common.lv.store.base(*key).unwrap().position())
+                    == pause.target_fangs_pos.map(f64::to_bits)
+            });
             assert_eq!(
-                t_fangs.map(|f| f.warmup),
+                t_fangs.map(|(_, f)| f.warmup),
                 Some(stage.expected_target_warmup),
                 "stage {}: target fangs warmup",
                 stage.name
             );
-            let t_spawner = lp.common.lv.entities.ominous_spawners.iter().any(|s| {
-                s.position.map(f64::to_bits) == pause.target_spawner_pos.map(f64::to_bits)
+            let t_spawner = lp.common.lv.bodies.ominous_spawners.iter().any(|(key, _)| {
+                position_bits(lp.common.lv.store.base(key).unwrap().position())
+                    == pause.target_spawner_pos.map(f64::to_bits)
             });
             assert_eq!(
                 t_spawner, stage.expected_target_spawner_present,
                 "stage {}: target spawner presence",
                 stage.name
             );
-            let t_items: Vec<_> = lp.common.lv
-                .entities
-                .dropped
+            let t_items: Vec<_> = lp
+                .common
+                .lv
+                .bodies
+                .items
                 .iter()
-                .filter(|d| in_chunk(d.core.position, pause.target_chunk))
+                .filter(|(key, _)| {
+                    in_chunk(lp.common.lv.store.base(*key).unwrap().position(), pause.target_chunk)
+                })
+                .map(|(_, d)| d)
                 .collect();
             assert_eq!(
                 t_items.len(),
@@ -387,31 +395,35 @@ pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_re
                 assert_eq!(dropped.stack.count, 1);
             }
 
-            let c_fangs = lp.common.lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.pos.map(f64::to_bits) == pause.control_fangs_pos.map(f64::to_bits));
+            let c_fangs = lp.common.lv.bodies.fangs.iter().find(|(key, _)| {
+                position_bits(lp.common.lv.store.base(*key).unwrap().position())
+                    == pause.control_fangs_pos.map(f64::to_bits)
+            });
             assert_eq!(
-                c_fangs.map(|f| f.warmup),
+                c_fangs.map(|(_, f)| f.warmup),
                 Some(stage.expected_control_warmup),
                 "stage {}: control fangs warmup",
                 stage.name
             );
-            let c_spawner = lp.common.lv.entities.ominous_spawners.iter().any(|s| {
-                s.position.map(f64::to_bits) == pause.control_spawner_pos.map(f64::to_bits)
+            let c_spawner = lp.common.lv.bodies.ominous_spawners.iter().any(|(key, _)| {
+                position_bits(lp.common.lv.store.base(key).unwrap().position())
+                    == pause.control_spawner_pos.map(f64::to_bits)
             });
             assert_eq!(
                 c_spawner, stage.expected_control_spawner_present,
                 "stage {}: control spawner presence",
                 stage.name
             );
-            let c_items: Vec<_> = lp.common.lv
-                .entities
-                .dropped
+            let c_items: Vec<_> = lp
+                .common
+                .lv
+                .bodies
+                .items
                 .iter()
-                .filter(|d| in_chunk(d.core.position, pause.control_chunk))
+                .filter(|(key, _)| {
+                    in_chunk(lp.common.lv.store.base(*key).unwrap().position(), pause.control_chunk)
+                })
+                .map(|(_, d)| d)
                 .collect();
             assert_eq!(
                 c_items.len(),

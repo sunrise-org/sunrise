@@ -38,8 +38,8 @@ impl ClientGame<'_> {
                 };
                 Some((inputs, HotbarSource::Own))
             }
-            CameraPlayer::Other(i) => {
-                let m = &lp.common.lv.entities.mobs[i];
+            CameraPlayer::Other(key) => {
+                let m = lp.common.lv.bodies.mobs.get(key)?;
                 // A client never syncs another player's selected slot: the main hand is slot 0.
                 let inputs = HotbarInputs {
                     selected: 0,
@@ -50,7 +50,7 @@ impl ClientGame<'_> {
                     }),
                     offhand_pop: 0.0,
                 };
-                Some((inputs, HotbarSource::Mob(i)))
+                Some((inputs, HotbarSource::Mob(key)))
             }
             CameraPlayer::Detached => {
                 let hud = self.detached_camera_hud()?;
@@ -77,13 +77,14 @@ impl ClientGame<'_> {
         let id = match camera {
             CameraPlayer::Absent | CameraPlayer::Detached => return None,
             CameraPlayer::Own => lp.common.pl.riding?,
-            CameraPlayer::Other(i) => {
-                let rider = lp.common.lv.entities.mobs[i].core.id as i32;
-                self.client
-                    .remote
-                    .as_ref()
-                    .and_then(|r| r.entities.get(&rider)?.vehicle)
-                    .or(lp.common.lv.entities.mobs[i].extra.mount)?
+            CameraPlayer::Other(key) => {
+                let vehicle = self
+                    .client
+                    .riding
+                    .vehicle_of(key)
+                    .and_then(|v| self.client.replicas.wire_of_key(v))
+                    .map(|wire| wire.get());
+                vehicle.or(lp.common.lv.bodies.mobs.get(key)?.extra.mount)?
             }
         };
         // Another player can ride the local player, whose attributes and health
@@ -98,24 +99,21 @@ impl ClientGame<'_> {
             let max_health = p.attribute("minecraft:max_health").ok()? as f32;
             return Some((max_health, p.health.health()));
         }
-        let (default_max, health) =
-            if let Some(dragon) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id == id) {
-                (
-                    sunrise_gameplay_common::game::dragon_common::MAX_HEALTH,
-                    dragon.health,
-                )
-            } else if let Some(m) = self.common.mob_index.get(&lp.common.lv.entities.mobs, id) {
-                (m.attrs.max_health, m.health)
-            } else {
-                let stand = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|s| s.core.id == id)?;
-                (20.0, stand.health)
-            };
+        let key = self
+            .client
+            .replicas
+            .key_by_wire(mod_api::EntityId::new(id)?)?;
+        let (default_max, health) = if let Some(dragon) = lp.common.lv.bodies.dragons.get(key) {
+            (
+                sunrise_gameplay_common::game::dragon_common::MAX_HEALTH,
+                dragon.health,
+            )
+        } else if let Some(m) = lp.common.lv.bodies.mobs.get(key) {
+            (m.attrs.max_health, m.health)
+        } else {
+            let stand = lp.common.lv.bodies.armor_stands.get(key)?;
+            (20.0, stand.health)
+        };
         let max_health = self
             .common
             .motion
@@ -165,7 +163,7 @@ impl ClientGame<'_> {
                 let kind = self.player_heart_kind(lp)?;
                 Some((inputs, kind))
             }
-            CameraPlayer::Other(i) => {
+            CameraPlayer::Other(key) => {
                 let (
                     mob_id,
                     health,
@@ -177,10 +175,10 @@ impl ClientGame<'_> {
                     poison,
                     wither,
                 ) = {
-                    let m = &lp.common.lv.entities.mobs[i];
+                    let m = lp.common.lv.bodies.mobs.get(key)?;
                     let fx = &m.extra.client_effects;
                     (
-                        m.core.id as i32,
+                        self.client.replicas.wire_of_key(key)?.get() as i32,
                         m.health,
                         m.attrs.max_health,
                         m.absorption,
@@ -288,10 +286,13 @@ impl ClientGame<'_> {
                         .unwrap_or(0.0) as i32,
                 )
             }
-            CameraPlayer::Other(i) => {
+            CameraPlayer::Other(key) => {
                 let (mob_id, fallback) = {
-                    let m = &lp.common.lv.entities.mobs[i];
-                    (m.core.id as i32, finalize::value(m, Attr::Armor) as i32)
+                    let m = lp.common.lv.bodies.mobs.get(key)?;
+                    (
+                        self.client.replicas.wire_of_key(key)?.get() as i32,
+                        finalize::value(m, Attr::Armor) as i32,
+                    )
                 };
                 Some(
                     self.common
@@ -324,11 +325,16 @@ impl ClientGame<'_> {
                     hunger: lp.common.pl.potion_effects.get("hunger").is_some(),
                 })
             }
-            CameraPlayer::Other(i) => Some(FoodInputs {
+            CameraPlayer::Other(key) => Some(FoodInputs {
                 tick,
                 food: REMOTE_FOOD,
                 saturation: REMOTE_SATURATION,
-                hunger: lp.common.lv.entities.mobs[i]
+                hunger: lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)?
                     .extra
                     .client_effects
                     .get("hunger")
@@ -365,8 +371,8 @@ impl ClientGame<'_> {
                     Some([p.position.x, p.position.y, p.position.z]),
                 ))
             }
-            CameraPlayer::Other(i) => {
-                let m = &lp.common.lv.entities.mobs[i];
+            CameraPlayer::Other(key) => {
+                let m = lp.common.lv.bodies.mobs.get(key)?;
                 Some((
                     AirInputs {
                         tick,

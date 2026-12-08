@@ -35,7 +35,8 @@ impl crate::game::ServerGame<'_> {
         self.native_living_visibility(
             lp,
             LivingRef::new(target(epoch)),
-            Some(EntityRef::new(epoch, looking)),
+            mod_api::EntityId::new(looking)
+                .map(|id| EntityRef::new(epoch, id, mod_api::Incarnation::ENTITY)),
             &mut visibility,
         );
         // CommonHooks.getEntityVisibilityMultiplier: never below 0.

@@ -14,11 +14,19 @@ impl ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        for s in &lp.common.lv.entities.ominous_spawners {
-            if self.hides_as_camera(lp, s.id) {
+        let store = self.client.replica_store.view();
+        for (key, s) in lp.common.lv.bodies.ominous_spawners.iter() {
+            let (Some(base), Some(wire)) = (store.base(key), self.client.replicas.wire_of_key(key))
+            else {
+                continue;
+            };
+            let id = wire.get();
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
-            let at = glam::DVec3::from_array(s.position);
+            let p = base.position();
+            let position = [p.x, p.y, p.z];
+            let at = glam::DVec3::from_array(position);
             if at.distance_squared(camera) >= 64.0 * 64.0 {
                 continue;
             }
@@ -27,24 +35,19 @@ impl ClientGame<'_> {
                 continue;
             }
             let age = s.tick_count as f32 + alpha as f32;
-            self.run_stock_render_state_modifiers(
-                lp,
-                "minecraft:ominous_item_spawner",
-                s.id,
-                || {
-                    super::native_render_state_modifiers::basic_entity_render_state(
-                        s.id,
-                        alpha as f32,
-                        age,
-                        0.0,
-                        0.0,
-                        s.position,
-                        [0.25, 0.25],
-                        0.25 * 0.85,
-                        camera,
-                    )
-                },
-            );
+            self.run_stock_render_state_modifiers(lp, "minecraft:ominous_item_spawner", id, || {
+                super::native_render_state_modifiers::basic_entity_render_state(
+                    id,
+                    alpha as f32,
+                    age,
+                    0.0,
+                    0.0,
+                    position,
+                    [0.25, 0.25],
+                    0.25 * 0.85,
+                    camera,
+                )
+            });
             let scale = if age <= TICKS_SCALING {
                 age.min(TICKS_SCALING) / TICKS_SCALING
             } else {
@@ -88,19 +91,22 @@ impl ClientGame<'_> {
     }
     /// `OminousItemSpawner.tick` on a client: advances tickCount and emits particles every 5 ticks.
     pub fn tick_remote_ominous_item_spawners(&mut self, lp: &mut crate::game::ClientTurn) {
-        let at: Vec<[f64; 3]> = lp
-            .common
-            .lv
-            .entities
-            .ominous_spawners
-            .iter()
-            .map(|s| s.position)
-            .collect();
-        lp.common
-            .lv
-            .entities
-            .ominous_spawners
-            .for_each_mut(|s| s.tick_count += 1);
+        let at: Vec<[f64; 3]> = {
+            let store = self.client.replica_store.view();
+            lp.common
+                .lv
+                .bodies
+                .ominous_spawners
+                .iter()
+                .filter_map(|(key, _)| {
+                    let p = store.base(key)?.position();
+                    Some([p.x, p.y, p.z])
+                })
+                .collect()
+        };
+        for (_, s) in lp.common.lv.bodies.ominous_spawners.iter_mut() {
+            s.tick_count += 1;
+        }
         if self.level_data.game_time % 5 == 0 {
             for position in at {
                 self.ominous_spawner_particles(position);

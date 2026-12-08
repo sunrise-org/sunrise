@@ -4,7 +4,7 @@ pub(in crate::game) mod pick_sections;
 
 use super::pick_ray::{PickAccumulator, PickCandidate, pick_ray_segment};
 use crate::game::{ClientGame, pick_accumulator::PickDispatchExt as _};
-use mod_api::{BlockPos, CrosshairTarget, EntityRef};
+use mod_api::{BlockPos, CrosshairTarget};
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_sim::save::uuid_text;
 
@@ -20,49 +20,23 @@ impl ClientGame<'_> {
         id: i32,
     ) -> bool {
         let uid = id as u32;
-        if lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .any(|p| p.core.id == uid)
-            || lp
-                .common
-                .lv
-                .entities
-                .tridents
-                .iter()
-                .any(|t| t.core.id == uid)
-            || lp
-                .common
-                .lv
-                .entities
-                .rockets
-                .iter()
-                .any(|r| r.core.id == uid)
-            || lp.common.lv.entities.tnts.iter().any(|t| t.core.id == uid)
-            || lp
-                .common
-                .lv
-                .entities
-                .falling
-                .iter()
-                .any(|f| f.core.id == uid)
-            || self.resident_dragon_part(lp, uid).is_some()
+        let b = &lp.common.lv.bodies;
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id)
+            && (b.projectiles.contains(key)
+                || b.tridents.contains(key)
+                || b.rockets.contains(key)
+                || b.tnts.contains(key)
+                || b.falling.contains(key)
+                || b.general.contains(key))
+        {
+            return false;
+        }
+        if self.resident_dragon_part(lp, uid).is_some()
             || self
                 .client
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.general.rows.contains_key(&id))
-            || lp
-                .common
-                .lv
-                .entities
-                .general
-                .rows
-                .iter()
-                .any(|r| r.core.id == uid)
         {
             return false;
         }
@@ -73,10 +47,6 @@ impl ClientGame<'_> {
         self.client.remote_knots.get(&id).copied()
     }
 
-    pub(in crate::game) fn client_entity_is_taken(&self, _id: u32) -> bool {
-        false
-    }
-
     pub(in crate::game) fn crosshair_entity_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
@@ -84,7 +54,7 @@ impl ClientGame<'_> {
         if let Some(hit) = self.cached_entity_pick(lp) {
             let (entity, distance, point) = hit?;
             return Some(CrosshairEntityHit {
-                id: entity.id() as i32,
+                id: entity.wire_id(),
                 distance,
                 point,
                 pickable: self.client.client_pick.entity_metadata.0,
@@ -140,7 +110,7 @@ impl ClientGame<'_> {
         }
         match self.compute_crosshair_decision(lp) {
             CrosshairDecision::Entity(hit) => Some(CrosshairTarget::Entity {
-                entity: EntityRef::new(self.common.native_lifecycle.epoch()?, hit.id),
+                entity: self.client_entity_ref_by_wire(hit.id)?,
                 point: hit.point,
             }),
             CrosshairDecision::Block(hit) => self.crosshair_block_target(lp, hit),
@@ -172,7 +142,7 @@ impl ClientGame<'_> {
         }
         let hit = pick.hovered?;
         Some(CrosshairTarget::Entity {
-            entity: EntityRef::new(self.common.native_lifecycle.epoch()?, hit.id),
+            entity: self.client_entity_ref_by_wire(hit.id)?,
             point: hit.point,
         })
     }

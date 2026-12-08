@@ -1,7 +1,7 @@
 //! A subscribed guest's merchant result click is one savepoint. Each take has its own
 //! frozen menu plan, collect and apply; a later refusal aborts every earlier iteration.
 use super::lan_crafting::{NO_RECORD, record_view};
-use super::trading::MadeMaps;
+use super::trading::{MadeMaps, mob_ref};
 use crate::game::server_side::players::ServerPlayersRef;
 use sunrise_gameplay_common::game::lan_menu_data::{
     Effect, KeptMerchantGuest, KeptMerchantMob, KeptMerchantWindow,
@@ -147,7 +147,7 @@ impl crate::game::ServerGame<'_> {
         let std::collections::hash_map::Entry::Vacant(entry) = level.trades.mobs.entry(id) else {
             return;
         };
-        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let Some((m, _)) = mob_ref(lp, id) else {
             return;
         };
         let random = m.random.clone();

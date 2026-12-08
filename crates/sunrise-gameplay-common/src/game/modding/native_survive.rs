@@ -568,7 +568,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
-            random: (*world.random).clone(),
+            random: (**world.random.get()).clone(),
             lp,
         };
         self.res

@@ -1,13 +1,20 @@
+use mod_api::EntityId;
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::creatures::{ProjectileKind, Vec3, Who};
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{entity_nbt, save};
 
 fn parse(text: &str) -> Tag {
     let (tag, used) = sunrise_core::nbt::parse_snbt(text).unwrap();
     assert_eq!(used, text.len());
     tag
+}
+
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 #[test]
@@ -42,20 +49,21 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
         assert!(game.run_command(
             lp, "summon pig 14.5 200 14.5 {UUID:[I;197,0,0,1],NoAI:1b,NoGravity:1b,Health:10f}"
         ));
-        let owner = lp.common.lv
-            .entities
+        let owner = lp
+            .common
+            .lv
+            .bodies
             .mobs
             .iter()
-            .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([197, 0, 0, 1]))
-            .unwrap()
-            .core
-            .id;
+            .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+            .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([197, 0, 0, 1]))
+            .unwrap();
         assert_eq!(
-            lp.common.lv
-                .entities
+            lp.common
+                .lv
+                .bodies
                 .mobs
-                .iter()
-                .find(|m| m.core.id == owner)
+                .get(entity_key(lp, owner).unwrap())
                 .unwrap()
                 .health,
             10.0
@@ -94,14 +102,22 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 format!(",can_break:{{blocks:\"minecraft:{p}\"}}")
             });
             assert!(game.run_command(lp, &format!("summon arrow {} 200.5 {} {{UUID:[I;197,0,{n},2],NoGravity:1b,HasBeenShot:1b,Motion:[2d,0d,0d],Owner:[I;197,0,0,1],item:{{id:\"minecraft:arrow\",count:1}}{field}}}", f64::from(x)-1.5, f64::from(z)+0.5)));
-            let p = lp.common.lv
-                .entities
+            let p_key = lp
+                .common
+                .lv
+                .bodies
                 .projectiles
                 .iter()
-                .find(|p| lp.common.lv.persist.uuid_of(p.core.id) == Some([197, 0, n, 2]))
-                .unwrap()
-                .clone();
-            assert_eq!(p.owner_uuid, Some([197, 0, 0, 1]));
+                .map(|(key, _)| key)
+                .find(|&key| {
+                    let id = lp.common.lv.store.base(key).unwrap().id.get();
+                    lp.common.lv.persist.uuid_of(id) == Some([197, 0, n, 2])
+                })
+                .unwrap();
+            let p_id = lp.common.lv.store.base(p_key).unwrap().id.get();
+            let p = lp.common.lv.bodies.projectiles.get(p_key).unwrap().clone();
+            let base = lp.common.lv.store.base(p_key).unwrap().clone();
+            assert_eq!(p.owner_ref.as_ref().map(|o| sunrise_sim::store::base::u128_to_uuid(o.uuid())), Some([197, 0, 0, 1]));
             assert_eq!(
                 p.owner,
                 Some(Who::Mob(owner)),
@@ -109,14 +125,17 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             );
             assert!(matches!(p.kind, ProjectileKind::Arrow { .. }));
             assert!(p.no_gravity);
-            assert_eq!(p.core.velocity, Vec3::new(2.0, 0.0, 0.0));
+            assert_eq!(
+                lp.common.lv.store.base(p_key).unwrap().velocity,
+                Vec3::new(2.0, 0.0, 0.0)
+            );
             assert!(!p.arrow.as_ref().unwrap().in_ground);
-            lp.common.lv.persist.raw.remove(&p.core.id);
+            lp.common.lv.persist.raw.remove(&p_id);
             for (route, raw) in [("no-raw", None), ("stale-raw", Some(&stale))] {
                 let saved = entity_nbt::arrow_to_nbt(
                     &p,
-                    [197, 0, n, 2],
-                    p.owner_uuid,
+                    &base,
+                    p.owner_ref.as_ref().map(|o| sunrise_sim::store::base::u128_to_uuid(o.uuid())),
                     None,
                     raw,
                     &Default::default(),
@@ -134,18 +153,13 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 }
             }
             if n == 1 {
-                assert_eq!(lp.common.lv.persist.uuid_of(p.core.id), Some([197, 0, n, 2]));
+                assert_eq!(lp.common.lv.persist.uuid_of(p_id), Some([197, 0, n, 2]));
                 // The expected value is the actual admitted input, never an injected model field.
                 assert_eq!(expected, parse("{blocks:\"minecraft:chorus_flower\"}"));
             }
-            let drops_before = lp.common.lv.entities.dropped.len();
+            let drops_before = lp.common.lv.bodies.items.iter().len();
             game.tick_projectiles(lp).unwrap();
-            let after = lp.common.lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|a| a.core.id == p.core.id)
-                .unwrap();
+            let after = lp.common.lv.bodies.projectiles.get(p_key).unwrap();
             assert!(
                 after.arrow.as_ref().unwrap().in_ground,
                 "actual air-to-ground block collision"
@@ -159,18 +173,16 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             if block != want {
                 missing.push(format!("{n} actual hit block {block} != {want}"));
             }
-            let dropped: Vec<_> = lp.common.lv
-                .entities
-                .dropped
+            let dropped: Vec<_> = lp
+                .common
+                .lv
+                .bodies
+                .items
                 .iter()
                 .skip(drops_before)
-                .map(|e| {
-                    (
-                        &*e.stack.item,
-                        e.stack.count,
-                        e.core.position,
-                        e.core.velocity,
-                    )
+                .map(|(key, e)| {
+                    let body = lp.common.lv.store.base(key).unwrap();
+                    (&*e.stack.item, e.stack.count, body.position(), body.velocity)
                 })
                 .collect();
             println!("actual collision {n}: block={block}, unfiltered new drops={dropped:?}");
@@ -179,13 +191,21 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             }
         }
         assert!(game.run_command(lp, "setblock 13 200 12 dirt"));
-        let before = lp.common.lv.entities.dropped.len();
+        let before = lp.common.lv.bodies.items.iter().len();
         game.destroy_block_dropping(lp, [13, 200, 12]).unwrap();
         assert_eq!(
             &*game.res.facts().get(lp.common.lv.world.block(13, 200, 12)).name,
             "minecraft:air"
         );
-        let direct: Vec<_> = lp.common.lv.entities.dropped.iter().skip(before).collect();
+        let direct: Vec<_> = lp
+            .common
+            .lv
+            .bodies
+            .items
+            .iter()
+            .skip(before)
+            .map(|(_, e)| e)
+            .collect();
         assert_eq!(
             direct.len(),
             1,

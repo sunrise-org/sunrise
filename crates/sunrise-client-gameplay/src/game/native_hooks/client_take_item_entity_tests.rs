@@ -17,11 +17,11 @@ impl mod_api::Hooks for Notifier {
         host: &dyn ClientHost,
         event: &mut ClientTakeItemEntityEvent,
     ) {
-        let collected = event.collected.id();
+        let collected = event.collected.id().get();
         self.0.lock().unwrap().push((
             collected,
             host.entity(collected).is_some(),
-            event.collector.map(|c| c.id()),
+            event.collector.map(|c| c.id().get()),
             event.amount,
         ));
     }

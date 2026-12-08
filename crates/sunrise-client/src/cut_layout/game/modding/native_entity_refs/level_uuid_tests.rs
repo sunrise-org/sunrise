@@ -2,7 +2,10 @@
 //! entity of another, parked, level through that level's UUID index, and the handle it gets
 //! reads and removes the entity once its level is in place.
 use super::tests::{run_fresh_cases, with_game};
-use mod_api::{EntityRef, EntityUuid, Hooks, HostSide, LevelRef, LevelTickPreEvent, ModEntry};
+use mod_api::{
+    EntityId, EntityRef, EntityUuid, Hooks, HostSide, Incarnation, LevelRef, LevelTickPreEvent,
+    ModEntry,
+};
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay_common::game::Dim;
 
@@ -121,7 +124,7 @@ fn a_parked_levels_uuid_lookup_finds_its_entity_until_removed_or_unloaded() {
                     .iter()
                     .find(|(_, words)| **words == [7, 0, 0, last])
                     .unwrap();
-                EntityRef::new(nether.epoch(), id)
+                EntityRef::new(nether.epoch(), EntityId::new(id).unwrap(), Incarnation::ENTITY)
             };
             let (first, second) = (id(game, lp, 1), id(game, lp, 2));
             game.set_root_dim(lp, Dim::Overworld).unwrap();

@@ -799,7 +799,7 @@ impl mod_api::LevelRandomHost for super::GameLevel<'_> {
     #[inline]
     fn lend_random(&mut self, draw: mod_api::RandomDraw<'_>) {
         if self.native_authoritative {
-            super::api_values::with_live_level_random(&mut self.world.random, draw);
+            super::api_values::with_live_level_random(self.world.random.get_mut(), draw);
         }
     }
 }
@@ -946,7 +946,9 @@ impl mod_api::LevelRandomHost for super::native_hooks::HitLevel<'_> {
     }
     #[inline]
     fn lend_random(&mut self, draw: mod_api::RandomDraw<'_>) {
-        super::api_values::with_live_level_random(self.0.random(), draw);
+        if let Ok(random) = self.0.random() {
+            super::api_values::with_live_level_random(random, draw);
+        }
     }
 }
 

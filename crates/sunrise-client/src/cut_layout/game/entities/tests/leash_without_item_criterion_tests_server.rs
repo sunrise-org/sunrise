@@ -2,6 +2,7 @@ use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_gameplay::game::game_tests::tests::server_game;
 use sunrise_gameplay_common::game::InteractTarget;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 
 #[test]
 #[ignore = "daily"]
@@ -55,12 +56,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     ));
     assert!(game.run_command(lp, "execute if entity @e[type=frog,nbt={UUID:[I;9,9,9,9],Health:10f,NoAI:1b,variant:\"minecraft:temperate\",Pos:[4.5d,100d,6.5d]}]"));
     let id = game.mob_by_uuid(lp, [9, 9, 9, 9]).unwrap();
-    let index = lp.common.lv
-        .entities
-        .mobs
-        .iter()
-        .position(|m| m.core.id == id)
-        .unwrap();
+    let key = entity_key(lp, id).unwrap();
     assert!(game.run_command(lp, "item replace entity @s hotbar.0 with lead 4"));
     assert!(!lp.common.pl.adv_progress.has(ADV, CRITERION));
     // Actual modeled frog and player are authoritative; no replayed source tag.
@@ -74,11 +70,11 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     };
     assert!(game.interact_mob(lp, target()).unwrap());
     assert_eq!(
-        lp.common.lv.entities.mobs[index].extra.leash,
+        lp.common.lv.bodies.mobs.get(key).unwrap().extra.leash,
         Some(sunrise_sim::mobs::leash::Holder::Player)
     );
     assert_eq!(
-        lp.common.lv.entities.mobs[index].extra.leash_player,
+        lp.common.lv.bodies.mobs.get(key).unwrap().extra.leash_player,
         Some([413, 0, 0, 1])
     );
     assert_eq!(game.held(&lp.common).unwrap().count, 3);
@@ -89,7 +85,7 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
     assert!(game.run_command(lp, &format!("advancement revoke @s only {ADV} {CRITERION}")));
     assert!(!lp.common.pl.adv_progress.has(ADV, CRITERION));
     assert!(game.interact_mob(lp, target()).unwrap());
-    assert!(lp.common.lv.entities.mobs[index].extra.leash.is_none());
+    assert!(lp.common.lv.bodies.mobs.get(key).unwrap().extra.leash.is_none());
     assert_eq!(game.held(&lp.common).unwrap().item.as_ref(), "minecraft:lead");
     assert_eq!(game.held(&lp.common).unwrap().count, 3);
     assert_eq!(game.level.player_uuid, Some([413, 0, 0, 1]));
@@ -100,6 +96,14 @@ fn actual_holder_detach_does_not_reaward_the_held_lead_criterion() {
         "holder detach is a without-item success, not a second held-lead use"
     );
     let _ = std::fs::remove_dir_all(&game.server.session.fixture_root_path());});
+}
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

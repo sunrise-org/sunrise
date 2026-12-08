@@ -9,6 +9,16 @@ fn types(species: Species, id: &str) -> HashMap<String, Arc<MobType>> {
     HashMap::from([(id.to_owned(), kind)])
 }
 
+fn entity(uuid: [i32; 4]) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(92).unwrap(),
+        mod_api::__private::entity_types::PIG,
+        uuid,
+        Vec3::new(1.5, 200.0, 4.5),
+        crate::store::base::DEFAULT_MAX_AIR,
+    )
+}
+
 fn input(id: &str, temper: Option<i32>) -> Tag {
     let mut raw = Tag::compound([
         ("id", string(id)),
@@ -41,7 +51,7 @@ fn camel_inherited_fields_decode_and_save_without_raw_or_with_stale_raw() {
         let types = types(species, id);
         for temper in [None, Some(0), Some(50), Some(-1), Some(256), Some(i32::MAX)] {
             let raw = input(id, temper);
-            let mob = mob_from_nbt(&raw, &types, 92, None).unwrap();
+            let (_, mob) = mob_from_nbt(&raw, &types, 92, None).unwrap();
             assert!(
                 mob.extra.tame,
                 "Camel.isTamed remains true even with Tame:0b"
@@ -67,7 +77,7 @@ fn camel_inherited_fields_decode_and_save_without_raw_or_with_stale_raw() {
             for source in [None, Some(&raw), Some(&stale)] {
                 let saved = mob_to_nbt(
                     &mob,
-                    [92, 0, 0, 1],
+                    &entity([92, 0, 0, 1]),
                     source,
                     None,
                     |_| None,
@@ -111,13 +121,13 @@ fn camel_signed_state_and_mutations_override_contradictory_raw() {
         ] {
             let mut raw = input(id, Some(50));
             put(&mut raw, "Temper", tag);
-            let mob = mob_from_nbt(&raw, &types, 92, None).unwrap();
+            let (_, mob) = mob_from_nbt(&raw, &types, 92, None).unwrap();
             assert_eq!(mob.extra.equine_temper, value, "actual signed model state");
             assert!(mob.extra.tame && mob.extra.bred && mob.extra.flag);
             assert_eq!(
                 mob_to_nbt(
                     &mob,
-                    [92, 0, 0, 1],
+                    &entity([92, 0, 0, 1]),
                     None,
                     None,
                     |_| None,
@@ -128,12 +138,12 @@ fn camel_signed_state_and_mutations_override_contradictory_raw() {
             );
         }
         let raw = input(id, Some(50));
-        let mut mob = mob_from_nbt(&raw, &types, 92, None).unwrap();
+        let (base, mut mob) = mob_from_nbt(&raw, &types, 92, None).unwrap();
         crate::mobs::camel::finish_load(&mut mob, 1024);
         let unchanged = (
-            mob.core.id,
-            mob.core.position,
-            mob.core.velocity,
+            base.id.get(),
+            base.position(),
+            base.velocity,
             mob.health,
             mob.extra.variant3,
             mob.extra.pose_change_tick,
@@ -147,7 +157,7 @@ fn camel_signed_state_and_mutations_override_contradictory_raw() {
         for source in [None, Some(&raw)] {
             let saved = mob_to_nbt(
                 &mob,
-                [92, 0, 0, 1],
+                &entity([92, 0, 0, 1]),
                 source,
                 None,
                 |_| None,
@@ -160,9 +170,9 @@ fn camel_signed_state_and_mutations_override_contradictory_raw() {
         }
         assert_eq!(
             (
-                mob.core.id,
-                mob.core.position,
-                mob.core.velocity,
+                base.id.get(),
+                base.position(),
+                base.velocity,
                 mob.health,
                 mob.extra.variant3,
                 mob.extra.pose_change_tick,
@@ -188,14 +198,14 @@ fn camel_saved_carry_loads_and_saves_the_seven_equines_fields() {
     ] {
         let mut raw = input(id, Some(12));
         put(&mut raw, "Tame", Tag::Byte(1));
-        let mob = mob_from_nbt(&raw, &types(species, id), 92, None).unwrap();
+        let (_, mob) = mob_from_nbt(&raw, &types(species, id), 92, None).unwrap();
         assert_eq!(mob.extra.equine_temper, 12);
         // AbstractHorse.readAdditionalSaveData loads EatingHaystack for every equine.
         assert!(mob.extra.flag);
         for source in [None, Some(&raw)] {
             let saved = mob_to_nbt(
                 &mob,
-                [92, 0, 0, 1],
+                &entity([92, 0, 0, 1]),
                 source,
                 None,
                 |_| None,

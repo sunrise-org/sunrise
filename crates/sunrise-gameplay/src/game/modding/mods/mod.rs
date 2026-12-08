@@ -1854,7 +1854,8 @@ pub mod tests {
                             amplifier,
                             holder: mod_api::LivingRef::new(mod_api::EntityRef::new(
                                 mod_api::WorldEpoch::new(1),
-                                7,
+                                mod_api::EntityId::new(7).unwrap(),
+                                mod_api::Incarnation::ENTITY,
                             )),
                             health: 10.0,
                             max_health: 20.0,
@@ -2032,6 +2033,21 @@ pub mod tests {
         assert_eq!(validate_entity_type_families(&[package], &general), Ok(()));
     }
 
+    /// A test mob's base under wire id `id`, at `at`.
+    fn mob_base(
+        mob: &sunrise_sim::mobs::Mob,
+        id: u32,
+        at: sunrise_core::geometry::Vec3,
+    ) -> sunrise_sim::store::base::EntityBase {
+        sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        )
+    }
+
     /// A content mod's tameable type (#4031) is its template's mob: a wolf, a
     /// cat or a parrot, tamed and sitting, saves its owner, sitting and its
     /// template's own field (a collar's colour, a parrot's variant) under its
@@ -2050,7 +2066,8 @@ pub mod tests {
         ] {
             let kind = types[id].clone();
             assert_eq!(kind.species, species, "{id}");
-            let mut pet = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+            let mut pet = Mob::new(kind, 0.0);
+            let pet_base = mob_base(&pet, 1, Vec3::new(0.5, 64.0, 0.5));
             pet.extra.tame = true;
             pet.extra.owner = Some(owner);
             pet.extra.sitting = true;
@@ -2060,7 +2077,7 @@ pub mod tests {
             }
             let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                 &pet,
-                [0, 0, 0, 1],
+                &pet_base,
                 None,
                 None,
                 |_| None,
@@ -2083,7 +2100,7 @@ pub mod tests {
                 "{id}"
             );
             assert_eq!(get(own.0), Some(own.1), "{id}");
-            let loaded = sunrise_sim::entity_nbt::mob_from_nbt(&tag, &types, 2, None)
+            let (_, loaded) = sunrise_sim::entity_nbt::mob_from_nbt(&tag, &types, 2, None)
                 .expect("it loads back");
             assert_eq!(
                 (
@@ -2114,7 +2131,6 @@ pub mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_mods_declared_entity_attributes_reach_spawn_and_the_live_map() {
-        use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::Mob;
         use sunrise_world::attributes::entity::Catalog;
 
@@ -2166,7 +2182,7 @@ pub mod tests {
             Arc::new(merged.entity_row("ruby:ghoul").unwrap()),
             &Arc::new(merged.clone()),
         );
-        let ghoul = Mob::new(7, types["ruby:ghoul"].clone(), Vec3::ZERO, 0.0);
+        let ghoul = Mob::new(types["ruby:ghoul"].clone(), 0.0);
         assert_eq!(ghoul.health, 55.0, "the spawn's health");
         assert_eq!(ghoul.attrs.max_health, 55.0);
         assert_eq!(ghoul.attrs.speed, 0.4);
@@ -2332,7 +2348,6 @@ pub mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_declared_type_spawns_with_its_merged_row_not_its_content_row() {
-        use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::Mob;
         use sunrise_world::attributes::entity::Catalog;
 
@@ -2354,7 +2369,7 @@ pub mod tests {
             Arc::new(merged.entity_row("ruby:ghoul").unwrap()),
             &Arc::new(merged.clone()),
         );
-        let ghoul = Mob::new(7, types["ruby:ghoul"].clone(), Vec3::ZERO, 0.0);
+        let ghoul = Mob::new(types["ruby:ghoul"].clone(), 0.0);
         assert_eq!(
             ghoul.health, 20.0,
             "the template's health through the merged row"
@@ -2383,7 +2398,6 @@ pub mod tests {
     #[test]
     fn a_mods_attribute_addition_reaches_new_vanilla_zombies() {
         use mod_api::{Hooks, ModEntry, Registrar, RegistrationContext};
-        use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::Mob;
         use sunrise_world::attribute_map::ValueKind;
         use sunrise_world::attributes::entity::Catalog;
@@ -2459,12 +2473,7 @@ pub mod tests {
             modifications,
         );
 
-        let zombie = Mob::new(
-            7,
-            Arc::new(types["minecraft:zombie"].clone()),
-            Vec3::ZERO,
-            0.0,
-        );
+        let zombie = Mob::new(Arc::new(types["minecraft:zombie"].clone()), 0.0);
         assert_eq!(read(&added, "minecraft:luck"), Some(2.5), "the live map");
         assert_eq!(
             zombie.kind.attributes.get("minecraft:luck"),
@@ -2570,18 +2579,12 @@ pub mod tests {
         assert_eq!(merchant.species, Species::WanderingTrader);
         assert_eq!(merchant.class_id(), "minecraft:wandering_trader");
         let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-        let trader = Mob::new(1, types["minecraft:wandering_trader"].clone(), at, 0.0);
-        let merchant = Mob::new(2, merchant.clone(), at, 0.0);
+        let trader = Mob::new(types["minecraft:wandering_trader"].clone(), 0.0);
+        let merchant = Mob::new(merchant.clone(), 0.0);
         assert!(merchant.ai.goals.has("Float") && trader.ai.goals.has("Float"));
         let saved = |m: &Mob| {
-            sunrise_sim::entity_nbt::mob_to_nbt(
-                m,
-                [0, 0, 0, 2],
-                None,
-                None,
-                |_| None,
-                &Default::default(),
-            )
+            let base = mob_base(m, 2, at);
+            sunrise_sim::entity_nbt::mob_to_nbt(m, &base, None, None, |_| None, &Default::default())
         };
         let keys = |tag: &Tag| -> Vec<String> {
             let Tag::Compound(map) = tag else {
@@ -2595,7 +2598,7 @@ pub mod tests {
             keys(&saved(&trader)),
             "it saves what a trader saves"
         );
-        let loaded =
+        let (_, loaded) =
             sunrise_sim::entity_nbt::mob_from_nbt(&tag, &types, 3, None).expect("it loads back");
         assert_eq!(
             (loaded.kind.id.as_str(), loaded.species()),

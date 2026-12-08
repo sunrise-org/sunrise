@@ -1117,7 +1117,6 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
             subject_pos,
             direct,
             causing,
-            None,
         ) else {
             return false;
         };
@@ -1178,7 +1177,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
                 let Some(p) = self.lp.common.pl.player.as_mut() else {
                     return;
                 };
-                p.fire_ignite_contact(&mut self.lp.common.lv.world.random);
+                p.fire_ignite_contact(self.lp.common.lv.world.random.get_mut());
             }
             mod_api::InsideEffect::LavaIgnite => {
                 if let Some(p) = self.lp.common.pl.player.as_mut()

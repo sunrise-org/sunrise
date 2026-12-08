@@ -174,15 +174,15 @@ pub(crate) mod conduit_target_tests {
                     .test_conduit_target(lp2, CONDUIT)
                     .expect("the window sees the hunted mob");
                 let (position, eye_y) = {
-                    let m = lp2
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == watched)
+                    let key = client
+                        .client
+                        .replicas
+                        .key_by_wire_i32(watched as i32)
                         .unwrap();
-                    (m.core.position, m.eye_y())
+                    let view = client.client.replica_store.view();
+                    let base = view.base(key).unwrap();
+                    let m = lp2.common.lv.bodies.mobs.get(key).unwrap();
+                    (base.position(), m.eye_y(base))
                 };
                 assert_eq!(target.eye_y, eye_y);
                 let mut anims = sunrise_client::block_entity_anim::Conduit::default();
@@ -192,7 +192,7 @@ pub(crate) mod conduit_target_tests {
                     |_| true,
                     |_| false,
                     Some(target),
-                    &mut lp2.common.lv.world.random,
+                    lp2.common.lv.world.random.get_mut(),
                 );
                 // One particle, at the eye: a frame's own particles need a frame block.
                 assert_eq!(particles.len(), 1);

@@ -116,8 +116,6 @@ impl ServerGame<'_> {
         // from the resources, as a world's opening sets them.
         self.build_registries();
         self.common.ui.registries.permission = 4;
-        // The levels' handles, which a world's opening publishes to mods.
-        self.reset_entity_residency(lp);
         self.common
             .native_lifecycle
             .begin_open(Some(mod_api::Authority::DedicatedServer));

@@ -1,6 +1,5 @@
 #![cfg(test)]
 use sunrise_core::position::BlockPos;
-use sunrise_gameplay_common::game::entity::EntityHandle;
 #[cfg(test)]
 pub(crate) mod order_tests {
     use std::sync::Arc;
@@ -10,11 +9,23 @@ pub(crate) mod order_tests {
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1;
     use sunrise_level::chunk::Chunk;
+    use sunrise_sim::store::key::EntityKey;
     use sunrise_world::level::pistons::MovingPiston;
     use {
         crate::game::load_resources, sunrise_client_render::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
     };
+
+    fn newest_tnt(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> EntityKey {
+        lp.common
+            .lv
+            .bodies
+            .tnts
+            .iter()
+            .map(|(key, _)| key)
+            .max_by_key(|&key| lp.common.lv.store.base(key).unwrap().id.get())
+            .unwrap()
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -30,7 +41,18 @@ pub(crate) mod order_tests {
                 chunk.set(5, 200, 5, moving.0);
                 lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                 assert!(game.run_command(lp, "summon armor_stand 5.5 200 5.5 {Health:0f}"));
-                assert_eq!(lp.common.lv.entities.armor_stands[0].health, 0.0);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .armor_stands
+                        .iter()
+                        .next()
+                        .unwrap()
+                        .1
+                        .health,
+                    0.0
+                );
 
                 let pos = BlockPos::new(5, 200, 5);
                 let piston = MovingPiston {
@@ -54,7 +76,13 @@ pub(crate) mod order_tests {
                 game.sync_moving_pistons(lp);
                 game.push_piston_entities(lp, vec![(pos, piston, 0.5)]);
                 assert_eq!(
-                    lp.common.lv.entities.armor_stands[0].core.position.x,
+                    lp.common
+                        .lv
+                        .store
+                        .base(lp.common.lv.bodies.armor_stands.iter().next().unwrap().0)
+                        .unwrap()
+                        .position()
+                        .x,
                     5.5 + (0.25 + 0.01)
                 );
             });
@@ -131,12 +159,13 @@ pub(crate) mod order_tests {
                     vec![near, far]
                 };
                 game.sync_moving_pistons(lp);
-                lp.common.lv.entities.tnts.clear();
+                lp.common.lv.bodies.tnts = Default::default();
                 assert!(game.run_command(
                     lp,
                     "summon tnt 5.5 200 5.5 {fuse:80,Motion:[0.0d,0.0d,0.0d]}"
                 ));
-                let before = lp.common.lv.entities.tnts[0].core.position.x;
+                let tnt = newest_tnt(lp);
+                let before = lp.common.lv.store.base(tnt).unwrap().position().x;
                 let pushes: Vec<_> = lp
                     .common
                     .lv
@@ -149,7 +178,7 @@ pub(crate) mod order_tests {
                     piston.progress += 0.5;
                 }
                 game.push_piston_entities(lp, pushes);
-                moved.push(lp.common.lv.entities.tnts[0].core.position.x - before);
+                moved.push(lp.common.lv.store.base(tnt).unwrap().position().x - before);
             }
             let expected = f64::from(0.98_f32) * 0.5 + 0.01;
             assert!(
@@ -245,12 +274,13 @@ pub(crate) mod order_tests {
                     lp.common.lv.block_ticks.moving_pistons =
                         vec![(BlockPos::new(5, 200, 5), piston(1, Direction::East, 0.0))];
                     game.sync_moving_pistons(lp);
-                    lp.common.lv.entities.tnts.clear();
+                    lp.common.lv.bodies.tnts = Default::default();
                     assert!(game.run_command(
                         lp,
                         "summon tnt 5.5 200 5.5 {fuse:80,Motion:[0.0d,0.0d,0.0d]}"
                     ));
-                    let before = lp.common.lv.entities.tnts[0].core.position.x;
+                    let tnt = newest_tnt(lp);
+                    let before = lp.common.lv.store.base(tnt).unwrap().position().x;
                     let pushes: Vec<_> = lp
                         .common
                         .lv
@@ -263,7 +293,7 @@ pub(crate) mod order_tests {
                         piston.progress += 0.5;
                     }
                     game.push_piston_entities(lp, pushes);
-                    travelled.push(lp.common.lv.entities.tnts[0].core.position.x - before);
+                    travelled.push(lp.common.lv.store.base(tnt).unwrap().position().x - before);
                 }
                 assert!(
                     travelled[0].abs() < 1e-9,
@@ -342,15 +372,16 @@ pub(crate) mod order_tests {
             };
             lp.common.lv.block_ticks.moving_pistons = vec![(BlockPos::new(5, 200, 5), piston)];
             game.sync_moving_pistons(lp);
-            lp.common.lv.entities.tnts.clear();
+            lp.common.lv.bodies.tnts = Default::default();
             assert!(game.run_command(
                 lp,
                 "summon tnt 5.5 200 5.5 {fuse:80,Motion:[0.4d,0.0d,0.0d]}"
             ));
+            let tnt = newest_tnt(lp);
             assert!(
-                (lp.common.lv.entities.tnts[0].core.velocity.x - 0.4).abs() < 1.0e-9,
+                (lp.common.lv.store.base(tnt).unwrap().velocity.x - 0.4).abs() < 1.0e-9,
                 "TNT starts with vx 0.4, got {:?}",
-                lp.common.lv.entities.tnts[0].core.velocity
+                lp.common.lv.store.base(tnt).unwrap().velocity
             );
             let pushes: Vec<_> = lp
                 .common
@@ -365,9 +396,9 @@ pub(crate) mod order_tests {
             }
             game.push_piston_entities(lp, pushes);
             assert!(
-                lp.common.lv.entities.tnts[0].core.velocity.x.abs() < 1.0e-9,
+                lp.common.lv.store.base(tnt).unwrap().velocity.x.abs() < 1.0e-9,
                 "TNT velocity.x should be zeroed by the wall, got {:?}",
-                lp.common.lv.entities.tnts[0].core.velocity
+                lp.common.lv.store.base(tnt).unwrap().velocity
             );
         });
     }
@@ -443,12 +474,13 @@ pub(crate) mod order_tests {
                 lp.common.lv.world.set(5, 199, 5, floor).unwrap();
                 lp.common.lv.block_ticks.moving_pistons = vec![(BlockPos::new(5, 200, 5), piston)];
                 game.sync_moving_pistons(lp);
-                lp.common.lv.entities.tnts.clear();
+                lp.common.lv.bodies.tnts = Default::default();
                 assert!(game.run_command(
                     lp,
                     &format!("summon tnt 5.5 {y} 5.5 {{fuse:80,Motion:[0.0d,{vy}d,0.0d]}}")
                 ));
-                assert_eq!(lp.common.lv.entities.tnts[0].core.velocity.y, vy);
+                let tnt = newest_tnt(lp);
+                assert_eq!(lp.common.lv.store.base(tnt).unwrap().velocity.y, vy);
                 let pushes: Vec<_> = lp
                     .common
                     .lv
@@ -462,14 +494,14 @@ pub(crate) mod order_tests {
                 }
                 game.push_piston_entities(lp, pushes);
                 assert_eq!(
-                    lp.common.lv.entities.tnts[0].core.position,
+                    lp.common.lv.store.base(tnt).unwrap().position(),
                     Vec3::new(5.5, final_y, 5.5)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.tnts[0].core.velocity.y.to_bits(),
+                    lp.common.lv.store.base(tnt).unwrap().velocity.y.to_bits(),
                     final_vy.to_bits()
                 );
-                assert!(lp.common.lv.entities.tnts[0].ground.on_ground);
+                assert!(lp.common.lv.bodies.tnts.get(tnt).unwrap().ground.on_ground);
             }
         })
     }
@@ -481,10 +513,13 @@ pub(crate) mod h255_mob_piston_ground_tests {
     use std::sync::Arc;
     use sunrise_core::geometry::Direction;
     use sunrise_core::{geometry::Vec3, position::ChunkPos, random::RandomSource};
+    use sunrise_gameplay::game::server_side::ServerAt;
     use sunrise_gameplay_common::game::GameGameExt1;
     use sunrise_gameplay_common::game::move_gate::MoveWho;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::key::EntityKey;
     use {
         crate::game::load_resources, sunrise_client_render::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -571,7 +606,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
                 lp.common.load_ticking_neighbourhood(0, 0);
                 lp.common.pl.creative = true;
                 assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
-                lp.common.lv.world.random.set_seed(255);
+                lp.common.lv.world.random.get_mut().set_seed(255);
                 game.update_chunk_tickets(lp);
                 assert!(crate::game::ticking_chunk(&lp.common.lv.world, 0, 0));
                 assert!(lp.lv.chunk_ticking.tickets.levels().block_ticking(0, 0));
@@ -580,11 +615,11 @@ pub(crate) mod h255_mob_piston_ground_tests {
         });
     }
 
-    pub(crate) fn mob_index(
+    pub(crate) fn mob_key(
         _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
-    ) -> usize {
+    ) -> EntityKey {
         let id = lp
             .common
             .lv
@@ -595,10 +630,10 @@ pub(crate) mod h255_mob_piston_ground_tests {
             .unwrap();
         lp.common
             .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
+            .store
+            .by_id(mod_api::EntityId::new(id).unwrap())
+            .unwrap()
+            .entity_key()
             .unwrap()
     }
 
@@ -623,16 +658,16 @@ pub(crate) mod h255_mob_piston_ground_tests {
             ] {
                 assert!(game.run_command(lp, cmd), "{cmd}");
             }
-            let main = mob_index(game, lp, 1);
-            let idle = mob_index(game, lp, 2);
-            let vertical = mob_index(game, lp, 3);
-            let id = lp.common.lv.entities.mobs[main].core.id;
-            let age = lp.common.lv.entities.mobs[main].age;
-            assert!(lp.common.lv.entities.mobs[main].ground.on_ground);
-            assert!(lp.common.lv.entities.mobs[idle].ground.on_ground);
-            assert!(!lp.common.lv.entities.mobs[vertical].ground.on_ground);
+            let main = mob_key(game, lp, 1);
+            let idle = mob_key(game, lp, 2);
+            let vertical = mob_key(game, lp, 3);
+            let id = lp.common.lv.store.base(main).unwrap().id.get();
+            let age = lp.common.lv.bodies.mobs.get(main).unwrap().age;
+            assert!(lp.common.lv.bodies.mobs.get(main).unwrap().ground.on_ground);
+            assert!(lp.common.lv.bodies.mobs.get(idle).unwrap().ground.on_ground);
+            assert!(!lp.common.lv.bodies.mobs.get(vertical).unwrap().ground.on_ground);
             assert_eq!(
-                lp.common.lv.entities.mobs[main].core.position,
+                lp.common.lv.store.base(main).unwrap().position(),
                 Vec3::new(4.5, 202.0, 4.5)
             );
             assert_eq!(
@@ -668,19 +703,19 @@ pub(crate) mod h255_mob_piston_ground_tests {
                         .default_state("minecraft:honey_block")
                         .unwrap()
                 );
-                assert_eq!(lp.common.lv.entities.mobs[main].core.id, id);
+                assert_eq!(lp.common.lv.store.base(main).unwrap().id.get(), id);
                 assert_eq!(game.uuid_for(lp, id), [255, 1, 0, 1]);
-                assert_eq!(lp.common.lv.entities.mobs[main].age, age + tick);
-                assert!(lp.common.lv.entities.mobs[main].no_ai);
-                assert_eq!(lp.common.lv.entities.mobs[main].health, 10.0);
-                assert_eq!(lp.common.lv.entities.mobs[main].core.velocity, Vec3::ZERO);
-                if lp.common.lv.entities.mobs[main].ground.on_ground {
+                assert_eq!(lp.common.lv.bodies.mobs.get(main).unwrap().age, age + tick);
+                assert!(lp.common.lv.bodies.mobs.get(main).unwrap().no_ai);
+                assert_eq!(lp.common.lv.bodies.mobs.get(main).unwrap().health, 10.0);
+                assert_eq!(lp.common.lv.store.base(main).unwrap().velocity, Vec3::ZERO);
+                if lp.common.lv.bodies.mobs.get(main).unwrap().ground.on_ground {
                     failures.push(format!("tick{tick}: actual Mob still grounded"));
                 }
-                if lp.common.lv.entities.mobs[main].core.position != Vec3::new(5.0, 202.0, 4.5) {
+                if lp.common.lv.store.base(main).unwrap().position() != Vec3::new(5.0, 202.0, 4.5) {
                     failures.push(format!(
                         "tick{tick}: position {:?}",
-                        lp.common.lv.entities.mobs[main].core.position
+                        lp.common.lv.store.base(main).unwrap().position()
                     ));
                 }
                 if game.mob_tree_nbt(lp, main).get("OnGround") != Some(&sunrise_core::nbt::Tag::Byte(0))
@@ -688,15 +723,15 @@ pub(crate) mod h255_mob_piston_ground_tests {
                     failures.push(format!("tick{tick}: saved ground is stale"));
                 }
                 assert_eq!(
-                    lp.common.lv.entities.mobs[idle].core.position,
+                    lp.common.lv.store.base(idle).unwrap().position(),
                     Vec3::new(4.5, 202.0, 12.5)
                 );
-                assert!(lp.common.lv.entities.mobs[idle].ground.on_ground);
+                assert!(lp.common.lv.bodies.mobs.get(idle).unwrap().ground.on_ground);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[vertical].core.position,
+                    lp.common.lv.store.base(vertical).unwrap().position(),
                     Vec3::new(12.5, if tick == 1 { 202.51 } else { 203.01 }, 12.5)
                 );
-                assert!(!lp.common.lv.entities.mobs[vertical].ground.on_ground);
+                assert!(!lp.common.lv.bodies.mobs.get(vertical).unwrap().ground.on_ground);
             }
             assert!(
                 failures.is_empty(),
@@ -713,40 +748,38 @@ pub(crate) mod h255_mob_piston_ground_tests {
         kind: &str,
         no_ai: bool,
         x: f64,
-    ) -> usize {
+    ) -> EntityKey {
         let tame = if kind == "horse" { ",Tame:1b" } else { "" };
         assert!(game.run_command(lp, &format!(
             "summon {kind} {x} 202 4.5 {{UUID:[I;255,1,0,{n}],Health:10f,NoAI:{}b,NoGravity:1b,OnGround:1b,Motion:[0d,0d,0d]{tame}}}",
             i32::from(no_ai)
         )));
-        let i = mob_index(game, lp, n);
-        assert_eq!(lp.common.lv.entities.mobs[i].no_ai, no_ai);
-        assert!(lp.common.lv.entities.mobs[i].ground.on_ground);
-        assert_eq!(
-            game.uuid_for(lp, lp.common.lv.entities.mobs[i].core.id),
-            [255, 1, 0, n]
-        );
+        let i = mob_key(game, lp, n);
+        assert_eq!(lp.common.lv.bodies.mobs.get(i).unwrap().no_ai, no_ai);
+        assert!(lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground);
+        let id = lp.common.lv.store.base(i).unwrap().id.get();
+        assert_eq!(game.uuid_for(lp, id), [255, 1, 0, n]);
         i
     }
 
     pub(crate) fn added_push(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-        i: usize,
+        i: EntityKey,
         movement: Vec3,
     ) {
-        let m = &lp.common.lv.entities.mobs[i];
-        let (bounds, at, step, ground) = (
-            m.bounds(),
-            [m.core.position.x, m.core.position.z],
+        let at = lp.common.lv.store.base(i).unwrap().position();
+        let m = lp.common.lv.bodies.mobs.get(i).unwrap();
+        let (bounds, step, ground) = (
+            m.bounds_at(at),
             m.kind.step_height as f32,
             m.ground.on_ground,
         );
         game.move_pushed(
             lp,
-            MoveWho::Entity(EntityHandle::Mob(i)),
+            MoveWho::Entity(i),
             bounds,
-            at,
+            [at.x, at.z],
             step,
             ground,
             movement,
@@ -761,41 +794,63 @@ pub(crate) mod h255_mob_piston_ground_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 assert!(game.run_command(lp, "setblock 6 202 4 minecraft:stone"));
-                lp.common.lv.entities.projectiles.clear();
+                lp.common.lv.bodies.projectiles = Default::default();
                 assert!(
                     game.run_command(lp, "summon minecraft:arrow 5.75 202.5 4.5 {NoGravity:0b}")
                 );
                 let i = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .projectiles
                     .iter()
-                    .position(|p| p.arrow.is_some())
+                    .find(|(_, p)| p.arrow.is_some())
+                    .map(|(key, _)| key)
                     .expect("the arrow");
-                lp.common.lv.entities.projectiles.update(i, |p| {
-                    p.core.velocity = Vec3::ZERO;
-                    p.stuck = true;
-                    p.arrow.as_mut().unwrap().in_ground = true;
-                });
-                let p = &lp.common.lv.entities.projectiles[i];
-                let (bounds, at) = (p.bounds(), [p.core.position.x, p.core.position.z]);
-                let before = p.core.position;
+                let id = lp.common.lv.store.base(i).unwrap().id.get();
+                game.entity(lp, id)
+                    .unwrap()
+                    .set_delta_movement(&mut ServerAt { g: game, lp }, [0.0; 3])
+                    .unwrap();
+                let p = lp.common.lv.bodies.projectiles.get_mut(i).unwrap();
+                p.stuck = true;
+                p.arrow.as_mut().unwrap().in_ground = true;
+                let before = lp.common.lv.store.base(i).unwrap().position();
+                let bounds = lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .get(i)
+                    .unwrap()
+                    .bounds_at(before);
                 game.move_pushed(
                     lp,
-                    MoveWho::Entity(EntityHandle::Projectile(i)),
+                    MoveWho::Entity(i),
                     bounds,
-                    at,
+                    [before.x, before.z],
                     0.0,
                     false,
                     Vec3::new(0.3, 0.0, 0.0),
                     Direction::East,
                     &mut Vec::new(),
                 );
-                let p = &lp.common.lv.entities.projectiles[i];
-                assert_eq!(p.core.position, before, "the stone stops the push");
+                assert_eq!(
+                    lp.common.lv.store.base(i).unwrap().position(),
+                    before,
+                    "the stone stops the push"
+                );
                 assert!(
-                    !p.arrow.as_ref().unwrap().in_ground,
+                    !lp.common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(i)
+                        .unwrap()
+                        .arrow
+                        .as_ref()
+                        .unwrap()
+                        .in_ground,
                     "nothing holds it, so it falls"
                 );
             });
@@ -820,33 +875,52 @@ pub(crate) mod h255_mob_piston_ground_tests {
                     let push = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                 lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                 movement| {
-                        let tnt = &lp.common.lv.entities.tnts[0];
+                        let key = lp.common.lv.bodies.tnts.iter().next().unwrap().0;
+                        let base = lp.common.lv.store.base(key).unwrap();
+                        let tnt = lp.common.lv.bodies.tnts.get(key).unwrap();
+                        let (bounds, at, on_ground) = (
+                            tnt.bounds_at(base.position()),
+                            [base.position().x, base.position().z],
+                            tnt.ground.on_ground,
+                        );
                         game.move_pushed(
                             lp,
-                            MoveWho::Entity(EntityHandle::Tnt(0)),
-                            tnt.bounds(),
-                            [tnt.core.position.x, tnt.core.position.z],
+                            MoveWho::Entity(key),
+                            bounds,
+                            at,
                             0.0,
-                            tnt.ground.on_ground,
+                            on_ground,
                             movement,
                             Direction::Down,
                             &mut Vec::new(),
                         );
                     };
                     push(game, lp, Vec3::ZERO);
-                    assert_eq!(lp.common.lv.entities.tnts[0].core.position.y, 200.5);
-                    assert_eq!(lp.common.lv.entities.tnts[0].core.velocity.y, -0.4);
+                    let key = lp.common.lv.bodies.tnts.iter().next().unwrap().0;
+                    assert_eq!(lp.common.lv.store.base(key).unwrap().position().y, 200.5);
+                    assert_eq!(lp.common.lv.store.base(key).unwrap().velocity.y, -0.4);
                     push(game, lp, Vec3::new(0.0, -0.51, 0.0));
                     let expected = 0.3510000138133766_f64;
                     assert_eq!(
-                        lp.common.lv.entities.tnts[0].core.velocity.y.to_bits(),
+                        lp.common.lv.store.base(key).unwrap().velocity.y.to_bits(),
                         expected.to_bits()
                     );
-                    lp.common.lv.entities.tnts[0].core.position.y = 200.5;
-                    lp.common.lv.entities.tnts[0].core.velocity.y = -0.4;
+                    let (at, v) = {
+                        let base = lp.common.lv.store.base(key).unwrap();
+                        (base.position(), base.velocity)
+                    };
+                    let id = lp.common.lv.store.base(key).unwrap().id.get();
+                    game.entity(lp, id)
+                        .unwrap()
+                        .set_pos(&mut ServerAt { g: game, lp }, [at.x, 200.5, at.z])
+                        .unwrap();
+                    game.entity(lp, id)
+                        .unwrap()
+                        .set_delta_movement(&mut ServerAt { g: game, lp }, [v.x, -0.4, v.z])
+                        .unwrap();
                     push(game, lp, Vec3::new(0.0, -0.51, 0.0));
-                    assert_eq!(lp.common.lv.entities.tnts[0].core.position.y, 200.5);
-                    assert_eq!(lp.common.lv.entities.tnts[0].core.velocity.y, -0.4);
+                    assert_eq!(lp.common.lv.store.base(key).unwrap().position().y, 200.5);
+                    assert_eq!(lp.common.lv.store.base(key).unwrap().velocity.y, -0.4);
                 });
             });
         }
@@ -859,57 +933,92 @@ pub(crate) mod h255_mob_piston_ground_tests {
             game.with_turn(|game, lp| {
                 let i = added_mob(game, lp, 20, "horse", true, 8.5);
                 added_push(game, lp, i, Vec3::ZERO);
-                assert!(lp.common.lv.entities.mobs[i].ground.on_ground);
+                assert!(lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].core.position,
+                    lp.common.lv.store.base(i).unwrap().position(),
                     Vec3::new(8.5, 202.0, 4.5)
                 );
-                lp.common.lv.entities.mobs[i].set_saddle(Some(
-                    sunrise_items::items::ItemStack::new("minecraft:saddle", 1),
-                ));
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(i)
+                    .unwrap()
+                    .set_saddle(Some(sunrise_items::items::ItemStack::new(
+                        "minecraft:saddle",
+                        1,
+                    )));
                 assert!(game.run_command(lp, "ride @s mount 000000ff-0000-0001-0000-000000000014"));
-                assert_eq!(
-                    lp.common.pl.riding,
-                    Some(lp.common.lv.entities.mobs[i].core.id)
-                );
+                let id = lp.common.lv.store.base(i).unwrap().id.get();
+                assert_eq!(lp.common.pl.riding, Some(id));
                 added_push(game, lp, i, Vec3::new(0.51, 0.0, 0.0));
                 assert!(
-                    lp.common.lv.entities.mobs[i].ground.on_ground,
+                    lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground,
                     "occupied path remains excluded"
                 );
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].core.position,
+                    lp.common.lv.store.base(i).unwrap().position(),
                     Vec3::new(9.01, 202.0, 4.5)
                 );
                 assert!(game.run_command(lp, "setblock 9 201 4 slime_block"));
-                lp.common.lv.entities.mobs[i].core.position.y = 202.25;
-                lp.common.lv.entities.mobs[i].core.velocity = Vec3::new(0.0, -1.0, 0.0);
-                lp.common.lv.entities.mobs[i].sync_position = false;
+                let mob_id = lp.common.lv.store.base(i).unwrap().id.get();
+                let at = lp.common.lv.store.base(i).unwrap().position();
+                game.entity(lp, mob_id)
+                    .unwrap()
+                    .set_pos(&mut ServerAt { g: game, lp }, [at.x, 202.25, at.z])
+                    .unwrap();
+                game.entity(lp, mob_id)
+                    .unwrap()
+                    .set_delta_movement(&mut ServerAt { g: game, lp }, [0.0, -1.0, 0.0])
+                    .unwrap();
+                lp.common.lv.bodies.mobs.get_mut(i).unwrap().sync_position = false;
                 added_push(game, lp, i, Vec3::new(0.0, -0.5, 0.0));
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].core.velocity.y, -1.0,
+                    lp.common.lv.store.base(i).unwrap().velocity.y,
+                    -1.0,
                     "the controlling rider's client owns restitution"
                 );
-                assert_eq!(lp.common.lv.entities.mobs[i].core.position.y, 202.0);
+                assert_eq!(lp.common.lv.store.base(i).unwrap().position().y, 202.0);
                 assert!(
-                    lp.common.lv.entities.mobs[i].ground.on_ground,
+                    lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground,
                     "even the observer records vertical collision"
                 );
-                assert!(!lp.common.lv.entities.mobs[i].sync_position);
+                assert!(!lp.common.lv.bodies.mobs.get(i).unwrap().sync_position);
                 assert!(game.run_command(lp, "ride @s dismount"));
                 assert!(lp.common.pl.riding.is_none());
-                assert!(lp.common.lv.entities.mobs[i].rider.is_none());
-                assert!(lp.common.lv.entities.mobs[i].extra.rider.is_none());
-                assert!(lp.common.lv.entities.mobs[i].extra.mount.is_none());
-                assert!(!lp.common.lv.entities.mobs[i].extra.passenger);
-                let before = lp.common.lv.entities.mobs[i].core.position;
+                assert!(lp.common.lv.bodies.mobs.get(i).unwrap().rider.is_none());
+                assert!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(i)
+                        .unwrap()
+                        .extra
+                        .rider
+                        .is_none()
+                );
+                assert!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(i)
+                        .unwrap()
+                        .extra
+                        .mount
+                        .is_none()
+                );
+                assert!(!lp.common.lv.bodies.mobs.get(i).unwrap().extra.passenger);
+                let before = lp.common.lv.store.base(i).unwrap().position();
                 added_push(game, lp, i, Vec3::new(0.25, 0.0, 0.0));
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].core.position, before,
+                    lp.common.lv.store.base(i).unwrap().position(),
+                    before,
                     "real same-tick piston budget is exhausted"
                 );
                 assert!(
-                    lp.common.lv.entities.mobs[i].ground.on_ground,
+                    lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground,
                     "limitedZERO precedes the ground update"
                 );
             });
@@ -925,15 +1034,28 @@ pub(crate) mod h255_mob_piston_ground_tests {
                 let width = game.res.mob_types().get("minecraft:husk").unwrap().width as f32;
                 let x = 9.0 - f64::from(width) * 0.5;
                 let i = added_mob(game, lp, 21, "husk", true, x);
-                assert_eq!(lp.common.lv.entities.mobs[i].bounds().max_position().x, 9.0);
-                let before = lp.common.lv.entities.mobs[i].core.position;
+                let at = lp.common.lv.store.base(i).unwrap().position();
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(i)
+                        .unwrap()
+                        .bounds_at(at)
+                        .max_position()
+                        .x,
+                    9.0
+                );
+                let before = lp.common.lv.store.base(i).unwrap().position();
                 added_push(game, lp, i, Vec3::new(0.25, 0.0, 0.0));
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].core.position, before,
+                    lp.common.lv.store.base(i).unwrap().position(),
+                    before,
                     "actual loaded wall blocks the nonzero request"
                 );
                 assert!(
-                    !lp.common.lv.entities.mobs[i].ground.on_ground,
+                    !lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground,
                     "Entity.move ground ordering, source/unit-only coverage"
                 );
             });
@@ -961,14 +1083,15 @@ pub(crate) mod h255_mob_piston_ground_tests {
             with_role_game(role, |game| {
                 game.with_turn(|game, lp| {
                     let i = added_mob(game, lp, 22, "husk", no_ai, 8.5);
-                    let before = lp.common.lv.entities.mobs[i].core.position;
+                    let before = lp.common.lv.store.base(i).unwrap().position();
                     added_push(game, lp, i, movement);
                     assert_eq!(
-                        lp.common.lv.entities.mobs[i].core.position,
+                        lp.common.lv.store.base(i).unwrap().position(),
                         before.add_vector(movement)
                     );
                     assert_eq!(
-                        lp.common.lv.entities.mobs[i].ground.on_ground, on_ground,
+                        lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground,
+                        on_ground,
                         "{role:?}, NoAI={no_ai}"
                     );
                 });
@@ -983,16 +1106,24 @@ pub(crate) mod h255_mob_piston_ground_tests {
             game.with_turn(|game, lp| {
                 assert!(game.run_command(lp, "setblock 8 201 4 slime_block"));
                 let i = added_mob(game, lp, 23, "iron_golem", true, 8.5);
-                lp.common.lv.entities.mobs[i].core.position.y = 202.25;
-                lp.common.lv.entities.mobs[i].core.velocity = Vec3::new(0.0, -1.0, 0.0);
-                lp.common.lv.entities.mobs[i].sync_position = false;
+                let mob_id = lp.common.lv.store.base(i).unwrap().id.get();
+                let at = lp.common.lv.store.base(i).unwrap().position();
+                game.entity(lp, mob_id)
+                    .unwrap()
+                    .set_pos(&mut ServerAt { g: game, lp }, [at.x, 202.25, at.z])
+                    .unwrap();
+                game.entity(lp, mob_id)
+                    .unwrap()
+                    .set_delta_movement(&mut ServerAt { g: game, lp }, [0.0, -1.0, 0.0])
+                    .unwrap();
+                lp.common.lv.bodies.mobs.get_mut(i).unwrap().sync_position = false;
                 added_push(game, lp, i, Vec3::new(0.0, -0.5, 0.0));
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].core.position,
+                    lp.common.lv.store.base(i).unwrap().position(),
                     Vec3::new(8.5, 202.0, 4.5)
                 );
-                assert!(lp.common.lv.entities.mobs[i].core.velocity.y > 0.9);
-                assert!(lp.common.lv.entities.mobs[i].sync_position);
+                assert!(lp.common.lv.store.base(i).unwrap().velocity.y > 0.9);
+                assert!(lp.common.lv.bodies.mobs.get(i).unwrap().sync_position);
             });
         });
     }
@@ -1001,29 +1132,51 @@ pub(crate) mod h255_mob_piston_ground_tests {
 #[cfg(test)]
 pub(crate) mod lid_push_tests {
     use super::h255_mob_piston_ground_tests::with_game;
+    use sunrise_gameplay::game::server_side::ServerAt;
     use sunrise_gameplay_common::game::creatures::ModGameExt1;
-    use {
-        sunrise_gameplay_common::game::entity::EntityHandle,
-        sunrise_gameplay_common::game::piston_push::Lid,
-    };
+    use sunrise_gameplay_common::game::move_gate::MoveWho;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+    use sunrise_gameplay_common::game::piston_push::Lid;
 
-    use sunrise_core::geometry::{Aabb, Vec3};
+    use sunrise_core::geometry::{Aabb, Direction, Vec3};
     use sunrise_sim::mobs::{MobEvent, Species};
+    use sunrise_sim::store::key::EntityKey;
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
+    fn at_x(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        mut keys: impl Iterator<Item = EntityKey>,
+        x: f64,
+    ) -> EntityKey {
+        keys.find(|&key| lp.common.lv.store.base(key).unwrap().position().x == x)
+            .unwrap()
+    }
 
     fn shulker(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) -> u32 {
         assert!(game.run_command(lp, "summon minecraft:shulker 24 200 24 {NoAI:1b}"));
-        lp.common
+        let key = lp
+            .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.species() == Species::Shulker)
+            .find(|(_, m)| m.species() == Species::Shulker)
             .expect("the shulker")
-            .core
-            .id
+            .0;
+        lp.common.lv.store.base(key).unwrap().id.get()
     }
 
     fn area(x0: f64, z0: f64, x1: f64, z1: f64) -> Aabb {
@@ -1034,30 +1187,23 @@ pub(crate) mod lid_push_tests {
         _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> f64 {
-        lp.common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .next()
-            .expect("the item")
-            .core
-            .position
-            .y
+        let (item, _) = lp.common.lv.bodies.items.iter().next().expect("the item");
+        lp.common.lv.store.base(item).unwrap().position().y
     }
 
     fn arrow_y(
         _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> f64 {
-        let arrow = lp
+        let (arrow, _) = lp
             .common
             .lv
-            .entities
+            .bodies
             .projectiles
             .iter()
-            .find(|p| p.arrow.is_some());
-        arrow.expect("the arrow").core.position.y
+            .find(|(_, p)| p.arrow.is_some())
+            .expect("the arrow");
+        lp.common.lv.store.base(arrow).unwrap().position().y
     }
 
     #[test]
@@ -1082,19 +1228,20 @@ pub(crate) mod lid_push_tests {
                                 r#"summon {kind} {x}.5 201.25 8.5 {{NoAI:1b,equipment:{{feet:{{id:"minecraft:leather_boots",count:1}}}}}}"#,
                             )));
                         }
-                        for (handle, x) in [
-                            (EntityHandle::ArmorStand(i), x),
-                            (EntityHandle::Mob(i), x + 2),
-                        ] {
+                        for (x, is_stand) in [(x, true), (x + 2, false)] {
+                            let at = f64::from(x) + 0.5;
+                            let key = if is_stand {
+                                at_x(lp, lp.common.lv.bodies.armor_stands.iter().map(|(k, _)| k), at)
+                            } else {
+                                at_x(lp, lp.common.lv.bodies.mobs.iter().map(|(k, _)| k), at)
+                            };
                             let moved =
-                                game.move_listed_entity(lp, handle, cause, Vec3::new(0.0, -0.5, 0.0));
+                                game.move_listed_entity(lp, key, cause, Vec3::new(0.0, -0.5, 0.0));
                             assert_eq!(moved.y, -0.25, "{cause:?}");
-                            let ground = match handle {
-                                EntityHandle::ArmorStand(i) => {
-                                    &lp.common.lv.entities.armor_stands[i].ground
-                                }
-                                EntityHandle::Mob(i) => &lp.common.lv.entities.mobs[i].ground,
-                                _ => unreachable!(),
+                            let ground = if is_stand {
+                                &lp.common.lv.bodies.armor_stands.get(key).unwrap().ground
+                            } else {
+                                &lp.common.lv.bodies.mobs.get(key).unwrap().ground
                             };
                             assert!(ground.on_ground);
                             assert_eq!(ground.supporting_block, Some(BlockPos::new(x, 200, 8)));
@@ -1119,18 +1266,17 @@ pub(crate) mod lid_push_tests {
                         assert!(game.run_command(lp, "summon armor_stand 10.5 200.25 10.5"));
                         let shulker = shulker(game, lp);
                         assert!(game.run_command(lp, "summon armor_stand 13.5 200.25 10.5"));
-                        let shulker_join = lp
+                        let mut stands: Vec<EntityKey> = lp
                             .common
                             .lv
-                            .entities
-                            .mobs
+                            .bodies
+                            .armor_stands
                             .iter()
-                            .find(|m| m.core.id == shulker)
-                            .unwrap()
-                            .core
-                            .join;
-                        assert!(lp.common.lv.entities.armor_stands[0].core.join < shulker_join);
-                        assert!(lp.common.lv.entities.armor_stands[1].core.join > shulker_join);
+                            .map(|(key, _)| key)
+                            .collect();
+                        stands.sort_by_key(|&key| lp.common.lv.store.base(key).unwrap().id.get());
+                        assert!(lp.common.lv.store.base(stands[0]).unwrap().id.get() < shulker);
+                        assert!(lp.common.lv.store.base(stands[1]).unwrap().id.get() > shulker);
                         let swept = area(9.0, 9.0, 15.0, 12.0);
                         game.handle_mob_events(
                             lp,
@@ -1141,11 +1287,13 @@ pub(crate) mod lid_push_tests {
                             }],
                         )
                         .unwrap();
-                        for (stand, x) in lp.common.lv.entities.armor_stands.iter().zip([10, 13]) {
-                            assert_eq!(stand.core.position.y, 200.0);
-                            assert!(stand.ground.on_ground);
+                        for (&stand, x) in stands.iter().zip([10, 13]) {
+                            let base = lp.common.lv.store.base(stand).unwrap();
+                            let body = lp.common.lv.bodies.armor_stands.get(stand).unwrap();
+                            assert_eq!(base.position().y, 200.0);
+                            assert!(body.ground.on_ground);
                             assert_eq!(
-                                stand.ground.supporting_block,
+                                body.ground.supporting_block,
                                 Some(BlockPos::new(x, 199, 10))
                             );
                         }
@@ -1158,17 +1306,12 @@ pub(crate) mod lid_push_tests {
                             }],
                         )
                         .unwrap();
-                        for (stand, x) in lp
-                            .common
-                            .lv
-                            .entities
-                            .armor_stands
-                            .iter()
-                            .zip([10.75, 13.75])
-                        {
-                            assert_eq!(stand.core.position.x, x);
-                            assert!(!stand.ground.on_ground);
-                            assert_eq!(stand.ground.supporting_block, None);
+                        for (&stand, x) in stands.iter().zip([10.75, 13.75]) {
+                            let base = lp.common.lv.store.base(stand).unwrap();
+                            let body = lp.common.lv.bodies.armor_stands.get(stand).unwrap();
+                            assert_eq!(base.position().x, x);
+                            assert!(!body.ground.on_ground);
+                            assert_eq!(body.ground.supporting_block, None);
                         }
                     })
                 });
@@ -1200,8 +1343,10 @@ pub(crate) mod lid_push_tests {
                 )
                 .unwrap();
                 assert_eq!(item_y(game, lp), 200.25, "the item rises with the lid");
+                let boat = lp.common.lv.bodies.boats.iter().next().unwrap().0;
                 assert_eq!(
-                    lp.common.lv.entities.boats[0].core.position.y, 200.25,
+                    lp.common.lv.store.base(boat).unwrap().position().y,
+                    200.25,
                     "the boat rises with the lid"
                 );
                 assert_eq!(arrow_y(game, lp), 200.25, "the arrow rises with the lid");
@@ -1241,11 +1386,18 @@ pub(crate) mod lid_push_tests {
                 let pig = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .find(|m| m.species() == Species::Pig);
-                let pig = pig.expect("the pig").core.position.y;
+                    .find(|(_, m)| m.species() == Species::Pig);
+                let pig = lp
+                    .common
+                    .lv
+                    .store
+                    .base(pig.expect("the pig").0)
+                    .unwrap()
+                    .position()
+                    .y;
                 let pig_height = f64::from(0.9_f32);
                 assert!(
                     (pig - (201.0 - pig_height)).abs() < 1.0e-9,
@@ -1268,10 +1420,10 @@ pub(crate) mod lid_push_tests {
     ) -> usize {
         lp.common
             .lv
-            .entities
-            .dropped
+            .bodies
+            .items
             .iter()
-            .filter(|d| &*d.stack.item == item)
+            .filter(|(_, d)| &*d.stack.item == item)
             .count()
     }
 
@@ -1291,33 +1443,28 @@ pub(crate) mod lid_push_tests {
                 lp, "summon minecraft:item_frame 16.5 200.5 10.5 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:stick\",count:1}}"
             ));
             assert!(game.run_command(lp, "summon minecraft:cushion 19.5 200 10.5"));
-            assert_eq!(lp.common.lv.entities.paintings.len(), 1);
-            assert_eq!(lp.common.lv.entities.item_frames.len(), 2);
-            assert_eq!(lp.common.lv.entities.cushions.len(), 1);
+            assert_eq!(lp.common.lv.bodies.paintings.iter().len(), 1);
+            assert_eq!(lp.common.lv.bodies.item_frames.iter().len(), 2);
+            assert_eq!(lp.common.lv.bodies.cushions.iter().len(), 1);
             game.handle_mob_events(lp, vec![MobEvent::LidPush {
                 shulker,
                 area: area(9.0, 9.0, 21.0, 12.0),
                 delta: [0.0, 0.25, 0.0],
             }])
             .unwrap();
-            assert!(lp.common.lv.entities.paintings.is_empty(), "the painting broke");
+            assert!(lp.common.lv.bodies.paintings.iter().len() == 0, "the painting broke");
             assert_eq!(dropped(game, lp, "minecraft:painting"), 1);
             assert_eq!(
-                lp.common.lv.entities.item_frames.len(),
+                lp.common.lv.bodies.item_frames.iter().len(),
                 1,
                 "the loose frame broke"
             );
-            assert!(
-                lp.common.lv.entities.item_frames[0].fixed,
-                "the fixed frame stays"
-            );
-            assert!(
-                lp.common.lv.entities.item_frames[0].item.is_some(),
-                "with its stick"
-            );
+            let frame = lp.common.lv.bodies.item_frames.iter().next().unwrap().1;
+            assert!(frame.fixed, "the fixed frame stays");
+            assert!(frame.item.is_some(), "with its stick");
             assert_eq!(dropped(game, lp, "minecraft:item_frame"), 1);
             assert_eq!(dropped(game, lp, "minecraft:stick"), 1);
-            assert!(lp.common.lv.entities.cushions.is_empty(), "the cushion broke");
+            assert!(lp.common.lv.bodies.cushions.iter().len() == 0, "the cushion broke");
             assert_eq!(dropped(game, lp, "minecraft:white_cushion"), 1);
         });
         });
@@ -1332,21 +1479,16 @@ pub(crate) mod lid_push_tests {
             game.with_turn(|game, lp| {
                 let shulker = shulker(game, lp);
                 assert!(game.run_command(lp, "summon minecraft:oak_boat 2.5 200 6.5"));
-                let boat = lp.common.lv.entities.boats[0].core.id;
-                let i = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .position(|m| m.core.id == shulker)
-                    .unwrap();
-                lp.common.lv.entities.mobs[i].extra.mount = Some(boat);
+                let boat_key = lp.common.lv.bodies.boats.iter().next().unwrap().0;
+                let boat = lp.common.lv.store.base(boat_key).unwrap().id.get();
+                let i = entity_key(lp, shulker).unwrap();
+                lp.common.lv.bodies.mobs.get_mut(i).unwrap().extra.mount = Some(boat);
                 lp.common.pl.riding = Some(boat);
                 let (around, lift) = (area(1.0, 1.0, 4.0, 8.0), Vec3::new(0.0, 0.25, 0.0));
                 game.lid_push(lp, Lid::Shulker(shulker), around, lift);
                 assert_eq!(
-                    lp.common.lv.entities.boats[0].core.position.y, 200.0,
+                    lp.common.lv.store.base(boat_key).unwrap().position().y,
+                    200.0,
                     "the shulker's vehicle stays"
                 );
                 let player_y =
@@ -1375,30 +1517,53 @@ pub(crate) mod lid_push_tests {
                 let lift = Vec3::new(0.0, 0.25, 0.0);
                 game.lid_push(lp, Lid::Shulker(shulker), lid, lift);
                 assert_eq!(
-                    lp.common.lv.entities.armor_stands[0].core.position.y, 200.0,
+                    lp.common
+                        .lv
+                        .store
+                        .base(lp.common.lv.bodies.armor_stands.iter().next().unwrap().0)
+                        .unwrap()
+                        .position()
+                        .y,
+                    200.0,
                     "the stand has no physics"
                 );
-                let bullet = lp
+                let (bullet, _) = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .projectiles
                     .iter()
                     .next()
                     .expect("the bullet");
-                assert_eq!(bullet.core.position.y, 200.0, "the bullet has no physics");
+                assert_eq!(
+                    lp.common.lv.store.base(bullet).unwrap().position().y,
+                    200.0,
+                    "the bullet has no physics"
+                );
                 let other = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .find(|m| m.core.id != shulker)
+                    .map(|(key, _)| key)
+                    .find(|&key| lp.common.lv.store.base(key).unwrap().id.get() != shulker)
                     .expect("the other shulker");
-                assert_eq!(other.core.position.y, 200.0, "a shulker is not pushed");
+                assert_eq!(
+                    lp.common.lv.store.base(other).unwrap().position().y,
+                    200.0,
+                    "a shulker is not pushed"
+                );
                 game.lid_push(lp, Lid::Box, lid, lift);
                 assert_eq!(
-                    lp.common.lv.entities.armor_stands[0].core.position.y, 200.25,
+                    lp.common
+                        .lv
+                        .store
+                        .base(lp.common.lv.bodies.armor_stands.iter().next().unwrap().0)
+                        .unwrap()
+                        .position()
+                        .y,
+                    200.25,
                     "a box's lid moves the stand"
                 );
             });

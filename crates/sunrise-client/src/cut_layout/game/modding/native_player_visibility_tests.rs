@@ -4,7 +4,9 @@
 #[cfg(feature = "client")]
 use super::native_entity_refs::tests::with_client_game;
 use super::native_guest_turn_tests::with_guests;
-use mod_api::{EntityRef, PlayerRef, PlayerWorldRefusal as Refusal, WorldEpoch};
+use mod_api::{PlayerRecord, PlayerRef, PlayerWorldRefusal as Refusal, WorldEpoch};
+#[cfg(feature = "client")]
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_protocol::packets::play::Clientbound as C;
 
 /// The API's value for a block state of the world.
@@ -24,9 +26,9 @@ fn api_state<'g, G: sunrise_gameplay_common::game::SideGame<'g>>(
 
 /// The handle of a player of an earlier open of the world.
 fn stale(player: PlayerRef) -> PlayerRef {
-    let entity = player.entity();
     mod_api::__private::game::player_ref(
-        EntityRef::new(WorldEpoch::new(entity.epoch().get() + 1), entity.id()),
+        WorldEpoch::new(player.epoch().get() + 1),
+        player.record(),
         player.uuid(),
     )
 }
@@ -388,8 +390,11 @@ fn each_sees_refusal_has_its_own_name() {
 fn a_client_cannot_ack_show_or_ask_who_sees() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            let ghost =
-                mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
+            let ghost = mod_api::__private::game::player_ref(
+                WorldEpoch::new(0),
+                PlayerRecord::new(1).unwrap(),
+                1,
+            );
             assert_eq!(
                 ghost.sees(
                     &sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp },
@@ -666,6 +671,8 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             );
             assert_eq!(
                 player
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
                     .entity()
                     .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -683,6 +690,8 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             );
             assert_eq!(
                 player
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
                     .entity()
                     .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -718,6 +727,8 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             );
             assert_eq!(
                 player
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
                     .entity()
                     .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -748,6 +759,11 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
                 );
                 assert_eq!(
                     player
+                        .body(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp
+                        })
+                        .unwrap()
                         .entity()
                         .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -766,6 +782,8 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             );
             assert_eq!(
                 player
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
+                    .unwrap()
                     .entity()
                     .on_block(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -795,7 +813,7 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             let _server = logged_client(game, lp);
             let player = game.local_player().unwrap();
             let mut body = PlayerMotion::new(game.motion, Vec3::ZERO);
-            body.entity_id = player.entity().id() as i32;
+            body.entity_id = player.body(&game.at_ref(lp)).unwrap().wire_id();
             lp.common.pl.player.set_live(body);
             game.client
                 .streaming
@@ -840,7 +858,8 @@ fn player_support_uses_the_footprint_then_the_exact_feet_offset_on_both_sides() 
             }
 
             let other = mod_api::__private::game::player_ref(
-                EntityRef::new(player.entity().epoch(), player.entity().id() + 1),
+                player.epoch(),
+                PlayerRecord::new(player.record().get() + 1).unwrap(),
                 player.uuid() + 1,
             );
             for invalid in [stale(player), other] {
@@ -901,8 +920,11 @@ fn a_stale_handle_is_refused_latency_hide_level_and_nickname() {
 fn a_client_is_refused_latency_hide_level_and_nickname() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            let player =
-                mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
+            let player = mod_api::__private::game::player_ref(
+                WorldEpoch::new(0),
+                PlayerRecord::new(1).unwrap(),
+                1,
+            );
             assert_eq!(
                 player.latency(&sunrise_client_gameplay::game::client_side::ClientAtRef {
                     g: game,

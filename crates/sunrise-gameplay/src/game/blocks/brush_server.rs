@@ -1,4 +1,4 @@
-use super::{Hit, decorated_pot};
+use super::Hit;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay::brushing::{USE_DURATION, completion_state};
 use sunrise_level::containers::BlockEntity;
@@ -138,7 +138,14 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(mut item) = item {
             let face = face.unwrap_or([0, 1, 0]);
-            let take = 10 + lp.common.lv.world.random.next_int_bound(21).unwrap_or(0);
+            let take = 10
+                + lp.common
+                    .lv
+                    .world
+                    .random
+                    .get_mut()
+                    .next_int_bound(21)
+                    .unwrap_or(0);
             item.count = item.count.min(take as u32);
             let at = [
                 f64::from(pos[0] + face[0]) + 0.5,
@@ -242,29 +249,17 @@ impl crate::game::ServerGame<'_> {
             self.common.res.items(),
         );
         self.trigger_loot_table(lp, &table);
-        let loot = self.server.server_loot.0.get();
-        let brusher = self.killer_loot_entity(lp, None);
+        let brusher = self.acting_loot_facts(lp);
         let luck = self.acting_luck(lp);
-        let tool = self
-            .common
-            .stack_in(&lp.common, slot)
-            .map(sunrise_gameplay_common::game::creatures::to_loot);
-        let caller = self.caller_loot(lp, Some(pos.map(|c| f64::from(c) + 0.5)), tool);
-        caller.with(|| {
-            decorated_pot::unpack_loot(
-                &mut tag,
-                loot.as_deref(),
-                &mut lp.common.lv.world.random,
-                &mut self.server.rand_sequences,
-                self.common.level.seed,
-                self.common.res.items(),
-                sunrise_world::loot::ContainerLootContext {
-                    luck,
-                    entity: Some(&brusher),
-                    ..Default::default()
-                },
-            )
-        });
+        let tool = self.common.stack_in(&lp.common, slot).cloned();
+        self.unpack_single_item_loot(
+            lp,
+            &mut tag,
+            pos.map(|c| f64::from(c) + 0.5),
+            brusher,
+            tool,
+            luck,
+        );
         if let Some(BlockEntity::Brushable(b)) = lp.common.lv.world.block_entities.get_mut(&key) {
             b.loot_table = tag.get("LootTable").cloned();
             b.table_seed_tag = tag.get("LootTableSeed").cloned();

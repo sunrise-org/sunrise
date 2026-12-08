@@ -87,7 +87,9 @@ impl crate::game::ServerGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::LivingGetProjectile) {
             return arrow;
         }
-        let Some(shooter) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == mob) else {
+        let Some(shooter) =
+            Self::live_key(lp, mob).and_then(|key| lp.common.lv.bodies.mobs.get(key))
+        else {
             return arrow;
         };
         let kind = shooter.kind.id.clone();
@@ -147,7 +149,10 @@ impl crate::game::ServerGame<'_> {
         mob: u32,
         weapon: &ItemStack,
     ) -> bool {
-        let Some(shooter) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == mob) else {
+        let Some(key) = Self::live_key(lp, mob) else {
+            return false;
+        };
+        let Some(shooter) = lp.common.lv.bodies.mobs.get(key) else {
             return false;
         };
         let kind = shooter.kind.id.clone();
@@ -160,14 +165,7 @@ impl crate::game::ServerGame<'_> {
         // A crossbow takes arrows and firework rockets only.
         let projectile = projectile
             .filter(|ammo| is_arrow(world_items!(self), ammo) || &*ammo.item == FIREWORK_ROCKET);
-        let Some(shooter) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == mob)
-        else {
+        let Some(shooter) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return false;
         };
         let Some(mut crossbow) = shooter.extra.main_hand_stack().cloned() else {
@@ -276,7 +274,7 @@ impl crate::game::ServerGame<'_> {
             {
                 self.consume_player_slot(lp, i, debit);
             }
-            let pitch = 1.0 / (lp.common.lv.world.random.next_float() * 0.5 + 1.0) + 0.2;
+            let pitch = 1.0 / (lp.common.lv.world.random.get_mut().next_float() * 0.5 + 1.0) + 0.2;
             if let Some(at) = at {
                 self.server_play_sound(sounds[2], at, 1.0, pitch);
             }
@@ -351,8 +349,9 @@ impl crate::game::ServerGame<'_> {
                 // Its first tick posts the shot (Projectile.tick).
                 self.launch_angled_rocket(lp, at, ammo, Some(Who::Player), |own| {
                     let mut shot = Projectile::new(ProjectileKind::Snowball, at, None);
-                    shot.shoot(own, dir.to_array(), power, 1.0);
-                    shot.core.velocity
+                    let mut velocity = Vec3::ZERO;
+                    shot.shoot(&mut velocity, own, dir.to_array(), power, 1.0);
+                    velocity
                 });
             }
             if !rocket {
@@ -377,15 +376,17 @@ impl crate::game::ServerGame<'_> {
                 }
                 // Flame: `spawn_projectile` runs EnchantmentHelper.onProjectileSpawned
                 // for the weapon the arrow was fired from.
-                arrow.shoot_own(dir.to_array(), power, 1.0);
-                self.spawn_projectile(lp, arrow, ammo);
+                let mut random = sunrise_level::random_source::fresh_entity_random();
+                let mut velocity = Vec3::ZERO;
+                arrow.shoot(&mut velocity, &mut random, dir.to_array(), power, 1.0);
+                self.spawn_projectile(lp, arrow, velocity, random, ammo);
             }
             // Ordinary arrows post from ArrowState on their first tick.
             let pitch = if index == 0 {
                 1.0
             } else {
                 let high = index & 1 == 1;
-                1.0 / (lp.common.lv.world.random.next_float() * 0.5 + 1.8)
+                1.0 / (lp.common.lv.world.random.get_mut().next_float() * 0.5 + 1.8)
                     + if high { 0.63 } else { 0.43 }
             };
             // CrossbowItem.performShooting: at the shooter's getX/Y/Z (feet).
@@ -536,7 +537,7 @@ pub(in crate::game) mod tests {
             }
         ));
         assert_eq!(
-            arrow.core.kind,
+            arrow.kind.type_key(),
             mod_api::__private::entity_types::SPECTRAL_ARROW
         );
         assert_eq!(

@@ -3,6 +3,8 @@ use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 /// `LivingDropsEvent` hears a copper golem's preserved equipment with the
 /// rest of its drops and can cancel it, and an armor stand's break
@@ -57,46 +59,54 @@ fn the_golems_preserved_equipment_and_a_broken_stand_reach_living_drops() {
                     .clone();
                 let spawn_golem = |game: &mut sunrise_gameplay::game::ServerGame<'_>| {
                     game.server.next_entity += 1;
-                    let mut golem = Mob::new(
-                        game.server.next_entity,
-                        golem_type.clone(),
-                        Vec3::new(0.5, 64.0, 0.5),
-                        0.0,
-                    );
+                    let id = game.server.next_entity;
+                    let mut golem = Mob::new(golem_type.clone(), 0.0);
                     sunrise_sim::mobs::transport_items::set_held(
                         &mut golem,
                         Some(ItemStack::new("minecraft:diamond", 1)),
                     );
                     golem.health = 0.0;
-                    golem
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(id).unwrap(),
+                        golem.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::new(0.5, 64.0, 0.5),
+                        DEFAULT_MAX_AIR,
+                    );
+                    (golem, base)
                 };
-                let golem = spawn_golem(game);
-                lp.common.lv.entities.mobs.push(golem.clone());
-                game.mob_die(lp, &golem);
+                let (golem, base) = spawn_golem(game);
+                game.admit_new_mob(lp, base, ColdBase::new(), golem.clone());
+                game.mob_die(lp, &golem, &base);
                 // The preserved stack comes last in the list the mods hear.
                 assert!(
                     seen.lock().unwrap()[0].starts_with("minecraft:copper_golem [")
                         && seen.lock().unwrap()[0]
                             .ends_with("\"minecraft:diamond\"] minecraft:generic false")
                 );
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 assert!(dropped >= 1);
                 // A canceled list drops nothing, the preserved stack included.
                 cancel.store(true, Ordering::SeqCst);
-                let golem = spawn_golem(game);
-                game.mob_die(lp, &golem);
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                let (golem, base) = spawn_golem(game);
+                game.mob_die(lp, &golem, &base);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
                 // An armor stand that breaks fires it with nothing in the list.
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(
-                        9000,
-                        Vec3::new(4.5, 64.0, 4.5),
-                        0.0,
-                    ));
-                game.break_armor_stand_by_anything(lp, 0, "minecraft:player_explosion", 12);
+                let stand_pos = Vec3::new(4.5, 64.0, 4.5);
+                let stand_base = EntityBase::new(
+                    mod_api::EntityId::new(9000).unwrap(),
+                    mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap(),
+                    [0, 0, 0, 9000],
+                    stand_pos,
+                    DEFAULT_MAX_AIR,
+                );
+                let stand = game.admit_new_armor_stand(
+                    lp,
+                    stand_base,
+                    ColdBase::new(),
+                    sunrise_sim::entities::ArmorStand::new(stand_pos, 0.0),
+                );
+                game.break_armor_stand_by_anything(lp, stand, "minecraft:player_explosion", 12);
                 let seen = seen.lock().unwrap();
                 assert_eq!(
                     seen.last().unwrap(),

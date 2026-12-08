@@ -1,4 +1,5 @@
 //! `handlePlayerPositionChange`: a move that goes up ends the guest's fall.
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::{Empty, play, play::Serverbound as S};
 use sunrise_sim::lan::guest::InboxItem;
@@ -100,7 +101,12 @@ fn fall_distance_handle_reads_the_guests_fall_and_landing() {
             let mut fixture = scene(&mut resources, scratch.path());
             let game = fixture.game_mut();
             game.with_turn(|game, lp| {
-                let entity = game.player(lp, 1).unwrap().entity();
+                let entity = game
+                    .player(lp, 1)
+                    .unwrap()
+                    .body(&game.at_ref(lp))
+                    .unwrap()
+                    .entity();
                 drain_moves(game, lp, [(109.0, 0)]);
                 assert_eq!(
                     entity.fall_distance(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -264,13 +270,14 @@ pub(crate) fn lethal_landing(totem: bool) {
             let drop = lp
                 .common
                 .lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
-                .find(|item| item.stack.item.as_ref() == "minecraft:diamond")
+                .find(|(_, item)| item.stack.item.as_ref() == "minecraft:diamond")
+                .map(|(key, _)| key)
                 .unwrap();
             assert_eq!(
-                drop.core.position.y,
+                lp.common.lv.store.base(drop).unwrap().position().y,
                 100.0 + guest.eye_height() - f64::from(0.3_f32)
             );
             assert_eq!(fall(&*g), (0.0, None, [false; 3]));

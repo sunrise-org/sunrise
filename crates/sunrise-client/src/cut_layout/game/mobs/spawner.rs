@@ -206,8 +206,8 @@ pub(crate) mod tests {
                     "{Delay:0,MinSpawnDelay:321,MaxSpawnDelay:321,SpawnCount:4,MaxNearbyEntities:2,\
                  SpawnData:{entity:{id:\"minecraft:armor_stand\"}}}",
                 );
-                assert_eq!(lp.common.lv.entities.armor_stands.len(), 2);
-                assert!(lp.common.lv.entities.mobs.is_empty());
+                assert_eq!(lp.common.lv.bodies.armor_stands.iter().len(), 2);
+                assert_eq!(lp.common.lv.bodies.mobs.iter().len(), 0);
                 assert_eq!(delay, DELAY);
             });
         });
@@ -226,7 +226,7 @@ pub(crate) mod tests {
                     lp,
                     "{Delay:0,SpawnCount:1,SpawnData:{entity:{id:\"minecraft:oak_boat\"}}}",
                 );
-                assert_eq!(lp.common.lv.entities.boats.len(), 1);
+                assert_eq!(lp.common.lv.bodies.boats.iter().len(), 1);
                 tick_spawner_from(
                     game,
                     lp,
@@ -234,7 +234,7 @@ pub(crate) mod tests {
                  SpawnData:{entity:{id:\"minecraft:birch_boat\"}}}",
                 );
                 assert_eq!(
-                    lp.common.lv.entities.boats.len(),
+                    lp.common.lv.bodies.boats.iter().len(),
                     1,
                     "the oak boat counts for the birch boat spawner"
                 );
@@ -244,7 +244,7 @@ pub(crate) mod tests {
                     "{Delay:0,SpawnCount:4,MaxNearbyEntities:1,\
                  SpawnData:{entity:{id:\"minecraft:minecart\"}}}",
                 );
-                assert_eq!(lp.common.lv.entities.carts.len(), 1);
+                assert_eq!(lp.common.lv.bodies.carts.iter().len(), 1);
             });
         });
     }
@@ -261,8 +261,8 @@ pub(crate) mod tests {
                     "{Delay:0,MinSpawnDelay:321,MaxSpawnDelay:321,SpawnCount:1,\
                  SpawnData:{entity:{id:\"minecraft:tnt\",fuse:40s}}}",
                 );
-                assert_eq!(lp.common.lv.entities.tnts.len(), 1);
-                assert_eq!(lp.common.lv.entities.tnts[0].fuse, 40);
+                assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
+                assert_eq!(lp.common.lv.bodies.tnts.iter().next().unwrap().1.fuse, 40);
                 assert_eq!(delay, DELAY);
             });
         });
@@ -287,7 +287,7 @@ pub(crate) mod tests {
                  SpawnData:{entity:{id:\"minecraft:item_frame\"}}}",
                 );
                 assert_eq!(
-                    lp.common.lv.entities.item_frames.len(),
+                    lp.common.lv.bodies.item_frames.iter().len(),
                     1,
                     "the frame beside it counts"
                 );
@@ -297,7 +297,7 @@ pub(crate) mod tests {
                     "{Delay:0,SpawnCount:4,MaxNearbyEntities:2,\
                  SpawnData:{entity:{id:\"minecraft:item_frame\"}}}",
                 );
-                assert_eq!(lp.common.lv.entities.item_frames.len(), 2);
+                assert_eq!(lp.common.lv.bodies.item_frames.iter().len(), 2);
             });
         });
     }
@@ -319,14 +319,14 @@ pub(crate) mod tests {
                  SpawnData:{entity:{id:\"minecraft:armor_stand\",\
                  Passengers:[{id:\"minecraft:pig\",UUID:[I;1,2,3,4]}]}}}",
                 );
-                assert_eq!(lp.common.lv.entities.armor_stands.len(), 1);
+                assert_eq!(lp.common.lv.bodies.armor_stands.iter().len(), 1);
                 let pigs = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .filter(|m| m.kind.id == "minecraft:pig")
+                    .filter(|(_, m)| m.kind.id == "minecraft:pig")
                     .count();
                 assert_eq!(pigs, 1);
                 assert_eq!(delay, DELAY);
@@ -362,7 +362,7 @@ pub(crate) mod tests {
                 .order
                 .lock()
                 .unwrap()
-                .push(("join", Some(event.subject.id())));
+                .push(("join", Some(event.subject.id().get())));
             if self.0.cancel.load(Ordering::SeqCst) {
                 mod_api::Flow::Cancel
             } else {
@@ -424,7 +424,7 @@ pub(crate) mod tests {
                     "{Delay:0,MinSpawnDelay:321,MaxSpawnDelay:321,SpawnCount:2,MaxNearbyEntities:1,\
                  SpawnData:{entity:{id:\"minecraft:armor_stand\"}}}",
                 );
-                assert!(lp.common.lv.entities.armor_stands.is_empty());
+                assert_eq!(lp.common.lv.bodies.armor_stands.iter().len(), 0);
                 assert_eq!(
                     gate.joins.load(Ordering::SeqCst) - joins,
                     2,
@@ -452,7 +452,7 @@ pub(crate) mod tests {
                     "{Delay:0,SpawnCount:2,MaxNearbyEntities:6,\
                  SpawnData:{entity:{id:\"minecraft:armor_stand\"}}}",
                 );
-                assert_eq!(lp.common.lv.entities.armor_stands.len(), 2);
+                assert_eq!(lp.common.lv.bodies.armor_stands.iter().len(), 2);
                 let order = gate.order.lock().unwrap().clone();
                 let [
                     ("join", Some(a)),
@@ -486,14 +486,14 @@ pub(crate) mod tests {
                     lp,
                     "{Delay:0,SpawnCount:1,SpawnData:{entity:{id:\"minecraft:armor_stand\"}}}",
                 );
-                assert_eq!(lp.common.lv.entities.armor_stands.len(), 1);
+                assert_eq!(lp.common.lv.bodies.armor_stands.iter().len(), 1);
                 assert_eq!(gate.joins.load(Ordering::SeqCst) - joins, 1);
                 tick_spawner_from(
                     game,
                     lp,
                     "{Delay:0,SpawnCount:1,SpawnData:{entity:{id:\"minecraft:lightning_bolt\"}}}",
                 );
-                assert_eq!(lp.common.lv.entities.bolts.len(), 1);
+                assert_eq!(lp.common.lv.bodies.bolts.iter().len(), 1);
                 assert_eq!(gate.loads.load(Ordering::SeqCst), loads);
                 assert!(
                     gate.strikes.lock().unwrap().is_empty(),
@@ -546,20 +546,23 @@ pub(crate) mod tests {
                     _ => panic!("the spawner is gone"),
                 };
                 for expected in [2, 1, 0] {
-                    let mut before = lp.common.lv.world.random.clone();
+                    let mut before = lp.common.lv.world.random.get().clone();
                     game.tick_spawner(lp, key).unwrap();
                     assert_eq!(delay(lp), expected);
                     assert_eq!(
-                        lp.common.lv.world.random.next_long(),
+                        lp.common.lv.world.random.get_mut().next_long(),
                         before.next_long(),
                         "no draw at delay {expected}"
                     );
-                    assert!(lp.common.lv.entities.mobs.is_empty());
+                    assert_eq!(lp.common.lv.bodies.mobs.iter().len(), 0);
                 }
-                let mut before = lp.common.lv.world.random.clone();
+                let mut before = lp.common.lv.world.random.get().clone();
                 game.tick_spawner(lp, key).unwrap();
                 assert!((200..800).contains(&delay(lp)), "{}", delay(lp));
-                assert_ne!(lp.common.lv.world.random.next_long(), before.next_long());
+                assert_ne!(
+                    lp.common.lv.world.random.get_mut().next_long(),
+                    before.next_long()
+                );
             });
         });
     }

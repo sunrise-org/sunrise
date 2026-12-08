@@ -5,12 +5,15 @@
 //! chunks that tick blocks. Sculk, brewing stands and pistons tick in their
 //! own passes.
 use crate::game::ServerGame;
+use crate::game::server_side::level_loan::{LevelLoanScope, LoanFault};
+use crate::game::server_side::levels::LevelId;
 use sunrise_core::position::BlockPos;
 #[allow(unused_imports)]
 use sunrise_game_data::Result;
-use sunrise_gameplay::block_entity_ticks::{block_ticking_at, ticker_name};
+use sunrise_gameplay::block_entity_ticks::{anim_ticker_name, block_ticking_at, ticker_name};
 use sunrise_gameplay_common::game::published_loops::{Attributed, LoopFlow, LoopMod};
-use sunrise_level::block_entity_ticks::Ticker;
+use sunrise_level::block_entity_ticks::{AnimTickerKind, Ticker};
+use sunrise_level::world::loan::RandomLoan;
 #[allow(unused_imports)]
 use sunrise_level::{
     block_entities::{Pos, Ticking},
@@ -260,10 +263,9 @@ impl<N: LoopMod, T: BlockEntityTickSlot> BlockEntityTickSlot for Attributed<N, T
     }
 }
 
-/// A pass's working state: the item and mob caches and the spawners ticked so far.
+/// A pass's working state: the item columns cache and the spawners ticked so far.
 pub(in crate::game) type PassScratch = (
     Option<sunrise_gameplay_common::hoppers::ItemColumns>,
-    Option<crate::game::potent_sulfur::PassMobs>,
     Vec<Pos>,
     Vec<Pos>,
 );
@@ -272,6 +274,65 @@ pub(in crate::game) type PassScratch = (
 pub(in crate::game) struct Enclosing<'g, 'a> {
     pub(in crate::game) game: &'g mut crate::game::ServerGame<'a>,
     pub(in crate::game) scratch: Option<PassScratch>,
+}
+
+/// The animated block entities a pass over `BlockEntityLevelTicks::tickers` ticks; end gateways tick in the main pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game) enum AnimPass {
+    /// Bells and conduits, in the level schedule's server tickers.
+    Servers,
+    /// Shulker boxes, after the main pass.
+    Shulkers,
+}
+
+impl AnimPass {
+    fn ticks(self, kind: AnimTickerKind) -> bool {
+        match self {
+            Self::Servers => matches!(kind, AnimTickerKind::Bell | AnimTickerKind::Conduit),
+            Self::Shulkers => kind == AnimTickerKind::Shulker,
+        }
+    }
+}
+
+/// The block entity a pass visits, as the kind dispatch and the slot's `after` need it.
+#[derive(Clone, Copy)]
+struct Ticked {
+    pos: Pos,
+    kind: TickedKind,
+    mod_type: Option<u32>,
+}
+
+/// What one visit of the pass tells its driver.
+enum Flow {
+    Next,
+    Stop,
+    Furnace(Ticked),
+}
+
+/// The chunk and ticker-name caches carried from one visit to the next.
+struct PassScan {
+    last_chunk: (i32, i32),
+    last_chunk_ticking: bool,
+    named: Option<(TickedKind, u16)>,
+}
+
+fn loan_error(fault: LoanFault) -> Box<dyn std::error::Error> {
+    format!("block entity pass loan: {fault:?}").into()
+}
+
+fn after_tick<S: BlockEntityTickSlot>(
+    slot: &mut S,
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    ticked: &Ticked,
+) {
+    slot.after(&mut BlockEntityTick {
+        game,
+        lp,
+        pos: ticked.pos,
+        kind: ticked.kind,
+        mod_type: ticked.mod_type,
+    });
 }
 
 impl ServerGame<'_> {
@@ -303,7 +364,6 @@ impl ServerGame<'_> {
         let scratch = self.server.item_columns.is_some().then(|| {
             (
                 self.server.item_columns.take(),
-                self.server.pass_mobs.take(),
                 std::mem::take(&mut self.common.spawner_tick_positions),
                 std::mem::take(&mut self.common.trial_spawner_tick_positions),
             )
@@ -345,200 +405,280 @@ impl ServerGame<'_> {
         this.spawner_tick_positions.clear();
         this.trial_spawner_tick_positions.clear();
         this.server.item_columns = Some(Default::default());
-        this.server.pass_mobs = Some(Default::default());
         let tickers = lp.common.lv.world.block_entity_tickers();
-        let mut last_chunk = (i32::MIN, i32::MIN);
-        let mut last_chunk_ticking = false;
-        // The sampler's id of the last kind's ticker name: a kind always has the same name.
-        let mut named: Option<(TickedKind, u16)> = None;
+        let level = lp.common.lv.dim();
+        let id = LevelId::loaded(lp, this, level)
+            .ok_or_else(|| format!("block entity pass: {} is not loaded", level.id()))?;
+        let mut scope =
+            LevelLoanScope::<RandomLoan>::open(&mut *this, &mut *lp, id).map_err(|error| {
+                format!("block entity pass cannot lend the level random: {error:?}")
+            })?;
+        // Gameplay draws `Level.random` itself, so the pass runs parked and lends it only to the furnace's pure fuel stretch.
+        scope.park().map_err(loan_error)?;
+        let mut scan = PassScan {
+            last_chunk: (i32::MIN, i32::MIN),
+            last_chunk_ticking: false,
+            named: None,
+        };
         for ticker in tickers.iter().copied() {
-            let pos = ticker.0;
-            let chunk = (pos.0 >> 4, pos.2 >> 4);
-            let chunk_ticking = if chunk == last_chunk {
-                last_chunk_ticking
-            } else {
-                last_chunk = chunk;
-                last_chunk_ticking = ticking(pos.0, pos.2);
-                last_chunk_ticking
-            };
-            if !chunk_ticking {
-                continue;
-            }
-            let inside = lp
-                .common
-                .lv
-                .border
-                .contains(f64::from(pos.0), f64::from(pos.2));
-            if lp.common.lv.world.block_entities.is_asleep(&pos) {
-                // A sleeping hopper's slot still passes: its cooldown and
-                // `tickedGameTime` advance as vanilla's do, without a transfer
-                // attempt, but only where its ticker would run. The published
-                // loop therefore does not visit it.
-                if inside
-                    && lp.common.lv.world.block_entities.is_live(ticker)
-                    && lp.common.lv.world.block_entities.is_hopper_asleep(&pos)
-                {
-                    this.tick_sleeping_hopper(lp, pos);
-                }
-                continue;
-            }
-            if !inside {
-                continue;
-            }
-            // Ticks before this one can remove it (`TickingBlockEntity.isRemoved`): one read of the
-            // slot and the block entity.
-            let Some((entity, _)) = lp.common.lv.world.block_entities.live_entity(ticker) else {
-                continue;
-            };
-            let Some((kind, mod_type)) = TickedKind::with_type(entity) else {
-                continue;
-            };
-            if matches!(entity, BlockEntity::Mod(m) if mod_api::__private::block_entity_owner_disabled(m.id()))
-            {
-                continue;
-            }
-            let entity_id = match named {
-                Some((named_kind, id)) if named_kind == kind => id,
-                _ => {
-                    let id = sunrise_threads::work::entity_id(ticker_name(entity));
-                    named = Some((kind, id));
-                    id
-                }
-            };
-            match slot.before(&mut BlockEntityTick {
-                game: this,
-                lp,
-                pos,
-                kind,
-                mod_type,
-            }) {
-                LoopFlow::Continue => {}
-                LoopFlow::Skip => continue,
-                LoopFlow::Stop => break,
-            }
-            // `before` had the game: the entity it was asked about may be gone, another kind or a
-            // mod's of another type.
-            if S::RECHECK
-                && lp
-                    .common
-                    .lv
-                    .world
-                    .block_entities
-                    .live_entity(ticker)
-                    .and_then(|(entity, _)| TickedKind::with_type(entity))
-                    != Some((kind, mod_type))
-            {
-                continue;
-            }
-            sunrise_threads::work::set_chunk(chunk.0, chunk.1);
-            sunrise_threads::work::set_entity(entity_id);
-            match kind {
-                TickedKind::Hopper => this.tick_hopper(lp, pos),
-                TickedKind::Crafter => this.tick_crafter(lp, pos),
-                TickedKind::Jukebox => this.tick_jukebox(lp, pos),
-                TickedKind::Beacon => this.tick_beacon_at(lp, pos),
-                TickedKind::CreakingHeart => this.tick_creaking_heart(lp, pos)?,
-                TickedKind::Spawner => {
-                    this.tick_spawner(lp, pos)?;
-                    this.spawner_tick_positions.push(pos);
-                }
-                TickedKind::TrialSpawner => {
-                    this.tick_trial_spawner(lp, pos)?;
-                    this.trial_spawner_tick_positions.push(pos);
-                }
-                TickedKind::Vault => this.tick_vault(lp, pos)?,
-                TickedKind::Beehive => this.tick_beehive(lp, pos),
-                TickedKind::Furnace => this.tick_furnace(lp, pos)?,
-                TickedKind::BrewingStand => this.tick_brewing_stand(lp, pos)?,
-                TickedKind::DaylightDetector => this.tick_daylight_detector(lp, pos),
-                TickedKind::EndGateway => this.tick_end_gateway(lp, pos),
-                TickedKind::Campfire => this.tick_campfire(lp, pos)?,
-                TickedKind::Mod => {
-                    if !this.tick_mod_block_entity(lp, pos) {
-                        continue;
+            let flow = scope
+                .run_parked(|this, lp| -> Result<Flow> {
+                    let pos = ticker.0;
+                    let chunk = (pos.0 >> 4, pos.2 >> 4);
+                    let chunk_ticking = if chunk == scan.last_chunk {
+                        scan.last_chunk_ticking
+                    } else {
+                        scan.last_chunk = chunk;
+                        scan.last_chunk_ticking = ticking(pos.0, pos.2);
+                        scan.last_chunk_ticking
+                    };
+                    if !chunk_ticking {
+                        return Ok(Flow::Next);
                     }
-                }
-                TickedKind::PotentSulfur => {
-                    this.tick_potent_sulfur(lp, pos)?;
+                    let inside = lp
+                        .common
+                        .lv
+                        .border
+                        .contains(f64::from(pos.0), f64::from(pos.2));
+                    if lp.common.lv.world.block_entities.is_asleep(&pos) {
+                        // A sleeping hopper's slot still passes, without a transfer attempt, and the published loop never visits it.
+                        if inside
+                            && lp.common.lv.world.block_entities.is_live(ticker)
+                            && lp.common.lv.world.block_entities.is_hopper_asleep(&pos)
+                        {
+                            this.tick_sleeping_hopper(lp, pos);
+                        }
+                        return Ok(Flow::Next);
+                    }
+                    if !inside {
+                        return Ok(Flow::Next);
+                    }
+                    // Ticks before this one can remove it (`TickingBlockEntity.isRemoved`).
+                    let Some((entity, _)) = lp.common.lv.world.block_entities.live_entity(ticker)
+                    else {
+                        return Ok(Flow::Next);
+                    };
+                    let Some((kind, mod_type)) = TickedKind::with_type(entity) else {
+                        return Ok(Flow::Next);
+                    };
+                    if matches!(entity, BlockEntity::Mod(m) if mod_api::__private::block_entity_owner_disabled(m.id()))
+                    {
+                        return Ok(Flow::Next);
+                    }
+                    let entity_id = match scan.named {
+                        Some((named_kind, id)) if named_kind == kind => id,
+                        _ => {
+                            let id = sunrise_threads::work::entity_id(ticker_name(entity));
+                            scan.named = Some((kind, id));
+                            id
+                        }
+                    };
+                    match slot.before(&mut BlockEntityTick {
+                        game: this,
+                        lp,
+                        pos,
+                        kind,
+                        mod_type,
+                    }) {
+                        LoopFlow::Continue => {}
+                        LoopFlow::Skip => return Ok(Flow::Next),
+                        LoopFlow::Stop => return Ok(Flow::Stop),
+                    }
+                    // `before` had the game: the entity may be gone, another kind or a mod's of another type.
+                    if S::RECHECK
+                        && lp
+                            .common
+                            .lv
+                            .world
+                            .block_entities
+                            .live_entity(ticker)
+                            .and_then(|(entity, _)| TickedKind::with_type(entity))
+                            != Some((kind, mod_type))
+                    {
+                        return Ok(Flow::Next);
+                    }
+                    sunrise_threads::work::set_chunk(chunk.0, chunk.1);
+                    sunrise_threads::work::set_entity(entity_id);
+                    let ticked = Ticked {
+                        pos,
+                        kind,
+                        mod_type,
+                    };
+                    if kind == TickedKind::Furnace {
+                        return Ok(Flow::Furnace(ticked));
+                    }
+                    if !this.tick_block_entity_kind(lp, &ticked)? {
+                        return Ok(Flow::Next);
+                    }
+                    after_tick(slot, this, lp, &ticked);
+                    Ok(Flow::Next)
+                })
+                .map_err(loan_error)??;
+            match flow {
+                Flow::Next => {}
+                Flow::Stop => break,
+                Flow::Furnace(ticked) => {
+                    let begun = scope
+                        .run_parked(|this, lp| this.furnace_begin(lp, ticked.pos))
+                        .map_err(loan_error)?;
+                    let fuel = match begun.as_ref().filter(|begun| begun.needs_fuel()) {
+                        Some(begun) => {
+                            scope.resume().map_err(loan_error)?;
+                            let fuel = scope
+                                .run(|this, lp, loan| {
+                                    this.furnace_fuel(lp, ticked.pos, begun, &mut loan.random)
+                                })
+                                .map_err(loan_error)?;
+                            scope.park().map_err(loan_error)?;
+                            fuel
+                        }
+                        None => None,
+                    };
+                    scope
+                        .run_parked(|this, lp| -> Result<()> {
+                            if let Some(begun) = begun {
+                                this.furnace_finish(lp, ticked.pos, begun, fuel)?;
+                            }
+                            after_tick(slot, this, lp, &ticked);
+                            Ok(())
+                        })
+                        .map_err(loan_error)??;
                 }
             }
-            slot.after(&mut BlockEntityTick {
-                game: this,
-                lp,
-                pos,
-                kind,
-                mod_type,
-            });
         }
+        scope.finish().map_err(loan_error)?;
         sunrise_threads::work::clear_work();
         // Items move between passes: the columns hold for this one only.
         this.server.item_columns = None;
-        this.server.pass_mobs = None;
         this.tick_sign_editors(lp);
         this.scan_for_hearts(lp);
-        // `ShulkerBoxBlockEntity.tick`: the lids of the boxes this level
-        // animates. Their grown collision shape reaches the collision queries
-        // through `World::shulkers`, and an opening lid pushes what it runs
-        // into (`moveCollidedEntities`), as a moving piston does.
-        let pushes = this.tick_shulkers(lp);
-        this.sync_shulkers(lp);
-        this.push_shulker_entities(lp, pushes);
+        this.tick_anim_tickers(lp, AnimPass::Shulkers);
         Ok(())
     }
-    /// `ShulkerBoxBlockEntity.tick` for the boxes in block-ticking chunks, in
-    /// position order: the lid's new progress, and the swept box of an opening
-    /// lid for `moveCollidedEntities`. A box whose block is gone is dropped.
-    /// The boxes are those the level animates: a box opens (`start_open` and
-    /// block event 1) before it has one, exactly as vanilla's block entity is
-    /// there from the start.
-    pub(in crate::game) fn tick_shulkers(
+    /// `block_entities.tick` of one visited block entity of any kind but a furnace; false when a mod's was left out.
+    fn tick_block_entity_kind(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Vec<super::piston_push::ShulkerPush> {
+        ticked: &Ticked,
+    ) -> Result<bool> {
+        let pos = ticked.pos;
+        match ticked.kind {
+            TickedKind::Hopper => self.tick_hopper(lp, pos),
+            TickedKind::Crafter => self.tick_crafter(lp, pos),
+            TickedKind::Jukebox => self.tick_jukebox(lp, pos),
+            TickedKind::Beacon => self.tick_beacon_at(lp, pos),
+            TickedKind::CreakingHeart => self.tick_creaking_heart(lp, pos)?,
+            TickedKind::Spawner => {
+                self.tick_spawner(lp, pos)?;
+                self.spawner_tick_positions.push(pos);
+            }
+            TickedKind::TrialSpawner => {
+                self.tick_trial_spawner(lp, pos)?;
+                self.trial_spawner_tick_positions.push(pos);
+            }
+            TickedKind::Vault => self.tick_vault(lp, pos)?,
+            TickedKind::Beehive => self.tick_beehive(lp, pos),
+            TickedKind::Furnace => unreachable!("furnaces tick through the pass loan"),
+            TickedKind::BrewingStand => self.tick_brewing_stand(lp, pos)?,
+            TickedKind::DaylightDetector => self.tick_daylight_detector(lp, pos),
+            TickedKind::EndGateway => self.tick_end_gateway(lp, pos),
+            TickedKind::Campfire => self.tick_campfire(lp, pos)?,
+            TickedKind::Mod => {
+                if !self.tick_mod_block_entity(lp, pos) {
+                    return Ok(false);
+                }
+            }
+            TickedKind::PotentSulfur => {
+                self.tick_potent_sulfur(lp, pos)?;
+            }
+        }
+        Ok(true)
+    }
+    /// One insertion-order pass over the animated block entities `pass` ticks (`Level.tickBlockEntities`); a nested call while one runs is left out.
+    pub(in crate::game) fn tick_anim_tickers(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pass: AnimPass,
+    ) {
+        if lp.lv.anims.tickers.is_empty() || lp.lv.anims.tickers.is_ticking() {
+            return;
+        }
         let ticking = self.block_ticking_area(lp);
-        let mut pushes = Vec::new();
-        let mut gone = Vec::new();
-        let positions: Vec<[i32; 3]> = lp.lv.anims.shulkers.keys().copied().collect();
-        for pos in positions {
-            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-            let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state.0) else {
-                gone.push(pos);
+        let mut tags = None;
+        let mut named: Option<(AnimTickerKind, u16)> = None;
+        let mut cursor = lp.lv.anims.tickers.begin_tick();
+        while let Some(entry) = lp.lv.anims.tickers.next_in_pass(&mut cursor) {
+            if !pass.ticks(entry.kind) {
                 continue;
+            }
+            let pos = [entry.pos.x, entry.pos.y, entry.pos.z];
+            let entity_id = match named {
+                Some((named_kind, id)) if named_kind == entry.kind => id,
+                _ => {
+                    let id = sunrise_threads::work::entity_id(anim_ticker_name(entry.kind));
+                    named = Some((entry.kind, id));
+                    id
+                }
             };
-            if !ticking(pos[0], pos[2])
-                || !lp
-                    .common
-                    .lv
-                    .border
-                    .contains(f64::from(pos[0]), f64::from(pos[2]))
-            {
-                continue;
+            sunrise_threads::work::set_chunk(pos[0] >> 4, pos[2] >> 4);
+            sunrise_threads::work::set_entity(entity_id);
+            match entry.kind {
+                AnimTickerKind::Shulker => self.tick_shulker_ticker(lp, pos, &ticking),
+                AnimTickerKind::Bell => self.tick_bell_ticker(lp, pos, &ticking, &mut tags),
+                AnimTickerKind::Conduit => {
+                    if ticking(pos[0], pos[2]) {
+                        self.tick_conduit_server(lp, pos);
+                    }
+                }
+                AnimTickerKind::EndGateway => {}
             }
-            let tick = lp
+        }
+        lp.lv.anims.tickers.end_tick(cursor);
+        sunrise_threads::work::clear_work();
+    }
+    /// `ShulkerBoxBlockEntity.tick` of one box: the lid reaches the collision queries, its neighbour updates run, and an opening lid pushes what it meets at once.
+    fn tick_shulker_ticker(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        ticking: &dyn Fn(i32, i32) -> bool,
+    ) {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state.0) else {
+            lp.lv.anims.remove_shulker(pos);
+            lp.common.lv.world.shulkers.remove(&pos);
+            return;
+        };
+        if !ticking(pos[0], pos[2])
+            || !lp
+                .common
                 .lv
-                .anims
-                .shulkers
-                .get_mut(&pos)
-                .map(|shulker| shulker.tick(pos, facing));
-            let Some(tick) = tick else { continue };
-            // `ShulkerBoxBlockEntity.doNeighborUpdates` at the start and the
-            // end of an opening or closing lid: the box's collision shape
-            // moved, so the neighbours' shapes and their redstone updates run.
-            for _ in 0..tick.neighbor_updates {
-                let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-                let at = BlockPos::new(pos[0], pos[1], pos[2]);
-                self.with_level(lp, |b, level, ticks| {
-                    b.shulker_neighbor_updates(level, ticks, at, state)
-                });
-            }
-            if let Some(push) = tick.push {
-                pushes.push((pos, facing, push));
-            }
+                .border
+                .contains(f64::from(pos[0]), f64::from(pos[2]))
+        {
+            return;
         }
-        for pos in gone {
-            lp.lv.anims.shulkers.remove(&pos);
+        let Some(tick) = lp
+            .lv
+            .anims
+            .shulkers
+            .get_mut(&pos)
+            .map(|shulker| shulker.tick(pos, facing))
+        else {
+            return;
+        };
+        Self::sync_shulker(lp, pos);
+        // `ShulkerBoxBlockEntity.doNeighborUpdates` at the start and the end of an opening or closing lid.
+        for _ in 0..tick.neighbor_updates {
+            let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+            let at = BlockPos::new(pos[0], pos[1], pos[2]);
+            self.with_level(lp, |b, level, ticks| {
+                b.shulker_neighbor_updates(level, ticks, at, state)
+            });
         }
-        pushes
+        if let Some(push) = tick.push {
+            self.push_shulker_box_inline(lp, (pos, facing, push));
+        }
     }
     /// Single-position read without copying the pending-entity set.
     pub(in crate::game) fn block_ticking_at(
@@ -642,6 +782,54 @@ pub mod own_block_entity_tests {
         b: OwnBlockEntities,
         before: Vec<Entry>,
         after: Vec<Entry>,
+    }
+}
+
+#[cfg(test)]
+mod pr2_ticker_loan_proof {
+    use crate::game::ServerGame;
+    use crate::game::server_side::{
+        ServerTurn,
+        level_loan::{LevelLoanScope, LoanFault},
+        levels::LevelId,
+    };
+    use sunrise_core::random::RandomSource;
+    use sunrise_level::world::loan::RandomLoan;
+
+    /// A ticker pass: a loaned stretch, a resident mod callback parked between, a second loaned stretch.
+    fn ticker_pass<'g>(
+        game: &mut ServerGame<'g>,
+        lp: &mut ServerTurn,
+        id: LevelId,
+        resident: impl FnOnce(&mut ServerGame<'g>, &mut ServerTurn) -> i32,
+    ) -> Result<[i32; 3], LoanFault> {
+        let mut scope =
+            LevelLoanScope::<RandomLoan>::open(game, lp, id).expect("the level random lends");
+        let first = scope.run(|_, _, loan| loan.random.next_int())?;
+        scope.park()?;
+        let middle = scope.run_parked(resident)?;
+        scope.resume()?;
+        let last = scope.run(|_, _, loan| loan.random.next_int())?;
+        scope.finish()?;
+        Ok([first, middle, last])
+    }
+
+    #[test]
+    fn a_ticker_pass_parks_for_a_resident_callback_between_two_loaned_stretches() {
+        use crate::game::native_entity_refs::tests::with_game;
+        use sunrise_gameplay_common::game::Dim;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let id = LevelId::loaded(lp, game, Dim::Overworld).expect("the overworld is open");
+                let mut oracle = lp.common.lv.world.random.get().clone();
+                let expected = [oracle.next_int(), oracle.next_int(), oracle.next_int()];
+                let drawn = ticker_pass(game, lp, id, |_, lp| {
+                    lp.common.lv.world.random.get_mut().next_int()
+                });
+                assert_eq!(drawn.expect("the pass runs"), expected);
+                assert!(!lp.common.lv.world.random.is_lent());
+            });
+        });
     }
 }
 

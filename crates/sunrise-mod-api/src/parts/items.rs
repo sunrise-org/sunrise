@@ -599,7 +599,13 @@ pub mod tests {
     pub(crate) fn a_players_items_are_their_inventory_and_each_index_takes_only_what_fits_there() {
         install_parts(&[], &crate::parts::tests::rule_schema(), |_| false).unwrap();
         game_thread();
-        let entity = |id| EntityRef::new(WorldEpoch::new(1), id);
+        let entity = |id: u32| {
+            EntityRef::new(
+                WorldEpoch::new(1),
+                crate::EntityId::new(id).unwrap(),
+                crate::Incarnation::ENTITY,
+            )
+        };
         let helmet = || stack("minecraft:iron_helmet", 1, 0);
         let mut player = player_world(Some(stack("minecraft:stick", 60, 0)));
         player_mut(&mut player)
@@ -658,7 +664,13 @@ pub mod tests {
     pub(crate) fn an_entitys_items_come_from_its_types_provider_across_open_levels() {
         install_parts(&[], &crate::parts::tests::rule_schema(), |_| false).unwrap();
         install_shared_parts(true);
-        let entity = |id| EntityRef::new(WorldEpoch::new(1), id);
+        let entity = |id: u32| {
+            EntityRef::new(
+                WorldEpoch::new(1),
+                crate::EntityId::new(id).unwrap(),
+                crate::Incarnation::ENTITY,
+            )
+        };
         let mut player = player_world(None);
         let host: &mut dyn ServerHost = &mut player;
         // A pig has no items; a mod's robot and a player in a parked level both answer.

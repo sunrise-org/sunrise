@@ -1,11 +1,8 @@
-//! Display/TextDisplay synced data (26.3), checked against vanilla accessors
-//! and ClientboundSetEntityDataPacket's own stream codec.
+//! Display/TextDisplay render data (26.3), projected from the store's synced slots.
 use crate::text::Text;
 use serde::Serialize;
 use std::sync::Arc;
-use sunrise_protocol::entity_data::Value;
-pub use sunrise_sim::text_display_data::resident;
-pub use sunrise_sim::text_display_data::{display_data, text_display_data, transformation};
+use sunrise_sim::store::classes_generated::{DisplaySlots, TextDisplaySlots};
 
 /// `TextDisplay.Align`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,8 +12,7 @@ pub enum Align {
     Right,
 }
 
-/// `Display` and `TextDisplay`'s synced data (ids 8 to 27); the default is
-/// what their `defineSynchedData` starts with.
+/// `Display` and `TextDisplay`'s render data; the default is their `defineSynchedData` start.
 #[derive(Clone, Debug, Serialize)]
 pub struct TextDisplayData {
     pub interpolation_delay: i32,
@@ -220,33 +216,34 @@ pub fn culling_box(origin: glam::DVec3, width: f32, height: f32) -> (glam::DVec3
 }
 
 impl TextDisplayData {
-    /// Omitted fields retain their previous values.
-    pub fn apply(&mut self, values: &[(u8, i32, Value)]) {
-        for (id, _, value) in values {
-            match (id, value) {
-                (8, Value::Int(v)) => self.interpolation_delay = *v,
-                (9, Value::Int(v)) => self.interpolation_duration = *v,
-                (10, Value::Int(v)) => self.teleport_duration = *v,
-                (11, Value::Floats(v)) if v.len() == 3 => self.translation.copy_from_slice(v),
-                (12, Value::Floats(v)) if v.len() == 3 => self.scale.copy_from_slice(v),
-                (13, Value::Floats(v)) if v.len() == 4 => self.left_rotation.copy_from_slice(v),
-                (14, Value::Floats(v)) if v.len() == 4 => self.right_rotation.copy_from_slice(v),
-                (15, Value::Byte(v)) => self.billboard = *v as u8,
-                (16, Value::Int(v)) => self.brightness = *v,
-                (17, Value::Float(v)) => self.view_range = *v,
-                (18, Value::Float(v)) => self.shadow_radius = *v,
-                (19, Value::Float(v)) => self.shadow_strength = *v,
-                (20, Value::Float(v)) => self.width = *v,
-                (21, Value::Float(v)) => self.height = *v,
-                (22, Value::Int(v)) => self.glow_color = *v,
-                (23, Value::Text(v)) => self.text = Arc::new(crate::entity_nbt::name_text(v)),
-                (24, Value::Int(v)) => self.line_width = *v,
-                (25, Value::Int(v)) => self.background = *v,
-                (26, Value::Byte(v)) => self.opacity = *v,
-                (27, Value::Byte(v)) => self.flags = *v as u8,
-                _ => {}
-            }
+    /// The render data of a Display's slots and, for a TextDisplay, its own; a Display without text keeps the text defaults.
+    pub fn from_slots(display: &DisplaySlots, text: Option<&TextDisplaySlots>) -> Self {
+        let mut data = Self {
+            interpolation_delay: display.data_transformation_interpolation_start_delta_ticks_id,
+            interpolation_duration: display.data_transformation_interpolation_duration_id,
+            teleport_duration: display.data_pos_rot_interpolation_duration_id,
+            translation: display.data_translation_id,
+            scale: display.data_scale_id,
+            left_rotation: display.data_left_rotation_id,
+            right_rotation: display.data_right_rotation_id,
+            billboard: display.data_billboard_render_constraints_id as u8,
+            brightness: display.data_brightness_override_id,
+            view_range: display.data_view_range_id,
+            shadow_radius: display.data_shadow_radius_id,
+            shadow_strength: display.data_shadow_strength_id,
+            width: display.data_width_id,
+            height: display.data_height_id,
+            glow_color: display.data_glow_color_override_id,
+            ..Self::default()
+        };
+        if let Some(text) = text {
+            data.text = Arc::new(crate::entity_nbt::name_text(&text.data_text_id.0));
+            data.line_width = text.data_line_width_id;
+            data.background = text.data_background_color_id;
+            data.opacity = text.data_text_opacity_id;
+            data.flags = text.data_style_flags_id as u8;
         }
+        data
     }
     /// `TextDisplay.getAlign`: the left flag wins over the right one.
     pub fn align(&self) -> Align {
@@ -642,14 +639,75 @@ mod tests {
             }
         }
     }
+    fn default_display_slots() -> DisplaySlots {
+        DisplaySlots {
+            data_transformation_interpolation_start_delta_ticks_id: 0,
+            data_transformation_interpolation_duration_id: 0,
+            data_pos_rot_interpolation_duration_id: 0,
+            data_translation_id: [0.0; 3],
+            data_scale_id: [1.0; 3],
+            data_left_rotation_id: [0.0, 0.0, 0.0, 1.0],
+            data_right_rotation_id: [0.0, 0.0, 0.0, 1.0],
+            data_billboard_render_constraints_id: 0,
+            data_brightness_override_id: -1,
+            data_view_range_id: 1.0,
+            data_shadow_radius_id: 0.0,
+            data_shadow_strength_id: 1.0,
+            data_width_id: 0.0,
+            data_height_id: 0.0,
+            data_glow_color_override_id: -1,
+        }
+    }
+
+    fn default_text_slots() -> TextDisplaySlots {
+        TextDisplaySlots {
+            data_text_id: sunrise_sim::store::synced::types::SlotComponent::default(),
+            data_line_width_id: 200,
+            data_background_color_id: 0x4000_0000,
+            data_text_opacity_id: -1,
+            data_style_flags_id: 0,
+        }
+    }
+
     #[test]
-    fn partial_updates_retain_values_and_bad_vectors_do_not_panic() {
-        let mut d = TextDisplayData::default();
-        d.apply(&[(24, 1, Value::Int(80)), (27, 0, Value::Byte(24))]);
-        d.apply(&[(11, 0, Value::Floats(vec![1.0]))]);
-        assert_eq!(d.line_width, 80);
+    fn default_slots_project_to_the_default_data() {
+        let d = TextDisplayData::from_slots(&default_display_slots(), Some(&default_text_slots()));
+        let expected = TextDisplayData::default();
+        assert_eq!(
+            serde_json::to_value(&d).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+    }
+
+    #[test]
+    fn slots_project_every_display_and_text_field() {
+        let mut display = default_display_slots();
+        display.data_transformation_interpolation_start_delta_ticks_id = 3;
+        display.data_transformation_interpolation_duration_id = 4;
+        display.data_pos_rot_interpolation_duration_id = 5;
+        display.data_translation_id = [1.0, 2.0, 3.0];
+        display.data_billboard_render_constraints_id = 3;
+        display.data_width_id = 2.5;
+        display.data_height_id = 1.5;
+        let mut text = default_text_slots();
+        text.data_line_width_id = 80;
+        text.data_style_flags_id = 24;
+        text.data_text_opacity_id = 64;
+        let d = TextDisplayData::from_slots(&display, Some(&text));
+        assert_eq!(
+            (
+                d.interpolation_delay,
+                d.interpolation_duration,
+                d.teleport_duration
+            ),
+            (3, 4, 5)
+        );
+        assert_eq!(d.translation, [1.0, 2.0, 3.0]);
+        assert_eq!((d.billboard, d.width, d.height), (3, 2.5, 1.5));
+        assert_eq!((d.line_width, d.opacity), (80, 64));
         assert_eq!(d.align(), Align::Left);
-        assert_eq!(d.translation, [0.0; 3]);
+        let bare = TextDisplayData::from_slots(&display, None);
+        assert_eq!((bare.line_width, bare.flags), (200, 0));
     }
 
     /// `Display.updateCulling`: width or height 0 disables the frustum box.

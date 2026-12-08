@@ -40,17 +40,26 @@ fn remote_player_use_animation_dispatches_once() {
                 remote.entity_id = 42;
                 remote.level_players.insert(66, 789);
                 let kind = remote.player_type.as_ref().unwrap().clone();
-                let mut mob =
-                    sunrise_sim::mobs::Mob::new(66, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+                let mut mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
                 mob.extra.using_item = 1;
                 mob.extra.set_slot_stack(
                     sunrise_items::equipment::MAINHAND,
                     Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1)),
                 );
-                lp.common.lv.entities.mobs.push(mob);
+                let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
+                let bounds = mob.bounds_at(at);
+                let mob_key = game.admit_object_replica(lp, 43, kind.type_key, at, [0.0, 0.0], bounds);
+                lp.common.lv.bodies.mobs.insert(mob_key, mob);
                 game.tick_remote_entities(lp, false);
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].extra.use_animation,
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(mob_key)
+                        .unwrap()
+                        .extra
+                        .use_animation,
                     mod_api::UseAnimation::Drink
                 );
                 assert_eq!(calls.load(Ordering::Relaxed), 1);

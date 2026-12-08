@@ -650,10 +650,10 @@ fn a_cross_level_teleport_survives_cursor_overflow_removing_an_earlier_guest() {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .map(|item| item.stack.clone())
+                        .map(|(_, item)| item.stack.clone())
                         .collect::<Vec<_>>(),
                     [queued, carried]
                 );
@@ -771,7 +771,13 @@ fn cross_dimension_command_trees_see_the_player_before_portal_and_command_moves(
             assert_eq!(event.player.uuid(), UUID);
             self.0.lock().unwrap().push((
                 event.player.dimension(host).unwrap().to_string(),
-                event.player.entity().position(host).unwrap(),
+                event
+                    .player
+                    .body(host)
+                    .unwrap()
+                    .entity()
+                    .position(host)
+                    .unwrap(),
             ));
             None
         }
@@ -1295,7 +1301,7 @@ fn dimension_arrival_observes_the_same_players_raw_body_yaw() {
             self.0
                 .lock()
                 .unwrap()
-                .push(player.entity().body_yaw(host).unwrap());
+                .push(player.body(host).unwrap().entity().body_yaw(host).unwrap());
         }
     }
 

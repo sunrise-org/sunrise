@@ -39,7 +39,7 @@ struct Read {
 fn view_read(view: &LivingView<'_>) -> Read {
     let pair = |e: ActiveEffect| (e.amplifier, e.duration);
     Read {
-        id: view.id(),
+        id: view.id().get(),
         kind: view.kind(),
         health: view.health(),
         max_health: view.max_health(),
@@ -404,15 +404,21 @@ fn motion_values() {
                 lp: &*lp,
             };
             let w = at.mob_world_base(&[]);
-            let m = lp
+            let (key, m) = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .mobs
                 .iter()
-                .find(|m| m.core.id == zombie)
+                .find(|(key, _)| {
+                    lp.common
+                        .lv
+                        .store
+                        .base(*key)
+                        .is_some_and(|b| b.id.get() == zombie)
+                })
                 .unwrap();
-            m.jump_power(&w)
+            m.jump_power(lp.common.lv.store.base(key).unwrap(), &w)
         };
         assert_eq!(jump, 0.26);
         let calls = take(seen);

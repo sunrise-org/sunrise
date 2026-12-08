@@ -7,6 +7,7 @@ use sunrise_client_gameplay::game::ClientGame;
 use sunrise_core::geometry::Vec3;
 use sunrise_items::{equipment::CHEST, items::ItemStack};
 use sunrise_sim::mobs::{Mob, anim::Poses};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -69,16 +70,25 @@ impl Hooks for Posed {
     }
 }
 
-/// Draws `mob` once and returns what the frame model holds for its right arm.
+/// Draws mob `id` once and returns what the frame model holds for its right arm.
 fn right_arm_drawn(
     game: &ClientGame<'_>,
     lp: &sunrise_client_gameplay::game::ClientTurn,
+    id: u32,
     mob: &Mob,
 ) -> PartPose {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    );
     let lookup = |_: &str| Some([0.0, 0.0, 1.0, 1.0]);
     let mut draw = render::FrameDraw::new(true);
     render::render_with_frame(
         mob,
+        &base,
         0.5,
         glam::DVec3::ZERO,
         &lookup,
@@ -107,12 +117,7 @@ fn with_posed<R>(action: Action, test: impl FnOnce(&Arc<Mutex<Vec<Call>>>) -> R)
 }
 
 fn player(game: &ClientGame<'_>) -> Mob {
-    let mut mob = Mob::new(
-        73,
-        game.client_res().player_type().clone().unwrap(),
-        Vec3::ZERO,
-        0.0,
-    );
+    let mut mob = Mob::new(game.client_res().player_type().clone().unwrap(), 0.0);
     // Halfway through an attack swing of the main hand.
     mob.swing_hand(false, 6);
     mob.anim.attack_anim_o = 0.4;
@@ -126,12 +131,12 @@ fn an_edit_after_an_attack_swing_sees_the_swing_and_is_drawn() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
             let mob = player(game);
-            let swung = right_arm_drawn(game, lp, &mob);
-            let mut idle = Mob::new(74, mob.kind.clone(), Vec3::ZERO, 0.0);
+            let swung = right_arm_drawn(game, lp, 73, &mob);
+            let mut idle = Mob::new(mob.kind.clone(), 0.0);
             idle.anim.attack_anim = 0.0;
-            assert_ne!(right_arm_drawn(game, lp, &idle).x_rot, swung.x_rot);
+            assert_ne!(right_arm_drawn(game, lp, 74, &idle).x_rot, swung.x_rot);
             with_posed(Action::Write(1.25), |calls| {
-                let drawn = right_arm_drawn(game, lp, &mob);
+                let drawn = right_arm_drawn(game, lp, 73, &mob);
                 let calls = calls.lock().unwrap();
                 assert_eq!(calls[0].layer, "minecraft:player#main");
                 // The swing was already applied when the listener read the arm.
@@ -149,19 +154,17 @@ fn a_worn_chestplate_model_gets_a_call_of_its_own() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
             let mut mob = Mob::new(
-                75,
                 game.res
                     .mob_types()
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone(),
-                Vec3::ZERO,
                 0.0,
             );
             mob.extra
                 .set_slot_stack(CHEST, Some(ItemStack::new("minecraft:iron_chestplate", 1)));
             with_posed(Action::Observe, |calls| {
-                right_arm_drawn(game, lp, &mob);
+                right_arm_drawn(game, lp, 75, &mob);
                 let layers: Vec<_> = calls
                     .lock()
                     .unwrap()
@@ -194,7 +197,7 @@ fn reset_pose_returns_the_bind_pose() {
                 *poses.get("right_arm")
             };
             with_posed(Action::WriteThenReset, |calls| {
-                let drawn = right_arm_drawn(game, lp, &mob);
+                let drawn = right_arm_drawn(game, lp, 73, &mob);
                 let calls = calls.lock().unwrap();
                 assert_eq!(calls[0].accepted, Some(true));
                 let after = [
@@ -221,9 +224,9 @@ fn a_non_finite_write_is_refused_and_the_part_keeps_its_pose() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
             let mob = player(game);
-            let swung = right_arm_drawn(game, lp, &mob);
+            let swung = right_arm_drawn(game, lp, 73, &mob);
             with_posed(Action::WriteNonFinite, |calls| {
-                let drawn = right_arm_drawn(game, lp, &mob);
+                let drawn = right_arm_drawn(game, lp, 73, &mob);
                 let calls = calls.lock().unwrap();
                 assert_eq!(calls[0].accepted, Some(false));
                 assert_eq!(calls[0].after, calls[0].before);

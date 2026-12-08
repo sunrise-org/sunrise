@@ -2,6 +2,7 @@
 //! `Ai`, its end in `baseTick`, and what a hit or a stop being angry does to it.
 use super::ai::Ai;
 use super::{Damage, Mob, MobWorld, Species, Who};
+use crate::store::base::EntityBase;
 
 // `LivingEntity.lastHurtByMob` is a lazy `EntityReference`: a record read back
 // from `last_hurt_by_mob` stays the bare UUID (`Ai::last_hurt_by_ref`) until the
@@ -49,9 +50,9 @@ pub(super) fn resolve(m: &mut Mob, source: &Damage) {
 /// The species' hooks that run before `LivingEntity.hurtServer`'s guards:
 /// `Guardian.hurtServer`'s spikes answer its attacker even for a blow the
 /// guardian then refuses.
-pub(super) fn before_hurt(m: &mut Mob, source: &Damage) {
+pub(super) fn before_hurt(m: &mut Mob, base: &EntityBase, source: &Damage) {
     if matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
-        super::guardian::hurt_server(m, source);
+        super::guardian::hurt_server(m, base, source);
     }
 }
 /// `LivingEntity.baseTick`'s hurt timers: `hurtTime` and `invulnerableTime`

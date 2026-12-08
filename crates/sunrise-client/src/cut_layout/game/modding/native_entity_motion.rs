@@ -5,6 +5,21 @@ pub(crate) mod tests {
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
 
     use sunrise_core::geometry::Vec3;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -34,25 +49,65 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut zombie = Mob::new(40, kind, Vec3::ZERO, 0.0);
+                let mut zombie = Mob::new(kind, 0.0);
                 zombie.fall_distance = 12.0;
-                lp.common.lv.entities.mobs.push(zombie);
-                let mut cart = Minecart::new(41, CartKind::Rideable, Vec3::ZERO);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(40).unwrap(),
+                    zombie.kind.type_key,
+                    [0, 0, 0, 40],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), zombie);
+                let mut cart = Minecart::new(CartKind::Rideable, Vec3::ZERO);
                 cart.fall_distance = 7.0;
-                lp.common.lv.entities.carts.push(cart);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(41).unwrap(),
+                    mod_api::__private::resolved_entity_type_key("minecraft:minecart").unwrap(),
+                    [0, 0, 0, 41],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_cart(lp, base, ColdBase::new(), cart);
                 let (zombie, cart) = (game.entity(lp, 40).unwrap(), game.entity(lp, 41).unwrap());
                 assert_eq!(game.entity_reset_fall_distance(lp, zombie), Ok(()));
                 assert_eq!(game.entity_reset_fall_distance(lp, cart), Ok(()));
-                assert_eq!(lp.common.lv.entities.mobs[0].fall_distance, 0.0);
-                assert_eq!(lp.common.lv.entities.carts[0].fall_distance, 0.0);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 40).unwrap())
+                        .unwrap()
+                        .fall_distance,
+                    0.0
+                );
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .carts
+                        .get(entity_key(lp, 41).unwrap())
+                        .unwrap()
+                        .fall_distance,
+                    0.0
+                );
                 // A player: the fake guest's own motion.
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
-                let fake = game.fake_player(lp, level, 2, "fake").unwrap().entity();
+                let fake = game
+                    .fake_player(lp, level, 2, "fake")
+                    .unwrap()
+                    .body(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: &*game,
+                        lp: &*lp,
+                    })
+                    .unwrap()
+                    .entity();
                 *fake_fall(game) = 9.0;
                 assert_eq!(game.entity_reset_fall_distance(lp, fake), Ok(()));
                 assert_eq!(*fake_fall(game), 0.0);
                 // An entity that is gone: stale.
-                lp.common.lv.entities.mobs.clear();
+                lp.common.lv.bodies.mobs = Default::default();
                 assert_eq!(
                     game.entity_reset_fall_distance(lp, zombie),
                     Err(mod_api::MoveWriteError::Stale)
@@ -69,18 +124,50 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 for (id, name) in [(30, "minecraft:horse"), (31, "minecraft:pig")] {
                     let kind = game.res.mob_types().get(name).unwrap().clone();
-                    let mut m = Mob::new(id, kind, Vec3::ZERO, 0.0);
+                    let mut m = Mob::new(kind, 0.0);
                     m.rider = Some(Rider::default());
-                    lp.common.lv.entities.mobs.push(m);
+                    let base = EntityBase::new(
+                        mod_api::EntityId::new(id).unwrap(),
+                        m.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), m);
                 }
                 // A horse being broken in, unsaddled: its own speed (AbstractHorse.java:962).
                 assert!(!game.native_steered(lp, Target::Mob(30)));
-                lp.common.lv.entities.mobs[0].extra.set_saddled(true);
+                let horse = entity_key(lp, 30).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(horse)
+                    .unwrap()
+                    .extra
+                    .set_saddled(true);
                 assert!(game.native_steered(lp, Target::Mob(30)));
                 // A saddled pig whose rider holds no stick (Pig.java:97-100).
-                lp.common.lv.entities.mobs[1].extra.set_saddled(true);
+                let pig = entity_key(lp, 31).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(pig)
+                    .unwrap()
+                    .extra
+                    .set_saddled(true);
                 assert!(!game.native_steered(lp, Target::Mob(31)));
-                lp.common.lv.entities.mobs[1].rider.as_mut().unwrap().steer = true;
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(pig)
+                    .unwrap()
+                    .rider
+                    .as_mut()
+                    .unwrap()
+                    .steer = true;
                 assert!(game.native_steered(lp, Target::Mob(31)));
             });
         });

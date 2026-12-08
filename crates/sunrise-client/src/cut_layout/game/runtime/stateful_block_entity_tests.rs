@@ -206,7 +206,7 @@ fn stateful_creation_fixture(strict: bool) {
             assert_eq!(game.block_entity(lp, level, MIXED), Some(strict_row));
             assert_eq!(lp.common.lv.world.block(x, y, z), chest);
             assert!(lp.common.lv.world.bulk_log.contains(&(x >> 4, z >> 4)));
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
             return;
         }
 

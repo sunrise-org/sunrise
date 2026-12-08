@@ -1,9 +1,6 @@
 //! Server-side directional push of mod moving colliders (`MoveWho::Entity(_)` only).
-use super::{
-    entity::{Entity, with_entity, with_entity_mut},
-    move_gate::MoveWho,
-};
-use sunrise_core::geometry::Vec3;
+use super::move_gate::MoveWho;
+use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::piston_push::{
     StepHeights,
     carrying::{Rider, cancel_shove_velocity, collect_sweeps, sweep_displacement},
@@ -21,18 +18,22 @@ impl crate::game::ServerGame<'_> {
     ) {
         let end = self.placed_moving_colliders(lp);
         let sweeps = collect_sweeps(start, &end);
-        if sweeps.is_empty() {
+        let Some(reach) = sweeps
+            .iter()
+            .map(|(_, _, swept)| *swept)
+            .reduce(Aabb::union_bounds)
+        else {
             return;
-        }
-
+        };
         let targets: Vec<_> = self
-            .push_targets(lp)
+            .push_targets(lp, reach)
+            .into_iter()
             .filter(|target| matches!(target, MoveWho::Entity(_)))
             .filter_map(|target| self.stable_push_target(lp, target))
             .collect();
         let mut current = end.clone();
         let mut stand_grid = None;
-        let mut shoved = false;
+        let mut shoved = Vec::new();
         for (after, kind, swept) in sweeps {
             let source = after.id;
             let first = riders.partition_point(|rider| rider.support < source);
@@ -76,37 +77,35 @@ impl crate::game::ServerGame<'_> {
                             &mut stand_grid,
                         );
                     }
-                    shoved = true;
-                    if let Some(MoveWho::Entity(handle)) = self.resolve_push_target(lp, selected) {
-                        let moved = with_entity!(lp.common, handle, entity => entity.position())
-                            .subtract(body.position);
-                        if moved != Vec3::ZERO {
+                    if let Some(MoveWho::Entity(key)) = self.resolve_push_target(lp, selected) {
+                        if !shoved.contains(&key) {
+                            shoved.push(key);
+                        }
+                        let base = lp.common.lv.store.base(key).copied();
+                        if let Some(base) = base
+                            && base.position().subtract(body.position) != Vec3::ZERO
+                        {
                             let rise = after.collider.frame.origin.y - kind.before().frame.origin.y;
                             let normal = movement.normalize();
-                            with_entity_mut!(lp.common, handle, entity => {
-                                let velocity = cancel_shove_velocity(
-                                    *entity.velocity_mut(),
-                                    normal,
-                                    movement.y,
-                                    rise,
-                                );
-                                *entity.velocity_mut() = velocity;
-                            });
+                            let velocity =
+                                cancel_shove_velocity(base.velocity, normal, movement.y, rise);
+                            if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+                                actor.set_velocity(velocity);
+                            }
                         }
                     }
                     if current.placed().any(|p| p.exempt.contains(&selected.id)) {
-                        // This body owns a collider, or is the vehicle of a holder. Its
-                        // new pose is an obstacle to later shoves, not another sweep.
-                        self.position_riders(lp);
+                        // An owner or vehicle of a collider: its new pose obstructs later shoves.
+                        if let Some(MoveWho::Entity(key)) = self.resolve_push_target(lp, selected) {
+                            self.position_riders_below(lp, key);
+                        }
                         current = self.placed_moving_colliders(lp);
                     }
                 }
             }
         }
-        if shoved {
-            self.position_riders(lp);
+        for key in shoved {
+            self.position_riders_below(lp, key);
         }
     }
 }
-
-use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1 as _;

@@ -34,7 +34,12 @@ fn deferred_position_records_do_not_resurrect_a_rejected_duplicate_uuid() {
             lp.common.lv.world.queue_entity_nbt(source, vec![duplicate]);
             game.spawn_loaded_entities(lp);
             // Remove the original after disk admission has rejected the duplicate.
-            lp.common.lv.entities.mobs.retain(|mob| mob.core.id != id);
+            let original = mod_api::EntityRef::new(
+                game.native_lifecycle.epoch().unwrap(),
+                mod_api::EntityId::new(id).unwrap(),
+                mod_api::Incarnation::ENTITY,
+            );
+            assert!(game.entity_discard(lp, original));
             game.forget_entity(lp, id);
             let unloaded = game.entity_chunks(lp, &HashSet::from([source]), true);
             assert!(
@@ -105,10 +110,10 @@ fn neutral_mob_load_notifies_target_even_without_saved_anger() {
             event: &mut mod_api::LivingChangeTargetEvent<'_>,
         ) -> mod_api::Flow {
             assert!(event.mob.living().health(host).is_some());
-            self.0
-                .lock()
-                .unwrap()
-                .push((event.mob.entity().id(), event.original_target.is_none()));
+            self.0.lock().unwrap().push((
+                event.mob.entity().id().get(),
+                event.original_target.is_none(),
+            ));
             mod_api::Flow::Continue
         }
     }
@@ -128,25 +133,15 @@ fn neutral_mob_load_notifies_target_even_without_saved_anger() {
                     None,
                 )
                 .unwrap();
-                assert_eq!(decoded.core.position, Vec3::ZERO);
+                assert_eq!(decoded.0.position(), Vec3::ZERO);
                 let wolf = game.load_mob(lp, entity("minecraft:wolf"), None).unwrap();
                 let golem = game
                     .load_mob(lp, entity("minecraft:iron_golem"), None)
                     .unwrap();
                 let pig = game.load_mob(lp, entity("minecraft:pig"), None).unwrap();
                 for id in [wolf, golem, pig] {
-                    assert_eq!(
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|mob| mob.core.id == id)
-                            .unwrap()
-                            .core
-                            .position,
-                        Vec3::ZERO
-                    );
+                    let key = entity_key(lp, id).unwrap();
+                    assert_eq!(lp.common.lv.store.base(key).unwrap().position(), Vec3::ZERO);
                 }
                 assert_eq!(*observed.lock().unwrap(), [(wolf, true), (golem, true)]);
                 // The same codec default applies when Pos cannot decode.
@@ -157,18 +152,8 @@ fn neutral_mob_load_notifies_target_even_without_saved_anger() {
                     let raw =
                         Tag::compound([("id", Tag::String("minecraft:pig".into())), ("Pos", pos)]);
                     let id = game.load_mob(lp, raw, None).unwrap();
-                    assert_eq!(
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|mob| mob.core.id == id)
-                            .unwrap()
-                            .core
-                            .position,
-                        Vec3::ZERO
-                    );
+                    let key = entity_key(lp, id).unwrap();
+                    assert_eq!(lp.common.lv.store.base(key).unwrap().position(), Vec3::ZERO);
                 }
             })
         });

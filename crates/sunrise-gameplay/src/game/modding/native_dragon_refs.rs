@@ -1,7 +1,12 @@
 //! Ender dragon handles for native server mods: the `Mob` state the dragon
 //! keeps, its phase and the fight it belongs to, and the End's fight
 //! itself, read and driven through the level.
-use super::{Dim, commands::Target, dragon::Fight, dragon_common::Dragon};
+use super::{
+    Dim,
+    commands::{Target, body_by_id, body_by_id_mut, entity_key_of},
+    dragon::Fight,
+    dragon_common::Dragon,
+};
 use mod_api::{DragonFightState, DragonPhase, DragonRef, EntityRef, LevelRef, LivingRef, MobRef};
 use sunrise_gameplay_common::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
@@ -15,7 +20,8 @@ impl crate::game::ServerGame<'_> {
         let Target::Dragon(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        lp.common.lv.entities.dragon.as_ref().filter(|d| d.id == id)
+        let lv = &lp.common.lv;
+        body_by_id(&lv.store, &lv.bodies.dragons, id)
     }
     pub(in crate::game::server_side) fn native_dragon_mut<'a>(
         &mut self,
@@ -25,7 +31,8 @@ impl crate::game::ServerGame<'_> {
         let Target::Dragon(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
-        lp.common.lv.entities.dragon.as_mut().filter(|d| d.id == id)
+        let lv = &mut lp.common.lv;
+        body_by_id_mut(&lv.store, &mut lv.bodies.dragons, id)
     }
 
     /// The entity as the ender dragon, or None for another kind, a stale
@@ -173,13 +180,17 @@ impl crate::game::ServerGame<'_> {
         target: Target,
     ) -> bool {
         match target {
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == id && !m.removed && m.alive() && !m.invulnerable_flag),
+            Target::Mob(id) => {
+                let lv = &lp.common.lv;
+                entity_key_of(&lv.store, id).is_some_and(|key| {
+                    lv.store.base(key).is_some_and(|base| !base.is_removed())
+                        && lv
+                            .bodies
+                            .mobs
+                            .get(key)
+                            .is_some_and(|m| m.alive() && !m.invulnerable_flag)
+                })
+            }
             Target::Player | Target::Guest(_) => self
                 .native_player_facts(lp, target)
                 .is_some_and(|p| p.alive && !p.invulnerable && !matches!(p.mode, 1 | 3)),
@@ -232,7 +243,7 @@ impl crate::game::ServerGame<'_> {
                 if !valid {
                     return false;
                 }
-                Some(target.entity().id())
+                Some(target.entity().id().get())
             }
         };
         let Some(dragon) = self.native_dragon_mut(lp, entity) else {

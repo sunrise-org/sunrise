@@ -7,6 +7,11 @@ use sunrise_core::{geometry::Vec3, position::ChunkPos};
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::{Mob, Who};
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 use {
     crate::game::*,
     sunrise_gameplay_common::game::{
@@ -76,6 +81,14 @@ fn game_at<'a>(
     game
 }
 
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 fn spawn(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -83,13 +96,29 @@ fn spawn(
     id: u32,
     at: [f64; 3],
 ) {
-    lp.common.lv.entities.mobs.clear();
-    let kind = game.res.mob_types().get(kind).unwrap().clone();
-    lp.common
+    let live: Vec<u32> = lp
+        .common
         .lv
-        .entities
+        .bodies
         .mobs
-        .push(Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0));
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .collect();
+    for live in live {
+        let gone = game.entity(lp, live).unwrap();
+        assert!(game.entity_remove(lp, gone, mod_api::RemovalReason::Discarded));
+    }
+    game.native_removals_flush(lp);
+    let kind = game.res.mob_types().get(kind).unwrap().clone();
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(at[0], at[1], at[2]),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
 }
 
 fn target(id: u32) -> Option<InteractTarget> {
@@ -134,14 +163,14 @@ fn milk_sounds_carry_pitch_one_and_draw_no_level_random() {
             spawn(game, lp, kind, 7, [2.5, 64.0, 2.5]);
             lp.common.pl.inventory[0] = Some(ItemStack::new(item, 1));
             game.start_audio_capture();
-            let before = lp.common.lv.world.random.state();
+            let before = lp.common.lv.world.random.get().state();
             assert!(game.interact_mob(lp, target(7)).unwrap(), "{kind}");
             let sounds = std::mem::take(&mut game.server.pending_sounds);
             let heard: Vec<_> = sounds.iter().filter(|s| s.event == sound).collect();
             assert_eq!(heard.len(), 1, "{kind}: {sounds:?}");
             assert_eq!(heard[0].pitch, 1.0, "{kind} milk pitch");
             assert_eq!(
-                lp.common.lv.world.random.state(),
+                lp.common.lv.world.random.get().state(),
                 before,
                 "{kind} milk drew the level random"
             );
@@ -185,7 +214,8 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
     let mut game = game_at(&mut resources, root);
     game.with_turn(|game, lp| {
         spawn(game, lp, "minecraft:mooshroom", 7, [2.5, 64.0, 2.5]);
-        lp.common.lv.entities.mobs[0].extra.variant = 1;
+        let key = entity_key(lp, 7).unwrap();
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.variant = 1;
         lp.common.pl.inventory[0] = Some(ItemStack::new("stewtest:herb", 1));
         assert!(game.interact_mob(lp, target(7)).unwrap());
         assert!(lp.common.pl.inventory[0].is_none());
@@ -201,7 +231,18 @@ fn a_brown_mooshroom_milks_the_effects_of_a_mod_block_item() {
                 (Arc::from("minecraft:speed"), 24)
             ]
         );
-        assert!(lp.common.lv.entities.mobs[0].extra.stew_effects.is_none());
+        let key = entity_key(lp, 7).unwrap();
+        assert!(
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get(key)
+                .unwrap()
+                .extra
+                .stew_effects
+                .is_none()
+        );
         let _ = game;
         std::fs::remove_dir_all(scratch).unwrap();
     });
@@ -235,3 +276,4 @@ fn shearing_by_hand_posts_the_shear_game_event() {
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

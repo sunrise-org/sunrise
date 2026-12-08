@@ -2,18 +2,11 @@
 //! reach (NeoForge's `ExplosionEvent.Detonate`), and the list of them the
 //! listeners leave behind.
 use crate::game::ServerGame;
-use mod_api::EntityRef;
-use sunrise_gameplay_common::game::entity::EntityHandle;
+use mod_api::EntityId;
+use sunrise_sim::store::{classes_generated::kind_spec, family::Family, key::EntityKey};
 
 impl ServerGame<'_> {
-    /// `ServerExplosion.explode` posting `onExplosionDetonate` before any block or
-    /// entity is hit. The entities are `level.getEntities(source, box)`, the box
-    /// the centre ± (2 × radius + 1) floored, without the exploding source; every
-    /// kind is in it: the entity-list walk, then the item frames, paintings,
-    /// cushions and end crystals the walk misses. The list they leave in
-    /// `combat.blast_hit_list` is what the blast's walks then use: what a
-    /// listener leaves in it is eligible for the normal hurt/push checks.
-    /// Listener order and repeated entries are preserved across entity kinds.
+    /// `ServerExplosion.explode` posting `onExplosionDetonate`: the entities `level.getEntities(source, box)` lists, which the listeners edit.
     pub fn explosion_detonate(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -37,195 +30,40 @@ impl ServerGame<'_> {
             .level(lp, lp.common.lv.dim().id())
             .and_then(|level| self.level_entities_in(lp, level, min, max))
             .unwrap_or_default();
-        entities.retain(|entity| Some(entity.id()) != source);
-        self.append_blast_specials(lp, &mut entities, source, min, max);
+        entities.retain(|entity| Some(entity.id().get()) != source);
         let dimension = lp.common.lv.dim().id();
         self.native_explosion_detonate(lp, dimension, center, blocks, &mut entities);
         entities.retain(|entity| self.native_entity_target(lp, *entity).is_some());
-        lp.pl.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id()).collect();
-        lp.pl.combat.0.blast_hit_list = Some(entities.iter().map(|entity| entity.id()).collect());
+        lp.pl.combat.0.blast_hit_ids = entities.iter().map(|entity| entity.id().get()).collect();
+        lp.pl.combat.0.blast_hit_list =
+            Some(entities.iter().map(|entity| entity.id().get()).collect());
     }
 
-    /// The four entity kinds the entity-list walk misses: item frames,
-    /// paintings, cushions and end crystals. Appended after it, in their
-    /// storage order, those whose box meets the blast's box
-    /// (`Level.getEntities`), the exploding source excluded with the rest.
-    fn append_blast_specials(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        entities: &mut Vec<EntityRef>,
-        source: Option<u32>,
-        min: [f64; 3],
-        max: [f64; 3],
-    ) {
-        let Some(epoch) = self.common.native_lifecycle.epoch() else {
-            return;
-        };
-        let in_box = |lo: [f64; 3], hi: [f64; 3]| (0..3).all(|k| lo[k] < max[k] && hi[k] > min[k]);
-        let listed = |id: u32, lo: [f64; 3], hi: [f64; 3], entities: &mut Vec<EntityRef>| {
-            if Some(id) != source && in_box(lo, hi) {
-                entities.push(EntityRef::new(epoch, id));
-            }
-        };
-        for frame in lp.common.lv.entities.item_frames.iter() {
-            let (lo, hi) = frame.bounds();
-            listed(frame.id, lo, hi, entities);
-        }
-        for painting in lp.common.lv.entities.paintings.iter() {
-            let (lo, hi) = painting.bounds();
-            listed(painting.id, lo, hi, entities);
-        }
-        for cushion in lp.common.lv.entities.cushions.iter() {
-            let (lo, hi) = cushion.bounds();
-            listed(cushion.id, lo, hi, entities);
-        }
-        for crystal in lp.common.lv.entities.crystals.iter() {
-            let bounds = crystal.bounds();
-            let lo = [
-                bounds.min(sunrise_core::geometry::Axis::X),
-                bounds.min(sunrise_core::geometry::Axis::Y),
-                bounds.min(sunrise_core::geometry::Axis::Z),
-            ];
-            let hi = [
-                bounds.max(sunrise_core::geometry::Axis::X),
-                bounds.max(sunrise_core::geometry::Axis::Y),
-                bounds.max(sunrise_core::geometry::Axis::Z),
-            ];
-            listed(crystal.id, lo, hi, entities);
-        }
-    }
-
-    /// The handle of the storaged entity `id` names, for the listed walk.
-    /// The kinds outside the storages (frames, paintings, cushions, crystals,
-    /// the dragon and its parts, hooks, players) answer None: their own
-    /// passes and the player walk read the list for them.
-    pub(in crate::game::server_side) fn blast_handle(
+    /// The key of the storaged entity `id` names in the twelve walked families; the other kinds answer None.
+    pub(in crate::game::server_side) fn blast_key(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
-    ) -> Option<EntityHandle> {
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Mob(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Item(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Boat(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Cart(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::ArmorStand(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .tnts
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Tnt(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .falling
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Falling(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .orbs
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Orb(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Projectile(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .rockets
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Rocket(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .tridents
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::Trident(i));
-        }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .general
-            .rows
-            .iter()
-            .position(|m| m.core.id == id)
-        {
-            return Some(EntityHandle::General(i));
-        }
-        None
+    ) -> Option<EntityKey> {
+        let store = &lp.common.lv.store;
+        let key = store.by_id(EntityId::new(id)?)?.entity_key()?;
+        let family = kind_spec(store.base(key)?.kind)?.family;
+        matches!(
+            family,
+            Family::Mob
+                | Family::Item
+                | Family::Boat
+                | Family::Cart
+                | Family::ArmorStand
+                | Family::Tnt
+                | Family::Falling
+                | Family::Orb
+                | Family::Projectile
+                | Family::Rocket
+                | Family::Trident
+                | Family::General
+        )
+        .then_some(key)
     }
 }
 

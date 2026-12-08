@@ -1,12 +1,13 @@
 use crate::game::ServerGame;
 use sunrise_sim::mobs::Who;
+use sunrise_sim::store::key::EntityKey;
 
 impl ServerGame<'_> {
     /// A named name tag names the mob under the crosshair.
     pub(in crate::game::server_side) fn name_mob(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
     ) -> bool {
         // `NameTagItem`: the mob takes the tag's `custom_name` component, style and all.
         let Some((name, text)) = self
@@ -23,16 +24,22 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let m = &mut lp.common.lv.entities.mobs[index];
+        let lv = &mut lp.common.lv;
+        let Some(base) = lv.store.base(key) else {
+            return false;
+        };
+        let (entity_id, position) = (base.id.get(), base.position());
+        let Some(m) = lv.bodies.mobs.get_mut(key) else {
+            return false;
+        };
         if !m.alive() {
             return false;
         }
-        let entity_id = m.core.id;
         let entity_name = name.clone();
         m.custom_name = Some(name);
         m.custom_name_text = text;
         m.persistent = true;
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let at = [position.x, position.y, position.z];
         // itemStack.shrink(1); `Player.interactOn` puts a creative player's
         // count back, which `consume_held` skips for them.
         self.consume_held(lp);

@@ -21,6 +21,7 @@ use super::{
     riders,
     villager_brain::{closer_to_center, sections_to_village, village_sections},
 };
+use crate::store::base::EntityBase;
 use std::convert::Infallible;
 use sunrise_core::position::BlockPos;
 use sunrise_core::{
@@ -56,11 +57,11 @@ pub fn flag(m: &Mob, f: i32) -> bool {
 /// `Fox.getAmbientSound` for a fox awake: when it isn't bright outside, one
 /// time in ten, the screech if no non-spectator player's box is within 16
 /// blocks of the fox's; otherwise the ambient sound.
-pub fn awake_ambient(m: &mut Mob, w: &MobWorld) -> &'static str {
+pub fn awake_ambient(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> &'static str {
     // Level.isBrightOutside: the End has a fixed time, so never there.
     let bright = w.daylight && !w.dimension_type.has_fixed_time;
     if !bright && m.random.next_float() < 0.1 {
-        let around = m.bounds().inflate(Vec3::new(16.0, 16.0, 16.0));
+        let around = m.bounds(base).inflate(Vec3::new(16.0, 16.0, 16.0));
         let player_near = w
             .selected_player()
             .is_some_and(|p| !p.spectator && p.bounds.intersects(around));
@@ -150,7 +151,7 @@ fn hurt_by(w: &MobWorld, who: Who) -> (Option<Who>, i64) {
 /// `TargetGoal.canAttack` for the entity that hurt a trusted one:
 /// `TargetingConditions.forCombat().range(followRange)` with the goal's
 /// selector (`TRUSTED_TARGET_SELECTOR`, and not a trusted entity itself).
-fn can_defend(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
+fn can_defend(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     let Some(t) = w.target_info(who) else {
         return false;
     };
@@ -164,8 +165,8 @@ fn can_defend(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
         && m.ai
             .home
             .is_none_or(|(c, r)| within_home(c, r, block_pos(t.position)))
-        && m.distance_sqr(t.position) <= range * range
-        && m.sees(w, who)
+        && m.distance_sqr(base, t.position) <= range * range
+        && m.sees(base, w, who)
 }
 
 /// `Fox.DefendTrustedTargetGoal`: take as target whoever last hurt a trusted
@@ -208,7 +209,7 @@ impl Goal for DefendTrusted {
             let (by, at) = hurt_by(cx.w, trusted);
             self.attacker = by;
             self.hurt_at = at;
-            return at != self.timestamp && by.is_some_and(|b| can_defend(m, cx.w, b));
+            return at != self.timestamp && by.is_some_and(|b| can_defend(m, cx.base, cx.w, b));
         }
         false
     }
@@ -219,11 +220,15 @@ impl Goal for DefendTrusted {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.w, self.attacker);
+        m.set_ai_target(cx.base, cx.w, self.attacker);
         self.timestamp = self.hurt_at;
         // `Entity.playSound(FOX_AGGRO, 1.0, 1.0)`: at its feet, unless silent.
         if !m.silent {
-            let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let at = [
+                cx.base.position().x,
+                cx.base.position().y,
+                cx.base.position().z,
+            ];
             cx.events
                 .push(MobEvent::Sound("entity.fox.aggro", at, 1.0, 1.0));
         }
@@ -234,7 +239,7 @@ impl Goal for DefendTrusted {
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.w, None);
+        m.set_ai_target(cx.base, cx.w, None);
         self.attacker = None;
     }
 }
@@ -295,8 +300,8 @@ pub fn register(m: &mut Mob) {
         Wrap::new(LookAtPlayer::new(24.0)).when(|m| !flag(m, FACEPLANTED | INTERESTED), true),
     );
     g.add(13, Perch::default());
-    let red = |m: &Mob, _: &MobWorld| m.extra.variant == 0;
-    let snow = |m: &Mob, _: &MobWorld| m.extra.variant != 0;
+    let red = |m: &Mob, _: &EntityBase, _: &MobWorld| m.extra.variant == 0;
+    let snow = |m: &Mob, _: &EntityBase, _: &MobWorld| m.extra.variant != 0;
     let land = || NearestTarget::new(Prey::Filter(chicken_or_rabbit), false).interval(10);
     let turtle = || NearestTarget::new(Prey::Filter(baby_turtle_on_land), false).interval(10);
     let fish = || NearestTarget::new(Prey::Filter(schooling_fish), false).interval(20);
@@ -353,24 +358,24 @@ pub struct Consumption {
     ticks_since_eaten: i32,
 }
 impl Consumption {
-    fn same_item_use(&self, m: &Mob) -> bool {
-        m.core.id == self.mob
+    fn same_item_use(&self, m: &Mob, base: &EntityBase) -> bool {
+        base.id.get() == self.mob
             && m.alive()
             && !m.removed
             && m.extra.main_hand_stack() == Some(&self.stack)
             && m.extra.ints[TICKS_SINCE_EATEN] == self.ticks_since_eaten
     }
     /// Refuse an old decision after the actor, mouth, position or eating state changed.
-    pub fn still_valid(&self, m: &Mob) -> bool {
-        self.still_valid_at(m, self.from)
+    pub fn still_valid(&self, m: &Mob, base: &EntityBase) -> bool {
+        self.still_valid_at(m, base, self.from)
     }
     /// A successful earlier effect may move the actor; listener writes may not
     /// replace the mouth item, counter or pre-attempt position under a pending effect.
-    pub fn still_valid_at(&self, m: &Mob, expected: Vec3) -> bool {
-        self.same_item_use(m)
+    pub fn still_valid_at(&self, m: &Mob, base: &EntityBase, expected: Vec3) -> bool {
+        self.same_item_use(m, base)
             && m.species() == Species::Fox
             && !m.no_ai
-            && m.core.position == expected
+            && base.position() == expected
             && m.ai.target.is_none()
             && m.ground.on_ground
             && !flag(m, SLEEPING)
@@ -380,10 +385,11 @@ impl Consumption {
     pub fn finish(
         &self,
         m: &mut Mob,
+        base: &EntityBase,
         expected: Vec3,
         info: Option<&crate::items::ItemInfo>,
     ) -> bool {
-        if !self.same_item_use(m) || m.core.position != expected {
+        if !self.same_item_use(m, base) || base.position() != expected {
             return false;
         }
         if self.stack.count > 1 {
@@ -403,7 +409,7 @@ impl Consumption {
 
 /// Decide consumption after incrementing the fox's eat counter, before drawing
 /// teleport candidates or replacing the mouth stack. No random values are drawn.
-pub fn decide_consumption(m: &Mob, w: &MobWorld) -> Option<Consumption> {
+pub fn decide_consumption(m: &Mob, base: &EntityBase, w: &MobWorld) -> Option<Consumption> {
     let stack = m.extra.main_hand_stack()?;
     if !m.alive()
         || m.removed
@@ -418,9 +424,9 @@ pub fn decide_consumption(m: &Mob, w: &MobWorld) -> Option<Consumption> {
         return None;
     }
     Some(Consumption {
-        mob: m.core.id,
+        mob: base.id.get(),
         stack: stack.clone(),
-        from: m.core.position,
+        from: base.position(),
         ticks_since_eaten: m.extra.ints[TICKS_SINCE_EATEN],
     })
 }
@@ -431,28 +437,29 @@ pub fn apply_consumption(
     decision: &Consumption,
     w: &MobWorld,
     m: &mut Mob,
+    base: &mut EntityBase,
     events: &mut Vec<MobEvent>,
 ) -> bool {
-    if !decision.still_valid(m) {
+    if !decision.still_valid(m, base) {
         return false;
     }
-    if !consume(w, m, events, &decision.stack) {
+    if !consume(w, m, base, events, &decision.stack) {
         return false;
     }
     let info = w.items.and_then(|items| items.get(&decision.stack.item));
-    let position = m.core.position;
-    decision.finish(m, position, info)
+    let position = base.position();
+    decision.finish(m, base, position, info)
 }
 
 /// `Fox.tick` and `Fox.aiStep`: eating, and `SoundEvents.FOX_AGGRO`
 /// (`Entity.playSound` at its feet) while the fox is defending. Only the
 /// server broadcasts that sound.
-pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if let Some(decision) = ai_step_until_consumption(m, w, events) {
-        apply_consumption(&decision, w, m, events);
+pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+    if let Some(decision) = ai_step_until_consumption(m, base, w, events) {
+        apply_consumption(&decision, w, m, base, events);
         before_living_ai_step(m, w);
     }
-    finish_ai_step(m, w, events);
+    finish_ai_step(m, base, w, events);
 }
 
 /// Run `Fox.aiStep` until its mouth item must be consumed. `Some` pauses before
@@ -461,6 +468,7 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
 #[inline]
 pub fn ai_step_until_consumption(
     m: &mut Mob,
+    base: &EntityBase,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) -> Option<Consumption> {
@@ -478,15 +486,15 @@ pub fn ai_step_until_consumption(
         if eaten > 600 {
             // ItemStack.finishUsingItem: the consumable's on-consumed effects
             // run (a chorus fruit teleports it), then a use remainder stays.
-            if let Some(decision) = decide_consumption(m, w) {
+            if let Some(decision) = decide_consumption(m, base, w) {
                 return Some(decision);
             }
         } else if eaten > 560 && m.random.next_float() < 0.1 {
-            let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let at = [base.position().x, base.position().y, base.position().z];
             events.push(MobEvent::Sound("entity.fox.eat", at, 1.0, 1.0));
             // Fox.handleEntityEvent 45: the clients throw the crumbs of the food.
             events.push(MobEvent::EntityEvent {
-                mob: m.core.id,
+                mob: base.id.get(),
                 event: 45,
                 at,
             });
@@ -509,7 +517,7 @@ pub fn before_living_ai_step(m: &mut Mob, w: &MobWorld) {
 /// The fox's post-living tick: weather/sitting flags, growl and snow particles.
 /// Eating and the living movement step have already finished.
 #[inline]
-pub fn finish_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn finish_ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     if m.no_ai {
         client_tick(m);
         return;
@@ -524,15 +532,15 @@ pub fn finish_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     // `Fox.aiStep`, after the living step: one tick in twenty a defending fox
     // growls. `Entity.playSound` is positional and a silent fox stays quiet.
     if flag(m, DEFENDING) && m.random.next_float() < 0.05 && !m.silent {
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let at = [base.position().x, base.position().y, base.position().z];
         events.push(MobEvent::Sound("entity.fox.aggro", at, 1.0, 1.0));
     }
     // Faceplanted: crumbs of the snow now and then (level event 2001).
     if flag(m, FACEPLANTED) && m.random.next_float() < 0.2 {
         let at = [
-            m.core.position.x.floor() as i32,
-            m.core.position.y.floor() as i32,
-            m.core.position.z.floor() as i32,
+            base.position().x.floor() as i32,
+            base.position().y.floor() as i32,
+            base.position().z.floor() as i32,
         ];
         events.push(MobEvent::LevelEvent {
             id: 2001,
@@ -562,6 +570,7 @@ fn eats(w: &MobWorld, stack: &crate::items::ItemStack) -> bool {
 fn consume(
     w: &MobWorld,
     m: &mut Mob,
+    base: &mut EntityBase,
     events: &mut Vec<MobEvent>,
     stack: &sunrise_items::items::ItemStack,
 ) -> bool {
@@ -572,13 +581,14 @@ fn consume(
     else {
         return false;
     };
-    consumed_before_effects(w, m, events, stack);
+    consumed_before_effects(w, m, base, events, stack);
     for effect in &consumable.effects {
         if let ConsumeEffect::TeleportRandomly(teleport) = effect {
             let Ok(_) = teleport.apply(
                 &mut Teleporter {
                     world: w,
                     mob: m,
+                    base,
                     events,
                 },
                 (),
@@ -588,7 +598,7 @@ fn consume(
             // no silence check or random pitch, and effects keep their list order.
             events.push(MobEvent::ConsumeSound(
                 sound.clone(),
-                BlockPos::containing(m.core.position),
+                BlockPos::containing(base.position()),
             ));
         } else {
             m.apply_consume_effect(effect);
@@ -602,8 +612,8 @@ fn consume(
         } else {
             "minecraft:eat"
         },
-        at: [m.core.position.x, m.core.position.y, m.core.position.z],
-        source: m.core.id,
+        at: [base.position().x, base.position().y, base.position().z],
+        source: base.id.get(),
         state: BlockStateId(0),
     });
     true
@@ -613,6 +623,7 @@ fn consume(
 pub fn consumed_before_effects(
     w: &MobWorld,
     m: &mut Mob,
+    base: &EntityBase,
     events: &mut Vec<MobEvent>,
     stack: &crate::items::ItemStack,
 ) {
@@ -631,14 +642,14 @@ pub fn consumed_before_effects(
     );
     let stack = stack.clone();
     // `emitParticlesAndSounds(random, user, stack, 16)`.
-    let _ = consumable.emit(&mut Eater { m, events }, (), stack, 16);
+    let _ = consumable.emit(&mut Eater { m, base, events }, (), stack, 16);
     // `FoodProperties.onConsume`, the food component's `ConsumableListener`: the
     // consumable's sound again, at full volume. A fox is no player, so it eats
     // no food and does not burp; `Level.playSound` is no `Entity.playSound`, so
     // a silent fox's food is still heard.
     if food.is_some() {
         let pitch = m.random.triangle_float(1.0, 0.4);
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let at = [base.position().x, base.position().y, base.position().z];
         events.push(MobEvent::SoundId(consumable.sound.clone(), at, 1.0, pitch));
     }
 }
@@ -646,6 +657,7 @@ pub fn consumed_before_effects(
 /// The fox as `Consumable`'s user: its own random, and its own ears.
 struct Eater<'a> {
     m: &'a mut Mob,
+    base: &'a EntityBase,
     events: &'a mut Vec<MobEvent>,
 }
 impl EmissionWorld for Eater<'_> {
@@ -666,10 +678,7 @@ impl EmissionWorld for Eater<'_> {
         count: i32,
     ) -> Result<(), Infallible> {
         let m = &mut *self.m;
-        let (at, eye) = (
-            [m.core.position.x, m.core.position.y, m.core.position.z],
-            m.eye_y(),
-        );
+        let (at, eye) = (self.base.position().components(), m.eye_y(self.base));
         let (pitch, yaw) = (m.head_pitch, m.yaw);
         sunrise_level::particle_options::item_use_particles(
             &mut m.random,
@@ -691,11 +700,7 @@ impl EmissionWorld for Eater<'_> {
     /// `Entity.playSound`: at the fox's feet, and nothing from a silent fox.
     fn play_sound(&mut self, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
         if !self.m.silent {
-            let at = [
-                self.m.core.position.x,
-                self.m.core.position.y,
-                self.m.core.position.z,
-            ];
+            let at = self.base.position().components();
             self.events
                 .push(MobEvent::SoundId(sound, at, volume, pitch));
         }
@@ -709,6 +714,7 @@ impl EmissionWorld for Eater<'_> {
 struct Teleporter<'a, 'w> {
     world: &'a MobWorld<'w>,
     mob: &'a mut Mob,
+    base: &'a mut EntityBase,
     events: &'a mut Vec<MobEvent>,
 }
 impl TeleportConsumeWorld for Teleporter<'_, '_> {
@@ -717,7 +723,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
     type Random = ();
     type Source = LegacyRandom;
     fn position_field(&self) -> Vec3 {
-        self.mob.core.position
+        self.base.position()
     }
     fn get_random(&mut self) -> Result<(), Infallible> {
         Ok(())
@@ -735,15 +741,16 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(self.mob.extra.passenger)
     }
     fn stop_riding(&mut self) -> Result<(), Infallible> {
-        riders::stop_riding(self.mob, None);
+        riders::stop_riding(self.mob, self.base, None);
         Ok(())
     }
     fn position(&mut self) -> Result<Vec3, Infallible> {
-        Ok(self.mob.core.position)
+        Ok(self.base.position())
     }
     fn random_teleport(&mut self, target: Vec3) -> Result<bool, Infallible> {
         Ok(super::living::random_teleport(
             self.mob,
+            self.base,
             self.world,
             target,
             Some("minecraft:consumable_does_not_teleport_to"),
@@ -754,7 +761,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         self.events.push(MobEvent::GameEvent {
             event: "minecraft:teleport",
             at: [old.x, old.y, old.z],
-            source: self.mob.core.id,
+            source: self.base.id.get(),
             state: BlockStateId(0),
         });
         Ok(())
@@ -772,7 +779,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(())
     }
     fn block_position(&mut self) -> Result<BlockPos, Infallible> {
-        Ok(BlockPos::containing(self.mob.core.position))
+        Ok(BlockPos::containing(self.base.position()))
     }
     fn directional_particles(
         &mut self,
@@ -798,18 +805,18 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
 }
 
 /// `Fox.FoxBehaviorGoal.hasShelter`: out of the sky's sight and not a bad spot.
-fn has_shelter(m: &Mob, w: &MobWorld) -> bool {
+fn has_shelter(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     let at = [
-        m.core.position.x.floor() as i32,
-        m.bounds().max(Axis::Y).floor() as i32,
-        m.core.position.z.floor() as i32,
+        base.position().x.floor() as i32,
+        m.bounds(base).max(Axis::Y).floor() as i32,
+        base.position().z.floor() as i32,
     ];
     !w.can_see_sky(at[0], at[1], at[2]) && m.walk_target_value(w, at) >= 0.0
 }
 /// `Fox.FoxBehaviorGoal.alertable`: someone within 12 blocks the fox would
 /// keep watch over (`FoxAlertableEntitiesSelector`).
-fn alertable(m: &Mob, w: &MobWorld) -> bool {
-    let (from, id, y) = (m.core.position, m.core.id, m.core.position.y);
+fn alertable(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+    let (from, id, y) = (base.position(), base.id.get(), base.position().y);
     let mob = w
         .nearby(from, 12.0, |s: &Seen| {
             s.id != id
@@ -822,7 +829,7 @@ fn alertable(m: &Mob, w: &MobWorld) -> bool {
                     } else {
                         12.0
                     };
-                    m.distance_sqr(s.position) <= range * range
+                    m.distance_sqr(base, s.position) <= range * range
                 }
                 && match s.species {
                     Species::Fox => false,
@@ -841,9 +848,9 @@ fn alertable(m: &Mob, w: &MobWorld) -> bool {
             && (p.position.y - y).abs() <= 6.0
             && {
                 let range = (12.0
-                    * w.player_visibility(p, m.core.id, p.visibility_percent(m.species())))
+                    * w.player_visibility(p, base.id.get(), p.visibility_percent(m.species())))
                 .max(2.0);
-                m.distance_sqr(p.position) <= range * range
+                m.distance_sqr(base, p.position) <= range * range
             }
     })
 }
@@ -854,19 +861,19 @@ struct Sleep {
     countdown: i32,
 }
 impl Sleep {
-    fn can_sleep(&mut self, m: &Mob, w: &MobWorld) -> bool {
+    fn can_sleep(&mut self, m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
         if self.countdown > 0 {
             self.countdown -= 1;
             return false;
         }
         let (x, y, z) = (
-            m.core.position.x.floor() as i32,
-            m.core.position.y.floor() as i32,
-            m.core.position.z.floor() as i32,
+            base.position().x.floor() as i32,
+            base.position().y.floor() as i32,
+            base.position().z.floor() as i32,
         );
         w.daylight
-            && has_shelter(m, w)
-            && !alertable(m, w)
+            && has_shelter(m, base, w)
+            && !alertable(m, base, w)
             && w.block_name(x, y, z) != "minecraft:powder_snow"
     }
 }
@@ -881,19 +888,19 @@ impl Goal for Sleep {
         m.ai.xxa == 0.0
             && m.ai.yya == 0.0
             && m.ai.zza == 0.0
-            && (self.can_sleep(m, cx.w) || flag(m, SLEEPING))
+            && (self.can_sleep(m, cx.base, cx.w) || flag(m, SLEEPING))
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        self.can_sleep(m, cx.w)
+        self.can_sleep(m, cx.base, cx.w)
     }
     #[inline]
-    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         set_flag(m, SITTING | CROUCHING | INTERESTED, false);
         m.ai.jumping = false;
         set_flag(m, SLEEPING, true);
         m.nav_stop();
-        let p = m.core.position;
+        let p = cx.base.position();
         m.ai.mov.set_wanted(p.x, p.y, p.z, 0.0);
     }
     #[inline]
@@ -949,10 +956,10 @@ impl Goal for StrollThroughVillage {
         }
         let villages = village_sections(m, w);
         // ServerLevel.isCloseToVillage(pos, 6).
-        if sections_to_village(&villages, section_of(block_pos(m.core.position))) > 6 {
+        if sections_to_village(&villages, section_of(block_pos(cx.base.position()))) > 6 {
             return false;
         }
-        let land = m.land_random_pos_scored(w, 15, 7, |p| {
+        let land = m.land_random_pos_scored(cx.base, w, 15, 7, |p| {
             -f64::from(sections_to_village(&villages, section_of(p)))
         });
         self.wanted = land.map(|p| block_pos(Vec3::new(p[0], p[1], p[2])));
@@ -960,14 +967,14 @@ impl Goal for StrollThroughVillage {
     }
     /// `StrollThroughVillageGoal.canContinueToUse`, then `canFoxMove`.
     #[inline]
-    fn can_continue(&mut self, m: &mut Mob, _cx: &mut Cx) -> bool {
+    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
         self.wanted.is_some()
             && !m.ai.nav.is_done()
             && m.ai.nav.target_pos == self.wanted
             && can_fox_move(m)
     }
     #[inline]
-    fn start(&mut self, m: &mut Mob, _cx: &mut Cx) {
+    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
         clear_states(m);
     }
     /// `StrollThroughVillageGoal.tick`: with the path done and the wanted
@@ -980,7 +987,7 @@ impl Goal for StrollThroughVillage {
             return;
         };
         let w = cx.w;
-        if !m.ai.nav.is_done() || closer_to_center(wanted, m.core.position, 10.0) {
+        if !m.ai.nav.is_done() || closer_to_center(wanted, cx.base.position(), 10.0) {
             return;
         }
         // Vec3.atBottomCenterOf.
@@ -989,7 +996,7 @@ impl Goal for StrollThroughVillage {
             f64::from(wanted[1]),
             f64::from(wanted[2]) + 0.5,
         );
-        let at = m.core.position;
+        let at = cx.base.position();
         let long_distance = at.subtract(target).scale(0.4).add_vector(target);
         let step = block_pos(
             long_distance
@@ -999,13 +1006,13 @@ impl Goal for StrollThroughVillage {
                 .add_vector(at),
         );
         let to = heightmap_pos(w, step[0], step[2]);
-        if !m.nav_move_to(w, to.map(f64::from), 1.0) {
+        if !m.nav_move_to(cx.base, w, to.map(f64::from), 1.0) {
             // moveRandomly.
             let x = -8 + m.random.next_int_bound(16).unwrap_or(0);
             let z = -8 + m.random.next_int_bound(16).unwrap_or(0);
-            let p = block_pos(m.core.position);
+            let p = block_pos(cx.base.position());
             let to = heightmap_pos(w, p[0] + x, p[2] + z);
-            m.nav_move_to(w, to.map(f64::from), 1.0);
+            m.nav_move_to(cx.base, w, to.map(f64::from), 1.0);
         }
     }
 }
@@ -1084,8 +1091,8 @@ impl<G: Goal + Clone + 'static> Goal for Wrap<G> {
 
 /// `Fox.isPathClear`: six points along the way to the target, each with
 /// nothing but replaceable blocks in the three above it.
-fn path_clear(m: &Mob, w: &MobWorld, to: Vec3) -> bool {
-    let (zdiff, xdiff) = (to.z - m.core.position.z, to.x - m.core.position.x);
+fn path_clear(m: &Mob, base: &EntityBase, w: &MobWorld, to: Vec3) -> bool {
+    let (zdiff, xdiff) = (to.z - base.position().z, to.x - base.position().x);
     let slope = zdiff / xdiff;
     for i in 0..6 {
         let step = f64::from(i as f32 / 6.0);
@@ -1097,9 +1104,9 @@ fn path_clear(m: &Mob, w: &MobWorld, to: Vec3) -> bool {
         };
         for j in 1..4 {
             let at = [
-                (m.core.position.x + x).floor() as i32,
-                (m.core.position.y + f64::from(j)).floor() as i32,
-                (m.core.position.z + z).floor() as i32,
+                (base.position().x + x).floor() as i32,
+                (base.position().y + f64::from(j)).floor() as i32,
+                (base.position().z + z).floor() as i32,
             ];
             if !w.facts.get(w.world.block(at[0], at[1], at[2])).replaceable {
                 return false;
@@ -1190,7 +1197,7 @@ impl Goal for StalkPrey {
         };
         t.alive
             && stalkable
-            && m.distance_sqr(t.position) > 36.0
+            && m.distance_sqr(cx.base, t.position) > 36.0
             && !flag(m, CROUCHING | INTERESTED)
             && !m.ai.jumping
     }
@@ -1201,7 +1208,7 @@ impl Goal for StalkPrey {
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         match m.target_info(cx.w) {
-            Some(t) if path_clear(m, cx.w, t.position) => {
+            Some(t) if path_clear(m, cx.base, cx.w, t.position) => {
                 set_flag(m, INTERESTED | CROUCHING, true);
                 m.nav_stop();
                 Self::look(m, [t.position.x, t.eye_y, t.position.z]);
@@ -1213,12 +1220,12 @@ impl Goal for StalkPrey {
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         let Some(t) = m.target_info(cx.w) else { return };
         Self::look(m, [t.position.x, t.eye_y, t.position.z]);
-        if m.distance_sqr(t.position) <= 36.0 {
+        if m.distance_sqr(cx.base, t.position) <= 36.0 {
             set_flag(m, INTERESTED | CROUCHING, true);
             m.nav_stop();
         } else {
             let at = [t.position.x, t.position.y, t.position.z];
-            m.nav_move_to_entity(cx.w, at, 0, 1.5);
+            m.nav_move_to_entity(cx.base, cx.w, at, 0, 1.5);
         }
     }
 }
@@ -1242,7 +1249,7 @@ impl Goal for Pounce {
         let Some(t) = m.target_info(cx.w).filter(|t| t.alive) else {
             return false;
         };
-        let clear = path_clear(m, cx.w, t.position);
+        let clear = path_clear(m, cx.base, cx.w, t.position);
         if !clear {
             set_flag(m, CROUCHING | INTERESTED, false);
         }
@@ -1253,7 +1260,7 @@ impl Goal for Pounce {
         if !m.target_info(cx.w).is_some_and(|t| t.alive) {
             return false;
         }
-        let yd = m.core.velocity.y;
+        let yd = cx.base.velocity.y;
         (yd * yd >= f64::from(0.05f32) || m.head_pitch.abs() >= 15.0 || !m.ground.on_ground)
             && !flag(m, FACEPLANTED)
     }
@@ -1268,9 +1275,9 @@ impl Goal for Pounce {
         set_flag(m, INTERESTED, false);
         if let Some(t) = m.target_info(cx.w) {
             m.look_at_speed([t.position.x, t.eye_y, t.position.z], 60.0, 30.0);
-            let u = m.core.position.vector_to(t.position).normalize();
-            m.core.velocity = m
-                .core
+            let u = cx.base.position().vector_to(t.position).normalize();
+            cx.base.velocity = cx
+                .base
                 .velocity
                 .add_vector(Vec3::new(u.x * 0.8, 0.9, u.z * 0.8));
         }
@@ -1289,7 +1296,7 @@ impl Goal for Pounce {
             m.look_at_speed([t.position.x, t.eye_y, t.position.z], 60.0, 30.0);
         }
         if !flag(m, FACEPLANTED) {
-            let v = m.core.velocity;
+            let v = cx.base.velocity;
             if v.y * v.y < f64::from(0.03f32) && m.head_pitch != 0.0 {
                 m.head_pitch += 0.2 * wrap(-m.head_pitch);
             } else {
@@ -1304,20 +1311,20 @@ impl Goal for Pounce {
             }
         }
         if let (Some(t), Some(who)) = (&target, m.ai.target)
-            && m.distance_sqr(t.position) <= 4.0
+            && m.distance_sqr(cx.base, t.position) <= 4.0
         {
             super::ai::do_hurt_target(m, who, cx);
         } else if m.head_pitch > 0.0
             && m.ground.on_ground
-            && m.core.velocity.y as f32 != 0.0
+            && cx.base.velocity.y as f32 != 0.0
             && cx.w.block_name(
-                m.core.position.x.floor() as i32,
-                m.core.position.y.floor() as i32,
-                m.core.position.z.floor() as i32,
+                cx.base.position().x.floor() as i32,
+                cx.base.position().y.floor() as i32,
+                cx.base.position().z.floor() as i32,
             ) == "minecraft:snow"
         {
             m.head_pitch = 60.0;
-            m.set_ai_target(cx.w, None);
+            m.set_ai_target(cx.base, cx.w, None);
             set_flag(m, FACEPLANTED, true);
         }
     }
@@ -1339,8 +1346,8 @@ impl SeekShelter {
             wanted: [0.0; 3],
         }
     }
-    fn set_wanted_pos(&mut self, m: &mut Mob, w: &MobWorld) -> bool {
-        hide_pos(m, w).is_some_and(|at| {
+    fn set_wanted_pos(&mut self, m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
+        hide_pos(m, base, w).is_some_and(|at| {
             self.wanted = at;
             true
         })
@@ -1358,13 +1365,13 @@ impl Goal for SeekShelter {
             return false;
         }
         let at = [
-            m.core.position.x.floor() as i32,
-            m.core.position.y.floor() as i32,
-            m.core.position.z.floor() as i32,
+            cx.base.position().x.floor() as i32,
+            cx.base.position().y.floor() as i32,
+            cx.base.position().z.floor() as i32,
         ];
         let sees_sky = cx.w.can_see_sky(at[0], at[1], at[2]);
         if cx.w.thundering && sees_sky {
-            self.set_wanted_pos(m, cx.w)
+            self.set_wanted_pos(m, cx.base, cx.w)
         } else if self.interval > 0 {
             self.interval -= 1;
             false
@@ -1375,7 +1382,7 @@ impl Goal for SeekShelter {
             cx.w.daylight
                 && sees_sky
                 && sections_to_village(&village_sections(m, cx.w), section_of(at)) > 1
-                && self.set_wanted_pos(m, cx.w)
+                && self.set_wanted_pos(m, cx.base, cx.w)
         }
     }
     #[inline]
@@ -1385,7 +1392,7 @@ impl Goal for SeekShelter {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         clear_states(m);
-        m.nav_move_to(cx.w, self.wanted, self.speed);
+        m.nav_move_to(cx.base, cx.w, self.wanted, self.speed);
     }
 }
 
@@ -1417,7 +1424,7 @@ impl Goal for Perch {
             && !flag(m, SLEEPING)
             && m.ai.target.is_none()
             && m.ai.nav.is_done()
-            && !alertable(m, cx.w)
+            && !alertable(m, cx.base, cx.w)
             && !flag(m, POUNCING | CROUCHING)
     }
     #[inline]
@@ -1436,16 +1443,16 @@ impl Goal for Perch {
         set_flag(m, SITTING, false);
     }
     #[inline]
-    fn tick(&mut self, m: &mut Mob, _: &mut Cx) {
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         self.look_time -= 1;
         if self.look_time <= 0 {
             self.looks_remaining -= 1;
             self.reset_look(m);
         }
         let at = [
-            m.core.position.x + self.rel[0],
-            m.eye_y(),
-            m.core.position.z + self.rel[1],
+            cx.base.position().x + self.rel[0],
+            m.eye_y(cx.base),
+            cx.base.position().z + self.rel[1],
         ];
         let (y, x) = (m.kind.max_head_y_rot, m.kind.max_head_x_rot);
         m.look_at_speed(at, y, x);
@@ -1505,7 +1512,7 @@ impl EatBerries {
             }
             if count > 0 {
                 cx.events.push(MobEvent::DropItem {
-                    mob: m.core.id,
+                    mob: cx.base.id.get(),
                     item: "minecraft:sweet_berries".into(),
                     count: count as u32,
                     at,
@@ -1523,7 +1530,7 @@ impl EatBerries {
         } else {
             // CaveVines.use: one glow berry, the vine goes back to bare.
             cx.events.push(MobEvent::DropItem {
-                mob: m.core.id,
+                mob: cx.base.id.get(),
                 item: "minecraft:glow_berries".into(),
                 count: 1,
                 at,
@@ -1559,7 +1566,7 @@ impl Goal for EatBerries {
             return false;
         }
         let next = reduced(200 + m.random.next_int_bound(200).unwrap_or(0));
-        self.block.can_use(m, cx.w, next, has_berries)
+        self.block.can_use(m, cx.base, cx.w, next, has_berries)
     }
     #[inline]
     fn can_continue(&mut self, _: &mut Mob, cx: &mut Cx) -> bool {
@@ -1569,7 +1576,7 @@ impl Goal for EatBerries {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         self.waited = 0;
         set_flag(m, SITTING, false);
-        self.block.start(m, cx.w);
+        self.block.start(m, cx.base, cx.w);
     }
     #[inline]
     fn every_tick(&self) -> bool {
@@ -1579,18 +1586,22 @@ impl Goal for EatBerries {
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         if self.block.reached {
             if self.waited >= 40 {
-                if cx.w.can_grief(m.core.id) {
+                if cx.w.can_grief(cx.base.id.get()) {
                     self.pick(m, cx);
                 }
             } else {
                 self.waited += 1;
             }
         } else if m.random.next_float() < 0.05 {
-            let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let at = [
+                cx.base.position().x,
+                cx.base.position().y,
+                cx.base.position().z,
+            ];
             cx.events
                 .push(MobEvent::Sound("entity.fox.sniff", at, 1.0, 1.0));
         }
-        self.block.tick_within(m, cx.w, 2.0);
+        self.block.tick_within(m, cx.base, cx.w, 2.0);
     }
 }
 
@@ -1615,12 +1626,14 @@ mod trust_tests {
     use super::*;
     use crate::mobs::sensor_scan_tests::kind;
 
-    fn fox() -> Mob {
+    fn fox() -> (Mob, EntityBase) {
         let mut kind = kind();
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:fox".into();
         k.species = Species::Fox;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        let m = Mob::new(kind, 0.0);
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
+        (m, base)
     }
 
     /// `Fox.addTrustedEntity`: the first free slot, then the second, and a
@@ -1630,7 +1643,7 @@ mod trust_tests {
         const A: [i32; 4] = [1, 2, 3, 4];
         const B: [i32; 4] = [5, 6, 7, 8];
         const C: [i32; 4] = [9, 10, 11, 12];
-        let mut f = fox();
+        let (mut f, _) = fox();
         assert!(!trusts(&f, A), "a fresh fox trusts nobody");
         add_trusted_entity(&mut f, A);
         add_trusted_entity(&mut f, B);
@@ -1650,12 +1663,14 @@ mod trust_breed_tests {
     use super::*;
     use crate::mobs::sensor_scan_tests::kind;
 
-    fn fox() -> Mob {
+    fn fox() -> (Mob, EntityBase) {
         let mut kind = kind();
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:fox".into();
         k.species = Species::Fox;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        let m = Mob::new(kind, 0.0);
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
+        (m, base)
     }
 
     /// `Fox.FoxBreedGoal.breed`: the baby trusts both players who fed the
@@ -1664,16 +1679,16 @@ mod trust_breed_tests {
     fn a_baby_fox_trusts_both_players_who_fed_its_parents() {
         const A: [i32; 4] = [1, 2, 3, 4];
         const B: [i32; 4] = [5, 6, 7, 8];
-        let mut baby = fox();
+        let (mut baby, _) = fox();
         trust_breeders(&mut baby, Some(A), Some(B));
         assert_eq!(trusted_entities(&baby).collect::<Vec<_>>(), vec![A, B]);
-        let mut same = fox();
+        let (mut same, _) = fox();
         trust_breeders(&mut same, Some(A), Some(A));
         assert_eq!(trusted_entities(&same).collect::<Vec<_>>(), vec![A]);
-        let mut one = fox();
+        let (mut one, _) = fox();
         trust_breeders(&mut one, Some(A), None);
         assert_eq!(trusted_entities(&one).collect::<Vec<_>>(), vec![A]);
-        let mut none = fox();
+        let (mut none, _) = fox();
         trust_breeders(&mut none, None, None);
         assert_eq!(trusted_entities(&none).count(), 0);
     }
@@ -1704,7 +1719,7 @@ impl Goal for SearchForItems {
         MOVE
     }
     #[inline]
-    fn can_use(&mut self, m: &mut Mob, _cx: &mut Cx) -> bool {
+    fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
         if m.extra.main_hand_id().is_some() {
             return false;
         }
@@ -1722,7 +1737,7 @@ impl Goal for SearchForItems {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(at) = m.extra.point {
-            m.nav_move_to_entity(cx.w, at, 0, f64::from(1.2_f32));
+            m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
         }
     }
     #[inline]
@@ -1730,7 +1745,7 @@ impl Goal for SearchForItems {
         if m.extra.main_hand_id().is_none()
             && let Some(at) = m.extra.point
         {
-            m.nav_move_to_entity(cx.w, at, 0, f64::from(1.2_f32));
+            m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
         }
     }
 }
@@ -1740,12 +1755,14 @@ mod pickup_tests {
     use super::*;
     use crate::mobs::sensor_scan_tests::kind;
 
-    fn fox() -> Mob {
+    fn fox() -> (Mob, EntityBase) {
         let mut kind = kind();
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:fox".into();
         k.species = Species::Fox;
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        let m = Mob::new(kind, 0.0);
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
+        (m, base)
     }
 
     #[test]
@@ -1755,13 +1772,13 @@ mod pickup_tests {
             let mut world = w.clone();
             world.player = Some(crate::mobs::world::test_player(Vec3::new(1.0, 0.0, 0.0)));
             let w = &world;
-            let mut f = fox();
+            let (mut f, f_base) = fox();
             f.ai.target = Some(crate::mobs::Who::Player);
             set_flag(&mut f, CROUCHING, true);
             let mut events = Vec::new();
-            assert!(ai_step_until_consumption(&mut f, w, &mut events).is_none());
+            assert!(ai_step_until_consumption(&mut f, &f_base, w, &mut events).is_none());
             assert_eq!(f.anim.v[CROUCH_AMOUNT], 0.0);
-            finish_ai_step(&mut f, w, &mut events);
+            finish_ai_step(&mut f, &f_base, w, &mut events);
             assert_eq!(f.anim.v[CROUCH_AMOUNT], 0.2);
         }));
     }
@@ -1770,12 +1787,12 @@ mod pickup_tests {
     #[ignore = "daily"]
     fn carry_no_ai_keeps_sleeping_in_water_and_animates() {
         assert!(crate::mobs::world::with_test_world(&[], |w, _| {
-            let mut f = fox();
+            let (mut f, f_base) = fox();
             f.no_ai = true;
             f.fluids.in_water = true;
             set_flag(&mut f, SLEEPING | SITTING | CROUCHING | FACEPLANTED, true);
             let mut events = Vec::new();
-            finish_ai_step(&mut f, w, &mut events);
+            finish_ai_step(&mut f, &f_base, w, &mut events);
             assert!(flag(&f, SLEEPING));
             assert!(flag(&f, SITTING));
             assert!(events.is_empty());
@@ -1787,7 +1804,7 @@ mod pickup_tests {
     /// for food, and only once the fox has had ticks since it last ate.
     #[test]
     fn a_fox_holds_what_its_mouth_has_room_for() {
-        let mut f = fox();
+        let (mut f, _) = fox();
         assert!(
             can_hold_item(&f, false, false),
             "an empty mouth takes any item"
@@ -1827,7 +1844,9 @@ mod consume_tests {
                 |_, _| {},
                 |w, types| {
                     let kind = std::sync::Arc::new(types.types["minecraft:fox"].clone());
-                    let mut fox = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    let mut fox = Mob::new(kind, 0.0);
+                    let mut fox_base =
+                        crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
                     fox.ground.on_ground = true;
                     fox.extra.ints[TICKS_SINCE_EATEN] = 601;
                     for removed in ["!minecraft:food", "!minecraft:consumable"] {
@@ -1837,9 +1856,12 @@ mod consume_tests {
                             Some(sunrise_core::nbt::Tag::Compound(Default::default())),
                         );
                         fox.extra.set_main_hand_stack(Some(stack.clone()));
-                        assert!(decide_consumption(&fox, w).is_none(), "{removed}");
+                        assert!(
+                            decide_consumption(&fox, &fox_base, w).is_none(),
+                            "{removed}"
+                        );
                         let mut events = Vec::new();
-                        ai_step(&mut fox, w, &mut events);
+                        ai_step(&mut fox, &mut fox_base, w, &mut events);
                         assert_eq!(fox.extra.main_hand_stack(), Some(&stack), "{removed}");
                         assert!(!events.iter().any(|event| matches!(
                             event,
@@ -1863,10 +1885,16 @@ mod consume_tests {
                         Some(sunrise_core::nbt::Tag::Compound(Default::default())),
                     );
                     fox.extra.set_main_hand_stack(Some(stack));
-                    let decision = decide_consumption(&fox, w)
+                    let decision = decide_consumption(&fox, &fox_base, w)
                         .expect("effective components make stone edible");
                     let mut events = Vec::new();
-                    assert!(apply_consumption(&decision, w, &mut fox, &mut events));
+                    assert!(apply_consumption(
+                        &decision,
+                        w,
+                        &mut fox,
+                        &mut fox_base,
+                        &mut events
+                    ));
                     assert_eq!(fox.extra.main_hand_stack().unwrap().count, 1);
                     assert!(events.iter().any(|event| matches!(
                         event,
@@ -1897,8 +1925,14 @@ mod consume_tests {
                         }
                         fox.extra.set_main_hand_stack(Some(stack));
                         fox.extra.ints[TICKS_SINCE_EATEN] = 601;
-                        let decision = decide_consumption(&fox, w).unwrap();
-                        assert!(apply_consumption(&decision, w, &mut fox, &mut Vec::new()));
+                        let decision = decide_consumption(&fox, &fox_base, w).unwrap();
+                        assert!(apply_consumption(
+                            &decision,
+                            w,
+                            &mut fox,
+                            &mut fox_base,
+                            &mut Vec::new()
+                        ));
                         assert_eq!(
                             fox.extra.main_hand_id(),
                             expected,
@@ -1920,16 +1954,24 @@ mod consume_tests {
                 |_, _| {},
                 |w, types| {
                     let kind = std::sync::Arc::new(types.types["minecraft:fox"].clone());
-                    let mut fox = Mob::new(1, kind, Vec3::new(-1.2, 64.25, 3.75), 0.0);
+                    let mut fox = Mob::new(kind, 0.0);
+                    let mut fox_base =
+                        crate::mobs::living::test_base(&fox, 1, Vec3::new(-1.2, 64.25, 3.75));
                     fox.ground.on_ground = true;
                     fox.silent = true;
                     fox.extra.ints[TICKS_SINCE_EATEN] = 601;
                     let mut stack = crate::items::ItemStack::new("minecraft:golden_apple", 1);
                     stack.data_mut().set_other("minecraft:consumable", Some(sunrise_core::nbt::parse_snbt(r#"{has_consume_particles:0b,on_consume_effects:[{type:"minecraft:play_sound",sound:"sunrise:first"},{type:"minecraft:play_sound",sound:"sunrise:second"}]}"#).unwrap().0));
                     fox.extra.set_main_hand_stack(Some(stack));
-                    let decision = decide_consumption(&fox, w).unwrap();
+                    let decision = decide_consumption(&fox, &fox_base, w).unwrap();
                     let mut events = Vec::new();
-                    assert!(apply_consumption(&decision, w, &mut fox, &mut events));
+                    assert!(apply_consumption(
+                        &decision,
+                        w,
+                        &mut fox,
+                        &mut fox_base,
+                        &mut events
+                    ));
                     let effects: Vec<_> = events
                         .iter()
                         .filter_map(|event| match event {
@@ -2001,28 +2043,29 @@ mod consume_tests {
             },
             |w, types| {
                 let kind = std::sync::Arc::new(types.types["minecraft:fox"].clone());
-                let mut m = Mob::new(1, kind, Vec3::new(0.5, 1.0, 0.5), 0.0);
+                let mut m = Mob::new(kind, 0.0);
+                let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 1.0, 0.5));
                 m.ground.on_ground = true;
                 let velocity = Vec3::new(0.2, 0.0, -0.1);
-                m.core.velocity = velocity;
+                base.velocity = velocity;
                 m.extra.set_main_hand(Some("minecraft:chorus_fruit".into()));
                 // Past the 600 ticks `Fox.aiStep` waits before it finishes the item.
                 m.extra.ints[TICKS_SINCE_EATEN] = 601;
                 let mut events = Vec::new();
-                ai_step(&mut m, w, &mut events);
+                ai_step(&mut m, &mut base, w, &mut events);
                 assert_ne!(
-                    m.core.position,
+                    base.position(),
                     Vec3::new(0.5, 1.0, 0.5),
                     "the fruit moved it"
                 );
                 // `Entity.randomTeleport` drops the drawn height by one per
                 // step until the block below it is ground: just above the stone.
                 assert!(
-                    (1.0..2.0).contains(&m.core.position.y),
+                    (1.0..2.0).contains(&base.position().y),
                     "it stands on the stone floor, got {}",
-                    m.core.position.y
+                    base.position().y
                 );
-                assert_eq!(m.core.velocity, velocity, "randomTeleport preserves motion");
+                assert_eq!(base.velocity, velocity, "randomTeleport preserves motion");
                 let entity = events
                     .iter()
                     .position(|e| matches!(e, MobEvent::EntityEvent { event: 46, .. }))
@@ -2080,7 +2123,7 @@ mod consume_tests {
                     panic!("the eat game event: {events:?}");
                 };
                 assert!(
-                    matches!(&events[eat], MobEvent::GameEvent { at, source: 1, .. } if *at == [m.core.position.x, m.core.position.y, m.core.position.z]),
+                    matches!(&events[eat], MobEvent::GameEvent { at, source: 1, .. } if *at == [base.position().x, base.position().y, base.position().z]),
                     "at its feet, from itself: {:?}",
                     events[eat]
                 );
@@ -2105,12 +2148,13 @@ mod consume_tests {
             |_, _| {},
             |w, types| {
                 let kind = std::sync::Arc::new(types.types["minecraft:fox"].clone());
-                let mut m = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                let mut m = Mob::new(kind, 0.0);
+                let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
                 m.ground.on_ground = true;
                 m.extra.set_main_hand(Some("minecraft:golden_apple".into()));
                 m.extra.ints[TICKS_SINCE_EATEN] = 601;
                 let mut events = Vec::new();
-                ai_step(&mut m, w, &mut events);
+                ai_step(&mut m, &mut base, w, &mut events);
                 // `ApplyStatusEffectsConsumeEffect`: regeneration II for 100
                 // ticks, then absorption for 2400.
                 assert!(
@@ -2192,7 +2236,9 @@ mod consume_tests {
                     world.player = Some(p);
                     let mut fox_kind = (*kind()).clone();
                     fox_kind.species = Species::Fox;
-                    let mut fox = Mob::new(1, Arc::new(fox_kind), Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    let mut fox = Mob::new(Arc::new(fox_kind), 0.0);
+                    let mut fox_base =
+                        crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
                     fox.ai.goals.add(
                         1,
                         Perch {
@@ -2204,6 +2250,7 @@ mod consume_tests {
                     let mut lr = crate::health::TestLevel::new(0);
                     let mut events = Vec::new();
                     let mut cx = Cx {
+                        base: &mut fox_base,
                         w: &world,
                         level: &mut lr.level(),
                         events: &mut events,
@@ -2248,7 +2295,9 @@ mod consume_tests {
                 for moving in [false, true] {
                     let mut kind = (*kind()).clone();
                     kind.species = Species::Fox;
-                    let mut fox = Mob::new(1, Arc::new(kind), Vec3::new(0.5, 64.0, 0.5), 0.0);
+                    let mut fox = Mob::new(Arc::new(kind), 0.0);
+                    let mut fox_base =
+                        crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
                     set_flag(&mut fox, SLEEPING, true);
                     if moving {
                         fox.ai.xxa = 1.0;
@@ -2257,6 +2306,7 @@ mod consume_tests {
                     let mut lr = TestLevel::new(0);
                     let mut events = Vec::new();
                     let mut cx = Cx {
+                        base: &mut fox_base,
                         w,
                         level: &mut lr.level(),
                         events: &mut events,
@@ -2314,10 +2364,10 @@ mod seek_shelter_tests {
     fn villager_of_the_bell() -> Seen {
         let mut kind = (*kind()).clone();
         kind.species = Species::Villager;
-        let mut seen = Mob::new(2, Arc::new(kind), Vec3::new(5.5, 1.0, 5.5), 0.0)
-            .seen(None, &crate::items::Items::empty());
-        seen.meeting = Some([5, 1, 5]);
-        seen
+        let mut villager = Mob::new(Arc::new(kind), 0.0);
+        let base = crate::mobs::living::test_base(&villager, 2, Vec3::new(5.5, 1.0, 5.5));
+        villager.extra.meeting = Some([5, 1, 5]);
+        villager.seen(&base, None, &crate::items::Items::empty())
     }
 
     /// `SeekShelterGoal.canUse` for a fox under open sky, its 100-tick wait
@@ -2326,12 +2376,14 @@ mod seek_shelter_tests {
         let mut out = None;
         let ran = with_built_test_world(others, village_with_shade, |w, types| {
             let kind = Arc::new(types.types["minecraft:fox"].clone());
-            let mut fox = Mob::new(1, kind, Vec3::new(0.5, 1.0, 0.5), 0.0);
+            let mut fox = Mob::new(kind, 0.0);
+            let mut fox_base = crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 1.0, 0.5));
             let mut goal = SeekShelter::new(1.25);
             goal.interval = 0;
             let mut level = TestLevel::new(0);
             let mut events = Vec::new();
             let mut cx = Cx {
+                base: &mut fox_base,
                 w,
                 level: &mut level.level(),
                 events: &mut events,
@@ -2374,8 +2426,9 @@ mod defend_tests {
     fn zombie() -> Seen {
         let mut kind = (*kind()).clone();
         kind.species = Species::Zombie;
-        Mob::new(ZOMBIE, Arc::new(kind), Vec3::new(0.5, 64.0, 3.5), 0.0)
-            .seen(None, &crate::items::Items::empty())
+        let zombie = Mob::new(Arc::new(kind), 0.0);
+        let base = crate::mobs::living::test_base(&zombie, ZOMBIE, Vec3::new(0.5, 64.0, 3.5));
+        zombie.seen(&base, None, &crate::items::Items::empty())
     }
 
     /// `Fox.DefendTrustedTargetGoal`: a fox whose trusted player was hit takes
@@ -2395,13 +2448,16 @@ mod defend_tests {
                 player.hurt_by = Some((Who::Mob(ZOMBIE), world.game_time));
                 world.player = Some(player);
                 let kind = Arc::new(types.types["minecraft:fox"].clone());
-                let mut fox = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                let mut fox = Mob::new(kind, 0.0);
+                let mut fox_base =
+                    crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
                 add_trusted_entity(&mut fox, TRUSTED);
                 register(&mut fox);
                 let mut targets = std::mem::take(&mut fox.ai.targets);
                 let mut level = TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut cx = Cx {
+                    base: &mut fox_base,
                     w: &world,
                     level: &mut level.level(),
                     events: &mut events,
@@ -2435,7 +2491,7 @@ mod defend_tests {
                 );
                 // Out of the follow range the goal stops (`TargetGoal.stop`), and
                 // `Fox.setTarget(null)` ends the defence.
-                fox.core.position = Vec3::new(0.5, 64.0, 400.0);
+                crate::mobs::set_base_position(cx.base, Vec3::new(0.5, 64.0, 400.0));
                 targets.tick(&mut fox, &mut cx);
                 fox.ai.targets = targets;
                 assert!(!flag(&fox, DEFENDING), "the stopped goal ends the defence");
@@ -2476,14 +2532,17 @@ mod pounce_turn_tests {
                 for pitch in [0.0f32, 30.0, -12.5] {
                     for jump in [false, true] {
                         let kind = Arc::new(types.types["minecraft:fox"].clone());
-                        let mut m = Mob::new(1, kind, Vec3::new(2.5, 64.0, 2.5), 0.0);
-                        m.core.velocity = Vec3::new(v[0], v[1], v[2]);
+                        let mut m = Mob::new(kind, 0.0);
+                        let mut base =
+                            crate::mobs::living::test_base(&m, 1, Vec3::new(2.5, 64.0, 2.5));
+                        base.velocity = Vec3::new(v[0], v[1], v[2]);
                         m.head_pitch = pitch;
                         m.ai.jumping = jump;
                         let mut test_level = crate::health::TestLevel::new(0);
                         let level = &mut test_level.level();
                         let mut events = Vec::new();
                         let mut cx = Cx {
+                            base: &mut base,
                             w,
                             level,
                             events: &mut events,

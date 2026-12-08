@@ -83,8 +83,16 @@ impl Harness {
             identity: Identity {
                 side: Side::Server,
                 world,
-                actor: EntityRef::new(world, 1),
-                target: EntityRef::new(world, 2),
+                actor: EntityRef::new(
+                    world,
+                    mod_api::EntityId::new(1).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                ),
+                target: EntityRef::new(
+                    world,
+                    mod_api::EntityId::new(2).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                ),
             },
             actor: Residence::Found,
             target: Residence::Found,
@@ -533,7 +541,7 @@ fn save_during_action_savepoint_refused() {
     assert_eq!(
         host.place(&menu, |_| {
             // Production save admission uses this exact process-wide signal.
-            assert!(!sunrise_sim::join_seq::visibility::passes_settled());
+            assert!(!crate::game::transactions::save_gate_settled());
             Reply::Allow
         }),
         Outcome::Applied

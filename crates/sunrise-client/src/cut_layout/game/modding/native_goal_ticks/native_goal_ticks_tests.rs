@@ -5,14 +5,19 @@
 //! The `zombie` fixture is shared with the behavior tests (#824).
 use super::super::native_entity_refs::tests::{run_fresh_cases, with_game};
 use mod_api::{
-    EntityPart, EntityRef, Goal, GoalContext, GoalFlags, Hooks, LivingRef, ModEntry,
-    RegisterGoalsEvent, Registrar, RegistrationContext,
+    EntityId, EntityPart, EntityRef, Goal, GoalContext, GoalFlags, Hooks, Incarnation, LivingRef,
+    ModEntry, RegisterGoalsEvent, Registrar, RegistrationContext,
 };
 use std::sync::Mutex;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay_common::game::creatures;
 use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
 use sunrise_sim::mobs::{self, Mob, goals::Cx};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 
 /// The mods of these tests, installed with their parts, as a game's open does:
 /// `with_mods` for the mods, `install_parts` for what they register,
@@ -58,16 +63,16 @@ impl Goal for Counter {
         "Counter"
     }
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
-        record(cx.mob().entity().id(), "can_use");
+        record(cx.mob().entity().id().get(), "can_use");
         true
     }
     fn start(&mut self, cx: &mut GoalContext<'_>) {
-        record(cx.mob().entity().id(), "start");
+        record(cx.mob().entity().id().get(), "start");
         self.draw = cx.random().next_int_bound(1000);
     }
     fn tick(&mut self, cx: &mut GoalContext<'_>) {
         self.ticks += 1;
-        record(cx.mob().entity().id(), "tick");
+        record(cx.mob().entity().id().get(), "tick");
         if let Some(other) = OTHER.lock().unwrap().as_ref().copied() {
             let health = LivingRef::new(other).health(cx.host());
             let position = other.position(cx.host());
@@ -78,7 +83,7 @@ impl Goal for Counter {
         }
     }
     fn stop(&mut self, cx: &mut GoalContext<'_>) {
-        record(cx.mob().entity().id(), "stop");
+        record(cx.mob().entity().id().get(), "stop");
     }
 }
 
@@ -139,6 +144,25 @@ impl mobs::goals::Goal for Vanilla {
     }
 }
 
+/// The live entity key of `id` in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+fn mob_ref(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+
+fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
 /// A zombie in the game's list, as `Mob::new` builds it.
 pub(crate) fn zombie(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -152,25 +176,27 @@ pub(crate) fn zombie(
         .get("minecraft:zombie")
         .unwrap()
         .clone();
-    let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
+    let mut m = Mob::new(kind, 0.0);
     m.ground.on_ground = true;
-    lp.common.lv.entities.mobs.push(m);
-    let join = lp.common.lv.entities.mobs.last().unwrap().core.join;
-    game.flush_resident_mob_parts(lp, id, join);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        m.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(at[0], at[1], at[2]),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), m);
+    game.flush_resident_mob_parts(lp, id);
 }
 
 /// Re-stage and flush `register_goals` on a resident mob after a test clears its selectors.
 fn restage_and_flush_goals(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    index: usize,
+    id: u32,
 ) {
-    let (id, join) = {
-        let m = &mut lp.common.lv.entities.mobs[index];
-        m.stage_mod_goals();
-        (m.core.id, m.core.join)
-    };
-    game.flush_resident_mob_parts(lp, id, join);
+    mob_mut(lp, id).stage_mod_goals();
+    game.flush_resident_mob_parts(lp, id);
 }
 
 /// The zombie's goal selector ticks once, as `server_ai_step` ticks it: the
@@ -196,11 +222,18 @@ fn tick_goals_as(
 ) {
     // The native-authoritative side, whose mob tick builds the goal host.
     game.options.dedicated = Some(Vec::new());
-    let mut mobs = lp.common.lv.entities.mobs.lift();
-    let snapshot: Vec<_> = mobs
+    let key = lp
+        .common
+        .lv
+        .bodies
+        .mobs
         .iter()
-        .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
-        .collect();
+        .map(|(key, _)| key)
+        .nth(index)
+        .unwrap();
+    let snapshot = seen_rows(game, lp);
+    let mut mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+    let mut base = *lp.common.lv.store.base(key).unwrap();
     let mut index_by_id = sunrise_level::fast_hash::FxHashMap::<u32, u32>::default();
     for (i, s) in snapshot.iter().enumerate() {
         index_by_id.entry(s.id).or_insert(i as u32);
@@ -217,20 +250,38 @@ fn tick_goals_as(
         w.others_index = Some(&index_by_id);
         w.player = player;
         w.player_identity = identity;
-        let mut selector = std::mem::take(&mut mobs[index].ai.goals);
+        let mut selector = std::mem::take(&mut mob.ai.goals);
         let mut cx = Cx {
+            base: &mut base,
             w: &w,
             level: &mut level,
             events: &mut events,
         };
-        selector.tick(&mut mobs[index], &mut cx);
-        mobs[index].ai.goals = selector;
+        selector.tick(&mut mob, &mut cx);
+        mob.ai.goals = selector;
     }
-    lp.common
-        .lv
-        .entities
+    *lp.common.lv.bodies.mobs.get_mut(key).unwrap() = mob;
+}
+
+/// Every resident mob as the goals' world sees it.
+fn seen_rows(
+    game: &sunrise_gameplay::game::ServerGame<'_>,
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Vec<sunrise_sim::mobs::Seen> {
+    let lv = &lp.common.lv;
+    lv.bodies
         .mobs
-        .restore(mobs, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
+        .iter()
+        .filter_map(|(key, m)| {
+            let base = lv.store.base(key)?;
+            Some(creatures::seen(
+                m,
+                base,
+                game.level.player_uuid,
+                game.items(),
+            ))
+        })
+        .collect()
 }
 
 /// The events of one mob's goal, in order.
@@ -254,19 +305,7 @@ fn goals_register_after_the_species_own_and_only_on_their_type() {
             // A zombie without the parts: the species list alone.
             bare = {
                 zombie(game, lp, 90, [3.5, 65.0, 3.5]);
-                let names: Vec<_> = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .last()
-                    .unwrap()
-                    .ai
-                    .goals
-                    .entries()
-                    .collect();
-                lp.common.lv.entities.mobs.clear();
-                names
+                mob_ref(lp, 90).ai.goals.entries().collect::<Vec<_>>()
             };
         });
     });
@@ -274,17 +313,7 @@ fn goals_register_after_the_species_own_and_only_on_their_type() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             zombie(game, lp, 91, [3.5, 65.0, 3.5]);
-            let entries: Vec<_> = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .last()
-                .unwrap()
-                .ai
-                .goals
-                .entries()
-                .collect();
+            let entries: Vec<_> = mob_ref(lp, 91).ai.goals.entries().collect();
             assert_eq!(entries[0], bare[0], "the species goals lead");
             assert_eq!(
                 entries.last().unwrap(),
@@ -294,7 +323,7 @@ fn goals_register_after_the_species_own_and_only_on_their_type() {
             assert_eq!(entries.len(), bare.len() + 1, "exactly one goal was added");
             // A cow of the same game: nothing of it.
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-            let cow = Mob::new(92, kind, Vec3::new(3.5, 65.0, 5.5), 0.0);
+            let cow = Mob::new(kind, 0.0);
             assert!(
                 !cow.ai.goals.entries().any(|(_, name, _)| name == "Counter"),
                 "a type with no part pays nothing"
@@ -313,14 +342,14 @@ fn two_mobs_keep_independent_state_and_random_streams() {
             zombie(game, lp, 10, [3.5, 65.0, 3.5]);
             zombie(game, lp, 11, [23.5, 65.0, 23.5]);
             // Only the mod goal, so the species' own draws stay out of the count.
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            lp.common.lv.entities.mobs[1].ai.goals.clear();
-            restage_and_flush_goals(game, lp, 0);
-            restage_and_flush_goals(game, lp, 1);
+            mob_mut(lp, 10).ai.goals.clear();
+            mob_mut(lp, 11).ai.goals.clear();
+            restage_and_flush_goals(game, lp, 10);
+            restage_and_flush_goals(game, lp, 11);
             // Construction already consumed the living entity's yaw draw.
             // Snapshot at the goal boundary, not before the entity constructor.
-            let mut after_first = lp.common.lv.entities.mobs[0].random.clone();
-            let mut after_second = lp.common.lv.entities.mobs[1].random.clone();
+            let mut after_first = mob_ref(lp, 10).random.clone();
+            let mut after_second = mob_ref(lp, 11).random.clone();
             tick_goals(game, lp, 0);
             tick_goals(game, lp, 1);
             assert_eq!(calls(10), ["can_use", "start", "tick"]);
@@ -333,17 +362,11 @@ fn two_mobs_keep_independent_state_and_random_streams() {
             );
             assert_ne!(first_draw, second_draw);
             assert_eq!(
-                lp.common.lv.entities.mobs[0]
-                    .random
-                    .next_int_bound(1000)
-                    .unwrap(),
+                mob_mut(lp, 10).random.next_int_bound(1000).unwrap(),
                 after_first.next_int_bound(1000).unwrap()
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[1]
-                    .random
-                    .next_int_bound(1000)
-                    .unwrap(),
+                mob_mut(lp, 11).random.next_int_bound(1000).unwrap(),
                 after_second.next_int_bound(1000).unwrap()
             );
         });
@@ -361,7 +384,7 @@ fn reads_answer_the_tick_view_and_refuse_what_it_lacks() {
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             zombie(game, lp, 20, [3.5, 65.0, 3.5]);
             zombie(game, lp, 21, [13.5, 65.0, 13.5]);
-            lp.common.lv.entities.mobs[1].health = 12.5;
+            mob_mut(lp, 21).health = 12.5;
             let other = game.entity(lp, 21).unwrap();
             set_other(other);
             tick_goals(game, lp, 0);
@@ -391,17 +414,17 @@ fn a_higher_priority_goal_interrupts_a_running_mod_goal() {
             zombie(game, lp, 30, [3.5, 65.0, 3.5]);
             // Just the two competing goals: the mod goal (registered at 7 by the
             // part) and a vanilla standin above it at 3.
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            restage_and_flush_goals(game, lp, 0);
+            mob_mut(lp, 30).ai.goals.clear();
+            restage_and_flush_goals(game, lp, 30);
             assert!(
-                lp.common.lv.entities.mobs[0]
+                mob_ref(lp, 30)
                     .ai
                     .goals
                     .entries()
                     .any(|(_, name, _)| name == "Counter"),
                 "the re-attach registered the mod goal"
             );
-            lp.common.lv.entities.mobs[0].ai.goals.add(3, Vanilla);
+            mob_mut(lp, 30).ai.goals.add(3, Vanilla);
             tick_goals(game, lp, 0);
             // The mod goal started (can_use, start, its reduced-cadence tick),
             // then the higher-priority standin replaced it: stop ran, and the
@@ -415,11 +438,11 @@ fn a_higher_priority_goal_interrupts_a_running_mod_goal() {
                 "the mod goal ran and was interrupted"
             );
             assert!(
-                lp.common.lv.entities.mobs[0].ai.goals.is_running("Vanilla"),
+                mob_ref(lp, 30).ai.goals.is_running("Vanilla"),
                 "the higher-priority goal holds MOVE"
             );
             assert!(
-                !lp.common.lv.entities.mobs[0].ai.goals.is_running("Counter"),
+                !mob_ref(lp, 30).ai.goals.is_running("Counter"),
                 "the interrupted goal stopped"
             );
         });
@@ -479,12 +502,12 @@ fn set_target_follows_the_write_rules() {
             let other = game.entity(lp, 41).unwrap();
             set_other(other);
             // Only the writing goal, so no species goal races it.
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            lp.common.lv.entities.mobs[0].ai.targets.clear();
-            restage_and_flush_goals(game, lp, 0);
+            mob_mut(lp, 40).ai.goals.clear();
+            mob_mut(lp, 40).ai.targets.clear();
+            restage_and_flush_goals(game, lp, 40);
             tick_goals(game, lp, 0);
             assert_eq!(
-                lp.common.lv.entities.mobs[0].ai.target,
+                mob_ref(lp, 40).ai.target,
                 Some(Who::Mob(41)),
                 "a snapshot mob target stores"
             );
@@ -501,11 +524,11 @@ fn mobs_without_mod_goals_tick_as_before() {
             // No parts at all: no goal host is built, and the species goals
             // answer for themselves.
             zombie(game, lp, 50, [3.5, 65.0, 3.5]);
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            lp.common.lv.entities.mobs[0].ai.goals.add(3, Vanilla);
+            mob_mut(lp, 50).ai.goals.clear();
+            mob_mut(lp, 50).ai.goals.add(3, Vanilla);
             tick_goals(game, lp, 0);
             assert!(
-                lp.common.lv.entities.mobs[0].ai.goals.is_running("Vanilla"),
+                mob_ref(lp, 50).ai.goals.is_running("Vanilla"),
                 "a plain goal ticks with no goal host in place"
             );
         });
@@ -565,7 +588,7 @@ fn the_host_answers_without_panicking() {
             );
             READS.lock().unwrap().push(("host", line.clone()));
             // The entity lookup builds a handle the same way: from an id.
-            let by_id = other.and_then(|other| host.entity(other.id()));
+            let by_id = other.and_then(|other| host.entity(other.id().get()));
             READS
                 .lock()
                 .unwrap()
@@ -601,7 +624,7 @@ fn the_host_answers_without_panicking() {
         game.with_turn(|game, lp| {
             zombie(game, lp, 70, [3.5, 65.0, 3.5]);
             zombie(game, lp, 71, [13.5, 65.0, 13.5]);
-            lp.common.lv.entities.mobs[1].health = 12.5;
+            mob_mut(lp, 71).health = 12.5;
             // A loaded chunk the level handle can vouch for (`is_loaded`).
             lp.common.lv.world.chunks.insert(
                 (0, 0),
@@ -610,8 +633,8 @@ fn the_host_answers_without_panicking() {
             let other = game.entity(lp, 71).unwrap();
             set_other(other);
             // Only the reader goal, so nothing else races it.
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            restage_and_flush_goals(game, lp, 0);
+            mob_mut(lp, 70).ai.goals.clear();
+            restage_and_flush_goals(game, lp, 70);
             game.options.dedicated = Some(Vec::new());
             assert!(
                 sunrise_gameplay::game::server_side::ServerAtRef {
@@ -661,11 +684,17 @@ fn mob_of(
     at: [f64; 3],
 ) {
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
+    let mut m = Mob::new(kind, 0.0);
     m.ground.on_ground = true;
-    lp.common.lv.entities.mobs.push(m);
-    let join = lp.common.lv.entities.mobs.last().unwrap().core.join;
-    game.flush_resident_mob_parts(lp, id, join);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        m.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(at[0], at[1], at[2]),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), m);
+    game.flush_resident_mob_parts(lp, id);
 }
 
 /// A survival player standing at `at`, as mobs see one (`world::test_player`'s
@@ -723,7 +752,7 @@ fn a_client_copy_registers_no_mod_goals() {
             // The authoritative construction registers the part's goal…
             zombie(game, lp, 80, [3.5, 65.0, 3.5]);
             assert!(
-                lp.common.lv.entities.mobs[0]
+                mob_ref(lp, 80)
                     .ai
                     .goals
                     .entries()
@@ -738,8 +767,8 @@ fn a_client_copy_registers_no_mod_goals() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut copy = Mob::new_remote(81, kind, Vec3::new(3.5, 65.0, 5.5), 0.0);
-            game.flush_unjoined_mob_parts(lp, &mut copy);
+            let mut copy = Mob::remote(kind, 0.0);
+            game.flush_unjoined_mob_parts(lp, 81, &mut copy);
             assert!(
                 !copy
                     .ai
@@ -762,8 +791,8 @@ fn a_screens_entity_registers_no_mod_goals() {
         game.with_turn(|game, lp| {
             let kind = game.res.mob_types().get("minecraft:husk").unwrap().clone();
             // The authoritative construction + flush asks the part…
-            let mut husk = Mob::new(90, kind, Vec3::new(0.5, 65.0, 0.5), 0.0);
-            game.flush_unjoined_mob_parts(lp, &mut husk);
+            let mut husk = Mob::new(kind, 0.0);
+            game.flush_unjoined_mob_parts(lp, 90, &mut husk);
         });
     });
     let before = asked();
@@ -836,25 +865,25 @@ fn a_goal_jump_goes_through_the_jump_control_input() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             zombie(game, lp, 82, [3.5, 65.0, 3.5]);
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            restage_and_flush_goals(game, lp, 0);
+            mob_mut(lp, 82).ai.goals.clear();
+            restage_and_flush_goals(game, lp, 82);
             tick_goals(game, lp, 0);
             // The goal asked the jump control, not its output: the production
             // `jump_control_tick` assigns the output from this wish.
+            assert!(mob_ref(lp, 82).ai.jump, "the goal set the control's input");
+            assert!(!mob_ref(lp, 82).ai.jumping, "not its output");
+            let base = *lp
+                .common
+                .lv
+                .store
+                .base(entity_key(lp, 82).unwrap())
+                .unwrap();
+            mob_mut(lp, 82).jump_control_tick(&base);
             assert!(
-                lp.common.lv.entities.mobs[0].ai.jump,
-                "the goal set the control's input"
-            );
-            assert!(!lp.common.lv.entities.mobs[0].ai.jumping, "not its output");
-            lp.common.lv.entities.mobs[0].jump_control_tick();
-            assert!(
-                lp.common.lv.entities.mobs[0].ai.jumping,
+                mob_ref(lp, 82).ai.jumping,
                 "the control jumps on the mob's next own tick"
             );
-            assert!(
-                !lp.common.lv.entities.mobs[0].ai.jump,
-                "the wish is consumed"
-            );
+            assert!(!mob_ref(lp, 82).ai.jump, "the wish is consumed");
         });
     });
 }
@@ -919,9 +948,9 @@ fn set_target_refuses_what_the_write_handle_refuses() {
             mob_of(game, lp, 92, "minecraft:creeper", [23.5, 65.0, 23.5]);
             mob_of(game, lp, 93, "minecraft:ghast", [33.5, 70.0, 33.5]);
             // Only the writing goal, so no species goal races it.
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            lp.common.lv.entities.mobs[0].ai.targets.clear();
-            restage_and_flush_goals(game, lp, 0);
+            mob_mut(lp, 90).ai.goals.clear();
+            mob_mut(lp, 90).ai.targets.clear();
+            restage_and_flush_goals(game, lp, 90);
             for id in [91, 92, 93] {
                 *TARGET.lock().unwrap() = Some(game.entity(lp, id).unwrap());
                 tick_goals(game, lp, 0);
@@ -934,10 +963,10 @@ fn set_target_refuses_what_the_write_handle_refuses() {
                     "target {id}"
                 );
                 if id == 91 {
-                    assert_eq!(lp.common.lv.entities.mobs[0].ai.target, Some(Who::Mob(91)));
+                    assert_eq!(mob_ref(lp, 90).ai.target, Some(Who::Mob(91)));
                 } else {
                     assert_ne!(
-                        lp.common.lv.entities.mobs[0].ai.target,
+                        mob_ref(lp, 90).ai.target,
                         Some(Who::Mob(id)),
                         "a refused target does not store"
                     );
@@ -947,7 +976,7 @@ fn set_target_refuses_what_the_write_handle_refuses() {
             // difficulty stores her, Peaceful refuses, and a golem a player
             // built never targets a player.
             let epoch = game.entity(lp, 91).unwrap().epoch();
-            let player = EntityRef::new(epoch, 5000);
+            let player = EntityRef::new(epoch, EntityId::new(5000).unwrap(), Incarnation::ENTITY);
             *TARGET.lock().unwrap() = Some(player);
             let view = view_player([9.5, 65.0, 9.5]);
             tick_goals_as(game, lp, 0, Some(view.clone()), Some(([1, 2, 3, 4], 5000)));
@@ -956,7 +985,7 @@ fn set_target_refuses_what_the_write_handle_refuses() {
                 Some(true),
                 "a survival player on a fighting difficulty stores"
             );
-            assert_eq!(lp.common.lv.entities.mobs[0].ai.target, Some(Who::Player));
+            assert_eq!(mob_ref(lp, 90).ai.target, Some(Who::Player));
             game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Peaceful;
             tick_goals_as(game, lp, 0, Some(view.clone()), Some(([1, 2, 3, 4], 5000)));
             assert_eq!(
@@ -965,7 +994,7 @@ fn set_target_refuses_what_the_write_handle_refuses() {
                 "Peaceful refuses a player target"
             );
             game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-            lp.common.lv.entities.mobs[0].extra.player_created = true;
+            mob_mut(lp, 90).extra.player_created = true;
             tick_goals_as(game, lp, 0, Some(view), Some(([1, 2, 3, 4], 5000)));
             assert_eq!(
                 ANSWERS.lock().unwrap().last().copied(),
@@ -973,7 +1002,7 @@ fn set_target_refuses_what_the_write_handle_refuses() {
                 "a player-built golem never targets a player"
             );
             assert_eq!(
-                lp.common.lv.entities.mobs[0].ai.target,
+                mob_ref(lp, 90).ai.target,
                 Some(Who::Player),
                 "a refused player target does not replace the stored one"
             );
@@ -1038,20 +1067,17 @@ fn move_and_look_inputs_pass_the_navigation_boundary() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             zombie(game, lp, 83, [3.5, 65.0, 3.5]);
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            restage_and_flush_goals(game, lp, 0);
+            mob_mut(lp, 83).ai.goals.clear();
+            restage_and_flush_goals(game, lp, 83);
             tick_goals(game, lp, 0);
             let (nan_at, inf_speed, _) = RESULTS.lock().unwrap().last().copied().unwrap();
             assert!(!nan_at, "a NaN coordinate refuses");
             assert!(!inf_speed, "an infinite speed refuses");
-            assert_eq!(
-                lp.common.lv.entities.mobs[0].ai.look.wanted,
-                [10.5, 66.0, 0.0]
-            );
+            assert_eq!(mob_ref(lp, 83).ai.look.wanted, [10.5, 66.0, 0.0]);
             // The tick's NaN look kept it.
             tick_goals(game, lp, 0);
             assert_eq!(
-                lp.common.lv.entities.mobs[0].ai.look.wanted,
+                mob_ref(lp, 83).ai.look.wanted,
                 [10.5, 66.0, 0.0],
                 "a NaN look refuses, the control keeps its wish"
             );
@@ -1113,8 +1139,8 @@ fn the_player_the_tick_sees_resolves_by_its_captured_identity() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             zombie(game, lp, 84, [3.5, 65.0, 3.5]);
-            lp.common.lv.entities.mobs[0].ai.goals.clear();
-            restage_and_flush_goals(game, lp, 0);
+            mob_mut(lp, 84).ai.goals.clear();
+            restage_and_flush_goals(game, lp, 84);
             // A server's tick lends a guest's view, with the guest's real
             // identity captured beside it — no player of the game's own exists.
             let view = view_player([9.5, 65.0, 9.5]);
@@ -1174,25 +1200,22 @@ fn mod_goal_tick_cost() {
             zombie(game, lp, 60, [3.5, 65.0, 3.5]);
             let mut wrapped = {
                 let mut mob = Mob::new(
-                    60,
                     game.res
                         .mob_types()
                         .get("minecraft:zombie")
                         .unwrap()
                         .clone(),
-                    Vec3::new(3.5, 65.0, 3.5),
                     0.0,
                 );
                 mob.ai.goals.clear();
                 mob.stage_mod_goals();
-                game.flush_unjoined_mob_parts(lp, &mut mob);
+                game.flush_unjoined_mob_parts(lp, 60, &mut mob);
                 std::mem::take(&mut mob.ai.goals)
             };
-            let mut mobs = lp.common.lv.entities.mobs.lift();
-            let snapshot: Vec<_> = mobs
-                .iter()
-                .map(|m| creatures::seen(m, game.level.player_uuid, game.items()))
-                .collect();
+            let key = entity_key(lp, 60).unwrap();
+            let snapshot = seen_rows(game, lp);
+            let mut mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+            let mut base = *lp.common.lv.store.base(key).unwrap();
             let mut test_level = sunrise_sim::health::TestLevel::new(0);
             let mut level = test_level.level();
             let mut events = Vec::new();
@@ -1204,6 +1227,7 @@ fn mod_goal_tick_cost() {
             let mut w = at.mob_world_base(&snapshot);
             w.others_index = None;
             let mut cx = Cx {
+                base: &mut base,
                 w: &w,
                 level: &mut level,
                 events: &mut events,
@@ -1211,10 +1235,10 @@ fn mod_goal_tick_cost() {
             // One plain engine goal of the same shape (always can_use, MOVE).
             let mut plain = GoalSelector::default();
             plain.add(3, Vanilla);
-            let per_plain = spin(&mut plain, &mut mobs[0], &mut cx, 20_000);
+            let per_plain = spin(&mut plain, &mut mob, &mut cx, 20_000);
             // The mod goal through its wrapper and context: a fresh zombie's
             // registered Counter, alone in its selector.
-            let per_mod = spin(&mut wrapped, &mut mobs[0], &mut cx, 20_000);
+            let per_mod = spin(&mut wrapped, &mut mob, &mut cx, 20_000);
             println!(
                 "per tick: plain engine goal {per_plain:.1} ns, mod goal {per_mod:.1} ns, \
              wrapper overhead {:+.1} ns",
@@ -1261,18 +1285,18 @@ fn a_finalize_spawn_listener_keeps_the_mod_goals() {
         game.with_turn(|game, lp| {
             game.resolve_parts(lp).unwrap();
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-            let kind = game
-                .res
-                .mob_types()
-                .get("minecraft:zombie")
-                .unwrap()
-                .clone();
-            let mut m = Mob::new(60, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
-            m.ground.on_ground = true;
-            let reason = sunrise_sim::mobs::spawn_rules::Reason::Natural;
-            game.finalize_with(lp, &mut m, reason, None);
+            let site = sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
+                sunrise_sim::mobs::spawn_rules::Reason::Natural,
+            );
+            let id = game
+                .spawn_mob(lp, "minecraft:zombie", [3.5, 65.0, 3.5], true, site)
+                .unwrap();
             assert!(
-                m.ai.goals.entries().any(|(_, name, _)| name == "Counter"),
+                mob_ref(lp, id)
+                    .ai
+                    .goals
+                    .entries()
+                    .any(|(_, name, _)| name == "Counter"),
                 "the mod goal survives the lend"
             );
         });
@@ -1444,15 +1468,15 @@ fn leap_trace(mod_goal: bool) -> Vec<[u64; 7]> {
             }
             mob_of(game, lp, 70, "minecraft:wolf", [3.5, 65.0, 3.5]);
             mob_of(game, lp, PREY, "minecraft:pig", [6.0, 65.0, 5.0]);
-            for m in lp.common.lv.entities.mobs.iter_mut() {
+            for (_, m) in lp.common.lv.bodies.mobs.iter_mut() {
                 m.ai.goals.clear();
                 m.ai.targets.clear();
             }
-            lp.common.lv.entities.mobs[0].ai.target = Some(Who::Mob(PREY));
+            mob_mut(lp, 70).ai.target = Some(Who::Mob(PREY));
             if mod_goal {
-                restage_and_flush_goals(game, lp, 0);
+                restage_and_flush_goals(game, lp, 70);
             } else {
-                lp.common.lv.entities.mobs[0]
+                mob_mut(lp, 70)
                     .ai
                     .goals
                     .add(4, mobs::goals::LeapAtTarget::new(0.4));
@@ -1460,15 +1484,10 @@ fn leap_trace(mod_goal: bool) -> Vec<[u64; 7]> {
             for _ in 0..40 {
                 game.level_data.game_time += 1;
                 game.tick_mobs(lp).unwrap();
-                let wolf = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 70)
-                    .unwrap();
-                let (p, v) = (wolf.core.position, wolf.core.velocity);
+                let key = entity_key(lp, 70).unwrap();
+                let wolf = lp.common.lv.bodies.mobs.get(key).unwrap();
+                let base = lp.common.lv.store.base(key).unwrap();
+                let (p, v) = (base.position(), base.velocity);
                 trace.push([
                     p.x.to_bits(),
                     p.y.to_bits(),

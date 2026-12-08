@@ -438,7 +438,16 @@ pub(crate) mod mob_pickup_sync_tests {
                 lp,
                 "summon piglin 8.5 80 8.5 {NoAI:1b,PersistenceRequired:1b}"
             ));
-            let mob = lp.common.lv.entities.mobs[0].core.id;
+            let mob_key = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .iter()
+                .next()
+                .map(|(k, _)| k)
+                .unwrap();
+            let mob = lp.common.lv.store.base(mob_key).unwrap().id.get();
             game.spawn_item(
                 lp,
                 ItemStack::new("minecraft:gold_ingot", 3),
@@ -446,14 +455,23 @@ pub(crate) mod mob_pickup_sync_tests {
                 [0.0; 3],
                 0,
             );
-            let item = lp.common.lv.entities.dropped[0].clone();
+            let item_key = lp
+                .common
+                .lv
+                .bodies
+                .items
+                .iter()
+                .next()
+                .map(|(k, _)| k)
+                .unwrap();
+            let item_id = lp.common.lv.store.base(item_key).unwrap().id.get();
             let rx = guest_at(game, lp, [8.5, 80.0, 8.5]);
-            game.server_mob_take_item(lp, &item, mob);
+            let item = lp.common.lv.bodies.items.get(item_key).unwrap();
+            game.server_mob_take_item(lp, item_key, item, mob);
             let sent = takes(&rx);
             assert!(
-                sent.iter().any(|p| p.item == item.core.id as i32
-                    && p.player == mob as i32
-                    && p.amount == 3),
+                sent.iter()
+                    .any(|p| p.item == item_id as i32 && p.player == mob as i32 && p.amount == 3),
                 "the take: {sent:?}"
             );
         });
@@ -579,13 +597,26 @@ pub(crate) mod mob_swing_sync_tests {
             let piglin = "{NoAI:1b,PersistenceRequired:1b}";
             assert!(game.run_command(lp, &format!("summon piglin 8.5 80 8.5 {piglin}")));
             assert!(game.run_command(lp, &format!("summon piglin 10.5 80 10.5 {piglin}")));
+            let keys: Vec<_> = lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).collect();
             let (off, main) = (
-                lp.common.lv.entities.mobs[0].core.id,
-                lp.common.lv.entities.mobs[1].core.id,
+                lp.common.lv.store.base(keys[0]).unwrap().id.get(),
+                lp.common.lv.store.base(keys[1]).unwrap().id.get(),
             );
             let rx = guest_at(game, lp, [8.5, 80.0, 8.5]);
-            lp.common.lv.entities.mobs[0].swing_hand_modified(true, SwingAnimation::DEFAULT);
-            lp.common.lv.entities.mobs[1].swing_hand_modified(false, SwingAnimation::DEFAULT);
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(keys[0])
+                .unwrap()
+                .swing_hand_modified(true, SwingAnimation::DEFAULT);
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(keys[1])
+                .unwrap()
+                .swing_hand_modified(false, SwingAnimation::DEFAULT);
             let host = game.server.lan.take().expect("the hub");
             game.server.lan = Some(host);
             game.lan_flush_effects(lp);

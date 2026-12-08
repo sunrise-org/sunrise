@@ -5,16 +5,39 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use mod_api::{EntityMountEvent, EntityRef, Flow, Hooks, ServerHost, StartRidingRefusal};
+use mod_api::{EntityId, EntityMountEvent, EntityRef, Flow, Hooks, ServerHost, StartRidingRefusal};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::test_fixtures::fixture_resident_column;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 
 use {
     sunrise_gameplay::game::native_entity_refs::tests::{with_game, with_resident_game},
     sunrise_gameplay_common::game::Dim,
     sunrise_gameplay_common::game::commands_common::Target,
 };
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+fn mob_ref(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+
+fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
 
 fn add_mob(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -23,11 +46,15 @@ fn add_mob(
     name: &str,
 ) -> EntityRef {
     let kind = game.res.mob_types().get(name).unwrap().clone();
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+    let mob = Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
     game.entity(lp, id).unwrap()
 }
 
@@ -98,7 +125,7 @@ fn a_player_vehicle_is_refused_by_name_forced_or_not_before_entity_mount() {
                     Err(StartRidingRefusal::PlayerVehicle)
                 );
             }
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.mount, None);
+            assert_eq!(mob_ref(lp, 40).extra.mount, None);
             assert_eq!(*heard.lock().unwrap(), 0, "refused before the hook");
         });
     });
@@ -119,7 +146,7 @@ fn a_cycle_is_refused_by_name() {
                 try_both(game, lp, Target::Mob(31), Target::Mob(30), true),
                 Err(StartRidingRefusal::Cycle)
             );
-            assert_eq!(lp.common.lv.entities.mobs[1].extra.mount, None);
+            assert_eq!(mob_ref(lp, 31).extra.mount, None);
         });
     });
 }
@@ -131,7 +158,7 @@ fn a_removed_vehicle_is_refused_as_no_entity() {
         game.with_turn(|game, lp| {
             let rider = add_mob(game, lp, 50, "minecraft:zombie");
             let vehicle = add_mob(game, lp, 51, "minecraft:pig");
-            lp.common.lv.entities.mobs.retain(|m| m.core.id != 51);
+            assert!(game.entity_discard(lp, vehicle));
             game.detach_entity(lp, 51);
             assert_eq!(
                 game.entity_start_riding(lp, rider, vehicle, true),
@@ -141,7 +168,7 @@ fn a_removed_vehicle_is_refused_as_no_entity() {
                 try_both(game, lp, Target::Mob(50), Target::Mob(51), true),
                 Err(StartRidingRefusal::NoEntity)
             );
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.mount, None);
+            assert_eq!(mob_ref(lp, 50).extra.mount, None);
         });
     });
 }
@@ -187,7 +214,7 @@ fn a_full_vehicle_is_refused_by_name_unless_forced() {
                 try_both(game, lp, Target::Mob(72), Target::Mob(71), false),
                 Err(StartRidingRefusal::Full)
             );
-            assert_eq!(lp.common.lv.entities.mobs[2].extra.mount, None);
+            assert_eq!(mob_ref(lp, 72).extra.mount, None);
             assert_eq!(
                 game.try_start_riding_target(lp, Target::Mob(72), Target::Mob(71), true),
                 Ok(())
@@ -226,7 +253,7 @@ fn a_boarding_cooldown_is_refused_as_cannot_ride_unless_forced() {
         game.with_turn(|game, lp| {
             add_mob(game, lp, 90, "minecraft:zombie");
             add_mob(game, lp, 91, "minecraft:pig");
-            lp.common.lv.entities.mobs[0].extra.boarding_cooldown = 10;
+            mob_mut(lp, 90).extra.boarding_cooldown = 10;
             assert_eq!(
                 try_both(game, lp, Target::Mob(90), Target::Mob(91), false),
                 Err(StartRidingRefusal::CannotRide)
@@ -251,7 +278,7 @@ fn a_canceled_entity_mount_is_refused_as_canceled_after_the_checks() {
                 Err(StartRidingRefusal::Canceled)
             );
             assert_eq!(*heard.lock().unwrap(), 1);
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.mount, None);
+            assert_eq!(mob_ref(lp, 100).extra.mount, None);
         });
     });
 }

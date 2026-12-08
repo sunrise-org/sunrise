@@ -14,7 +14,7 @@ impl SideOps for crate::game::server_side::ServerState {
         id: u32,
     ) -> Option<[f32; 2]> {
         game.fishing_hook_by_id(lp, id)
-            .map(|(hook, _)| [hook.yaw, hook.pitch])
+            .map(|(_, hook, _)| [hook.yaw, hook.pitch])
     }
     fn side_fishing_hook_on_ground(
         lp: &crate::game::server_side::ServerTurn,
@@ -22,7 +22,7 @@ impl SideOps for crate::game::server_side::ServerState {
         id: u32,
     ) -> Option<bool> {
         game.fishing_hook_by_id(lp, id)
-            .map(|(hook, _)| hook.ground.on_ground)
+            .map(|(_, hook, _)| hook.ground.on_ground)
     }
 
     fn side_emit_consume(

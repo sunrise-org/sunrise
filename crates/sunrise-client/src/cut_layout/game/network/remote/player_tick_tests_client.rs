@@ -41,12 +41,17 @@ fn client_player_ticks_on_the_death_screen_too() {
                     .as_ref()
                     .unwrap()
                     .clone();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
+                let mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
+                let bounds = mob.bounds_at(sunrise_core::geometry::Vec3::ZERO);
+                let mob_key = game.admit_object_replica(
+                    lp,
                     66,
-                    kind,
+                    kind.type_key,
                     sunrise_core::geometry::Vec3::ZERO,
-                    0.0,
-                ));
+                    [0.0, 0.0],
+                    bounds,
+                );
+                lp.common.lv.bodies.mobs.insert(mob_key, mob);
                 lp.common
                     .pl
                     .cooldowns

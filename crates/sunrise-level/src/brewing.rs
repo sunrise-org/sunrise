@@ -506,9 +506,15 @@ impl BrewingStand {
             && let Some(fuel) = self.items[4].as_mut()
             && let Some((uses, speed)) = brewing_fuel(items, fuel)
         {
-            self.fuel = providers.int_value(&uses);
+            let _ = providers;
+            self.fuel =
+                sunrise_world::loot::providers::eval_const_int(items.loot_generation(), &uses);
             self.total_fuel = self.fuel;
-            self.speed = providers.float_value(&speed, 1.0);
+            self.speed = sunrise_world::loot::providers::eval_const_float(
+                items.loot_generation(),
+                &speed,
+                1.0,
+            );
             let remainder = remainder(fuel);
             fuel.count -= 1;
             if fuel.count == 0 {

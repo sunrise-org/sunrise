@@ -9,7 +9,7 @@ use sunrise_core::{geometry::Aabb, position::BlockPos, random::RandomSource};
 use sunrise_game_data::Result;
 #[allow(unused_imports)]
 pub(in crate::game) use sunrise_gameplay_common::game::potent_sulfur_common::{
-    GEYSER_CONTINUOUS_ACTIVE, GEYSER_ERUPTION_ACTIVE, PassMobs,
+    GEYSER_CONTINUOUS_ACTIVE, GEYSER_ERUPTION_ACTIVE,
 };
 use sunrise_gameplay_common::potent_sulfur::{
     EFFECT_APPLICATION_FREQUENCY_TICKS, EFFECT_DURATION_IN_TICKS, Geyser, geyser_positional,
@@ -19,7 +19,35 @@ use sunrise_level::potent_sulfur_level::{
     SulfurLevel, can_be_reached_by_noxious_gas, unobstructed_block_count,
 };
 use sunrise_level::{block_entities::Pos, containers::BlockEntity, effects::EffectInstance};
+use sunrise_sim::store::{
+    base::EntityBase,
+    classes_generated::kind_spec,
+    family::Family,
+    key::EntityKey,
+    occupant::ServerOccupant,
+    query::{FamilyTest, KindTest, QueryControl, QueryHit, QueryRoute},
+};
 use sunrise_world::{level::flags, registry::BlockStateId};
+
+/// The live entities `test` accepts whose box meets `area`, in vanilla's section order.
+pub(in crate::game) fn keys_in_area(
+    lp: &crate::game::server_side::ServerTurn,
+    area: Aabb,
+    test: &dyn KindTest,
+    out: &mut Vec<EntityKey>,
+) {
+    out.clear();
+    lp.common
+        .lv
+        .store
+        .view()
+        .visit(area, QueryRoute::Typed { test, max: 0 }, |hit| {
+            if let QueryHit::Occupant(ServerOccupant::Entity(key)) = hit {
+                out.push(key);
+            }
+            QueryControl::Continue
+        });
+}
 
 impl ServerGame<'_> {
     /// `PotentSulfurBlock.getTicker` on the server, for the block entity at
@@ -75,58 +103,37 @@ impl ServerGame<'_> {
             });
         }
         let mut near = Vec::new();
-        if !self.mobs_in_pass(lp, area, &mut near) {
-            near.extend(0..lp.common.lv.entities.mobs.len() as u32);
-        }
+        keys_in_area(lp, area, &FamilyTest(Family::Mob), &mut near);
         let level = SulfurLevel::new(
             &lp.common.lv.world,
             self.common.res.facts(),
             self.common.collision,
         );
-        // The gas reads blocks only, so the mobs it reaches can be found
-        // before any gets its effect.
-        near.retain(|&j| {
-            let mob = &lp.common.lv.entities.mobs[j as usize];
+        // The gas reads blocks only, so the mobs it reaches can be found before any gets its effect.
+        near.retain(|&key| {
+            let (Some(base), Some(mob)) = (
+                lp.common.lv.store.base(key),
+                lp.common.lv.bodies.mobs.get(key),
+            ) else {
+                return false;
+            };
+            let at = base.position();
             mob.alive()
-                && mob.bounds().intersects(area)
                 && can_be_reached_by_noxious_gas(
                     &level,
                     source,
-                    [mob.core.position.x, mob.eye_y(), mob.core.position.z],
+                    [at.x, at.y + mob.eye_height(), at.z],
                 )
         });
-        if near.is_empty() {
-            return;
-        }
         let reached: Vec<_> = near
             .into_iter()
-            .map(|j| lp.common.lv.entities.mobs[j as usize].core.id)
+            .filter_map(|key| lp.common.lv.store.base(key).map(|base| base.id.get()))
             .collect();
         for id in reached {
             let mut nausea = EffectInstance::new("nausea", EFFECT_DURATION_IN_TICKS, 0);
             nausea.ambient = true;
             self.add_mob_effect(lp, id, nausea, None);
         }
-        // Applicability listeners can move or remove mobs: never acknowledge their
-        // writes against the pre-hook grid.
-        if let Some(pass) = self.server.pass_mobs.as_mut() {
-            pass.clear();
-        }
-    }
-
-    /// The slots of the mobs whose box may meet `area`, from a grid kept for
-    /// the block entity pass; false outside the pass: scan them all.
-    pub fn mobs_in_pass(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        area: Aabb,
-        out: &mut Vec<u32>,
-    ) -> bool {
-        let Some(pass) = self.server.pass_mobs.as_mut() else {
-            return false;
-        };
-        pass.grid_for(&lp.common.lv.entities.mobs)
-            .candidates(area, out)
     }
 
     /// `PotentSulfurBlockEntity.applyNauseaEffect` on the player acting (a
@@ -258,79 +265,64 @@ impl ServerGame<'_> {
         let area = launch_area(pos, height);
         let limit = f64::from(0.3f32) + f64::from(water_blocks) * 0.1;
         let push = f64::from(0.2f32);
-        let mut near = Vec::new();
-        if !self.mobs_in_pass(lp, area, &mut near) {
-            near.extend(0..lp.common.lv.entities.mobs.len() as u32);
-        }
-        near.retain(|&j| {
-            let m = &lp.common.lv.entities.mobs[j as usize];
-            m.alive() && m.bounds().intersects(area)
-        });
-        let tags = self.items().entity_type_tags.clone();
-        for &j in &near {
-            let mob = &mut lp.common.lv.entities.mobs[j as usize];
-            // Entity.checkFallDistanceAccumulation.
-            if mob.core.velocity.y > -0.5 && mob.fall_distance > 1.0 {
-                mob.fall_distance = 1.0;
-            }
-            if !mob.extra.passenger
-                && !tags.has_bit(
-                    mob.kind.flags.entity_tag_slot,
-                    sunrise_items::items::EntityTypeTags::NOT_AFFECTED_BY_GEYSERS,
+        let launched = |base: &EntityBase| {
+            matches!(
+                kind_spec(base.kind).map(|spec| spec.family),
+                Some(
+                    Family::Mob
+                        | Family::Item
+                        | Family::Tnt
+                        | Family::Projectile
+                        | Family::Boat
+                        | Family::Cart
                 )
-                && mob.core.velocity.y < limit
-            {
-                mob.core.velocity.y += push;
+            )
+        };
+        let mut near = Vec::new();
+        keys_in_area(lp, area, &launched, &mut near);
+        let tags = self.items().entity_type_tags.clone();
+        for key in near {
+            let Some(base) = lp.common.lv.store.base(key) else {
+                continue;
+            };
+            let (velocity_y, fall_distance) = (base.velocity.y, base.fall_distance);
+            let mut lowers_fall = false;
+            let launches = if kind_spec(base.kind).map(|spec| spec.family) == Some(Family::Mob) {
+                let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
+                    continue;
+                };
+                if !mob.alive() {
+                    continue;
+                }
+                // Entity.checkFallDistanceAccumulation.
+                lowers_fall = velocity_y > -0.5 && fall_distance > 1.0;
+                !lp.common
+                    .lv
+                    .store
+                    .riding()
+                    .is_passenger(ServerOccupant::Entity(key))
+                    && !tags.has_bit(
+                        mob.kind.flags.entity_tag_slot,
+                        sunrise_items::items::EntityTypeTags::NOT_AFFECTED_BY_GEYSERS,
+                    )
+                    && velocity_y < limit
+            } else {
+                velocity_y < limit
+            };
+            if !lowers_fall && !launches {
+                continue;
+            }
+            let mut edit = self.edit_server(lp);
+            let Some((mut actor, _)) = edit.turn_view(key) else {
+                continue;
+            };
+            if lowers_fall {
+                actor.set_fall_distance(1.0);
+            }
+            if launches {
+                actor.velocity_mut().y += push;
             }
         }
-        // A push changes velocities, not boxes: the grid still holds.
-        if !near.is_empty()
-            && let Some(pass) = self.server.pass_mobs.as_mut()
-        {
-            pass.wrote(&lp.common.lv.entities.mobs);
-        }
-        for item in lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter_mut()
-            .filter(|i| i.bounds().intersects(area))
-        {
-            if item.core.velocity.y < limit {
-                item.core.velocity.y += push;
-            }
-        }
-        for tnt in lp
-            .common
-            .lv
-            .entities
-            .tnts
-            .iter_mut()
-            .filter(|t| t.bounds().intersects(area))
-        {
-            if tnt.core.velocity.y < limit {
-                tnt.core.velocity.y += push;
-            }
-        }
-        // Every entity in the column is launched (`getEntitiesOfClass(Entity.class)`):
-        // a projectile in flight or at rest, a boat and a minecart too.
-        lp.common.lv.entities.projectiles.for_each_mut(|p| {
-            if p.bounds().intersects(area) && p.core.velocity.y < limit {
-                p.core.velocity.y += push;
-                p.needs_sync = true;
-            }
-        });
-        lp.common.lv.entities.boats.for_each_mut(|boat| {
-            if boat.bounds().intersects(area) && boat.core.velocity.y < limit {
-                boat.core.velocity.y += push;
-            }
-        });
-        lp.common.lv.entities.carts.for_each_mut(|cart| {
-            if cart.bounds().intersects(area) && cart.core.velocity.y < limit {
-                cart.core.velocity.y += push;
-            }
-        });
     }
 }
 

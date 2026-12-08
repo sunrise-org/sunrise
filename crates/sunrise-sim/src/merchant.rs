@@ -608,7 +608,26 @@ pub trait MapMaker {
     ) -> ItemStack;
 }
 /// An `exploration_map` function's settings.
-pub use sunrise_world::loot::ExplorationMap;
+pub use mod_api::ExplorationMap;
+/// `ExplorationMapFunction`'s fields, with its codec defaults for the ones it leaves out.
+pub fn exploration_map_from_json(f: &Value) -> ExplorationMap {
+    ExplorationMap::new(
+        f["destination"]
+            .as_str()
+            .unwrap_or("#minecraft:on_treasure_maps")
+            .trim_start_matches('#')
+            .to_owned(),
+        f["decoration"]
+            .as_str()
+            .unwrap_or("minecraft:mansion")
+            .to_owned(),
+        f["zoom"].as_u64().unwrap_or(2) as u8,
+        f["search_radius"]
+            .as_number()
+            .map_or(50, sunrise_world::loot::number::int_value) as i32,
+        f["skip_existing_chunks"].as_bool().unwrap_or(true),
+    )
+}
 fn int_provider<R: RandomSource>(v: &Value, random: &mut R) -> i32 {
     match v {
         Value::Number(n) => n.as_i64().unwrap_or(0) as i32,
@@ -946,7 +965,7 @@ impl Trades {
                 let Some(maps) = ctx.maps else {
                     return Some((stack, 0));
                 };
-                let map = ExplorationMap::from_json(m);
+                let map = exploration_map_from_json(m);
                 Some((maps.exploration_map(stack, &map, ctx.origin), 0))
             }
             _ => Some((stack, 0)),
@@ -989,12 +1008,7 @@ mod tests {
         let items = items();
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.ambient_interval = 200;
-        let mut m = crate::mobs::Mob::new(
-            1,
-            std::sync::Arc::new(kind),
-            sunrise_core::geometry::Vec3::ZERO,
-            0.0,
-        );
+        let mut m = crate::mobs::Mob::new(std::sync::Arc::new(kind), 0.0);
         m.ambient_timer = 37;
         let mut s = Session::new(vec![offer(4, None)], true);
         s.take_mob_clock(&m);

@@ -107,10 +107,8 @@ pub(crate) mod tests {
                 assert_eq!((outer, inner), (Some(true), Some(false)));
                 // A handle that names nobody here asks nothing.
                 let stale = player_ref(
-                    mod_api::EntityRef::new(
-                        a.fields().entity.epoch(),
-                        a.fields().entity.id() + 100,
-                    ),
+                    a.fields().epoch,
+                    mod_api::PlayerRecord::new(a.fields().record.get() + 100).unwrap(),
                     a.uuid(),
                 );
                 assert_eq!(ask(game, lp, stale, stone), None);
@@ -214,11 +212,16 @@ pub(crate) mod tests {
                     ]
                     .map(|(uuid, name, item, expected)| {
                         let player = game.fake_player(lp, level, uuid, name).unwrap();
+                        let body_id = player
+                            .body(&sunrise_gameplay::game::server_side::ServerAtRef {
+                                g: game,
+                                lp: &*lp,
+                            })
+                            .unwrap()
+                            .id()
+                            .get();
                         let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                        let index = hub
-                            .guests
-                            .identity_index(uuid, player.entity().id())
-                            .unwrap();
+                        let index = hub.guests.identity_index(uuid, body_id).unwrap();
                         let key = hub.guests[index].player;
                         let common = &mut game.server.players.get_mut(key).unwrap().common;
                         common.selected = 4;

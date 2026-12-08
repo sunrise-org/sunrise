@@ -4,6 +4,7 @@
 use crate::blocks::BlockFacts;
 use crate::items::BlockTagFlags;
 use crate::mobs::{Mob, MobWorld};
+use crate::store::base::EntityBase;
 use crate::world::World;
 use sunrise_core::position::BlockPos;
 use sunrise_world::registry::BlockRegistry;
@@ -16,8 +17,9 @@ impl Mob {
     /// (`trapdoorUsableAsLadder`). A mob gliding (`isFallFlying`) through a
     /// `#minecraft:can_glide_through` block (vines) is not on it: that test
     /// comes first.
-    pub fn on_climbable(&self, w: &MobWorld) -> bool {
+    pub fn on_climbable(&self, base: &EntityBase, w: &MobWorld) -> bool {
         self.on_climbable_in(
+            base,
             w.world,
             w.registry,
             w.facts,
@@ -30,6 +32,7 @@ impl Mob {
     /// can refresh `on_climbable` in place without building a full [`MobWorld`].
     pub fn on_climbable_in(
         &self,
+        base: &EntityBase,
         world: &World,
         registry: &BlockRegistry,
         facts_table: &BlockFacts,
@@ -54,11 +57,8 @@ impl Mob {
         {
             return false;
         }
-        let (x, y, z) = (
-            self.core.position.x.floor() as i32,
-            self.core.position.y.floor() as i32,
-            self.core.position.z.floor() as i32,
-        );
+        let p = base.position();
+        let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         let state = world.block(x, y, z);
         let tag_bits = block_tag_flags.get(state.0 as usize).copied().unwrap_or(0);
         if self.extra.fall_flying && tag_bits & BlockTagFlags::CAN_GLIDE_THROUGH != 0 {
@@ -68,7 +68,7 @@ impl Mob {
         let mut ladder = tag_bits & BlockTagFlags::CLIMBABLE != 0;
         crate::motion::native_is_ladder(
             loop_context,
-            self.core.id,
+            base.id.get(),
             BlockPos::new(x, y, z),
             state,
             &mut ladder,

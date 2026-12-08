@@ -87,19 +87,17 @@ impl ServerGame<'_> {
         target: EntityRef,
     ) -> Result<bool, AttackRefused> {
         let epoch = self.common.native_lifecycle.epoch();
-        let me = player.entity();
-        if !self.common.is_logical_server()
-            || epoch != Some(me.epoch())
-            || epoch != Some(target.epoch())
-        {
+        let (true, Some(key), Some(body)) = (
+            self.common.is_logical_server() && epoch == Some(target.epoch()),
+            self.server_player_key(lp, player),
+            self.server_player_body(lp, player),
+        ) else {
             return Err(AttackRefused::Stale);
-        }
+        };
+        let me = body.entity();
         let found = self.server.lan.as_ref().and_then(|host| {
-            let gi = host
-                .hub
-                .guests
-                .identity_index(player.fields().uuid, me.id())?;
-            let guest = host.hub.guests.get(gi)?;
+            let guest = self.player_key_row(key)?;
+            let gi = host.hub.guests.connection_index(guest.conn)?;
             (guest.placed && guest.left_reason.is_empty()).then_some((gi, guest.conn))
         });
         let Some((gi, conn)) = found else {
@@ -125,7 +123,7 @@ impl ServerGame<'_> {
         if target.id() == me.id() {
             return Err(AttackRefused::Unsupported);
         }
-        let id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(target.id());
+        let id = target.wire_id();
         // As a fake player's `perform_action`, beside a level tick listener's transaction.
         let struck = self.beside_listener_journal(lp, |game, lp| {
             let _acting = Acting::start_unswung(&game.server.fake_action.0);
@@ -200,10 +198,14 @@ use sunrise_gameplay_common::game::tables::GameItems as _;
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use super::ServerGame;
-    use mod_api::EntityRef;
+    use mod_api::{EntityId, EntityRef, Incarnation};
     use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
     use sunrise_items::items::ItemStack;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     /// A zombie `id` standing at `at`, and its handle.
     pub(in crate::game) fn zombie(
@@ -220,23 +222,27 @@ pub(in crate::game) mod tests {
             .unwrap()
             .clone();
         let [x, y, z] = at;
-        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-            id,
-            kind,
+        let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(id).expect("non-zero entity id"),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
             sunrise_core::geometry::Vec3::new(x, y, z),
-            0.0,
-        ));
-        EntityRef::new(game.common.native_lifecycle.epoch().unwrap(), id)
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        EntityRef::new(
+            game.common.native_lifecycle.epoch().unwrap(),
+            EntityId::new(id).expect("non-zero entity id"),
+            Incarnation::ENTITY,
+        )
     }
 
-    fn mob(lp: &crate::game::server_side::ServerTurn, id: u32) -> &sunrise_sim::mobs::Mob {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-            .unwrap()
+    fn mob(
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> (&sunrise_sim::mobs::Mob, &EntityBase) {
+        crate::game::native_mob_refs::mob_row(lp, id).unwrap()
     }
 
     /// A connected player's `attack` on a zombie, holding a Knockback II, Fire Aspect diamond
@@ -281,10 +287,10 @@ pub(in crate::game) mod tests {
                 assert_eq!(player.attack(&mut game.at(lp), target), Ok(true));
                 let damage = 7.0_f32 * 1.5;
                 let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
-                let zombie = mob(lp, 5000);
+                let (zombie, base) = mob(lp, 5000);
                 assert_eq!(zombie.health, 20.0 - damage * (1.0 - armor / 25.0));
                 assert_eq!(zombie.fire_ticks, 80);
-                assert!(zombie.core.velocity.z > 0.0 && zombie.core.velocity.x == 0.0);
+                assert!(base.velocity.z > 0.0 && base.velocity.x == 0.0);
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
                 let record = game.server.players.get(guest.player).unwrap().view();
                 assert_eq!(
@@ -343,7 +349,10 @@ pub(in crate::game) mod tests {
                 let damage = 7.0 * (0.2 + charge * charge * 0.8);
                 let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
                 let hurt = 20.0 - damage * (1.0 - armor / 25.0);
-                assert_eq!((mob(lp, 5000).health, mob(lp, 5001).health), (hurt, hurt));
+                assert_eq!(
+                    (mob(lp, 5000).0.health, mob(lp, 5001).0.health),
+                    (hurt, hurt)
+                );
             });
         });
     }

@@ -1616,7 +1616,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                 // The level in place: the draws advance `World.random` itself.
-                let mut expected = lp.common.lv.world.random.clone();
+                let mut expected = lp.common.lv.world.random.get().clone();
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let drawn: Vec<i32> = (0..3)
@@ -1624,7 +1624,10 @@ mod tests {
                     .collect();
                 let want: Vec<i32> = (0..3).map(|_| expected.next_int()).collect();
                 assert_eq!(drawn, want);
-                assert_eq!(lp.common.lv.world.random.next_int(), expected.next_int());
+                assert_eq!(
+                    lp.common.lv.world.random.get_mut().next_int(),
+                    expected.next_int()
+                );
 
                 // A parked level answers with its own stream, not the one in place.
                 let other = if lp.common.lv.dim() == Dim::Nether {
@@ -1654,8 +1657,9 @@ mod tests {
                     .map(|l| &l.common.world)
                     .unwrap()
                     .random
+                    .get()
                     .clone();
-                let in_place = lp.common.lv.world.random.clone();
+                let in_place = lp.common.lv.world.random.get().clone();
                 let host: &mut dyn ServerHost =
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
                 let drawn = parked.with_random(&mut *host, |r| r.next_long()).unwrap();
@@ -1668,10 +1672,14 @@ mod tests {
                     .map(|l| &l.common.world)
                     .unwrap()
                     .random
+                    .get()
                     .clone();
                 assert_eq!(after.next_long(), expected.next_long());
                 let mut untouched = in_place;
-                assert_eq!(lp.common.lv.world.random.next_long(), untouched.next_long());
+                assert_eq!(
+                    lp.common.lv.world.random.get_mut().next_long(),
+                    untouched.next_long()
+                );
 
                 // A handle of an earlier open names nothing.
                 let stale = LevelRef::new(
@@ -1717,28 +1725,31 @@ mod tests {
                 let mut expected_parked = LegacyRandom::new(47);
                 expected_active.next_gaussian();
                 expected_parked.next_gaussian();
-                lp.common.lv.world.random = LevelRandom::for_level(expected_active.clone());
-                game.server
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(expected_active.clone());
+                *game
+                    .server
                     .levels
                     .0
                     .home_mut_of(other.id())
                     .map(|l| &mut l.common.world)
                     .unwrap()
-                    .random = LevelRandom::for_level(expected_parked.clone());
+                    .random
+                    .get_mut() = LevelRandom::for_level(expected_parked.clone());
                 let states =
                     |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                         [
-                            level_random_state(&lp.common.lv.world.random),
+                            level_random_state(lp.common.lv.world.random.get()),
                             level_random_state(
-                                &game
-                                    .server
+                                game.server
                                     .levels
                                     .0
                                     .home_of(other.id())
                                     .map(|l| &l.common.world)
                                     .unwrap()
-                                    .random,
+                                    .random
+                                    .get(),
                             ),
                         ]
                     };
@@ -3200,7 +3211,7 @@ mod tests {
                     "without the flag it is no spawning chunk"
                 );
                 assert!(
-                    lp.common.lv.entities.mobs.is_empty(),
+                    lp.common.lv.bodies.mobs.iter().len() == 0,
                     "the local cap refuses"
                 );
                 // The cap itself: no player within 128 blocks of the chunk.

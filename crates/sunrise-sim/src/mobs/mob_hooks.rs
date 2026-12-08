@@ -48,6 +48,7 @@ pub trait MobHooks {
     fn living_change_target(
         &self,
         _mob: &mut Mob,
+        _base: &mut crate::store::base::EntityBase,
         _world: &MobWorld<'_>,
         _is_brain: bool,
         target: Option<Who>,

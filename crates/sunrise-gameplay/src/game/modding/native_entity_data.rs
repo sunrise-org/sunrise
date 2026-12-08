@@ -4,14 +4,14 @@
 //! and whether it is in its level. They return `None` (or `false`) for a
 //! stale handle or on a client, which the server sends no saved data or tags;
 //! only the name reads there.
-use super::commands::Target;
+use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of};
 use mod_api::{EntityRef, EntityTags, MobCategory};
-use sunrise_core::nbt::{Compound, Tag};
+use sunrise_core::nbt::{Compound, JavaString, Tag};
 use sunrise_game_data::{scoreboard::json_to_tag, text::Text};
 use sunrise_sim::entity_nbt::flag;
-
-/// The most tags an entity holds (`Entity.addTag`).
-const MAX_TAGS: usize = 1024;
+use sunrise_sim::store::classes_generated::EntityC;
+use sunrise_sim::store::occupant::ServerOccupant;
+use sunrise_sim::store::synced::types::SlotComponent;
 
 impl crate::game::ServerGame<'_> {
     /// The entity's data as `/data get entity` shows it
@@ -74,7 +74,8 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return None;
         }
-        Some(self.saved_entity_tags(lp, self.native_entity_target(lp, entity)?))
+        let t = self.native_entity_target(lp, entity)?;
+        self.live_tag_set(lp, t).map(EntityTags::from_set)
     }
     /// Adds tag `tag` (`Entity.addTag`): false when it has it already, holds
     /// 1024, its kind can't store tags yet, or the handle is stale. API 386.
@@ -90,14 +91,8 @@ impl crate::game::ServerGame<'_> {
         let Some(t) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let mut tags = self.tags_of(lp, t);
-        if tags.len() >= MAX_TAGS || tags.iter().any(|x| x == tag) {
-            return false;
-        }
-        tags.push(tag.to_owned());
-        // False, not a silent no-op, for a kind with no saved compound to
-        // write tags to (a natural leash knot).
-        self.set_entity_tags(lp, t, &tags)
+        self.with_live_tags(lp, t, |live| live.add(JavaString::from(tag)))
+            .unwrap_or(false)
     }
     /// Removes tag `tag` (`Entity.removeTag`): false when it didn't have it.
     /// API 386.
@@ -113,10 +108,8 @@ impl crate::game::ServerGame<'_> {
         let Some(t) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let mut tags = self.tags_of(lp, t);
-        let before = tags.len();
-        tags.retain(|x| x != tag);
-        tags.len() != before && self.set_entity_tags(lp, t, &tags)
+        self.with_live_tags(lp, t, |live| live.remove(&JavaString::from(tag)))
+            .unwrap_or(false)
     }
     /// Names the entity (`Entity.setCustomName`), or takes its name away
     /// with `None`: its name, its saved `CustomName` and, for a mob or an
@@ -134,44 +127,30 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let saved = name.as_ref().map(|n| json_to_tag(&n.component()));
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        {
-            m.custom_name = name.as_ref().map(Text::plain);
-            m.custom_name_text = name;
-        } else if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter_mut()
-            .find(|a| a.core.id == id)
-        {
-            a.custom_name = name;
-        } else if let Some(f) = lp
-            .common
-            .lv
-            .entities
-            .item_frames
-            .iter_mut()
-            .find(|f| f.id == id)
-        {
-            f.custom_name = saved.clone();
-        } else if let Some(i) = lp.common.lv.entities.bolts.iter().position(|b| b.id == id) {
-            lp.common
-                .lv
-                .entities
-                .bolts
-                .update(i, |b| b.custom_name = saved.clone());
-        } else if let Some(row) = lp.common.lv.entities.general.row_mut(id) {
-            // A general row's name is saved from the row, and synced as entry 2.
-            row.custom_name = name;
-            return true;
+        let bolt = entity_key_of(&lp.common.lv.store, id)
+            .filter(|&key| lp.common.lv.bodies.bolts.contains(key));
+        if let Some(key) = bolt {
+            let mut edit = self.edit_server(lp);
+            if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+                && let Some(mut view) = synced.view::<EntityC>()
+            {
+                let _ = view.set(EntityC::DATA_CUSTOM_NAME, saved.clone().map(SlotComponent));
+            }
+            edit.commit();
+        } else {
+            let lv = &mut lp.common.lv;
+            if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
+                m.custom_name = name.as_ref().map(Text::plain);
+                m.custom_name_text = name;
+            } else if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
+                a.custom_name = name;
+            } else if let Some(f) = body_by_id_mut(&lv.store, &mut lv.bodies.item_frames, id) {
+                f.custom_name = saved.clone();
+            } else if let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) {
+                // A general row's name is saved from the row, and synced as entry 2.
+                row.custom_name = name;
+                return true;
+            }
         }
         self.put_saved(lp, id, "CustomName", saved);
         true
@@ -188,26 +167,13 @@ impl crate::game::ServerGame<'_> {
             return Some(false);
         };
         Some(match t {
-            Target::Mob(_) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == id && m.name_visible),
-            Target::Stand(_) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .any(|a| a.core.id == id && a.name_visible),
-            Target::General(_) => lp
-                .common
-                .lv
-                .entities
-                .general
-                .row(id)
+            Target::Mob(_) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
+                .is_some_and(|m| m.name_visible),
+            Target::Stand(_) => {
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.armor_stands, id)
+                    .is_some_and(|a| a.name_visible)
+            }
+            Target::General(_) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.general, id)
                 .is_some_and(|row| row.custom_name_visible),
             _ => self
                 .common
@@ -227,25 +193,12 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = self.name_holder(lp, entity) else {
             return false;
         };
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-        {
+        let lv = &mut lp.common.lv;
+        if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
             m.name_visible = visible;
-        } else if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter_mut()
-            .find(|a| a.core.id == id)
-        {
+        } else if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
             a.name_visible = visible;
-        } else if let Some(row) = lp.common.lv.entities.general.row_mut(id) {
+        } else if let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) {
             row.custom_name_visible = visible;
             return true;
         }
@@ -263,13 +216,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<MobCategory> {
         Some(match self.native_entity_target(lp, entity)? {
             Target::Mob(id) => mob_category(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
-                    .category(),
+                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)?.category(),
             ),
             Target::Dragon(_) => MobCategory::Monster,
             _ => MobCategory::Misc,
@@ -320,7 +267,7 @@ impl crate::game::ServerGame<'_> {
                 .lv
                 .persist
                 .live
-                .binary_search_by_key(&entity.id(), |l| l.0)
+                .binary_search_by_key(&entity.id().get(), |l| l.0)
                 .is_ok(),
         }
     }

@@ -609,7 +609,7 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 matches!(lp.common.lv.world.block_entities.get(&(3,64,2)), Some(BlockEntity::Chest(before)) if before == &slots)
             );
             assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.is_empty());
             game.with_level(lp, |b, level, ticks| {
                 b.client_block_event(
                     level,
@@ -704,9 +704,10 @@ fn piston_push_reaction_real_block_entity_payload_lifecycle() {
                 assert_eq!(lp.common.lv.world.block_entities.iter_mut().count(), 1);
             }
             let diamonds: Vec<_> = lp.common.lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
+                .map(|(_, e)| e)
                 .filter(|e| &*e.stack.item == "minecraft:diamond")
                 .collect();
             assert_eq!(

@@ -1233,12 +1233,13 @@ mod tests {
     #[ignore = "daily"]
     fn mob_worn_callbacks_read_gear_and_submit_reload_bound_uvs() {
         use crate::game::native_entity_refs::tests::{run_fresh_cases, with_client_game};
-        use mod_api::{Component, ItemStackView, Tag};
+        use mod_api::{Component, EntityId, ItemStackView, Tag};
         use sunrise_client::{hud::Rect, mobs::render};
         use sunrise_core::{equipment_slot::EquipmentSlot, geometry::Vec3};
         use sunrise_gameplay_common::game::SideGame as _;
         use sunrise_items::items::ItemStack;
         use sunrise_sim::mobs::{Mob, finalize};
+        use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
         if run_fresh_cases(
             "game::client_side::client_item_extensions::tests::mob_worn_callbacks_read_gear_and_submit_reload_bound_uvs",
@@ -1340,7 +1341,14 @@ mod tests {
                             .get("minecraft:zombie")
                             .unwrap()
                             .clone();
-                        let mut mob = Mob::new(1, kind, Vec3::ZERO, 0.0);
+                        let mut mob = Mob::new(kind, 0.0);
+                        let base = EntityBase::new(
+                            EntityId::new(1).unwrap(),
+                            mob.kind.type_key,
+                            [0; 4],
+                            Vec3::ZERO,
+                            DEFAULT_MAX_AIR,
+                        );
                         let slot = EquipmentSlot::Chest;
                         mob.extra.set_slot_stack(
                             slot as usize,
@@ -1396,6 +1404,7 @@ mod tests {
                         let mut vertices = Vec::new();
                         render::render(
                             &mob,
+                            &base,
                             0.0,
                             glam::DVec3::ZERO,
                             &atlas,

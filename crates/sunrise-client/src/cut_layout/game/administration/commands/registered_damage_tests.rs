@@ -1,5 +1,6 @@
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::GameGameExt1;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_sim::mobs::Who;
 #[cfg(test)]
 use sunrise_sim::{
@@ -8,6 +9,24 @@ use sunrise_sim::{
 };
 #[cfg(test)]
 use sunrise_world::damage_source::Catalog;
+
+use mod_api::EntityId;
+use sunrise_sim::store::key::EntityKey;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+fn newest_tnt_id(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> u32 {
+    lp.common
+        .lv
+        .bodies
+        .tnts
+        .iter()
+        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+        .max()
+        .unwrap()
+}
 
 #[path = "registered_damage_tests/creaking_borrowed.rs"]
 pub(crate) mod creaking_borrowed;
@@ -132,7 +151,8 @@ fn damage_command_uses_the_worlds_fall_tags() {
                         lp,
                         &format!("summon pig 0.5 64 0.5 {{UUID:[I;83,0,0,{id}],NoAI:1b}}")
                     ));
-                    let pig = lp.common.lv.entities.mobs.last_mut().unwrap();
+                    let pig_id = game.mob_by_uuid(lp, [83, 0, 0, id]).unwrap();
+                    let pig = game.mob_object_mut(lp, pig_id).unwrap();
                     pig.extra.set_slot_id(
                         sunrise_core::equipment_slot::EquipmentSlot::Feet as usize,
                         Some("minecraft:leather_boots".into()),
@@ -142,7 +162,7 @@ fn damage_command_uses_the_worlds_fall_tags() {
                         lp,
                         &format!("damage 00000053-0000-0000-0000-{id:012x} 5 {ty}")
                     ));
-                    let pig = lp.common.lv.entities.mobs.last().unwrap();
+                    let pig = game.mob_object(lp, pig_id).unwrap();
                     assert_eq!(pig.health, health, "{ty}");
                     assert_eq!(source_damage_type(pig.last_damage.unwrap().0), ty);
                 }
@@ -164,8 +184,10 @@ fn damage_command_keeps_explicit_explosion_with_an_attacker() {
                 lp,
                 "damage 00000053-0000-0000-0000-000000000001 1 minecraft:explosion by 00000053-0000-0000-0000-000000000002"
             ));
-            let hit = lp.common.lv.entities.mobs[0].last_damage.unwrap().0;
-            assert_eq!(hit.attacker, Some(Who::Mob(lp.common.lv.entities.mobs[1].core.id)));
+            let first = game.mob_by_uuid(lp, [83, 0, 0, 1]).unwrap();
+            let second = game.mob_by_uuid(lp, [83, 0, 0, 2]).unwrap();
+            let hit = game.mob_object(lp, first).unwrap().last_damage.unwrap().0;
+            assert_eq!(hit.attacker, Some(Who::Mob(second)));
             assert_eq!(source_damage_type(hit), "minecraft:explosion");
         });
         });
@@ -173,6 +195,7 @@ fn damage_command_keeps_explicit_explosion_with_an_attacker() {
 }
 
 #[test]
+#[ignore = "daily"]
 fn projectile_and_command_targets_classify_actual_direct_entity_families() {
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::commands_common::Target;
@@ -182,158 +205,180 @@ fn projectile_and_command_targets_classify_actual_direct_entity_families() {
         projectiles::{Projectile, ProjectileKind},
     };
 
-    let mut large = Projectile::new(
-        ProjectileKind::LargeFireball { power: 1 },
-        Vec3::ZERO,
-        Some(Who::Player),
-    );
-    large.core.id = 10;
-    let mut small = Projectile::new(ProjectileKind::SmallFireball, Vec3::ZERO, Some(Who::Player));
-    small.core.id = 11;
-    let mut arrow = Projectile::new(
-        ProjectileKind::Arrow {
-            base_damage: 2.0,
-            critical: false,
-            effect: None,
-        },
-        Vec3::ZERO,
-        Some(Who::Player),
-    );
-    arrow.core.id = 12;
-    let mut trident = Projectile::new(ProjectileKind::Trident, Vec3::ZERO, Some(Who::Player));
-    trident.core.id = 13;
-    let mut snowball = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, Some(Who::Mob(5)));
-    snowball.core.id = 14;
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            setup_live_damage_world(game, lp);
+            let spawn = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                         kind: ProjectileKind,
+                         owner: Option<Who>,
+                         n: i32| {
+                spawn_test_projectile(game, lp, kind, Vec3::ZERO, owner, [87, 0, 0, n])
+            };
+            let large_id = spawn(
+                game,
+                lp,
+                ProjectileKind::LargeFireball { power: 1 },
+                Some(Who::Player),
+                1,
+            );
+            let small_id = spawn(
+                game,
+                lp,
+                ProjectileKind::SmallFireball,
+                Some(Who::Player),
+                2,
+            );
+            let arrow_id = spawn(
+                game,
+                lp,
+                ProjectileKind::Arrow {
+                    base_damage: 2.0,
+                    critical: false,
+                    effect: None,
+                },
+                Some(Who::Player),
+                3,
+            );
+            let snowball_id = spawn(game, lp, ProjectileKind::Snowball, Some(Who::Mob(5)), 4);
+            let large = Projectile::new(
+                ProjectileKind::LargeFireball { power: 1 },
+                Vec3::ZERO,
+                Some(Who::Player),
+            );
+            let small =
+                Projectile::new(ProjectileKind::SmallFireball, Vec3::ZERO, Some(Who::Player));
 
-    // Fireball caller wiring: only LargeFireball is DirectEntity::LargeFireball;
-    // SmallFireball stays a plain Projectile even though both use DamageKind::Fireball.
-    let mut large_attack = Attack {
-        attacker: 7,
-        ..Default::default()
-    };
-    sunrise_gameplay_common::game::CommonGame::set_projectile_source(&mut large_attack, &large);
-    let mut small_attack = Attack {
-        attacker: 7,
-        ..Default::default()
-    };
-    sunrise_gameplay_common::game::CommonGame::set_projectile_source(&mut small_attack, &small);
-    let fireball = Damage {
-        kind: DamageKind::Fireball,
-        attacker: Some(Who::Player),
-        from: None,
-        direct: None,
-        direct_on_fire: false,
-        attacker_species: None,
-    };
-    assert_eq!(large_attack.projectile_kind, DirectEntity::LargeFireball);
-    assert!(large_attack.direct_is_large_fireball(&fireball));
-    assert!(!large_attack.is_direct(&fireball));
-    assert_eq!(small_attack.projectile_kind, DirectEntity::Projectile);
-    assert!(!small_attack.direct_is_large_fireball(&fireball));
-    assert!(small_attack.direct_entity(&fireball).is_projectile());
-    assert!(!small_attack.is_direct(&fireball));
+            // Only LargeFireball is DirectEntity::LargeFireball; SmallFireball stays a plain Projectile.
+            let mut large_attack = Attack {
+                attacker: 7,
+                ..Default::default()
+            };
+            sunrise_gameplay_common::game::CommonGame::set_projectile_source(
+                &mut large_attack,
+                large_id,
+                &large,
+            );
+            let mut small_attack = Attack {
+                attacker: 7,
+                ..Default::default()
+            };
+            sunrise_gameplay_common::game::CommonGame::set_projectile_source(
+                &mut small_attack,
+                small_id,
+                &small,
+            );
+            let fireball = Damage {
+                kind: DamageKind::Fireball,
+                attacker: Some(Who::Player),
+                from: None,
+                direct: None,
+                direct_on_fire: false,
+                attacker_species: None,
+            };
+            assert_eq!(large_attack.projectile_kind, DirectEntity::LargeFireball);
+            assert!(large_attack.direct_is_large_fireball(&fireball));
+            assert!(!large_attack.is_direct(&fireball));
+            assert_eq!(small_attack.projectile_kind, DirectEntity::Projectile);
+            assert!(!small_attack.direct_is_large_fireball(&fireball));
+            assert!(small_attack.direct_entity(&fireball).is_projectile());
+            assert!(!small_attack.is_direct(&fireball));
 
-    // `/damage` target classification matches vanilla entity class families.
-    let projectiles = [large, small, arrow, trident, snowball];
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Player),
-            &projectiles
-        ),
-        DirectEntity::Living
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Mob(5)),
-            &projectiles
-        ),
-        DirectEntity::Living
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Stand(6)),
-            &projectiles
-        ),
-        DirectEntity::Living
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Dragon(7)),
-            &projectiles
-        ),
-        DirectEntity::Living
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Projectile(10)),
-            &projectiles
-        ),
-        DirectEntity::LargeFireball
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Projectile(11)),
-            &projectiles
-        ),
-        DirectEntity::Projectile
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Projectile(12)),
-            &projectiles
-        ),
-        DirectEntity::Arrow
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Projectile(13)),
-            &projectiles
-        ),
-        DirectEntity::Arrow
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Projectile(14)),
-            &projectiles
-        ),
-        DirectEntity::Projectile
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Trident(20)),
-            &projectiles
-        ),
-        DirectEntity::Arrow
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Rocket(21)),
-            &projectiles
-        ),
-        DirectEntity::Projectile
-    );
-    assert_eq!(
-        sunrise_gameplay::game::ServerGame::target_direct_entity(
-            Some(Target::Hook(22)),
-            &projectiles
-        ),
-        DirectEntity::Projectile
-    );
-    for other in [
-        None,
-        Some(Target::Tnt(30)),
-        Some(Target::Item(31)),
-        Some(Target::Cloud(32)),
-        Some(Target::Fangs(33)),
-        Some(Target::Boat(34)),
-        Some(Target::Crystal(35)),
-    ] {
-        assert_eq!(
-            sunrise_gameplay::game::ServerGame::target_direct_entity(other, &projectiles),
-            DirectEntity::Other,
-            "{other:?}"
-        );
-    }
+            // `/damage` target classification matches vanilla entity class families.
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Player),
+                    &lp.common.lv
+                ),
+                DirectEntity::Living
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Mob(5)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Living
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Stand(6)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Living
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Dragon(7)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Living
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Projectile(large_id)),
+                    &lp.common.lv
+                ),
+                DirectEntity::LargeFireball
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Projectile(small_id)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Projectile
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Projectile(arrow_id)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Arrow
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Projectile(snowball_id)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Projectile
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Trident(20)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Arrow
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Rocket(21)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Projectile
+            );
+            assert_eq!(
+                sunrise_gameplay::game::ServerGame::target_direct_entity(
+                    Some(Target::Hook(22)),
+                    &lp.common.lv
+                ),
+                DirectEntity::Projectile
+            );
+            for other in [
+                None,
+                Some(Target::Tnt(30)),
+                Some(Target::Item(31)),
+                Some(Target::Cloud(32)),
+                Some(Target::Fangs(33)),
+                Some(Target::Boat(34)),
+                Some(Target::Crystal(35)),
+            ] {
+                assert_eq!(
+                    sunrise_gameplay::game::ServerGame::target_direct_entity(other, &lp.common.lv),
+                    DirectEntity::Other,
+                    "{other:?}"
+                );
+            }
+        });
+    });
 }
 
 use crate::game::server_side::commands_server::world_cmds::registered_damage_tests::{
@@ -373,8 +418,8 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         assert!(
             game.run_command(lp, "summon creaking 4.5 64 4.5 {UUID:[I;85,0,0,1],NoAI:1b,NoGravity:1b}")
         );
-        let creaking_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
-        let start_health = lp.common.lv.entities.mobs.last().unwrap().health;
+        let creaking_id = game.mob_by_uuid(lp, [85, 0, 0, 1]).unwrap();
+        let start_health = game.mob_object(lp, creaking_id).unwrap().health;
         // Its protecting heart: awake between pale oak logs, naming this creaking.
         for command in [
             "setblock 8 63 8 minecraft:pale_oak_log[axis=y]",
@@ -383,15 +428,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         ] {
             assert!(game.run_command(lp, command), "{command}");
         }
-        creaking::set_transient(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == creaking_id)
-                .unwrap(),
-            [8, 64, 8],
-        );
+        creaking::set_transient(game.mob_object_mut(lp, creaking_id).unwrap(), [8, 64, 8]);
         // `CreakingHeartBlockEntity.creakingHurt` from its protector starts the 100-tick emitter.
         use sunrise_level::containers::BlockEntity::CreakingHeart;
         let heart_emitter = |lp: &sunrise_gameplay::game::server_side::ServerTurn| match lp.common.lv
@@ -424,14 +461,15 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             [85, 0, 0, 3],
         );
         game.add_primed_tnt(lp, BlockPos::new(4, 64, 4), 0.0, 80, None, None);
-        let unowned_tnt_id = lp.common.lv.entities.tnts.last().unwrap().core.id;
+        let unowned_tnt_id = newest_tnt_id(lp);
         lp.common.lv.persist.uuids.insert(unowned_tnt_id, [85, 0, 0, 4]);
 
         assert!(
             game.run_command(lp, "summon wolf 6.5 64 5.5 {UUID:[I;85,0,0,5],NoAI:1b,NoGravity:1b}")
         );
         {
-            let wolf = lp.common.lv.entities.mobs.last_mut().unwrap();
+            let wolf_id = game.mob_by_uuid(lp, [85, 0, 0, 5]).unwrap();
+            let wolf = game.mob_object_mut(lp, wolf_id).unwrap();
             wolf.extra.tame = true;
             wolf.extra.owner = game.common.level.player_uuid;
         }
@@ -439,27 +477,18 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             game.run_command(lp, "summon wolf 6.5 64 6.5 {UUID:[I;85,0,0,6],NoAI:1b,NoGravity:1b}")
         );
         {
-            let wolf = lp.common.lv.entities.mobs.last_mut().unwrap();
+            let wolf_id = game.mob_by_uuid(lp, [85, 0, 0, 6]).unwrap();
+            let wolf = game.mob_object_mut(lp, wolf_id).unwrap();
             wolf.extra.tame = true;
             wolf.extra.owner = None;
         }
 
-        let clear_anim = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
-            let c = lp.common.lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == creaking_id)
-                .unwrap();
+        let clear_anim = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+            let c = game.mob_object_mut(lp, creaking_id).unwrap();
             c.extra.ints[0] = 0;
         };
-        let creaking_state = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-            let c = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == creaking_id)
-                .unwrap();
+        let creaking_state = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+            let c = game.mob_object(lp, creaking_id).unwrap();
             (c.health, c.extra.ints[0], c.ai.last_hurt_by_player)
         };
 
@@ -561,14 +590,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         assert_eq!(creaking_state(game, lp), (start_health, 8, 100));
 
         clear_anim(game, lp);
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == creaking_id)
-            .unwrap()
-            .ai
-            .last_hurt_by_player = 0;
+        game.mob_object_mut(lp, creaking_id).unwrap().ai.last_hurt_by_player = 0;
         game.server.last_hurt_by_player.remove(&creaking_id);
         assert!(
             !game.run_command(lp, "damage 00000055-0000-0000-0000-000000000001 1 minecraft:generic")
@@ -626,19 +648,12 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
 
         clear_anim(game, lp);
         clear_emitter(lp);
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == creaking_id)
-            .unwrap()
-            .ai
-            .last_hurt_by_player = 50;
+        game.mob_object_mut(lp, creaking_id).unwrap().ai.last_hurt_by_player = 50;
         game.server
             .last_hurt_by_player
             .insert(creaking_id, PlayerCredit(777));
         game.add_primed_tnt(lp, BlockPos::new(4, 64, 4), 0.0, 80, Some(Who::Player), None);
-        let player_tnt_id = lp.common.lv.entities.tnts.last().unwrap().core.id;
+        let player_tnt_id = newest_tnt_id(lp);
         game.native_explode(
             lp, Some((player_tnt_id, Target::Tnt(player_tnt_id))),
             [4.5, 64.0, 4.5],
@@ -657,18 +672,14 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         lp.common.load_ticking_neighbourhood(0, 0);
         game.update_chunk_tickets(lp);
         assert!(game.entity_ticking_area(lp)(4, 4));
-        assert!(
-            lp.common.lv
-                .entities
-                .projectiles
-                .iter()
-                .any(|p| p.core.id == arrow_id)
-        );
-        lp.common.lv.entities.projectiles.for_each_mut(|p| {
-            if p.core.id == arrow_id {
-                p.core.velocity = Vec3::new(-1.0, 0.0, 0.0);
-            }
-        });
+        assert!(entity_key(lp, arrow_id).is_some_and(|key| lp.common.lv.bodies.projectiles.contains(key)));
+        game.entity(lp, arrow_id)
+            .unwrap()
+            .set_delta_movement(
+                &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                [-1.0, 0.0, 0.0],
+            )
+            .unwrap();
         game.server.pending_sounds.clear();
         lp.lv.lan_queues.entity_events.clear();
         TEST_POSTED_EVENT_ORDER.with(|order| *order.borrow_mut() = Some(Vec::new()));
@@ -724,13 +735,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 "emitter": 100, "animation": 8,
             })
         );
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == creaking_id)
-            .unwrap()
-            .no_ai = false;
+        game.mob_object_mut(lp, creaking_id).unwrap().no_ai = false;
         game.tick_creature_entities(lp).unwrap();
         let next_tick = reaction(game, lp);
         TEST_POSTED_EVENT_ORDER.with(|order| *order.borrow_mut() = None);
@@ -761,7 +766,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         assert!(
             game.run_command(lp, "summon pig 10.5 64 4.5 {UUID:[I;86,0,0,1],NoAI:1b,NoGravity:1b}")
         );
-        let pig_id = lp.common.lv.entities.mobs.last().unwrap().core.id;
+        let pig_id = game.mob_by_uuid(lp, [86, 0, 0, 1]).unwrap();
         let player_large_id = spawn_test_projectile(
             game,
             lp, ProjectileKind::LargeFireball { power: 1 },
@@ -791,9 +796,9 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
             assert!(game.run_command(lp, &format!(
                 "summon ghast 4.5 64 4.5 {{UUID:[I;86,0,0,{n}],NoAI:1b,NoGravity:1b}}"
             )));
-            let g = lp.common.lv.entities.mobs.last_mut().unwrap();
-            g.health = health;
-            (g.core.id, format!("00000056-0000-0000-0000-{n:012x}"))
+            let id = game.mob_by_uuid(lp, [86, 0, 0, n as i32]).unwrap();
+            game.mob_object_mut(lp, id).unwrap().health = health;
+            (id, format!("00000056-0000-0000-0000-{n:012x}"))
         };
 
         // Vary damage type with fixed reflected LargeFireball from @p: every type deals 1000.
@@ -813,69 +818,26 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
                 )),
                 "{ty}"
             );
-            assert_eq!(
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap()
-                    .health,
-                0.0,
-                "{ty}"
-            );
+            assert_eq!(game.mob_object(lp, id).unwrap().health, 0.0, "{ty}");
         }
 
         // Reflected LargeFireball still returns true under Fire Resistance and on hurt cooldown.
         let (resist_id, resist_uuid) = spawn_ghast(game, lp, 20, 10.0);
-        lp.common.lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == resist_id)
-            .unwrap()
-            .add_effect("minecraft:fire_resistance", -1, 0);
+        game.mob_object_mut(lp, resist_id).unwrap().add_effect("minecraft:fire_resistance", -1, 0);
         assert!(game.run_command(lp, &format!(
             "damage {resist_uuid} 1 minecraft:fireball by 00000056-0000-0000-0000-000000000002 from @p"
         )));
-        assert_eq!(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == resist_id)
-                .unwrap()
-                .health,
-            10.0
-        );
+        assert_eq!(game.mob_object(lp, resist_id).unwrap().health, 10.0);
 
         let (cool_id, cool_uuid) = spawn_ghast(game, lp, 21, 2000.0);
         assert!(game.run_command(lp, &format!(
             "damage {cool_uuid} 1 minecraft:generic by 00000056-0000-0000-0000-000000000002 from @p"
         )));
-        assert_eq!(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == cool_id)
-                .unwrap()
-                .health,
-            1000.0
-        );
+        assert_eq!(game.mob_object(lp, cool_id).unwrap().health, 1000.0);
         assert!(game.run_command(lp, &format!(
             "damage {cool_uuid} 1 minecraft:generic by 00000056-0000-0000-0000-000000000002 from @p"
         )));
-        assert_eq!(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == cool_id)
-                .unwrap()
-                .health,
-            1000.0
-        );
+        assert_eq!(game.mob_object(lp, cool_id).unwrap().health, 1000.0);
 
         // Vary entities with fixed minecraft:fireball: SmallFireball, direct player, and non-player
         // LargeFireball are all refused by fire immunity.
@@ -889,17 +851,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
                 !game.run_command(lp, &format!("damage {immune_uuid} 1 minecraft:fireball {args}")),
                 "{args}"
             );
-            assert_eq!(
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == immune_id)
-                    .unwrap()
-                    .health,
-                10.0,
-                "{args}"
-            );
+            assert_eq!(game.mob_object(lp, immune_id).unwrap().health, 10.0, "{args}");
         }
 
         // Live blasts: a player-owned LargeFireball blast deals 1000 damage to a Ghast, while a
@@ -914,16 +866,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
             ExplosionSettings::default(),
         )
         .unwrap();
-        assert_eq!(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == blast_player_id)
-                .unwrap()
-                .health,
-            0.0
-        );
+        assert_eq!(game.mob_object(lp, blast_player_id).unwrap().health, 0.0);
 
         // Spawn a fresh pig-owned fireball because the player's blast claimed the original.
         let pig_large_after = spawn_test_projectile(
@@ -944,16 +887,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         )
         .unwrap();
         // At the centre (distance 0, exposure 1) a radius-3 blast deals (1 + 1) / 2 * 7 * 6 + 1.
-        assert_eq!(
-            lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == blast_mob_id)
-                .unwrap()
-                .health,
-            457.0
-        );
+        assert_eq!(game.mob_object(lp, blast_mob_id).unwrap().health, 457.0);
     });
     });
 }

@@ -1,7 +1,7 @@
 use super::*;
 pub(in crate::game::server_side) use crate::game::commands::targets::non_player_entity_id;
 use sunrise_gameplay_common::game::entity::{
-    DragonPartRef, EntityProjection, with_common_entity_projection,
+    DragonPartRef, EntityProjection, ProjectedBody, with_common_entity_projection,
 };
 
 /// Read-only lookup of a server entity target through [`EntityProjection`].
@@ -14,8 +14,13 @@ pub(in crate::game) fn with_server_entity_projection<R>(
 ) -> Option<R> {
     match target {
         Target::Guest(conn) => game.command_guest_read(lp, conn).map(|g| visit(&g)),
-        Target::Other(id) => lp.lv.others.0.iter().find(|o| o.id == id).map(|o| visit(o)),
-        Target::Hook(id) => game.fishing_hook_by_id(lp, id).map(|(h, _)| visit(h)),
+        Target::Other(id) => entity_key_of(&lp.common.lv.store, id)
+            .and_then(|key| lp.common.lv.bodies.others.get(key))
+            .map(|o| visit(o)),
+        Target::Hook(id) => game.fishing_hook_by_id(lp, id).and_then(|(key, h, _)| {
+            let base = lp.common.lv.store.base(key)?;
+            Some(visit(&ProjectedBody::new(h, base)))
+        }),
         Target::DragonPart(id) => game
             .resident_dragon_part(lp, id)
             .map(|(d, i)| visit(&DragonPartRef::new(id, d, i))),
@@ -62,25 +67,25 @@ use sunrise_gameplay_common::game::dragon_common::DragonCommonGameExt1 as _;
 mod projection_tests {
     use super::*;
     use sunrise_core::geometry::Vec3;
-    use sunrise_gameplay_common::game::entity_memory::OffLevel;
+    use sunrise_gameplay_common::game::entity::ProjectedBody;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
     #[test]
-    fn mob_and_off_level_mob_projection_match_body() {
-        let mut mob = Mob::new(
-            301,
-            sunrise_sim::mobs::sensor_scan_tests::kind(),
-            Vec3::new(4.0, 64.0, -5.0),
-            90.0,
-        );
+    fn mob_projection_matches_body() {
+        let kind = sunrise_sim::mobs::sensor_scan_tests::kind();
+        let position = Vec3::new(4.0, 64.0, -5.0);
+        let id = mod_api::EntityId::new(301).unwrap();
+        let base = EntityBase::new(id, kind.type_key, [0; 4], position, DEFAULT_MAX_AIR);
+        let mut mob = Mob::new(kind, 90.0);
         mob.head_pitch = -12.0;
-        assert_eq!(mob.projected_position(), mob.core.position);
-        assert_eq!(mob.projected_rotation(), Some([mob.yaw, mob.head_pitch]));
-        assert_eq!(mob.projected_bounds(), Some(mob.bounds()));
-
-        let expected_bounds = mob.bounds();
-        let off = OffLevel::Mob(mob);
-        assert_eq!(off.projected_bounds(), Some(expected_bounds));
+        let projected = ProjectedBody::new(&mob, &base);
+        assert_eq!(projected.projected_position(), position);
+        assert_eq!(
+            projected.projected_rotation(),
+            Some([mob.yaw, mob.head_pitch])
+        );
+        assert_eq!(projected.projected_bounds(), Some(mob.bounds(&base)));
     }
 
     #[test]

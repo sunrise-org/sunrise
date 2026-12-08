@@ -1,10 +1,15 @@
 #![cfg(any(test, feature = "parity-fixtures"))]
 #[cfg(test)]
 pub(crate) mod allay_owner_damage_tests {
+    use mod_api::EntityId;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game_at;
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_sim::mobs::{Damage, Mob};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
 
     #[test]
     #[ignore = "daily"]
@@ -45,32 +50,39 @@ pub(crate) mod allay_owner_damage_tests {
                 game.server.players.forged_actor().conn = None;
                 let kind = game.res.mob_types().get("minecraft:allay").unwrap().clone();
                 let before = game.level_data.game_time;
+                let mut next_id = 1;
                 for melee in [true, false] {
                     for liked in [Some(actual), None, Some(other)] {
-                        lp.common.lv.entities.mobs.clear();
-                        let mut mob = Mob::new(1, kind.clone(), Vec3::new(22.5, 101.0, 22.5), 0.0);
+                        let id = next_id;
+                        next_id += 1;
+                        let mut mob = Mob::new(kind.clone(), 0.0);
                         mob.no_ai = true;
                         mob.extra.tame = liked.is_some();
                         mob.extra.owner = liked;
                         assert_eq!((mob.health, mob.hurt_time), (20.0, 0));
-                        lp.common.lv.entities.mobs.push(mob);
+                        let base = EntityBase::new(
+                            EntityId::new(id).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, id as i32],
+                            Vec3::new(22.5, 101.0, 22.5),
+                            DEFAULT_MAX_AIR,
+                        );
+                        let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
                         let source = Damage::player([20.5, 102.0, 20.5]);
                         let accepted = if melee {
-                            game.hurt_by_player(lp, 0, 2.0, source).0
+                            game.hurt_by_player(lp, key, 2.0, source).0
                         } else {
                             // The command entry point lends its resolved attacker to the damage path.
                             let attack = game.attack_of_who(lp, source.attacker);
                             game.with_attack(lp, attack, |g, lp| {
-                                g.command_damage_mob(lp, 1, 2.0, source)
+                                g.command_damage_mob(lp, id, 2.0, source)
                             })
                         };
                         let expected = liked != Some(actual);
                         assert_eq!(accepted, expected, "melee={melee}, liked={liked:?}");
-                        assert_eq!(
-                            lp.common.lv.entities.mobs[0].health,
-                            if expected { 18.0 } else { 20.0 }
-                        );
-                        assert_eq!(lp.common.lv.entities.mobs[0].extra.owner, liked);
+                        let landed = lp.common.lv.bodies.mobs.get(key).unwrap();
+                        assert_eq!(landed.health, if expected { 18.0 } else { 20.0 });
+                        assert_eq!(landed.extra.owner, liked);
                         assert_eq!(game.level_data.game_time, before);
                     }
                 }
@@ -96,6 +108,17 @@ pub(crate) mod datapack_damage_tests {
 
     use sunrise_core::geometry::Vec3;
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     pub(crate) fn run_a_datapack_explosion_type_removes_a_crystal_quietly_and_hurts_the_dragon() {
         with_game(|game| {
             game.with_turn(|game, lp| {
@@ -104,14 +127,17 @@ pub(crate) mod datapack_damage_tests {
                                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                id: u32| {
                     game.server.next_entity = game.server.next_entity.max(id);
-                    lp.common.lv.entities.crystals.push(
+                    game.admit_crystal(
+                        lp,
                         sunrise_gameplay_common::game::dragon_common::Crystal::new(
                             id,
                             Vec3::new(0.5, 64.0, 0.5),
                             false,
                             0,
                         ),
-                    );
+                        [0, 0, 0, id as i32],
+                    )
+                    .unwrap();
                 };
                 pig(game, lp, 1, Vec3::new(2.5, 64.0, 0.5));
                 crystal(game, lp, 50);
@@ -124,8 +150,18 @@ pub(crate) mod datapack_damage_tests {
                     None,
                     None
                 ));
-                assert!(lp.common.lv.entities.crystals.is_empty());
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 10.0, "no blast");
+                assert_eq!(lp.common.lv.bodies.crystals.iter().len(), 0);
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(entity_key(lp, 1).unwrap())
+                        .unwrap()
+                        .health,
+                    10.0,
+                    "no blast"
+                );
                 crystal(game, lp, 51);
                 assert!(game.hurt_target(
                     lp,
@@ -136,13 +172,10 @@ pub(crate) mod datapack_damage_tests {
                     None,
                     None
                 ));
-                assert!(lp.common.lv.entities.crystals.is_empty());
+                assert_eq!(lp.common.lv.bodies.crystals.iter().len(), 0);
                 assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .first()
+                    entity_key(lp, 1)
+                        .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                         .is_none_or(|pig| pig.health < 10.0),
                     "the crystal's blast"
                 );
@@ -154,7 +187,14 @@ pub(crate) mod datapack_damage_tests {
                         sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
                     )
                     .unwrap();
-                let before = lp.common.lv.entities.dragon.as_ref().unwrap().health;
+                let before = lp
+                    .common
+                    .lv
+                    .bodies
+                    .dragons
+                    .get(entity_key(lp, dragon).unwrap())
+                    .unwrap()
+                    .health;
                 assert!(game.hurt_target(
                     lp,
                     Target::Dragon(dragon),
@@ -164,7 +204,16 @@ pub(crate) mod datapack_damage_tests {
                     None,
                     None
                 ));
-                assert!(lp.common.lv.entities.dragon.as_ref().unwrap().health < before);
+                assert!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .dragons
+                        .get(entity_key(lp, dragon).unwrap())
+                        .unwrap()
+                        .health
+                        < before
+                );
             });
         });
     }

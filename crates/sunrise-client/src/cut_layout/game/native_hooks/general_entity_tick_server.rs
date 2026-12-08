@@ -11,7 +11,11 @@ pub(crate) mod tests {
     use super::*;
     use mod_api::EntityServerScope;
     use sunrise_gameplay::game::native_hooks::general_entity_tick::GeneralTickAccess;
+    use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
     use sunrise_gameplay_common::game::general::GeneralRow;
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+    use sunrise_sim::store::cold::ColdBase;
+    use sunrise_sim::store::entity_store::FamilyBody;
     use {
         sunrise_gameplay::game::native_entity_refs::tests::with_game,
         sunrise_gameplay_common::game::api_values::test_snapshot,
@@ -38,25 +42,24 @@ pub(crate) mod tests {
                             0,
                         );
                         let peer = game
-                            .item_entity(
-                                lp,
-                                game.entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                                    .unwrap(),
-                            )
+                            .item_entity(lp, game.entity(lp, game.server.next_entity).unwrap())
                             .unwrap();
                         game.server.next_entity += 1;
                         let id = game.server.next_entity;
                         let epoch = game.native_lifecycle.epoch().unwrap();
-                        lp.common.lv.entities.general.rows.push(GeneralRow {
-                            core: sunrise_sim::entity_core::EntityCore::new(
-                                mod_api::__private::entity_types::MARKER,
-                                id,
-                                Vec3::ZERO,
-                                Vec3::new(1.0, 2.0, 3.0),
-                            ),
+                        let position = Vec3::ZERO;
+                        let mut base = EntityBase::new(
+                            mod_api::EntityId::new(id).unwrap(),
+                            mod_api::__private::entity_types::MARKER,
+                            [1, 2, 3, 4],
+                            position,
+                            DEFAULT_MAX_AIR,
+                        );
+                        base.velocity = Vec3::new(1.0, 2.0, 3.0);
+                        let row = GeneralRow {
                             uuid: [1, 2, 3, 4],
                             type_slot: 0,
-                            previous: Vec3::ZERO,
+                            previous: position,
                             rotation: [4.0, 5.0],
                             previous_rotation: [4.0, 5.0],
                             owner: None,
@@ -74,17 +77,34 @@ pub(crate) mod tests {
                             under_water: false,
                             payload_version: 1,
                             payload_bytes: Vec::new(),
-                            mount: None,
-                            vehicle_order: 0,
                             boarding_cooldown: 0,
                             attachment_lifetime: Default::default(),
-                        });
+                        };
+                        let bounds = row.bounds_at(position);
+                        let general_key = admit_loaded_body(
+                            game,
+                            lp,
+                            base,
+                            ColdBase::new(),
+                            bounds,
+                            FamilyBody::for_kind(mod_api::__private::entity_types::MARKER),
+                            &[],
+                            true,
+                            move |bodies, key| {
+                                bodies.general.insert(key, row);
+                            },
+                        )
+                        .unwrap();
                         let stack = test_snapshot(&ItemStack::new("minecraft:stick", 2));
                         for commit in [false, true] {
                             let mut access = GeneralTickAccess::new(
                                 lp,
                                 game,
-                                EntityRef::new(epoch, id),
+                                EntityRef::new(
+                                    epoch,
+                                    mod_api::EntityId::new(id).unwrap(),
+                                    mod_api::Incarnation::ENTITY,
+                                ),
                                 "test:robot",
                                 None,
                             );
@@ -118,13 +138,25 @@ pub(crate) mod tests {
                                     .then_some(())
                                     .ok_or(mod_api::TransactionError::Aborted(()))
                             );
-                            let row = lp.common.lv.entities.general.row(id).unwrap();
+                            let row = lp.common.lv.bodies.general.get(general_key).unwrap();
+                            let velocity = lp.common.lv.store.base(general_key).unwrap().velocity;
+                            let item_count = lp
+                                .common
+                                .lv
+                                .bodies
+                                .items
+                                .iter()
+                                .next()
+                                .unwrap()
+                                .1
+                                .stack
+                                .count;
                             assert_eq!(
                                 (
-                                    row.core.velocity.components(),
+                                    velocity.components(),
                                     row.rotation,
                                     row.fall_distance,
-                                    lp.common.lv.entities.dropped[0].stack.count
+                                    item_count
                                 ),
                                 if commit {
                                     ([8.0; 3], [9.0, 10.0], 0.0, 2)

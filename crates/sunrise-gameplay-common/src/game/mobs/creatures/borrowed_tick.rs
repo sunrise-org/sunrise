@@ -14,6 +14,7 @@ mod projection_check {
     use sunrise_items::items::Items;
     use sunrise_level::fast_hash::FxHashMap;
     use sunrise_sim::mobs::{Mob, Seen, Species, seen_grid::SeenGrid};
+    use sunrise_sim::store::base::EntityBase;
 
     pub struct MobProjection<'a> {
         pub rows: &'a [Seen],
@@ -30,7 +31,7 @@ mod projection_check {
             &self,
             before_rows: &[Seen],
             before_index: &FxHashMap<u32, u32>,
-            mobs: &[Mob],
+            mobs: &[(&EntityBase, &Mob)],
             keep: &[bool],
             player: Option<[i32; 4]>,
             items: &Items,
@@ -38,9 +39,9 @@ mod projection_check {
             let mut rows = before_rows.to_vec();
             let mut index = before_index.clone();
             let mut positions = vec![None; rows.len()];
-            for (position, mob) in mobs.iter().enumerate() {
-                let current = mob.seen(player, items);
-                let slot = *index.entry(mob.core.id).or_insert(rows.len() as u32) as usize;
+            for (position, (base, mob)) in mobs.iter().enumerate() {
+                let current = mob.seen(base, player, items);
+                let slot = *index.entry(base.id.get()).or_insert(rows.len() as u32) as usize;
                 if slot == rows.len() {
                     rows.push(current);
                     positions.push(Some(position));

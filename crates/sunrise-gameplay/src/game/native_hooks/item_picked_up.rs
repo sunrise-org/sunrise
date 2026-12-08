@@ -50,6 +50,10 @@ impl crate::game::ServerGame<'_> {
     /// handle reads cannot find.
     pub(in crate::game) fn native_item_handle(&self, id: u32) -> Option<ItemEntityRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
-        Some(ItemEntityRef::new(EntityRef::new(epoch, id)))
+        Some(ItemEntityRef::new(EntityRef::new(
+            epoch,
+            mod_api::EntityId::new(id)?,
+            mod_api::Incarnation::ENTITY,
+        )))
     }
 }

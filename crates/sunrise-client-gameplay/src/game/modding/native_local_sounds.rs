@@ -695,12 +695,12 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn client_level_play_sound_paths_use_sound_seed_generator_not_level_random() {
+        use mod_api::EntityId;
         use sunrise_core::geometry::Vec3;
         use sunrise_core::random::{LegacyRandom, RandomSource as _};
         use sunrise_gameplay_common::game::level_sounds_common::LevelSound;
         use sunrise_items::items::ItemStack;
         use sunrise_sim::first_person_sim::Hand;
-        use sunrise_sim::mobs::Mob;
 
         super::super::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
@@ -740,23 +740,23 @@ mod tests {
                 );
 
                 // 2. Allay interaction (`Allay.mobInteract` -> `Level.playSound(Player, Entity, ...)`).
-                let kind = game
-                    .common
-                    .res
-                    .mob_types()
-                    .get("minecraft:allay")
-                    .expect("allay mob type")
-                    .clone();
-                let allay_index = lp.common.lv.entities.mobs.len();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, kind, Vec3::new(2.0, 64.0, 2.0), 0.0));
+                crate::game::client_side::native_render_pair_tests::spawn_entity(
+                    game,
+                    lp,
+                    "minecraft:allay",
+                    99,
+                    [2.0, 64.0, 2.0],
+                    0,
+                );
+                let allay = game
+                    .client
+                    .replicas
+                    .key_by_wire(EntityId::new(99).expect("allay wire id"))
+                    .expect("allay replica");
                 assert!(
                     game.predict_allay_interaction(
                         lp,
-                        allay_index,
+                        allay,
                         Hand::Main,
                         Some(ItemStack::new("minecraft:apple", 1)),
                     ),

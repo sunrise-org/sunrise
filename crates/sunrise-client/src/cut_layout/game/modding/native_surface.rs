@@ -15,27 +15,50 @@ mod tests {
     use sunrise_gameplay_common::game::tables::WorldTablesExt;
     use sunrise_gameplay_common::game_side;
     use sunrise_sim::entities::{ArmorStand, StandMedium};
+    use sunrise_sim::mobs::Mob;
     use sunrise_sim::motion::{MotionWorld, PlayerMotion};
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+    use sunrise_sim::store::cold::ColdBase;
     use sunrise_world::living_air::{LivingAirWorld, travel_in_air};
+
+    fn standalone_base(id: u32, mob: &Mob, at: Vec3) -> EntityBase {
+        EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        )
+    }
+
+    struct LentStand {
+        stand: ArmorStand,
+        pos: Vec3,
+        vel: Vec3,
+        fall: f64,
+    }
+
+    impl LentStand {
+        fn new(pos: Vec3) -> Self {
+            Self {
+                stand: ArmorStand::new(pos, 0.0),
+                pos,
+                vel: Vec3::ZERO,
+                fall: 0.0,
+            }
+        }
+    }
 
     fn item_and_orb(
         game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
     ) -> (f64, f64) {
-        use sunrise_sim::entities::{ExperienceOrb, ItemEntity};
+        use sunrise_sim::entities::{ExperienceOrb, ItemEntity, OrbBase};
         let at = Vec3::new(5.5, 65.0, 5.5);
         let mut item = ItemEntity {
             size_answer: None,
             attachment_lifetime: Default::default(),
-            rotation: [0.0; 2],
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::ITEM,
-                8,
-                at,
-                Vec3::new(0.2, -0.04, 0.0),
-            ),
             health: 5,
-            fire_ticks: 0,
             stack: sunrise_items::items::ItemStack {
                 item: "minecraft:stone".into(),
                 count: 1,
@@ -46,22 +69,26 @@ mod tests {
             target: None,
             previous: at,
             ground: sunrise_world::ground_support::GroundState::from_ground_flag(true),
-            fall_distance: 0.0,
             age: 0,
             synced_fire: false,
             stack_revision: 0,
             lifespan: ItemEntity::LIFETIME,
             pickup_delay: 0,
             bob_offset: 0.0,
-            ticks: 0,
             needs_sync: false,
             stuck: Vec3::ZERO,
             was_touching_water: false,
             no_gravity: false,
             vertical_collision: false,
-            random: sunrise_core::random::LegacyRandom::new(0),
         };
+        let (mut item_pos, mut item_vel) = (at, Vec3::new(0.2, -0.04, 0.0));
+        let (mut item_fall, mut item_ticks) = (0.0, 0);
         let step = item.tick_move(
+            8,
+            &mut item_pos,
+            &mut item_vel,
+            &mut item_fall,
+            &mut item_ticks,
             &lp.common.lv.world,
             game.res.facts(),
             game.collision,
@@ -74,6 +101,9 @@ mod tests {
         );
         assert!(item.ground.on_ground);
         assert!(item.tick_settle(
+            8,
+            item_pos,
+            &mut item_vel,
             &lp.common.lv.world,
             game.pack.assets.registry,
             game.res.facts(),
@@ -81,9 +111,19 @@ mod tests {
             &game.loop_context,
             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
         ));
-        let mut orb = ExperienceOrb::new(9, at, Vec3::new(0.2, 0.0, 0.0), 1);
+        let mut orb = ExperienceOrb::new(at, 1);
         orb.ground.on_ground = true;
+        let (mut orb_pos, mut orb_vel) = (at, Vec3::new(0.2, 0.0, 0.0));
+        let (mut orb_fall, mut orb_fire, mut orb_ticks) = (0.0, 0, 0);
         let (alive, _) = orb.tick_among(
+            OrbBase {
+                id: 9,
+                pos: &mut orb_pos,
+                vel: &mut orb_vel,
+                fall_distance: &mut orb_fall,
+                fire_ticks: &mut orb_fire,
+                tick_count: &mut orb_ticks,
+            },
             &lp.common.lv.world,
             game.res.facts(),
             game.collision,
@@ -100,7 +140,7 @@ mod tests {
         );
         assert!(alive);
         assert!(orb.ground.on_ground);
-        (item.core.velocity.x, orb.core.velocity.x)
+        (item_vel.x, orb_vel.x)
     }
 
     #[test]
@@ -177,14 +217,19 @@ mod tests {
                 // An armor stand moving 0.2 along x on the ground, after one travel: 0.2 × friction × 0.91.
                 let travel_stand = |game: &sunrise_gameplay::game::ServerGame<'_>,
                                     lp: &sunrise_gameplay::game::server_side::ServerTurn,
-                                    stand: &mut ArmorStand| {
+                                    lent: &mut LentStand| {
                     let scene = sunrise_level::collisions::SceneCollisions {
                         world: &lp.common.lv.world,
                         binding: game.collision,
                         subject: None,
                     };
-                    let step = stand
+                    let step = lent
+                        .stand
                         .tick_move(
+                            7,
+                            &mut lent.pos,
+                            &mut lent.vel,
+                            &mut lent.fall,
                             &scene,
                             game.res.facts(),
                             Some(&game.motion.blocks),
@@ -196,16 +241,17 @@ mod tests {
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
                         )
                         .unwrap();
-                    stand.tick_settle(StandMedium::Air, step);
+                    lent.stand
+                        .tick_settle(&mut lent.vel, StandMedium::Air, step);
                 };
                 let stand =
                     |game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                        let mut stand = ArmorStand::new(7, Vec3::new(5.5, 65.0, 5.5), 0.0);
-                        stand.ground.on_ground = true;
-                        stand.core.velocity = Vec3::new(0.2, 0.0, 0.0);
+                        let mut stand = LentStand::new(Vec3::new(5.5, 65.0, 5.5));
+                        stand.stand.ground.on_ground = true;
+                        stand.vel = Vec3::new(0.2, 0.0, 0.0);
                         travel_stand(game, lp, &mut stand);
-                        stand.core.velocity.x
+                        stand.vel.x
                     };
                 let registry = game.pack.assets.registry;
                 let material = registry.default_state("minecraft:white_wool").unwrap();
@@ -393,14 +439,14 @@ mod tests {
                     .world
                     .set(floor.x + 1, floor.y, floor.z, path)
                     .unwrap();
-                let mut edge = ArmorStand::new(7, Vec3::new(6.125, 65.0, 5.5), 0.0);
-                edge.core.velocity = Vec3::new(0.0, -0.08, 0.0);
+                let mut edge = LentStand::new(Vec3::new(6.125, 65.0, 5.5));
+                edge.vel = Vec3::new(0.0, -0.08, 0.0);
                 travel_stand(game, lp2, &mut edge);
-                assert_eq!(edge.ground.supporting_block, Some(floor));
-                edge.core.velocity = Vec3::new(0.2, -0.08, 0.0);
+                assert_eq!(edge.stand.ground.supporting_block, Some(floor));
+                edge.vel = Vec3::new(0.2, -0.08, 0.0);
                 calls.store(0, Ordering::SeqCst);
                 travel_stand(game, lp2, &mut edge);
-                assert_eq!(edge.core.velocity.x, 0.2 * f64::from(0.98_f32 * 0.91));
+                assert_eq!(edge.vel.x, 0.2 * f64::from(0.98_f32 * 0.91));
                 assert_eq!(calls.load(Ordering::SeqCst), 1, "wool's friction Part");
             });
         });
@@ -458,6 +504,7 @@ mod tests {
                 let stale = mod_api::EntityRef::new(
                     mod_api::WorldEpoch::new(player.epoch().get() + 1),
                     player.id(),
+                    player.incarnation(),
                 );
                 assert_eq!(
                     level.friction(
@@ -729,11 +776,9 @@ mod tests {
                 let at = Vec3::new(5.5, 65.0, 5.5);
                 let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
                 let ghast = game.res.mob_types().get("minecraft:ghast").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, ghast, at, 0.0));
+                let ghast = Mob::new(ghast, 0.0);
+                let ghast_base = standalone_base(99, &ghast, at);
+                game.admit_new_mob(lp, ghast_base, ColdBase::new(), ghast);
                 let mut damage = sunrise_sim::health::TestLevel::new(0);
                 for (block, drag, spin, listens) in [
                     ("minecraft:stone", 0.10920001, 1.0920001, 0),
@@ -744,10 +789,12 @@ mod tests {
                     let snapshot: Vec<_> = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .map(|m| m.seen(None, game.items()))
+                        .map(|(key, m)| {
+                            m.seen(lp.common.lv.store.base(key).unwrap(), None, game.items())
+                        })
                         .collect();
                     {
                         let at_ref = sunrise_gameplay::game::server_side::ServerAtRef {
@@ -755,28 +802,34 @@ mod tests {
                             lp: &*lp,
                         };
                         let world = at_ref.mob_world_base(&snapshot);
-                        let mut mob = Mob::new(10, horse.clone(), at, 0.0);
+                        let mut mob = Mob::new(horse.clone(), 0.0);
+                        let mut base = standalone_base(10, &mob, at);
                         mob.ground.on_ground = true;
-                        mob.core.velocity = Vec3::new(0.2, 0.0, 0.0);
+                        base.velocity = Vec3::new(0.2, 0.0, 0.0);
                         calls.store(0, Ordering::SeqCst);
-                        mob.travel(&world, &mut damage.level(), Vec3::ZERO, &mut Vec::new());
+                        mob.travel(
+                            &mut base,
+                            &world,
+                            &mut damage.level(),
+                            Vec3::ZERO,
+                            &mut Vec::new(),
+                        );
                         assert!(
-                            (mob.core.velocity.x - drag).abs() < 1.0e-7,
+                            (base.velocity.x - drag).abs() < 1.0e-7,
                             "mob {block}: {}",
-                            mob.core.velocity.x
+                            base.velocity.x
                         );
                         assert_eq!(
                             calls.load(Ordering::SeqCst),
                             listens,
                             "one answer per mob travel tick"
                         );
-                        mob.core.position = at;
+                        base = standalone_base(10, &mob, at);
                         mob.ground.on_ground = true;
-                        mob.core.velocity = Vec3::ZERO;
                         mob.extra.leash = Some(leash::Holder::Mob(99));
                         mob.extra.leash_spin = 2.0;
                         calls.store(0, Ordering::SeqCst);
-                        leash::tick(&mut mob, &world, &mut Vec::new());
+                        leash::tick(&mut mob, &mut base, &world, &mut Vec::new());
                         assert!(
                             (mob.extra.leash_spin - spin).abs() < 1.0e-6,
                             "mob lead {block}: {}",
@@ -784,12 +837,12 @@ mod tests {
                         );
                         assert_eq!(calls.load(Ordering::SeqCst), listens);
                     }
-                    let mut boat = Boat::new(11, "oak".into(), at, 0.0);
+                    let mut boat = Boat::new("oak".into(), at, 0.0);
                     boat.ground.on_ground = true;
                     boat.leash_spin = 2.0;
                     boat.leash = Some(leash::Holder::Mob(99));
                     calls.store(0, Ordering::SeqCst);
-                    game.server_tick_boat_leash(lp, &mut boat);
+                    game.server_tick_boat_leash(lp, 11, &mut boat, at, &mut Vec3::ZERO);
                     assert!(
                         (boat.leash_spin - spin).abs() < 1.0e-6,
                         "boat lead {block}: {}",
@@ -808,14 +861,27 @@ mod tests {
                     lp: &*lp,
                 };
                 let world = at_ref.mob_world_base(&[]);
-                let mut edge = Mob::new(12, horse, Vec3::new(6.25, 65.0, 5.5), 0.0);
-                edge.core.velocity = Vec3::new(0.0, -0.08, 0.0);
-                edge.travel(&world, &mut damage.level(), Vec3::ZERO, &mut Vec::new());
+                let mut edge = Mob::new(horse, 0.0);
+                let mut edge_base = standalone_base(12, &edge, Vec3::new(6.25, 65.0, 5.5));
+                edge_base.velocity = Vec3::new(0.0, -0.08, 0.0);
+                edge.travel(
+                    &mut edge_base,
+                    &world,
+                    &mut damage.level(),
+                    Vec3::ZERO,
+                    &mut Vec::new(),
+                );
                 assert_eq!(edge.ground.supporting_block, Some(BlockPos::new(5, 64, 5)));
-                edge.core.velocity = Vec3::new(0.2, -0.08, 0.0);
+                edge_base.velocity = Vec3::new(0.2, -0.08, 0.0);
                 calls.store(0, Ordering::SeqCst);
-                edge.travel(&world, &mut damage.level(), Vec3::ZERO, &mut Vec::new());
-                assert_eq!(edge.core.velocity.x, 0.2 * f64::from(0.98_f32 * 0.91));
+                edge.travel(
+                    &mut edge_base,
+                    &world,
+                    &mut damage.level(),
+                    Vec3::ZERO,
+                    &mut Vec::new(),
+                );
+                assert_eq!(edge_base.velocity.x, 0.2 * f64::from(0.98_f32 * 0.91));
                 assert_eq!(calls.load(Ordering::SeqCst), 1, "wool's friction Part");
             });
         });

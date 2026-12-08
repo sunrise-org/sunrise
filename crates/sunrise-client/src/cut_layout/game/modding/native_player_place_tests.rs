@@ -639,7 +639,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                         place(game, lp)?;
                         let to = level.capability(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, &ITEMS, AT, None).unwrap();
                         assert_eq!(to.insert_at(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, tx, 0, &replacement, 7), Ok(7));
-                        assert!(lp.common.lv.entities.dropped.is_empty());
+                        assert!(lp.common.lv.bodies.items.iter().next().is_none());
                         Ok(())
                     })
                 }
@@ -666,7 +666,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                             Ok(true)
                         );
                         assert!(
-                            lp.common.lv.entities.dropped.is_empty(),
+                            lp.common.lv.bodies.items.iter().next().is_none(),
                             "removal is not published before commit"
                         );
                         Ok(())
@@ -688,7 +688,8 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                 "bed-death" => game.storage_transaction(lp, |game, lp, _| {
                     place(game, lp)?;
                     assert_eq!(level.block_state(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }, HEAD), Some(head));
-                    let living = LivingRef::new(place_as.entity());
+                    let placer = place_as.body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }).unwrap();
+                    let living = LivingRef::new(placer.entity());
                     assert!(living.set_health(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, 0.0));
                     assert_eq!(living.health(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }), Some(0.0));
                     Ok(())
@@ -702,7 +703,7 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
             assert_eq!(
                 (*placer, *pos, *state, *against),
                 (
-                    Some(place_as.entity()),
+                    Some(place_as.body(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }).unwrap().entity()),
                     BlockPos::new(2, 70, 2),
                     chosen,
                     if case == "bed-head" { head } else { stone }
@@ -752,11 +753,11 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     assert_eq!(source.slots()[0].as_ref(), Some(&stack));
                     assert_eq!(
                         lp.common.lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .filter(|item| &*item.stack.item == "minecraft:dirt")
-                            .map(|item| item.stack.count)
+                            .filter(|(_, item)| &*item.stack.item == "minecraft:dirt")
+                            .map(|(_, item)| item.stack.count)
                             .sum::<u32>(),
                         12
                     );
@@ -789,17 +790,17 @@ fn chosen_placement_attributes_the_player_and_rolls_back_on_refusal() {
                     };
                     assert!(
                         lp.common.lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .all(|item| &*item.stack.item == dropped_item)
+                            .all(|(_, item)| &*item.stack.item == dropped_item)
                     );
                     assert_eq!(
                         lp.common.lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .map(|item| item.stack.count)
+                            .map(|(_, item)| item.stack.count)
                             .sum::<u32>(),
                         count
                     );
@@ -1034,8 +1035,8 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                         Ok(true)
                     );
                 }
-                let before_random = <(u64, Option<f64>)>::from(&*lp.common.lv.world.random);
-                let mob_count = lp.common.lv.entities.mobs.len();
+                let before_random = <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get());
+                let mob_count = lp.common.lv.bodies.mobs.iter().len();
                 let result = player.place_block(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     level,
@@ -1056,7 +1057,7 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                 if wither {
                     expected.extend(pattern.iter().map(|&(pos, _)| pos));
                     assert_eq!(
-                        lp.common.lv.entities.mobs.len(),
+                        lp.common.lv.bodies.mobs.iter().len(),
                         mob_count + usize::from(!probe.veto)
                     );
                     assert_eq!(
@@ -1107,24 +1108,24 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                         assert!(
                             lp.common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .all(|item| &*item.stack.item == "minecraft:white_wool")
+                                .all(|(_, item)| &*item.stack.item == "minecraft:white_wool")
                         );
                         assert_eq!(
                             lp.common
                                 .lv
-                                .entities
-                                .dropped
+                                .bodies
+                                .items
                                 .iter()
-                                .map(|item| item.stack.count)
+                                .map(|(_, item)| item.stack.count)
                                 .sum::<u32>(),
                             u32::from(!probe.veto && !probe.collect)
                         );
                         if probe.veto {
                             assert_eq!(
-                                <(u64, Option<f64>)>::from(&*lp.common.lv.world.random),
+                                <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
                                 before_random
                             );
                         }
@@ -1222,10 +1223,8 @@ fn each_place_block_refusal_has_its_own_name_and_writes_nothing() {
                 Err(Refusal::StaleLevel)
             );
             let gone = mod_api::__private::game::player_ref(
-                EntityRef::new(
-                    WorldEpoch::new(b.entity().epoch().get() + 1),
-                    b.entity().id(),
-                ),
+                WorldEpoch::new(b.epoch().get() + 1),
+                b.record(),
                 b.uuid(),
             );
             assert_eq!(
@@ -1339,8 +1338,11 @@ fn a_client_cannot_place_a_block_as_a_player() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             let level = mod_api::LevelRef::new(WorldEpoch::new(0), lp.common.lv.dim().key());
-            let ghost =
-                mod_api::__private::game::player_ref(EntityRef::new(WorldEpoch::new(0), 1), 1);
+            let ghost = mod_api::__private::game::player_ref(
+                WorldEpoch::new(0),
+                mod_api::PlayerRecord::new(1).unwrap(),
+                1,
+            );
             let stone = api_state(game, "minecraft:stone");
             let role = game.common.options.execution_role;
             game.common.options.execution_role = ExecutionRole::Client;

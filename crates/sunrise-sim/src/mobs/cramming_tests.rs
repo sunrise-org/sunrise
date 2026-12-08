@@ -4,8 +4,8 @@
 //! a passenger, so a ridden horse is not in the list and cannot fill the
 //! crowd a mob is crushed by, where a horse nobody rides can.
 use super::*;
-use crate::mobs::Seen;
 use crate::mobs::world::with_test_world;
+use crate::mobs::{Seen, TestMob};
 use sunrise_core::random::LegacyRandom;
 
 #[test]
@@ -15,7 +15,7 @@ fn a_ridden_horse_is_not_counted_for_cramming() {
     let ran = with_test_world(&[], |w, types| {
         let base = w.clone();
         let mob = |id: u32, kind: &str, at: Vec3| {
-            let mut m = Mob::new(id, std::sync::Arc::new(types.types[kind].clone()), at, 0.0);
+            let mut m = TestMob::new(id, std::sync::Arc::new(types.types[kind].clone()), at, 0.0);
             m.no_ai = true;
             m.no_gravity = true;
             m
@@ -65,7 +65,8 @@ fn a_ridden_horse_is_not_counted_for_cramming() {
             let full = m.health;
             let mut events = Vec::new();
             push_entities(
-                &mut m,
+                &mut m.mob,
+                &mut m.base,
                 &w,
                 &mut crate::health::TestLevel::new(0).level(),
                 &mut events,

@@ -176,12 +176,15 @@ fn thrown_frame(
     kinds: &[&str],
 ) -> Vec<Vertex> {
     use sunrise_sim::projectiles::{Projectile, ProjectileKind, thrown_type};
-    lp.common.lv.entities.projectiles.clear();
+    lp.common.lv.bodies.projectiles = Default::default();
     for (i, kind) in kinds.iter().enumerate() {
         let t = thrown_type(kind).unwrap();
-        let mut p = Projectile::new(ProjectileKind::Thrown(t), feet(), None);
-        p.core.id = 90 + i as u32;
-        lp.common.lv.entities.projectiles.push(p);
+        let type_key = t.key;
+        let projectile = Projectile::new(ProjectileKind::Thrown(t), feet(), None);
+        let bounds = projectile.bounds_at(feet());
+        let key =
+            game.admit_object_replica(lp, 90 + i as u32, type_key, feet(), [0.0, 0.0], bounds);
+        lp.common.lv.bodies.projectiles.insert(key, projectile);
     }
     let mut out = Vec::new();
     game.mob_geometry(lp, CAMERA, 1.0, &mut out);
@@ -307,22 +310,22 @@ fn a_vanilla_boat_is_unchanged_by_a_registration_for_its_type() {
         "a_vanilla_boat_is_unchanged_by_a_registration_for_its_type",
         |game, scene| {
             game.with_here(|game, lp| {
-                lp.common.lv.entities.boats.push(
-                    sunrise_gameplay_common::game::boats_common::Boat::new(
-                        100,
-                        "oak".into(),
-                        feet(),
-                        0.0,
-                    ),
+                let vessel = sunrise_gameplay_common::game::boats_common::Boat::new(
+                    "oak".into(),
+                    feet(),
+                    0.0,
                 );
-                let mut boat = Vec::new();
-                game.boat_geometry(
+                let key = game.admit_object_replica(
                     lp,
-                    CAMERA,
-                    1.0,
-                    &mut boat,
-                    0..lp.common.lv.entities.boats.len(),
+                    100,
+                    vessel.kind(),
+                    feet(),
+                    [0.0, 0.0],
+                    vessel.bounds_at(feet()),
                 );
+                lp.common.lv.bodies.boats.insert(key, vessel);
+                let mut boat = Vec::new();
+                game.boat_geometry(lp, CAMERA, 1.0, &mut boat, &[key]);
                 assert!(!boat.is_empty(), "its vanilla model");
                 assert!(
                     boat.iter().all(|v| above(v) < 2.0),

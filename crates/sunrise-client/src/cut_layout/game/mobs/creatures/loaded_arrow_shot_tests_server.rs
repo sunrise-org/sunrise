@@ -84,29 +84,24 @@ fn finish_hit_uses_registered_guest_context_and_restores_the_host() {
         }).unwrap();
         assert_eq!(game.acting_player_uuid(lp), host_uuid);
         assert_eq!(game.server.players.actor_conn(), None);
-        let arrow = lp.common.lv.entities.projectiles.pop().unwrap();
+        let key = lp.common.lv.bodies.projectiles.iter().last().map(|(key, _)| key).unwrap();
+        let arrow = lp.common.lv.bodies.projectiles.remove(key).unwrap();
         assert_eq!(arrow.guest, Some(2));
         assert_eq!(arrow.owner, Some(Who::Player));
-        assert_eq!(arrow.owner_uuid, Some([0, 0, 0, 114]));
+        assert_eq!(arrow.owner_ref.as_ref().map(|o| sunrise_sim::store::base::u128_to_uuid(o.uuid())), Some([0, 0, 0, 114]));
         assert!(!arrow.arrow.as_ref().unwrap().has_been_shot);
-        let at = [
-            arrow.core.position.x,
-            arrow.core.position.y,
-            arrow.core.position.z,
-        ];
-        let id = arrow.core.id;
+        let at = lp.common.lv.store.base(key).unwrap().position().components();
         start_events();
-        game.finish_arrow_hit(lp, arrow, sunrise_sim::entities::arrows::EntityHit::Deflected);
+        game.finish_arrow_hit(lp, key, arrow, sunrise_sim::entities::arrows::EntityHit::Deflected);
         let first = take_shots();
         assert_eq!(game.acting_player_uuid(lp), host_uuid);
         assert_eq!(game.server.players.actor_conn(), None);
         assert_eq!(game.server.lan.as_ref().unwrap().hub.guests[0].uuid, 114);
         assert!(
             lp.common.lv
-                .entities
+                .bodies
                 .projectiles
-                .iter()
-                .find(|p| p.core.id == id)
+                .get(key)
                 .unwrap()
                 .arrow
                 .as_ref()

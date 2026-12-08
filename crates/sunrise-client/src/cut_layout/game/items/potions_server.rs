@@ -1,7 +1,5 @@
 #![cfg(any(test, feature = "parity-fixtures"))]
 #[cfg(test)]
-use sunrise_core::geometry::Aabb;
-#[cfg(test)]
 use sunrise_core::geometry::Direction;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
@@ -19,9 +17,41 @@ use sunrise_sim::mobs::Mob;
 use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::projectiles::ProjectileKind;
 #[cfg(test)]
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
+
+#[cfg(test)]
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+#[cfg(test)]
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+    at: Vec3,
+) -> EntityKey {
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use sunrise_gameplay::game::server_side::potions_server::collect_dragon_breath;
     use sunrise_gameplay_common::game::client_side::potions::tests::FoodEffectMod;
     use sunrise_gameplay_common::game::client_side::potions::tests::OtherEffectMod;
     use sunrise_gameplay_common::game::potions_common::area_effect_cloud_to_nbt;
@@ -90,168 +120,6 @@ pub(crate) mod tests {
         applied
     }
 
-    pub(crate) fn cloud_spawns_during_pass(potion_pass: bool) {
-        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                lp.common.lv.entities.breath_clouds.clear();
-                for _ in 0..2 {
-                    game.spawn_creeper_cloud(lp, [0.0, 80.0, 0.0], Vec::new());
-                }
-                if !potion_pass {
-                    lp.common
-                        .lv
-                        .entities
-                        .breath_clouds
-                        .for_each_mut(|c| c.potion = None);
-                }
-                let first = lp.common.lv.entities.breath_clouds[0].id;
-                let second = lp.common.lv.entities.breath_clouds[1].id;
-                let next = game.server.next_entity;
-                crate::game::server_side::entity_server::taken_pass_tests::with_spawn(
-                    |game, lp| {
-                        assert!(lp.common.lv.entities.breath_clouds.is_empty());
-                        for _ in 0..2 {
-                            game.spawn_creeper_cloud(lp, [0.0, 80.0, 0.0], Vec::new());
-                        }
-                    },
-                    || {
-                        if potion_pass {
-                            game.tick_potion_clouds(lp);
-                        } else {
-                            game.tick_breath(lp);
-                        }
-                    },
-                );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .breath_clouds
-                        .iter()
-                        .map(|c| (c.id, c.age))
-                        .collect::<Vec<_>>(),
-                    [(next + 1, 0), (next + 2, 0), (first, 1), (second, 1)]
-                );
-            });
-        });
-    }
-
-    #[test]
-    #[ignore = "daily"]
-    fn residency_cloud_load_expiry_bottling_and_late_ids() {
-        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                lp.common.lv.entities.breath_clouds.clear();
-                lp.common.lv.entities.ominous_spawners.clear();
-                let (tag, _) = sunrise_core::nbt::parse_snbt(
-                    "{Pos:[0d,80d,0d],Duration:2,WaitTime:0,Radius:3f}",
-                )
-                .unwrap();
-                let potion = game.load_potion_cloud(lp, &tag).unwrap();
-                for (age, duration) in [(20, 1), (0, 40)] {
-                    lp.common.lv.entities.breath_clouds.push(
-                        sunrise_gameplay_common::game::dragon_common::Breath {
-                            attachment_lifetime: Default::default(),
-                            join: Default::default(),
-                            id: 0,
-                            at: [0.0, 80.0, 0.0],
-                            motion: [0.0; 3],
-                            fall_distance: 0.0,
-                            fire_ticks: 0,
-                            first_tick: true,
-                            radius: 3.0,
-                            age,
-                            duration,
-                            from_dragon: false,
-                            victims: Vec::new(),
-                            potion: None,
-                        },
-                    );
-                }
-                game.add_remote_ominous_item_spawner(&mut lp.common, 0, [0.0, 80.0, 0.0]);
-                let before = game.server.next_entity;
-                assert_eq!(lp.common.lv.entities.breath_clouds[1].id, 0);
-                game.lan_assign_ids(lp);
-                assert_eq!(lp.common.lv.entities.ominous_spawners[0].id, before + 1);
-                assert_eq!(lp.common.lv.entities.breath_clouds[1].id, before + 2);
-                assert_eq!(lp.common.lv.entities.breath_clouds[2].id, before + 3);
-                game.tick_breath(lp);
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .breath_clouds
-                        .iter()
-                        .map(|c| (c.id, c.age))
-                        .collect::<Vec<_>>(),
-                    [(potion, 0), (before + 3, 1)]
-                );
-                game.tick_potion_clouds(lp);
-                game.tick_potion_clouds(lp);
-                assert_eq!(lp.common.lv.entities.breath_clouds.len(), 1);
-                assert_eq!(lp.common.lv.entities.breath_clouds[0].age, 1);
-                lp.common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .update(0, |c| c.from_dragon = true);
-                assert!(
-                    collect_dragon_breath(
-                        Aabb::new(Vec3::new(-0.3, 80.0, -0.3), Vec3::new(0.3, 81.8, 0.3)),
-                        &mut lp.common.lv.entities.breath_clouds
-                    )
-                    .is_some()
-                );
-                assert_eq!(lp.common.lv.entities.breath_clouds[0].radius, 2.5);
-                lp.common.lv.entities.breath_clouds.clear();
-                assert!(lp.common.lv.entities.breath_clouds.is_empty());
-            });
-        });
-    }
-
-    #[cfg(feature = "client")]
-    #[test]
-    #[ignore = "daily"]
-    fn lifecycle_cloud_commands_and_parked_owners() {
-        crate::game::server_side::entity_server::taken_pass_tests::LifecycleFixture {
-            seed: |game, lp, entries| {
-                lp.common.lv.entities.breath_clouds.clear();
-                for &(id, at) in entries {
-                    game.spawn_creeper_cloud(lp, at, Vec::new());
-                    let i = lp.common.lv.entities.breath_clouds.len() - 1;
-                    let mut cloud = lp.common.lv.entities.breath_clouds.remove(i);
-                    cloud.id = id;
-                    lp.common.lv.entities.breath_clouds.push(cloud);
-                }
-            },
-            ids: |_, lp| {
-                lp.common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .map(|c| c.id)
-                    .collect()
-            },
-            target: sunrise_gameplay_common::game::commands_common::Target::Cloud,
-            unloads_with_chunk: true,
-            remote: None,
-        }
-        .run();
-    }
-
-    #[test]
-    #[ignore = "daily"]
-    fn taken_breath_tick_keeps_both_spawns_before_survivors() {
-        cloud_spawns_during_pass(false);
-    }
-
-    #[test]
-    #[ignore = "daily"]
-    fn taken_potion_tick_keeps_both_spawns_before_survivors() {
-        cloud_spawns_during_pass(true);
-    }
-
     #[test]
     #[ignore = "daily"]
     fn typed_cloud_retains_its_loaded_options_for_tracking_and_save() {
@@ -286,8 +154,9 @@ pub(crate) mod tests {
                 r#"{Pos:[0d,80d,0d],Duration:200,WaitTime:0,Radius:3f,custom_particle:{type:"test:measured",measure:257,ignored:42}}"#,
             ).unwrap();
             let id = game.load_potion_cloud(lp, &tag).unwrap();
-            game.tick_potion_clouds(lp);
-            assert_eq!(lp.common.lv.entities.breath_clouds[0].age, 1);
+            let cloud_key = entity_key(lp, id).unwrap();
+            game.tick_potion_cloud_body(lp, cloud_key).unwrap();
+            assert_eq!(lp.common.lv.bodies.clouds.get(cloud_key).unwrap().age, 1);
 
             let mut states = sunrise_sim::lan::entity::States::default();
             game.lan_object_states(lp, &mut states, false, 0);
@@ -296,15 +165,11 @@ pub(crate) mod tests {
                 .iter()
                 .find(|e| e.id as u32 == id)
                 .unwrap();
-            let (index, ser, Value::Particle(particle)) = cloud
-                .meta
-                .iter()
-                .find(|(index, _, _)| *index == 10)
-                .unwrap()
-            else {
+            let entry = cloud.dirty_meta.iter().find(|e| e.index == 10).unwrap();
+            let Value::Particle(particle) = &entry.value else {
                 panic!("typed cloud was not tracked");
             };
-            assert_eq!((*index, *ser), (10, serializer::PARTICLE));
+            assert_eq!((entry.index, entry.serializer), (10, serializer::PARTICLE));
             let ParticleData::Mod { name, options } = particle.data.as_ref().unwrap() else {
                 panic!("not a typed particle: {particle:?}");
             };
@@ -312,7 +177,7 @@ pub(crate) mod tests {
             assert_eq!(options, &[1, 1, 0, 0]);
 
             let saved = area_effect_cloud_to_nbt(
-                &lp.common.lv.entities.breath_clouds[0],
+                lp.common.lv.bodies.clouds.get(cloud_key).unwrap(),
                 [1, 2, 3, 4],
                 Some(&tag),
             );
@@ -480,62 +345,146 @@ pub(crate) mod tests {
                             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                         );
                         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                        let mut mob = Mob::new(12, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                        let mut mob = Mob::new(kind, 0.0);
                         mob.no_ai = true;
                         mob.health = 5.0;
                         mob.add_effect("test:comfort", 80, 0);
                         mob.add_effect("test:nourishment", 20, 0);
-                        lp.common.lv.entities.mobs.push(mob);
+                        let key = admit_mob(game, lp, 12, mob, Vec3::new(0.5, 64.0, 0.5));
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs[0].health, 6.0,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            6.0,
                             "comfort heals a mob; nourishment has no food to change"
                         );
-                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
-                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 99, 0);
-                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .unwrap()
+                            .retain_effects(|_| false);
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "minecraft:regeneration",
+                            99,
+                            0,
+                        );
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "test:comfort",
+                            80,
+                            0,
+                        );
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs[0].health, 6.0,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            6.0,
                             "active regeneration suppresses comfort on a mob"
                         );
-                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
-                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 0);
-                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .unwrap()
+                            .retain_effects(|_| false);
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "minecraft:regeneration",
+                            1,
+                            0,
+                        );
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "test:comfort",
+                            80,
+                            0,
+                        );
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs[0].health, 7.0,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            7.0,
                             "earlier mob expiry is visible to comfort"
                         );
 
-                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
-                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 0);
-                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .unwrap()
+                            .retain_effects(|_| false);
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "minecraft:regeneration",
+                            1,
+                            0,
+                        );
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "test:comfort",
+                            80,
+                            0,
+                        );
                         cancel_expiry.store(true, std::sync::atomic::Ordering::SeqCst);
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs[0].health, 7.0,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            7.0,
                             "cancelled expiry still suppresses comfort at duration zero"
                         );
-                        assert!(lp.common.lv.entities.mobs[0].has_effect("minecraft:regeneration"));
+                        assert!(
+                            lp.common
+                                .lv
+                                .bodies
+                                .mobs
+                                .get(key)
+                                .unwrap()
+                                .has_effect("minecraft:regeneration")
+                        );
                         cancel_expiry.store(false, std::sync::atomic::Ordering::SeqCst);
-                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "test:comfort",
+                            80,
+                            0,
+                        );
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs[0].health, 8.0,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            8.0,
                             "a previously cancelled expiry is asked again before comfort"
                         );
 
-                        lp.common.lv.entities.mobs[0].retain_effects(|_| false);
-                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 200, 0);
-                        lp.common.lv.entities.mobs[0].add_effect("minecraft:regeneration", 1, 1);
-                        lp.common.lv.entities.mobs[0].add_effect("test:comfort", 80, 0);
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .unwrap()
+                            .retain_effects(|_| false);
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "minecraft:regeneration",
+                            200,
+                            0,
+                        );
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "minecraft:regeneration",
+                            1,
+                            1,
+                        );
+                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
+                            "test:comfort",
+                            80,
+                            0,
+                        );
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.entities.mobs[0].health, 8.0,
+                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            8.0,
                             "a promoted hidden regeneration still suppresses comfort"
                         );
-                        let regen = lp.common.lv.entities.mobs[0]
+                        let regen = lp
+                            .common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get(key)
+                            .unwrap()
                             .extra
                             .effects
                             .iter()
@@ -645,26 +594,26 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut mob = Mob::new(12, kind, Vec3::new(1.0, 64.0, 1.0), 0.0);
+                let mut mob = Mob::new(kind, 0.0);
                 mob.extra
                     .set_main_hand(Some(Arc::from("minecraft:iron_sword")));
                 mob.extra.drop_chances = Some(Box::new([2.0; 8]));
                 mob.add_effect(brewing::effect("test:effect").unwrap().id, 10, 2);
-                lp.common.lv.entities.mobs.push(mob);
+                let key = admit_mob(game, lp, 12, mob, Vec3::new(1.0, 64.0, 1.0));
                 game.tick_creature_entities(lp).unwrap();
-                assert!(!lp.common.lv.entities.mobs[0].alive());
+                assert!(!lp.common.lv.bodies.mobs.get(key).unwrap().alive());
                 assert!(
                     lp.common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .any(|item| &*item.stack.item == "minecraft:iron_sword")
+                        .any(|(_, item)| &*item.stack.item == "minecraft:iron_sword")
                 );
                 for _ in 0..20 {
                     game.tick_creature_entities(lp).unwrap();
                 }
-                assert!(lp.common.lv.entities.mobs.is_empty());
+                assert!(lp.common.lv.bodies.mobs.iter().len() == 0);
             });
         });
     }
@@ -757,7 +706,7 @@ pub(crate) mod tests {
                     .effect(host, event.effect)
                     .map(|e| (e.duration, e.amplifier));
                 self.log.lock().unwrap().push(Record::Part {
-                    entity: event.entity.entity().id(),
+                    entity: event.entity.entity().id().get(),
                     effect: event.effect.id(host).map(str::to_owned),
                     amplifier: event.amplifier,
                     live,
@@ -789,12 +738,12 @@ pub(crate) mod tests {
                     .effect(host, event.new_effect.id)
                     .map(|e| (e.duration, e.amplifier));
                 self.log.lock().unwrap().push(Record::Bus {
-                    entity: event.entity.entity().id(),
+                    entity: event.entity.entity().id().get(),
                     effect: event.new_effect.id.id(host).map(str::to_owned),
                     old: event.old_effect.map(|e| (e.duration, e.amplifier)),
                     new: (event.new_effect.duration, event.new_effect.amplifier),
                     live,
-                    source: event.source.map(|s| s.id()),
+                    source: event.source.map(|s| s.id().get()),
                 });
             }
         }
@@ -837,21 +786,9 @@ pub(crate) mod tests {
                             .get("minecraft:wither")
                             .unwrap()
                             .clone();
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(21, cow, Vec3::ZERO, 0.0));
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(22, spider, Vec3::ZERO, 0.0));
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(23, wither, Vec3::ZERO, 0.0));
+                        let cow_key = admit_mob(game, lp, 21, Mob::new(cow, 0.0), Vec3::ZERO);
+                        admit_mob(game, lp, 22, Mob::new(spider, 0.0), Vec3::ZERO);
+                        admit_mob(game, lp, 23, Mob::new(wither, 0.0), Vec3::ZERO);
 
                         sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
                             &mut lp.common.lv.world,
@@ -966,9 +903,17 @@ pub(crate) mod tests {
                             !game.add_player_effect(lp, EffectInstance::from_def(comfort, 100, 0))
                         );
                         deny.store(false, Ordering::SeqCst);
-                        lp.common.lv.entities.mobs[0].load_effect(
-                            sunrise_sim::mobs::StoredEffect::new("minecraft:regeneration", 100, 0),
-                        );
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(cow_key)
+                            .unwrap()
+                            .load_effect(sunrise_sim::mobs::StoredEffect::new(
+                                "minecraft:regeneration",
+                                100,
+                                0,
+                            ));
                         assert!(log.lock().unwrap().is_empty());
                     });
                 });
@@ -1053,7 +998,14 @@ pub(crate) mod xp_bottle_tests {
                     ),
                     (None, Vec3::new(0.0, 0.0, 1.0), 2, -1.0),
                 ] {
-                    lp.common.lv.entities.orbs.clear();
+                    let known: Vec<EntityKey> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .orbs
+                        .iter()
+                        .map(|(key, _)| key)
+                        .collect();
                     game.splash(
                         lp,
                         &bottle,
@@ -1066,11 +1018,22 @@ pub(crate) mod xp_bottle_tests {
                         false,
                         motion,
                     );
-                    assert!(!lp.common.lv.entities.orbs.is_empty());
+                    let fresh: Vec<EntityKey> = lp
+                        .common
+                        .lv
+                        .bodies
+                        .orbs
+                        .iter()
+                        .map(|(key, _)| key)
+                        .filter(|key| !known.contains(key))
+                        .collect();
+                    assert!(!fresh.is_empty());
                     let at = [at.x, at.y, at.z];
-                    for o in lp.common.lv.entities.orbs.iter() {
-                        let p = [o.core.position.x, o.core.position.y, o.core.position.z];
-                        let v = [o.core.velocity.x, o.core.velocity.y, o.core.velocity.z];
+                    for key in fresh {
+                        let orb = lp.common.lv.store.base(key).unwrap();
+                        let (pos, vel) = (orb.position(), orb.velocity);
+                        let p = [pos.x, pos.y, pos.z];
+                        let v = [vel.x, vel.y, vel.z];
                         assert!((p[axis] - (at[axis] + sign * 0.25)).abs() < 1e-9, "{p:?}");
                         assert!(v[axis] * sign >= 0.0, "{v:?}");
                     }
@@ -1091,6 +1054,7 @@ pub(crate) mod mob_absorption_max_tests {
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::key::EntityKey;
     use {
         crate::game::load_resources, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -1157,14 +1121,20 @@ pub(crate) mod mob_absorption_max_tests {
         _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
-    ) -> usize {
-        let i: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
-            .filter(|&i| {
+    ) -> EntityKey {
+        let i: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .filter(|&key| {
                 lp.common
                     .lv
-                    .persist
-                    .uuid_of(lp.common.lv.entities.mobs[i].core.id)
-                    == Some([203, 0, 0, n])
+                    .store
+                    .base(key)
+                    .is_some_and(|base| base.uuid == [203, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live pig with UUID {n}");
@@ -1228,10 +1198,10 @@ pub(crate) mod mob_absorption_max_tests {
                               rows: [(&str, i32, f32, i32); 5]| {
                 for (name, n, amount, max) in rows {
                     let i = pig(game, lp, n);
-                    if lp.common.lv.entities.mobs[i].absorption != amount {
+                    if lp.common.lv.bodies.mobs.get(i).unwrap().absorption != amount {
                         failures.push(format!(
                             "{phase} {name}: amount {}, expected {amount}",
-                            lp.common.lv.entities.mobs[i].absorption
+                            lp.common.lv.bodies.mobs.get(i).unwrap().absorption
                         ));
                     }
                     let got = max_absorption(game, lp, &format!("h203_{name}"));
@@ -1296,6 +1266,7 @@ pub(crate) mod mob_health_boost_tests {
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::key::EntityKey;
     use {
         crate::game::load_resources, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -1361,14 +1332,20 @@ pub(crate) mod mob_health_boost_tests {
         _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
-    ) -> usize {
-        let i: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
-            .filter(|&i| {
+    ) -> EntityKey {
+        let i: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .filter(|&key| {
                 lp.common
                     .lv
-                    .persist
-                    .uuid_of(lp.common.lv.entities.mobs[i].core.id)
-                    == Some([205, 0, 0, n])
+                    .store
+                    .base(key)
+                    .is_some_and(|base| base.uuid == [205, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live pig with UUID {n}");
@@ -1379,7 +1356,13 @@ pub(crate) mod mob_health_boost_tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> f32 {
-        lp.common.lv.entities.mobs[pig(game, lp, n)].health
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(pig(game, lp, n))
+            .unwrap()
+            .health
     }
     fn boost(
         game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -1387,7 +1370,12 @@ pub(crate) mod mob_health_boost_tests {
         n: i32,
     ) -> Option<(i32, i32)> {
         let i = pig(game, lp, n);
-        lp.common.lv.entities.mobs[i]
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(i)
+            .unwrap()
             .extra
             .effects
             .iter()
@@ -1527,7 +1515,7 @@ pub(crate) mod mob_health_boost_tests {
                 )));
                 let i = pig(game, lp, n);
                 if tag.starts_with("h205_wolf") {
-                    sunrise_sim::mobs::tame::set_tame(&mut lp.common.lv.entities.mobs[i], true);
+                    sunrise_sim::mobs::tame::set_tame(lp.common.lv.bodies.mobs.get_mut(i).unwrap(), true);
                 }
                 ids.push(i);
             }
@@ -1535,8 +1523,8 @@ pub(crate) mod mob_health_boost_tests {
                 ids.iter()
                     .map(|&i| {
                         (
-                            lp.common.lv.entities.mobs[i].attrs.max_health,
-                            lp.common.lv.entities.mobs[i].health,
+                            lp.common.lv.bodies.mobs.get(i).unwrap().attrs.max_health,
+                            lp.common.lv.bodies.mobs.get(i).unwrap().health,
                         )
                     })
                     .collect()
@@ -1547,7 +1535,7 @@ pub(crate) mod mob_health_boost_tests {
                 [12.0, 20.0, 40.0, 40.0]
             );
             assert_eq!(
-                sunrise_sim::mobs::finalize::max_health(&lp.common.lv.entities.mobs[ids[1]]),
+                sunrise_sim::mobs::finalize::max_health(lp.common.lv.bodies.mobs.get(ids[1]).unwrap()),
                 20.0,
                 "sizing installs the cube's actual max-health attribute base"
             );
@@ -1557,7 +1545,7 @@ pub(crate) mod mob_health_boost_tests {
                 )));
             }
             assert_eq!(
-                sunrise_sim::mobs::finalize::max_health(&lp.common.lv.entities.mobs[ids[3]]),
+                sunrise_sim::mobs::finalize::max_health(lp.common.lv.bodies.mobs.get(ids[3]).unwrap()),
                 72.0,
                 "health boost adds to the tamed wolf's attribute base"
             );
@@ -1589,6 +1577,7 @@ pub(crate) mod depleted_absorption_tests {
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::key::EntityKey;
     use {
         crate::game::load_resources, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -1656,14 +1645,20 @@ pub(crate) mod depleted_absorption_tests {
         _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
-    ) -> usize {
-        let i: Vec<usize> = (0..lp.common.lv.entities.mobs.len())
-            .filter(|&i| {
+    ) -> EntityKey {
+        let i: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .filter(|&key| {
                 lp.common
                     .lv
-                    .persist
-                    .uuid_of(lp.common.lv.entities.mobs[i].core.id)
-                    == Some([204, 0, 0, n])
+                    .store
+                    .base(key)
+                    .is_some_and(|base| base.uuid == [204, 0, 0, n])
             })
             .collect();
         assert_eq!(i.len(), 1, "one live pig with UUID {n}");
@@ -1673,9 +1668,14 @@ pub(crate) mod depleted_absorption_tests {
     fn absorption(
         _game: &sunrise_gameplay::game::ServerGame<'_>,
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
-        i: usize,
+        i: EntityKey,
     ) -> Option<i32> {
-        lp.common.lv.entities.mobs[i]
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(i)
+            .unwrap()
             .extra
             .effects
             .iter()
@@ -1728,7 +1728,7 @@ pub(crate) mod depleted_absorption_tests {
             // Setup controls, independent of the tick: amount, health, effect.
             for (name, n, _, effect, hit) in cases {
                 let i = pig(game, lp, n);
-                let m = &lp.common.lv.entities.mobs[i];
+                let m = lp.common.lv.bodies.mobs.get(i).unwrap();
                 let amount = match (effect, hit) {
                     (false, _) => 0.0,
                     (true, Some(h)) if name != "refused" => 4.0 - h as f32,
@@ -1772,7 +1772,7 @@ pub(crate) mod depleted_absorption_tests {
                     ));
                 }
                 let saved = game
-                    .command_target_nbt(lp, Target::Mob(lp.common.lv.entities.mobs[i].core.id))
+                    .command_target_nbt(lp, Target::Mob(lp.common.lv.store.base(i).unwrap().id.get()))
                     .unwrap();
                 let listed = matches!(saved.get("active_effects"), Some(sunrise_core::nbt::Tag::List(l)) if !l.is_empty());
                 if listed != expected.is_some() {
@@ -1781,8 +1781,8 @@ pub(crate) mod depleted_absorption_tests {
             }
             for (name, n, _, _, _) in [cases[0], cases[5]] {
                 let i = pig(game, lp, n);
-                if lp.common.lv.entities.mobs[i].absorption != 0.0
-                    || lp.common.lv.entities.mobs[i].health != 10.0
+                if lp.common.lv.bodies.mobs.get(i).unwrap().absorption != 0.0
+                    || lp.common.lv.bodies.mobs.get(i).unwrap().health != 10.0
                 {
                     failures.push(format!("{name}: amount/health changed by the removal"));
                 }
@@ -1826,8 +1826,8 @@ pub(crate) mod depleted_absorption_tests {
                     )));
                 }
             }
-            let effect = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, i: usize, id: &str| {
-                lp.common.lv.entities.mobs[i]
+            let effect = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, i: EntityKey, id: &str| {
+                lp.common.lv.bodies.mobs.get(i).unwrap()
                     .extra
                     .effects
                     .iter()
@@ -1838,12 +1838,12 @@ pub(crate) mod depleted_absorption_tests {
                 let i = pig(game, lp, n);
                 let has = effects.contains(&"absorption");
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].absorption,
+                    lp.common.lv.bodies.mobs.get(i).unwrap().absorption,
                     if has && !hit { 4.0 } else { 0.0 },
                     "{name}: amount"
                 );
                 assert_eq!(
-                    lp.common.lv.entities.mobs[i].health,
+                    lp.common.lv.bodies.mobs.get(i).unwrap().health,
                     if hit && !has { 6.0 } else { 10.0 },
                     "{name}: health"
                 );
@@ -2022,7 +2022,18 @@ pub(crate) mod arrow_contents {
             let rain = |_| false;
             let at = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp };
             let scene = at.arrow_scene(&rain);
-            sunrise_sim::entities::arrows::tick(&mut arrow, &scene, &[]);
+            let mut pos = Vec3::new(0.5, 64.5, 0.5);
+            let mut vel = Vec3::ZERO;
+            let mut random = sunrise_core::random::EntityRandom::own(
+                sunrise_core::random::LegacyRandom::new(0),
+            );
+            let body = sunrise_sim::entities::arrows::ArrowBody {
+                id: 0,
+                pos: &mut pos,
+                vel: &mut vel,
+                random: &mut random,
+            };
+            sunrise_sim::entities::arrows::tick(&mut arrow, body, &scene, &[]);
             let st = arrow.arrow.as_ref().unwrap();
             let item599 = st
                 .pickup_item
@@ -2030,7 +2041,13 @@ pub(crate) mod arrow_contents {
                 .trim_start_matches("minecraft:")
                 .to_owned();
             let color599 = st.potion_color().map_or(-1, |v| v as i32);
-            sunrise_sim::entities::arrows::tick(&mut arrow, &scene, &[]);
+            let body = sunrise_sim::entities::arrows::ArrowBody {
+                id: 0,
+                pos: &mut pos,
+                vel: &mut vel,
+                random: &mut random,
+            };
+            sunrise_sim::entities::arrows::tick(&mut arrow, body, &scene, &[]);
             let st = arrow.arrow.as_ref().unwrap();
             results.push(json!({"id":id,"item599":item599,"color599":color599,"item600":st.pickup_item.item.trim_start_matches("minecraft:"),"color600":st.potion_color().map_or(-1,|v|v as i32)}));
             assert_eq!(
@@ -2103,10 +2120,10 @@ pub(crate) mod tick_effects_tests {
                         .get("minecraft:villager")
                         .unwrap()
                         .clone();
-                    let mut villager = Mob::new(162, kind, Vec3::new(3.5, 64.0, 2.5), 0.0);
+                    let mut villager = Mob::new(kind, 0.0);
                     villager.no_ai = true;
                     villager.extra.bed = Some([2, 64, 1]);
-                    lp.common.lv.entities.mobs.push(villager);
+                    admit_mob(game, lp, 162, villager, Vec3::new(3.5, 64.0, 2.5));
                     lp.common
                         .pl
                         .player

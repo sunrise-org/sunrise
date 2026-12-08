@@ -215,12 +215,15 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 // A borrowed simulation pass can insert without running Game's spawn helper.
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                 let id = game.take_entity_id();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    id,
-                    kind,
+                let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
                     sunrise_core::geometry::Vec3::new(1.0, 70.0, 3.0),
-                    0.0,
-                ));
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
                 assert_eq!(
                     value_key.get(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -240,13 +243,14 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                     .unwrap();
                 // Portals move a live entity using its saved representation, retaining its map.
                 let state = game.take_transferred_entity_state(lp, id);
-                lp.common.lv.entities.mobs.retain(|mob| mob.core.id != id);
+                let source_entity = game.entity(lp, id).unwrap();
+                game.entity_discard(lp, source_entity);
+                game.native_removals_flush(lp);
                 game.detach_entity(lp, id);
                 game.set_root_dim(lp, Dim::Nether).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-                let moved = game
-                    .load_mob_transferred(lp, saved, None, Some(state))
-                    .unwrap();
+                let moved = game.load_mob(lp, saved, None).unwrap();
+                game.adopt_transferred_entity_state(lp, moved, state);
                 assert_eq!(lp.common.lv.persist.uuid_of(moved), Some(uuid));
                 assert_eq!(
                     value_key.get(
@@ -257,12 +261,10 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                     Ok(41)
                 );
                 assert_eq!(calls.lock().unwrap().len(), 1);
+                let moved_entity = game.entity(lp, moved).unwrap();
+                game.entity_discard(lp, moved_entity);
+                game.native_removals_flush(lp);
                 game.forget_entity(lp, moved);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .retain(|mob| mob.core.id != moved);
                 let replacement = game
                     .load_mob(lp, tag("minecraft:cow", uuid[0]), None)
                     .unwrap();
@@ -318,7 +320,6 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                         )
                         .unwrap();
                     let before = calls.lock().unwrap().len();
-                    let state = game.take_transferred_entity_state(lp, source);
                     let entity = game.entity(lp, source).unwrap();
                     assert!(game.entity_discard(lp, entity));
                     game.native_removals_flush(lp);
@@ -329,8 +330,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                         Dim::Nether
                     };
                     game.set_root_dim(lp, destination).unwrap();
-                    game.load_listed_transferred(lp, kind, Some(uuid), None, data, state)
-                        .unwrap();
+                    game.load_listed(lp, kind, Some(uuid), None, data).unwrap();
                     let arrived = *lp
                         .common
                         .lv
@@ -1145,24 +1145,17 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
                     &game.entity_attachments,
                     sunrise_mod_runtime::attachments::CodecContext::empty(),
                 );
-                let child_state = game.take_transferred_entity_state(lp, ghost);
-                let parent_state = game.take_transferred_entity_state(lp, id);
-                lp.common.lv.persist.off_level.remove(&ghost);
-                lp.common.lv.entities.mobs.retain(|mob| mob.core.id != id);
+                let _transferred = game.take_transferred_entity_state(lp, id);
+                let source_entity = game.entity(lp, id).unwrap();
+                game.entity_discard(lp, source_entity);
+                game.native_removals_flush(lp);
                 game.detach_entity(lp, ghost);
                 game.detach_entity(lp, id);
                 game.set_root_dim(lp, Dim::Nether).unwrap();
                 // Passenger-first destination admission reverses which equal-UUID object is resident.
-                let arrived = game
-                    .load_mob_transferred(lp, child, None, Some(child_state))
-                    .unwrap();
+                let arrived = game.load_mob(lp, child, None).unwrap();
                 let refused = game
-                    .load_mob_transferred(
-                        lp,
-                        tag("minecraft:pig", 200),
-                        Some(arrived),
-                        Some(parent_state),
-                    )
+                    .load_mob(lp, tag("minecraft:pig", 200), Some(arrived))
                     .unwrap();
                 assert_eq!(
                     saved_key.get(
@@ -1196,7 +1189,6 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
                         .unwrap(),
                     7
                 );
-                lp.common.lv.persist.off_level.remove(&refused);
                 game.forget_entity(lp, refused);
                 game.prune_entity_attachments(lp);
                 assert_eq!(
@@ -1213,12 +1205,10 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
                 let mut rows = batch.iter();
                 assert!(rows.try_next().unwrap().is_some());
                 assert!(rows.try_next().unwrap().is_none());
+                let arrived_entity = game.entity(lp, arrived).unwrap();
+                game.entity_discard(lp, arrived_entity);
+                game.native_removals_flush(lp);
                 game.forget_entity(lp, arrived);
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .retain(|mob| mob.core.id != arrived);
                 let rebuilt = game.load_mob(lp, tag("minecraft:pig", 200), None).unwrap();
                 assert_eq!(
                     saved_key.get(
@@ -1265,10 +1255,17 @@ fn mob_constructor_first_store_binds_only_the_resident_lifetime() {
                 assert!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == id)
+                        .get(
+                            lp.common
+                                .lv
+                                .store
+                                .by_id(mod_api::EntityId::new(id).unwrap())
+                                .unwrap()
+                                .entity_key()
+                                .unwrap(),
+                        )
                         .unwrap()
                         .attachment_lifetime
                         .is_bound()
@@ -1406,19 +1403,16 @@ fn dragon_part_constructor_first_read_indexes_payload_and_same_id_replacement_re
                 let remove_dragon = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                      lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                      id: u32| {
-                    if lp
+                    let key = lp
                         .common
                         .lv
-                        .entities
-                        .dragon
-                        .as_ref()
-                        .is_some_and(|d| d.id == id)
-                    {
-                        for part in 0..8 {
-                            game.forget_entity(lp, id + 1 + part);
-                        }
-                        game.forget_entity(lp, id);
-                        lp.common.lv.entities.dragon.discard();
+                        .bodies
+                        .dragons
+                        .iter()
+                        .find(|(_, d)| d.id == id)
+                        .map(|(key, _)| key);
+                    if let Some(key) = key {
+                        game.discard_resident_dragon(lp, key);
                     }
                 };
                 let spawn_dragon = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
@@ -1435,11 +1429,11 @@ fn dragon_part_constructor_first_read_indexes_payload_and_same_id_replacement_re
                     );
                     d.id = id;
                     d.phase = sunrise_gameplay_common::game::dragon_common::Phase::from_id(10);
-                    d.join = sunrise_sim::join_seq::JoinSeq::next();
-                    if let Some(old) = lp.common.lv.entities.dragon.as_ref().map(|d| d.id) {
+                    let old = lp.common.lv.bodies.dragons.iter().next().map(|(_, d)| d.id);
+                    if let Some(old) = old {
                         remove_dragon(game, lp, old);
                     }
-                    lp.common.lv.entities.dragon.replace(d);
+                    game.admit_dragon(lp, d, None);
                     game.place_dragon_parts(&mut lp.common);
                 };
                 game.options.dedicated = Some(Vec::new());
@@ -1458,7 +1452,15 @@ fn dragon_part_constructor_first_read_indexes_payload_and_same_id_replacement_re
                     Ok(Some(41))
                 );
                 assert!(
-                    lp.common.lv.entities.dragon.as_mut().unwrap().parts[0]
+                    lp.common
+                        .lv
+                        .bodies
+                        .dragons
+                        .iter_mut()
+                        .next()
+                        .unwrap()
+                        .1
+                        .parts[0]
                         .2
                         .is_bound()
                 );

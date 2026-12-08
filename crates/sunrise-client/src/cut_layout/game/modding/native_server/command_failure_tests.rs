@@ -324,11 +324,11 @@ fn cart_failure_metadata_keeps_timestamp_and_literal_fragments() {
                     // 65,535 and 65,536 modified UTF-8 bytes, respectively.
                     for (command, first) in [("rejectmetaedge", 32_762), ("rejectmetaover", 32_763)]
                     {
-                        lp.common
-                            .lv
-                            .entities
-                            .carts
-                            .update(0, |cart| cart.command.set_command(command));
+                        game.common
+                            .edit_command_cart(&mut lp.common, 99, |cart| {
+                                cart.command.set_command(command)
+                            })
+                            .unwrap();
                         game.level_data.game_time += 1;
                         assert!(game.perform_cart_command(lp, 99));
                         let mut states = States::default();
@@ -340,7 +340,11 @@ fn cart_failure_metadata_keeps_timestamp_and_literal_fragments() {
                             .unwrap();
                         let body = Clientbound::SetEntityData(SetEntityData {
                             id: cart.id,
-                            values: cart.meta.clone(),
+                            values: cart
+                                .dirty_meta
+                                .iter()
+                                .map(|entry| entry.to_wire())
+                                .collect(),
                         })
                         .encode();
                         let mut reader = Reader::new(&body);

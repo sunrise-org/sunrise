@@ -7,12 +7,14 @@
 use mod_api::{EntityMoveEvent, Flow, Hooks, LoopContext};
 use std::sync::Arc;
 use std::sync::atomic::AtomicI32;
+use sunrise_core::geometry::Vec3;
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay::game::game_tests::tests::server_game;
 use sunrise_protocol::packets::configuration::ClientInformation;
 use sunrise_protocol::packets::play::{Clientbound as C, Serverbound as S};
 use sunrise_sim::lan::guest::{InboxItem, SURVIVAL};
 use sunrise_sim::lan::{Joined, NetConfig, Out, PlayerSender, guest::Guest, hub::HubConfig};
+use sunrise_sim::store::key::EntityKey;
 
 /// A listener that cancels every move.
 struct CancelAll;
@@ -107,7 +109,7 @@ fn hosted_guest_starting<R>(
                         starting[0], starting[1], starting[2]
                     )
                 ));
-                let start = lp.common.lv.entities.boats[0].core.position;
+                let start = boat_position(lp);
                 [start.x, start.y, start.z]
             } else {
                 starting
@@ -181,7 +183,7 @@ fn hosted_guest_starting<R>(
             if boat {
                 // Seated as the driver (the first seat, `vehicle_order` 1), its
                 // client the one that drives the boat.
-                *seat.vehicle = Some(lp.common.lv.entities.boats[0].core.id);
+                *seat.vehicle = Some(lp.common.lv.store.base(boat_key(lp)).unwrap().id.get());
                 seat.presence.vehicle_order = 1;
                 guest.vehicle_good = Some(at);
             }
@@ -206,6 +208,22 @@ fn hosted_guest_starting<R>(
         });
         body(game, rx, at)
     })
+}
+
+/// The one boat in this level.
+fn boat_key(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> EntityKey {
+    lp.common
+        .lv
+        .bodies
+        .boats
+        .iter()
+        .map(|(k, _)| k)
+        .next()
+        .unwrap()
+}
+
+fn boat_position(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec3 {
+    lp.common.lv.store.base(boat_key(lp)).unwrap().position()
 }
 
 fn guest_position(game: &sunrise_gameplay::game::ServerGame<'_>) -> [f64; 3] {
@@ -435,9 +453,9 @@ fn a_cancelled_small_vehicle_move_sends_the_driver_a_correction() {
                 driver_moves_vehicle(game, lp, 0.2);
                 assert!(
                     [
-                        lp.common.lv.entities.boats[0].core.position.x,
-                        lp.common.lv.entities.boats[0].core.position.y,
-                        lp.common.lv.entities.boats[0].core.position.z
+                        boat_position(lp).x,
+                        boat_position(lp).y,
+                        boat_position(lp).z
                     ] == at,
                     "the cancelled small vehicle move did not move the boat"
                 );
@@ -464,9 +482,9 @@ fn a_replaced_small_vehicle_move_sends_the_driver_a_correction() {
                 driver_moves_vehicle(game, lp, 0.2);
                 assert!(
                     [
-                        lp.common.lv.entities.boats[0].core.position.x,
-                        lp.common.lv.entities.boats[0].core.position.y,
-                        lp.common.lv.entities.boats[0].core.position.z
+                        boat_position(lp).x,
+                        boat_position(lp).y,
+                        boat_position(lp).z
                     ] == at,
                     "the replaced small vehicle move did not move the boat"
                 );
@@ -495,9 +513,9 @@ fn a_vehicle_replacement_equal_to_the_request_sends_no_correction() {
                 driver_moves_vehicle(game, lp, 0.125);
                 assert!(
                     [
-                        lp.common.lv.entities.boats[0].core.position.x,
-                        lp.common.lv.entities.boats[0].core.position.y,
-                        lp.common.lv.entities.boats[0].core.position.z
+                        boat_position(lp).x,
+                        boat_position(lp).y,
+                        boat_position(lp).z
                     ] == [at[0] + 0.125, at[1], at[2]],
                     "the equal replacement's vehicle move went through"
                 );
@@ -655,9 +673,9 @@ fn a_cancelled_vehicle_move_from_an_obstructed_start_sends_the_put_back() {
                 driver_moves_vehicle(game, lp, 0.2);
                 assert!(
                     [
-                        lp.common.lv.entities.boats[0].core.position.x,
-                        lp.common.lv.entities.boats[0].core.position.y,
-                        lp.common.lv.entities.boats[0].core.position.z
+                        boat_position(lp).x,
+                        boat_position(lp).y,
+                        boat_position(lp).z
                     ] == at,
                     "the cancelled vehicle move of a stuck boat did not move it"
                 );

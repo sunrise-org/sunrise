@@ -47,14 +47,13 @@ impl ClientGame<'_> {
                 ([at.x, at.y, at.z], [v.x, v.y, v.z])
             })
         } else {
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id as u32)
-                .map(|m| {
-                    let (at, v) = (m.core.position, m.core.velocity);
+            self.client
+                .replicas
+                .key_by_wire_i32(id)
+                .filter(|&k| lp.common.lv.bodies.mobs.contains(k))
+                .and_then(|k| self.client.replica_store.view().base(k))
+                .map(|base| {
+                    let (at, v) = (base.position(), base.velocity);
                     ([at.x, at.y, at.z], [v.x, v.y, v.z])
                 })
         };

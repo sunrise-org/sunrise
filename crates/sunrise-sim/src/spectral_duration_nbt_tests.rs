@@ -1,5 +1,15 @@
 use super::*;
 
+fn arrow_base(p: &Projectile) -> EntityBase {
+    EntityBase::new(
+        mod_api::EntityId::new(1).unwrap(),
+        p.kind.type_key(),
+        [7, 8, 9, 10],
+        Vec3::new(0.5, 200.0, 0.5),
+        crate::store::base::DEFAULT_MAX_AIR,
+    )
+}
+
 #[test]
 fn spectral_duration_uses_live_identity_and_preserves_saved_values() {
     let model = Projectile::new(
@@ -10,7 +20,15 @@ fn spectral_duration_uses_live_identity_and_preserves_saved_values() {
         Vec3::new(0.5, 200.0, 0.5),
         None,
     );
-    let saved = arrow_to_nbt(&model, [7, 8, 9, 10], None, None, None, &Default::default()).unwrap();
+    let saved = arrow_to_nbt(
+        &model,
+        &arrow_base(&model),
+        None,
+        None,
+        None,
+        &Default::default(),
+    )
+    .unwrap();
     assert_eq!(kind(&saved).as_deref(), Some("minecraft:spectral_arrow"));
     assert_eq!(saved.get("Duration"), Some(&Tag::Int(200)));
     for supplied in [None, Some(77), Some(0), Some(-1), Some(200), Some(i32::MAX)] {
@@ -26,7 +44,7 @@ fn spectral_duration_uses_live_identity_and_preserves_saved_values() {
         assert!(matches!(loaded.kind, ProjectileKind::SpectralArrow { .. }));
         let saved = arrow_to_nbt(
             &loaded,
-            [7, 8, 9, 10],
+            &arrow_base(&loaded),
             None,
             None,
             None,
@@ -53,7 +71,7 @@ fn spectral_duration_uses_live_identity_and_preserves_saved_values() {
     ] {
         let saved = arrow_to_nbt(
             &model,
-            [7, 8, 9, 10],
+            &arrow_base(&model),
             None,
             None,
             raw.as_ref(),

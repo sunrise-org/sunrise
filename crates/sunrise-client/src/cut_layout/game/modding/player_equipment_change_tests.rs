@@ -4,14 +4,20 @@
 //! `PlayerEquipment`, lazy `ItemStackView` delivery, and minimal history retention.
 use std::sync::{Arc, Mutex};
 
-use mod_api::{self, EquipmentSlot, Hooks, LivingEquipmentChangeEvent, ServerHost};
+use mod_api::{self, EntityId, EquipmentSlot, Hooks, LivingEquipmentChangeEvent, ServerHost};
 use sunrise_core::geometry::Vec3;
 use sunrise_items::equipment::{BODY, CHEST, SADDLE};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::{Mob, finalize};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 
 use sunrise_gameplay::game::native_guest_turn_tests::with_guests;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
@@ -24,6 +30,24 @@ type Heard = Vec<(
     Option<mod_api::ItemStack>,
     Option<mod_api::ItemStack>,
 )>;
+
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+fn mob_at(lp: &ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+
+fn mob_at_mut(lp: &mut ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
 
 struct Counter {
     heard: Arc<Mutex<Heard>>,
@@ -42,7 +66,7 @@ impl Hooks for Counter {
             .and_then(|kind| kind.id(host))
             .map(|id| id.as_str().to_owned());
         self.heard.lock().unwrap().push((
-            event.entity.id(),
+            event.entity.id().get(),
             kind,
             event.slot,
             event.from.as_ref().and_then(|stack| stack.project()),
@@ -355,24 +379,31 @@ fn mobs_compare_equipment_by_borrow_and_retain_only_changed_slots() {
                 .unwrap()
                 .clone();
             for (id, x) in [(41, 3.0), (42, 6.0)] {
-                let mut mob = Mob::new(id, zombie.clone(), Vec3::new(x, 64.0, 5.0), 0.0);
+                let mut mob = Mob::new(zombie.clone(), 0.0);
                 mob.no_ai = true;
                 mob.no_gravity = true;
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(x, 64.0, 5.0),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
             }
 
             // Naked mobs emit nothing and allocate no equipment history.
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(take(heard), Heard::new());
-            assert!(!lp.common.lv.entities.mobs[0].extra.live.has_worn());
-            assert!(!lp.common.lv.entities.mobs[1].extra.live.has_worn());
-            let bare = armor::values(&lp.common.lv.entities.mobs[1]);
+            assert!(!mob_at(lp, 41).extra.live.has_worn());
+            assert!(!mob_at(lp, 42).extra.live.has_worn());
+            let bare = armor::values(mob_at(lp, 42));
 
             // Equip mob 42 with a damaged enchanted chestplate (gear overlay on stored stack).
             let mut chest = ItemStack::new("minecraft:iron_chestplate", 1);
             chest.damage = 3;
             chest.set_crafting_enchantments(vec![(Arc::from("minecraft:protection"), 2)]);
-            finalize::set_item_stack(&mut lp.common.lv.entities.mobs[1], CHEST, chest.clone());
+            finalize::set_item_stack(mob_at_mut(lp, 42), CHEST, chest.clone());
 
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(
@@ -386,9 +417,9 @@ fn mobs_compare_equipment_by_borrow_and_retain_only_changed_slots() {
                 )]
             );
             // Unchanged mob 41 still allocates no history; mob 42 retains only chest.
-            assert!(!lp.common.lv.entities.mobs[0].extra.live.has_worn());
-            assert!(lp.common.lv.entities.mobs[1].extra.live.has_worn());
-            let wearing_iron = armor::values(&lp.common.lv.entities.mobs[1]);
+            assert!(!mob_at(lp, 41).extra.live.has_worn());
+            assert!(mob_at(lp, 42).extra.live.has_worn());
+            let wearing_iron = armor::values(mob_at(lp, 42));
             assert!(wearing_iron.0 > bare.0);
 
             // An unchanged tick with overlaid gear reports nothing.
@@ -399,10 +430,10 @@ fn mobs_compare_equipment_by_borrow_and_retain_only_changed_slots() {
             // when the subscriber is disabled. Enabling it does not replay that change.
             let diamond = ItemStack::new("minecraft:diamond_chestplate", 1);
             assert!(mod_api::__private::set_mod_enabled("counter", false));
-            lp.common.lv.entities.mobs[1].set_equipment_stack(CHEST, Some(diamond.clone()));
+            mob_at_mut(lp, 42).set_equipment_stack(CHEST, Some(diamond.clone()));
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(take(heard), Heard::new());
-            assert!(armor::values(&lp.common.lv.entities.mobs[1]).0 > wearing_iron.0);
+            assert!(armor::values(mob_at(lp, 42)).0 > wearing_iron.0);
             assert!(mod_api::__private::set_mod_enabled("counter", true));
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(take(heard), Heard::new());
@@ -411,7 +442,7 @@ fn mobs_compare_equipment_by_borrow_and_retain_only_changed_slots() {
             // body's next notification; its previous value is the silent change.
             let mob = game.living(lp, game.entity(lp, 42).unwrap()).unwrap();
             assert!(game.living_set_equipment(lp, mob, EquipmentSlot::Chest, None));
-            assert_eq!(armor::values(&lp.common.lv.entities.mobs[1]), bare);
+            assert_eq!(armor::values(mob_at(lp, 42)), bare);
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(
                 take(heard),
@@ -423,7 +454,7 @@ fn mobs_compare_equipment_by_borrow_and_retain_only_changed_slots() {
                     None,
                 )]
             );
-            assert!(!lp.common.lv.entities.mobs[1].extra.live.has_worn());
+            assert!(!mob_at(lp, 42).extra.live.has_worn());
         });
     });
 }

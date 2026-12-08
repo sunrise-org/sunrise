@@ -7,18 +7,44 @@ use sunrise_gameplay_common::game::transactions::decision::storage::{ActionHost,
 use sunrise_gameplay_common::game::transactions::decision::{
     Effect, Identity, ItemStack, Menu, Mutation, Outcome, Reply, Side, Step, run, tests,
 };
-use sunrise_sim::entities::ArmorStand;
+use sunrise_sim::{
+    entities::ArmorStand,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+    },
+};
 
 fn identity(
     game: &mut crate::game::ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
 ) -> Identity {
     fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-    lp.common
-        .lv
-        .entities
-        .armor_stands
-        .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
+    let stand = ArmorStand::new(Vec3::ZERO, 0.0);
+    let kind = mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap();
+    let base = EntityBase::new(
+        mod_api::EntityId::new(13).unwrap(),
+        kind,
+        [0, 0, 0, 13],
+        Vec3::ZERO,
+        DEFAULT_MAX_AIR,
+    );
+    let bounds = stand.bounds_at(Vec3::ZERO);
+    crate::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        FamilyBody::for_kind(kind),
+        &[],
+        true,
+        |bodies, key| {
+            bodies.armor_stands.insert(key, stand);
+        },
+    )
+    .expect("fixture holder admitted");
     let holder = game.entity(lp, 13).expect("fixture holder");
     Identity {
         side: Side::Server,
@@ -41,7 +67,7 @@ fn cancel_action_undoes_real_game_listener_block_and_deferred_drop() {
                 .default_state("minecraft:stone")
                 .unwrap();
             let before = lp.common.lv.world.block(0, 64, 0);
-            let drops = lp.common.lv.entities.dropped.len();
+            let drops = lp.common.lv.bodies.items.iter().len();
             let menu = Menu::new(tests::state());
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
@@ -65,10 +91,10 @@ fn cancel_action_undoes_real_game_listener_block_and_deferred_drop() {
                 );
                 assert_eq!(menu.read(Clone::clone), tests::state());
                 assert_eq!(lp.common.lv.world.block(0, 64, 0), before);
-                assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
                 ((), true)
             });
-            assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
             assert!(game.transactions.is_empty());
         });
     });
@@ -147,7 +173,7 @@ fn outer_real_game_abort_undoes_applied_menu_block_cost_rng_and_drops() {
                 .default_state("minecraft:stone")
                 .unwrap();
             let before = lp.common.lv.world.block(0, 64, 0);
-            let drops = lp.common.lv.entities.dropped.len();
+            let drops = lp.common.lv.bodies.items.iter().len();
             let menu = Menu::new(tests::state());
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
@@ -174,12 +200,12 @@ fn outer_real_game_abort_undoes_applied_menu_block_cost_rng_and_drops() {
                     Ok(Outcome::Applied)
                 );
                 assert_eq!(menu.read(|s| (s.cost, s.rng)), (2, 102));
-                assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
                 ((), false)
             });
             assert_eq!(menu.read(Clone::clone), tests::state());
             assert_eq!(lp.common.lv.world.block(0, 64, 0), before);
-            assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
             assert!(game.transactions.is_empty());
         });
     });
@@ -229,7 +255,7 @@ fn only_root_commit_publishes_real_listener_and_plan_drops_in_order() {
         game.with_turn(|game, lp| {
             let identity = identity(game, lp);
             let menu = Menu::new(tests::state());
-            let initial = lp.common.lv.entities.dropped.len();
+            let initial = lp.common.lv.bodies.items.iter().len();
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
                 assert_eq!(
@@ -259,23 +285,23 @@ fn only_root_commit_publishes_real_listener_and_plan_drops_in_order() {
                                 ));
                                 ((), true)
                             });
-                            assert_eq!(lp.common.lv.entities.dropped.len(), initial);
+                            assert_eq!(lp.common.lv.bodies.items.iter().len(), initial);
                             Reply::Allow
                         }
                     ),
                     Ok(Outcome::Applied)
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), initial);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), initial);
                 ((), true)
             });
             let stacks: Vec<_> = lp
                 .common
                 .lv
-                .entities
-                .dropped
+                .bodies
+                .items
                 .iter()
                 .skip(initial)
-                .map(|item| item.stack.clone())
+                .map(|(_, item)| item.stack.clone())
                 .collect();
             assert_eq!(
                 stacks,
@@ -301,7 +327,7 @@ fn abandoned_token_releases_real_save_gate_and_publishes_nothing() {
         game.with_turn(|game, lp| {
             let identity = identity(game, lp);
             let menu = Menu::new(tests::state());
-            let drops = lp.common.lv.entities.dropped.len();
+            let drops = lp.common.lv.bodies.items.iter().len();
             assert!(sunrise_gameplay_common::game::CommonGame::admit_entity_save().is_ok());
             game.storage_scope(lp, |game, lp, _| {
                 let mut host = GameHost::new(game, identity);
@@ -329,7 +355,7 @@ fn abandoned_token_releases_real_save_gate_and_publishes_nothing() {
                 assert_eq!(menu.read(Clone::clone), tests::state());
                 ((), true)
             });
-            assert_eq!(lp.common.lv.entities.dropped.len(), drops);
+            assert_eq!(lp.common.lv.bodies.items.iter().len(), drops);
             assert!(game.transactions.is_empty());
         });
     });

@@ -5,6 +5,7 @@ use sunrise_client::camera::Camera;
 use sunrise_core::geometry::Vec3;
 use sunrise_level::camera_math::CameraType;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_sim::store::occupant::ClientOccupant;
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_client_gameplay::game::client_side::native_client_session::tests::logged_client,
@@ -73,16 +74,15 @@ fn spawn(
     if kind == "minecraft:oak_boat" {
         // The boat models are not loaded here, so the boat is tracked and listed by hand.
         game.spawn_entity(lp, id, kind, [at().x, at().y, at().z], [0.0; 3]);
-        lp.common
-            .lv
-            .entities
-            .boats
-            .push(sunrise_gameplay_common::game::boats_common::Boat::new(
-                id as u32,
-                "oak".into(),
-                at(),
-                0.0,
-            ));
+        let key = game
+            .client
+            .replicas
+            .key_by_wire_i32(id)
+            .expect("the boat replica spawned above");
+        lp.common.lv.bodies.boats.insert(
+            key,
+            sunrise_gameplay_common::game::boats_common::Boat::new("oak".into(), at(), 0.0),
+        );
     } else {
         add(game, lp, id, kind);
     }
@@ -115,29 +115,33 @@ fn attributes(
 }
 
 fn pin_pose(
-    _game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
     id: i32,
 ) {
-    let id = id as u32;
-    if let Some(m) = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == id)
+    let Some(key) = game.client.replicas.key_by_wire_i32(id) else {
+        return;
+    };
     {
-        (m.core.position, m.previous) = (at(), at());
-        (m.yaw, m.previous_yaw, m.head_yaw, m.previous_head_yaw) = (45.0, 45.0, 45.0, 45.0);
+        let mut edit = game.client.replica_store.edit();
+        let _ = edit.set_position(ClientOccupant(key), at());
+        if let Some((mut live, _)) = edit.turn_view(key) {
+            live.set_rotation(45.0, 22.5);
+        }
+        edit.flush();
+    }
+    if let Some(pose) = game.client.replicas.live_pose_mut(key) {
+        (pose.old_pos, pose.old_yaw, pose.old_pitch) = (at(), 45.0, 22.5);
+        (pose.head_yaw, pose.old_head_yaw) = (45.0, 45.0);
+    }
+    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+        (m.previous, m.yaw, m.previous_yaw) = (at(), 45.0, 45.0);
+        (m.head_yaw, m.previous_head_yaw) = (45.0, 45.0);
         (m.head_pitch, m.previous_head_pitch) = (22.5, 22.5);
     }
-    lp.common.lv.entities.boats.for_each_mut(|b| {
-        if b.core.id == id {
-            (b.core.position, b.previous, b.yaw, b.previous_yaw, b.pitch) =
-                (at(), at(), 45.0, 45.0, 22.5);
-        }
-    });
+    if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
+        (b.previous, b.yaw, b.previous_yaw, b.pitch) = (at(), 45.0, 45.0, 22.5);
+    }
 }
 
 /// The spectated rider's view as set by `Camera.alignWithEntity`.

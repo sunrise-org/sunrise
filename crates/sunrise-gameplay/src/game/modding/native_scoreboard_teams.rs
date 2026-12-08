@@ -653,7 +653,8 @@ mod tests {
 
                 // A player and that player's entity are one holder, keyed by the name.
                 let as_player = ScoreHolder::Player(a);
-                let as_entity = ScoreHolder::Entity(a.entity());
+                let as_entity =
+                    ScoreHolder::Entity(game.server_player_body(lp, a).unwrap().entity());
                 assert_eq!(
                     red.join(
                         &mut crate::game::server_side::ServerAt { g: game, lp },
@@ -717,7 +718,8 @@ mod tests {
                 assert_eq!(first, ["offline"]);
                 let nobody = ScoreHolder::Entity(mod_api::EntityRef::new(
                     game.native_lifecycle.epoch().unwrap(),
-                    9_999_999,
+                    mod_api::EntityId::new(9_999_999).unwrap(),
+                    mod_api::Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     red.join(

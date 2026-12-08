@@ -10,6 +10,11 @@ use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    entity_store::FamilyBody,
+};
 
 type Heard = Arc<Mutex<Vec<(CommandSource, CommandInvocation)>>>;
 
@@ -93,16 +98,15 @@ fn only_mob(game: &mut ServerGame<'_>, lp: &mut ServerTurn, dim: Dim) -> EntityR
     let back = (lp.common.lv.dim() != dim && !game.common.options.execution_role.is_client())
         .then_some(lp.common.lv.dim())
         .filter(|_| game.set_root_dim(lp, dim).is_ok());
-    let id = lp
+    let (key, _) = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
         .next()
-        .expect("the mob was summoned")
-        .core
-        .id;
+        .expect("the mob was summoned");
+    let id = lp.common.lv.store.base(key).expect("its base").id.get();
     let entity = game.entity(lp, id).expect("a summoned mob has a handle");
     if let Some(back) = back {
         let _ = (lp.common.lv.dim() != back && !game.common.options.execution_role.is_client())
@@ -177,7 +181,10 @@ fn execute_as_at_rotated_and_facing_set_the_entity_and_rotation() {
                     matches!(source, CommandSource::Console { .. }),
                     "{source:?}"
                 );
-                assert_eq!(command.entity, Some(other.entity()));
+                assert_eq!(
+                    command.entity,
+                    Some(game.player_body(lp, other).unwrap().entity())
+                );
                 assert_eq!(command.player(), Some(other));
                 assert_eq!(command.rotation, [0.0, 0.0]);
                 assert_eq!(command.position, game.server_position(lp));
@@ -261,7 +268,10 @@ fn execute_as_at_rotated_and_facing_set_the_entity_and_rotation() {
                         "the origin stays the submitting player: {source:?}"
                     );
                 }
-                assert_eq!(heard[0].1.entity, Some(acting.entity()));
+                assert_eq!(
+                    heard[0].1.entity,
+                    Some(game.player_body(lp, acting).unwrap().entity())
+                );
                 assert_eq!(heard[0].1.player(), Some(acting));
                 assert_eq!(heard[0].1.rotation, [12.0, -8.0]);
                 assert_eq!((heard[1].1.entity, heard[1].1.player()), (Some(pig), None));
@@ -338,16 +348,28 @@ fn blocks_carts_and_functions_keep_their_entity() {
                 assert_eq!(command.rotation, [190.0, 0.0]);
 
                 // A command-block minecart executes as itself, at its yaw.
-                let mut cart = Minecart::new(99, CartKind::CommandBlock, Vec3::new(1.0, 64.0, 1.0));
+                let at = Vec3::new(1.0, 64.0, 1.0);
+                let mut cart = Minecart::new(CartKind::CommandBlock, at);
                 cart.yaw = 30.0;
                 cart.command.command = "where".into();
-                lp.common.lv.entities.carts.push(cart);
+                let mut base = EntityBase::new(
+                    mod_api::EntityId::new(99).unwrap(),
+                    mod_api::__private::resolved_entity_type_key(
+                        "minecraft:command_block_minecart",
+                    )
+                    .unwrap(),
+                    [0, 0, 0, 99],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                base.yaw = 30.0;
+                game.admit_new_cart(lp, base, ColdBase::new(), cart);
                 assert!(game.perform_cart_command(lp, 99));
                 let (source, command) = last(heard);
                 let CommandSource::CommandBlockMinecart { entity, .. } = source else {
                     panic!("{source:?}")
                 };
-                assert_eq!(entity.id(), 99);
+                assert_eq!(entity.id().get(), 99);
                 assert_eq!((command.entity, command.player()), (Some(entity), None));
                 assert_eq!(command.rotation, [30.0, 0.0]);
 
@@ -404,7 +426,10 @@ fn blocks_carts_and_functions_keep_their_entity() {
                     matches!(source, CommandSource::Function { .. }),
                     "{source:?}"
                 );
-                assert_eq!(command.entity, Some(acting.entity()));
+                assert_eq!(
+                    command.entity,
+                    Some(game.player_body(lp, acting).unwrap().entity())
+                );
                 assert_eq!(command.player(), Some(acting));
                 assert_eq!(command.rotation, [12.0, -8.0]);
 
@@ -468,14 +493,41 @@ fn execute_on_origin_reaches_a_fake_players_projectile() {
                     Some(Who::Player),
                 );
                 game.server.next_entity += 1;
-                snowball.core.id = game.server.next_entity;
+                let id = game.server.next_entity;
                 snowball.guest = Some(conn);
-                lp.common.lv.entities.projectiles.push(snowball);
+                let at = Vec3::new(0.5, 64.0, 0.5);
+                let kind =
+                    mod_api::__private::resolved_entity_type_key(snowball.entity_type()).unwrap();
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    kind,
+                    [0, 0, 0, id as i32],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                let bounds = snowball.bounds_at(at);
+                crate::game::server_side::entity_io::admit_loaded_body(
+                    game,
+                    lp,
+                    base,
+                    ColdBase::new(),
+                    bounds,
+                    FamilyBody::for_kind(kind),
+                    &[],
+                    true,
+                    move |bodies, key| {
+                        bodies.projectiles.insert(key, snowball);
+                    },
+                )
+                .unwrap();
 
                 let line = "execute as @e[type=minecraft:snowball] on origin run where";
                 assert!(game.native_run_command(lp, line));
                 let (_, command) = last(heard);
-                assert_eq!(command.entity, Some(fake.entity()));
+                assert_eq!(
+                    command.entity,
+                    Some(game.player_body(lp, fake).unwrap().entity())
+                );
                 assert_eq!(command.player(), Some(fake));
 
                 // Removed, the fake is no owner: `on origin` selects nothing (vanilla's

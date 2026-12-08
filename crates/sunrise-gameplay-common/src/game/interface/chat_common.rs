@@ -556,16 +556,6 @@ pub trait ChatCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> ChatCommonGameExt1<'__sg> for G {}
 
-impl crate::game::CommonGame<'_> {
-    /// Every world clock's total ticks by id, for the loot conditions that read one.
-    pub fn loot_clock_ticks(
-        &self,
-        _lp: &crate::game::CommonTurn,
-    ) -> std::collections::BTreeMap<String, i64> {
-        self.ui.clocks.to_map()
-    }
-}
-
 use crate::game::side_ops::presentation::PresentationSideGameExt as _;
 
 use crate::game::command_registries::CommandRegistriesGameExt1 as _;

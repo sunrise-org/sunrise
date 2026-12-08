@@ -346,7 +346,7 @@ impl ServerGame<'_> {
         }
         if let Some(record) = record {
             let at = sunrise_world::level::removal::jukebox_pop_position(
-                &mut lp.common.lv.world.random,
+                lp.common.lv.world.random.get_mut(),
                 BlockPos::new(pos[0], pos[1], pos[2]),
             );
             self.spawn_item_own(lp, record, at, 10);
@@ -405,7 +405,15 @@ impl ServerGame<'_> {
         if ticks % 20 == 0 {
             let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             self.post_block_game_event(lp, "minecraft:jukebox_play", pos, None, Some(state));
-            let color = f64::from(lp.common.lv.world.random.next_int_bound(4).unwrap_or(0)) / 24.0;
+            let color = f64::from(
+                lp.common
+                    .lv
+                    .world
+                    .random
+                    .get_mut()
+                    .next_int_bound(4)
+                    .unwrap_or(0),
+            ) / 24.0;
             let at = [
                 f64::from(pos[0]) + 0.5,
                 f64::from(pos[1]) + f64::from(1.2_f32),

@@ -3,7 +3,9 @@
 #[cfg(test)]
 mod tests {
     use super::super::native_entity_refs::tests::with_resident_game;
-    use mod_api::{EntityRef, MobRef, MoveToPathError, PathNode, WorldEpoch};
+    use mod_api::{
+        EntityId, EntityRef, Incarnation, MobRef, MoveToPathError, PathNode, WorldEpoch,
+    };
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::server_side::native_mob_navigation::supplied_path_accepts;
@@ -12,6 +14,43 @@ mod tests {
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt6;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+    use sunrise_sim::store::cold::ColdBase;
+    use sunrise_sim::store::key::EntityKey;
+
+    /// The live entity `id` names in this level.
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
+
+    fn mob_body(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(entity_key(lp, id).unwrap())
+            .unwrap()
+    }
+
+    fn admit_mob(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        mob: Mob,
+        pos: Vec3,
+    ) -> EntityKey {
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            pos,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob)
+    }
 
     /// `moveTo(Path, speed)`'s boundary never gets stricter than vanilla's:
     /// finite coordinates and speed pass, a node count far above any vanilla
@@ -52,8 +91,8 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn navigation_starts_a_real_path_and_refuses_stale_handles() {
-        crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, lp, balance| {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
                 lp.common
                     .lv
                     .world
@@ -76,22 +115,15 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                let mut zombie = Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0);
+                let mut zombie = Mob::new(kind, 0.0);
                 zombie.ground.on_ground = true;
-                lp.common.lv.entities.mobs.push(zombie);
+                admit_mob(game, lp, 99, zombie, Vec3::new(3.5, 65.0, 3.5));
                 let entity = game.entity(lp, 99).unwrap();
                 let mob = game.mob(lp, entity).unwrap();
                 assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(true));
-                crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                    game,
-                    lp,
-                    balance,
-                    |game, lp| {
-                        assert!(mob.move_to(&mut ServerAt { g: game, lp }, [10.5, 65.0, 3.5], 1.25));
-                    },
-                );
+                assert!(mob.move_to(&mut ServerAt { g: game, lp }, [10.5, 65.0, 3.5], 1.25));
                 assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(false));
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                assert_eq!(mob_body(lp, 99).ai.nav.speed_modifier, 1.25);
                 assert!(!mob.move_to(&mut ServerAt { g: game, lp }, [f64::NAN, 65.0, 3.5], 1.0));
                 assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(false));
                 assert!(mob.stop(&mut ServerAt { g: game, lp }));
@@ -103,13 +135,13 @@ mod tests {
                                        boundary: f64| {
                     let result =
                         mob.move_to(&mut ServerAt { g: game, lp }, [10.5, boundary, 3.5], 1.0);
-                    let path = lp.common.lv.entities.mobs[0].ai.nav.path.clone();
+                    let path = mob_body(lp, 99).ai.nav.path.clone();
                     mob.stop(&mut ServerAt { g: game, lp });
                     assert_eq!(
                         mob.move_to(&mut ServerAt { g: game, lp }, [10.5, extreme, 3.5], 1.0),
                         result
                     );
-                    assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.path, path);
+                    assert_eq!(mob_body(lp, 99).ai.nav.path, path);
                     mob.stop(&mut ServerAt { g: game, lp });
                 };
                 let top = f64::from(lp.common.lv.world.top_y() - 1);
@@ -124,24 +156,25 @@ mod tests {
                 lp.common.lv.world.shape = sunrise_level::chunk::LevelShape::OVERWORLD;
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
-                    99,
+                    EntityId::new(99).unwrap(),
+                    Incarnation::ENTITY,
                 ));
                 assert!(!stale.move_to(&mut ServerAt { g: game, lp }, [5.0, 65.0, 3.0], 1.0));
                 assert!(!stale.stop(&mut ServerAt { g: game, lp }));
                 assert_eq!(stale.is_done(&ServerAtRef { g: game, lp: &*lp }), None);
-                let taken = lp.common.lv.entities.mobs.lift();
-                assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), None);
-                assert!(!mob.stop(&mut ServerAt { g: game, lp }));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .restore(taken, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(102, Vec3::ZERO, 0.0));
+                let stand_base = EntityBase::new(
+                    EntityId::new(102).unwrap(),
+                    mod_api::__private::entity_types::ARMOR_STAND,
+                    [0, 0, 0, 102],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_armor_stand(
+                    lp,
+                    stand_base,
+                    ColdBase::new(),
+                    sunrise_sim::entities::ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let wrong = MobRef::new(game.entity(lp, 102).unwrap());
                 assert!(!wrong.move_to(&mut ServerAt { g: game, lp }, [5.0, 65.0, 3.0], 1.0));
                 assert!(!wrong.stop(&mut ServerAt { g: game, lp }));
@@ -152,12 +185,13 @@ mod tests {
                     .get("minecraft:parrot")
                     .unwrap()
                     .clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
+                admit_mob(
+                    game,
+                    lp,
                     100,
-                    parrot,
+                    Mob::new(parrot, 0.0),
                     Vec3::new(3.5, 66.0, 5.5),
-                    0.0,
-                ));
+                );
                 let flying_entity = game.entity(lp, 100).unwrap();
                 let flying = game.mob(lp, flying_entity).unwrap();
                 assert!(flying.move_to(&mut ServerAt { g: game, lp }, [9.5, 66.0, 5.5], 1.0));
@@ -166,17 +200,13 @@ mod tests {
                     Some(false)
                 );
                 let cod = game.res.mob_types().get("minecraft:cod").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(101, cod, Vec3::new(3.5, 65.0, 7.5), 0.0));
+                admit_mob(game, lp, 101, Mob::new(cod, 0.0), Vec3::new(3.5, 65.0, 7.5));
                 let fish_entity = game.entity(lp, 101).unwrap();
                 let fish = game.mob(lp, fish_entity).unwrap();
                 assert!(!fish.move_to(&mut ServerAt { g: game, lp }, [9.5, 65.0, 7.5], 1.0));
                 assert_eq!(fish.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(true));
-            },
-        );
+            });
+        });
     }
 
     /// A refusal names its cause, so a mod tells an invalid number from a mob
@@ -192,11 +222,7 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
+                admit_mob(game, lp, 99, Mob::new(kind, 0.0), Vec3::new(3.5, 65.0, 3.5));
                 let entity = game.entity(lp, 99).unwrap();
                 let mob = game.mob(lp, entity).unwrap();
                 let node = |x: f64, y: f64, z: f64| PathNode { x, y, z };
@@ -225,7 +251,8 @@ mod tests {
                 assert_eq!(mob.is_done(&ServerAtRef { g: game, lp: &*lp }), Some(false));
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
-                    99,
+                    EntityId::new(99).unwrap(),
+                    Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     stale.move_to_path(
@@ -250,11 +277,7 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(99, kind, Vec3::new(3.5, 65.0, 3.5), 0.0));
+                admit_mob(game, lp, 99, Mob::new(kind, 0.0), Vec3::new(3.5, 65.0, 3.5));
                 let entity = game.entity(lp, 99).unwrap();
                 let mob = game.mob(lp, entity).unwrap();
                 // A fresh navigation has no path, so no speed was set for one.
@@ -267,22 +290,23 @@ mod tests {
                     mob.navigation_speed(&ServerAtRef { g: game, lp: &*lp }),
                     Some(1.25)
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                assert_eq!(mob_body(lp, 99).ai.nav.speed_modifier, 1.25);
                 assert!(!mob.set_navigation_speed(&mut ServerAt { g: game, lp }, f64::NAN));
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                assert_eq!(mob_body(lp, 99).ai.nav.speed_modifier, 1.25);
                 // Not the movement-speed attribute.
-                let attribute = lp.common.lv.entities.mobs[0].movement_speed();
+                let attribute = mob_body(lp, 99).movement_speed();
                 assert_ne!(attribute, 1.25);
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),
-                    99,
+                    EntityId::new(99).unwrap(),
+                    Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     stale.navigation_speed(&ServerAtRef { g: game, lp: &*lp }),
                     None
                 );
                 assert!(!stale.set_navigation_speed(&mut ServerAt { g: game, lp }, 1.0));
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.nav.speed_modifier, 1.25);
+                assert_eq!(mob_body(lp, 99).ai.nav.speed_modifier, 1.25);
             });
         });
     }

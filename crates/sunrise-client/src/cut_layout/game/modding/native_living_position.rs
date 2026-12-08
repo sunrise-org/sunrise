@@ -8,8 +8,20 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 pub(crate) mod tests {
     use super::super::native_entity_refs::tests::{with_game, with_resident_game};
     use super::*;
-    use mod_api::{PathType, Pose};
+    use mod_api::{EntityId, PathType, Pose};
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -22,11 +34,15 @@ pub(crate) mod tests {
                     .get("minecraft:mannequin")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(55, ty, Vec3::ZERO, 0.0));
+                let mob = Mob::new(ty, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(55).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 55],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let living = game.living(lp, game.entity(lp, 55).unwrap()).unwrap();
                 assert!(game.living_set_attribute_base(lp, living, "minecraft:scale", 2.0));
                 assert_eq!(
@@ -45,11 +61,12 @@ pub(crate) mod tests {
     fn pose_regression_sleeping_stand() {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(55, Vec3::ZERO, 0.0));
+                game.admit_new_armor_stand(
+                    lp,
+                    stand_base(55),
+                    ColdBase::new(),
+                    sunrise_sim::entities::ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let living = game.living(lp, game.entity(lp, 55).unwrap()).unwrap();
                 assert_eq!(
                     living.dimensions_for_pose(
@@ -70,7 +87,7 @@ pub(crate) mod tests {
                 let mut dragon =
                     sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
                 dragon.id = 55;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.admit_dragon(lp, dragon, None).unwrap();
                 let living = game.living(lp, game.entity(lp, 55).unwrap()).unwrap();
                 assert_eq!(
                     living.dimensions_for_pose(
@@ -82,13 +99,21 @@ pub(crate) mod tests {
                 // A saved attribute exercises the live map without the public
                 // attribute writer, which deliberately refuses dragon writes.
                 use sunrise_core::nbt::Tag;
-                lp.common.lv.entities.dragon.as_mut().unwrap().live.load(
-                    Some(&Tag::List(vec![Tag::compound([
-                        ("id", Tag::String("minecraft:scale".into())),
-                        ("base", Tag::Double(2.0_f64.to_bits())),
-                    ])])),
-                    |_| true,
-                );
+                let dragon_key = entity_key(lp, 55).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .dragons
+                    .get_mut(dragon_key)
+                    .unwrap()
+                    .live
+                    .load(
+                        Some(&Tag::List(vec![Tag::compound([
+                            ("id", Tag::String("minecraft:scale".into())),
+                            ("base", Tag::Double(2.0_f64.to_bits())),
+                        ])])),
+                        |_| true,
+                    );
                 assert_eq!(
                     living.dimensions_for_pose(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -112,11 +137,12 @@ pub(crate) mod tests {
     fn pose_regression_scaled_stand() {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(55, Vec3::ZERO, 0.0));
+                game.admit_new_armor_stand(
+                    lp,
+                    stand_base(55),
+                    ColdBase::new(),
+                    sunrise_sim::entities::ArmorStand::new(Vec3::ZERO, 0.0),
+                );
                 let living = game.living(lp, game.entity(lp, 55).unwrap()).unwrap();
                 assert!(game.living_set_attribute_base(lp, living, "minecraft:scale", 2.0));
                 assert_eq!(
@@ -126,7 +152,14 @@ pub(crate) mod tests {
                     ),
                     Some([1.0, f64::from(3.95_f32), f64::from(3.555_f32)])
                 );
-                lp.common.lv.entities.armor_stands[0].small = true;
+                let stand = entity_key(lp, 55).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .get_mut(stand)
+                    .unwrap()
+                    .small = true;
                 assert_eq!(
                     living.dimensions_for_pose(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -134,7 +167,14 @@ pub(crate) mod tests {
                     ),
                     Some([0.5, f64::from(1.975_f32), f64::from(1.975_f32)])
                 );
-                lp.common.lv.entities.armor_stands[0].marker = true;
+                let stand = entity_key(lp, 55).unwrap();
+                lp.common
+                    .lv
+                    .bodies
+                    .armor_stands
+                    .get_mut(stand)
+                    .unwrap()
+                    .marker = true;
                 assert_eq!(
                     living.dimensions_for_pose(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -164,10 +204,17 @@ pub(crate) mod tests {
                     .get("minecraft:warden")
                     .unwrap()
                     .clone();
-                let mut mob = Mob::new(55, ty, Vec3::ZERO, 0.0);
+                let mut mob = Mob::new(ty, 0.0);
                 sunrise_sim::mobs::sync::set_pose(&mut mob, sunrise_sim::mobs::sync::DIGGING);
                 mob.extra.model_scale = 2.0;
-                lp.common.lv.entities.mobs.push(mob);
+                let base = EntityBase::new(
+                    EntityId::new(55).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 55],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let living = game.living(lp, game.entity(lp, 55).unwrap()).unwrap();
                 assert_eq!(
                     living.dimensions_for_pose(
@@ -178,6 +225,16 @@ pub(crate) mod tests {
                 );
             });
         });
+    }
+
+    fn stand_base(id: u32) -> EntityBase {
+        EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mod_api::__private::resolved_entity_type_key("minecraft:armor_stand").unwrap(),
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        )
     }
 
     /// Lit empty chunks around the origin, a stone floor at y 63 over
@@ -212,17 +269,24 @@ pub(crate) mod tests {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        lp.common.lv.entities.mobs.push(Mob::new(
-            12,
-            zombie.clone(),
+        let mob = Mob::new(zombie.clone(), 0.0);
+        let base = EntityBase::new(
+            EntityId::new(12).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, 12],
             Vec3::new(0.5, 64.0, 0.5),
-            0.0,
-        ));
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .push(Mob::new(13, zombie, Vec3::new(5.5, 64.0, 0.5), 0.0));
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        let mob = Mob::new(zombie, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(13).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, 13],
+            Vec3::new(5.5, 64.0, 0.5),
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
     }
 
     #[test]
@@ -257,7 +321,8 @@ pub(crate) mod tests {
                     Some(false),
                     "a wall in between"
                 );
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != 13);
+                let gone = game.entity(lp, 13).unwrap();
+                assert!(game.entity_discard(lp, gone));
                 assert_eq!(
                     a.has_line_of_sight(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -273,40 +338,30 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn random_teleport_drops_to_the_ground_and_honours_the_avoid_tag() {
-        crate::game::server_side::entity_server::taken_pass_tests::in_both_dimensions(
-            |game, lp2, balance| {
+        with_game(|game| {
+            game.with_turn(|game, lp2| {
                 floor_and_zombies(game, lp2);
                 let zombie = game.living(lp2, game.entity(lp2, 12).unwrap()).unwrap();
                 let at =
                     |_game: &sunrise_gameplay::game::ServerGame<'_>,
                      lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == 12)
-                            .unwrap()
-                            .core
-                            .position
+                        let key = entity_key(lp, 12).unwrap();
+                        lp.common.lv.store.base(key).unwrap().position()
                     };
                 // From six blocks up it lands on the floor, one block lower per
                 // step down (`randomTeleport`).
-                crate::game::server_side::entity_server::taken_pass_tests::assert_mob_spawn_survives(
-                game,
-                lp2, balance,
-                |game, lp| {
-                    assert!(zombie.random_teleport(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }, [4.5, 70.0, 4.5], None));
-                },
-            );
+                assert!(zombie.random_teleport(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp: lp2 },
+                    [4.5, 70.0, 4.5],
+                    None
+                ));
                 assert_eq!(at(game, lp2), Vec3::new(4.5, 64.0, 4.5));
                 assert_eq!(
                     lp2.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == 12)
+                        .get(entity_key(lp2, 12).unwrap())
                         .unwrap()
                         .previous,
                     at(game, lp2)
@@ -342,8 +397,8 @@ pub(crate) mod tests {
                     [f64::NAN, 66.0, 0.5],
                     None
                 ));
-            },
-        );
+            });
+        });
     }
 
     #[test]
@@ -512,11 +567,15 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 floor_and_zombies(game, lp);
                 let ty = game.res.mob_types().get("minecraft:camel").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(20, ty, Vec3::new(0.5, 64.0, 0.5), 0.0));
+                let mob = Mob::new(ty, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(20).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 20],
+                    Vec3::new(0.5, 64.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let camel = game.living(lp, game.entity(lp, 20).unwrap()).unwrap();
                 let standing = camel
                     .dimensions_for_pose(
@@ -544,14 +603,8 @@ pub(crate) mod tests {
                 // A camel that sits is in the sitting pose, so its own box is the
                 // sitting one — but the standing pose still answers the standing
                 // box, as `getDefaultDimensions` reads the pose asked for.
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 20)
-                    .unwrap();
+                let key = entity_key(lp, 20).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 mob.extra.camel_sitting = true;
                 let own = mob.dims();
                 assert_eq!(own, (sitting[0], sitting[1], sitting[2]));
@@ -562,7 +615,8 @@ pub(crate) mod tests {
                     )
                     .unwrap();
                 assert_eq!(still_standing, standing);
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != 20);
+                let gone = game.entity(lp, 20).unwrap();
+                assert!(game.entity_discard(lp, gone));
                 assert_eq!(
                     camel.dimensions_for_pose(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -581,11 +635,15 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 floor_and_zombies(game, lp);
                 let ty = game.res.mob_types().get("minecraft:goat").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(21, ty, Vec3::new(0.5, 64.0, 0.5), 0.0));
+                let mob = Mob::new(ty, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(21).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 21],
+                    Vec3::new(0.5, 64.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let goat = game.living(lp, game.entity(lp, 21).unwrap()).unwrap();
                 let standing = goat
                     .dimensions_for_pose(
@@ -607,14 +665,8 @@ pub(crate) mod tests {
                 }
                 // The pose the goat is in (`Entity.setPose` of a long jump) gives
                 // the same box through `dims`.
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 21)
-                    .unwrap();
+                let key = entity_key(lp, 21).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 mob.extra.pose = sunrise_sim::mobs::sync::LONG_JUMPING;
                 assert_eq!(mob.dims(), (long_jump[0], long_jump[1], long_jump[2]));
             });
@@ -633,20 +685,18 @@ pub(crate) mod tests {
                     .get("minecraft:warden")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(22, ty, Vec3::new(0.5, 64.0, 0.5), 0.0));
+                let mob = Mob::new(ty, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(22).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 22],
+                    Vec3::new(0.5, 64.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let warden = game.living(lp, game.entity(lp, 22).unwrap()).unwrap();
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 22)
-                    .unwrap();
+                let key = entity_key(lp, 22).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 sunrise_sim::mobs::sync::set_pose(mob, sunrise_sim::mobs::sync::DIGGING);
                 // Warden.getDefaultDimensions reads its own state, not the pose
                 // asked for: a metre tall, its eyes at 0.85, however asked —
@@ -686,11 +736,15 @@ pub(crate) mod tests {
                     .get("minecraft:villager")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(23, ty, Vec3::new(0.5, 64.0, 0.5), 0.0));
+                let mob = Mob::new(ty, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(23).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 23],
+                    Vec3::new(0.5, 64.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let villager = game.living(lp, game.entity(lp, 23).unwrap()).unwrap();
                 let standing = villager
                     .dimensions_for_pose(
@@ -698,14 +752,8 @@ pub(crate) mod tests {
                         Pose::Standing,
                     )
                     .unwrap();
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 23)
-                    .unwrap();
+                let key = entity_key(lp, 23).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 mob.extra.ints[1] = 1;
                 let own = mob.dims();
                 // LivingEntity.SLEEPING_DIMENSIONS, and the pose the villager is
@@ -757,10 +805,9 @@ pub(crate) mod tests {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == 12)
+                        .get(entity_key(lp, 12).unwrap())
                         .unwrap()
                         .ai
                         .no_action_time,
@@ -818,10 +865,9 @@ pub(crate) mod tests {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .find(|m| m.core.id == 12)
+                        .get(entity_key(lp, 12).unwrap())
                         .unwrap()
                         .malus(PathType::Water),
                     -1.0,
@@ -840,7 +886,8 @@ pub(crate) mod tests {
                     f32::NAN
                 ));
 
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != 12);
+                let gone = game.entity(lp, 12).unwrap();
+                assert!(game.entity_discard(lp, gone));
                 assert_eq!(
                     mob.no_action_time(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,

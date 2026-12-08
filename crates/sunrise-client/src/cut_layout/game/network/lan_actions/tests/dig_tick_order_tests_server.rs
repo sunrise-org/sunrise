@@ -13,10 +13,43 @@ use {
 #[test]
 #[ignore = "daily"]
 fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
+    use sunrise_core::identifier::Identifier;
     use sunrise_level::effects::EffectInstance;
     use sunrise_sim::advancements::Tree;
     use sunrise_sim::lan::{ServerAdvancements, data::SyncData};
-    use sunrise_world::loot::PackOverlay;
+    use sunrise_world::loot::{PackOverlay, bind::LootRegistry};
+    use sunrise_world::loot::{bind::GenerationSources, default_generation, kinds::RegistryKind};
+    use sunrise_world::rows::{RegistryRows, RowRegistry};
+
+    struct NoSources;
+    impl RegistryRows for NoSources {
+        fn row(&self, _: RowRegistry, _: &Identifier) -> Option<u32> {
+            None
+        }
+        fn has_tag(&self, _: RowRegistry, _: &Identifier, _: u32) -> bool {
+            false
+        }
+    }
+    impl GenerationSources for NoSources {
+        fn rows(&self) -> &dyn RegistryRows {
+            self
+        }
+        fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
+            false
+        }
+        fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
+            false
+        }
+        fn has_row_tag(&self, _: RowRegistry, _: &Identifier) -> bool {
+            false
+        }
+        fn has_param_set(&self, _: &Identifier) -> bool {
+            false
+        }
+        fn registered(&self) -> Option<&dyn LootRegistry> {
+            None
+        }
+    }
 
     let _publication = sunrise_sim::datapack_net::isolate_server_publication();
     let heard = Arc::default();
@@ -63,7 +96,7 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
             }"#,
                     )
                     .unwrap();
-                    game.adv.tree = Arc::new(Tree::load(&data));
+                    game.adv.tree = Arc::new(Tree::load(&data, default_generation(), &NoSources));
                     // This unconditional criterion is only in the hub's tree, so it
                     // must go through the staged native first-tick grant path.
                     std::fs::write(
@@ -79,6 +112,8 @@ fn advancement_criteria_straddle_the_player_body_even_with_entity_cancel() {
                         pack.path(),
                         &PackOverlay::NONE,
                         Default::default(),
+                        default_generation(),
+                        &NoSources,
                     );
                     game.with_advancement_hub(lp, |hub, owners| {
                         hub.reload_resources(Arc::new(sync), owners)

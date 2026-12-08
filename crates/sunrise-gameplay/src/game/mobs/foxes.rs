@@ -1,32 +1,19 @@
-//! Foxes and dolphins on the game side: what they take from the ground (`Fox.pickUpItem`,
-//! `Fox.canHoldItem`, `Dolphin.pickUpItem`) and where `FoxSearchForItemsGoal` and
-//! `Dolphin.MoveToItemGoal` walk to.
+//! Foxes and dolphins on the game side: what they take from the ground and where they walk to for it.
 use crate::game::ServerGame;
 
 impl ServerGame<'_> {
     /// `Fox.ALLOWED_ITEMS` and the looting block of `Mob.aiStep` for foxes, once a tick.
     pub(in crate::game) fn tick_foxes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let mut near = std::mem::take(&mut self.server.item_areas);
-        sunrise_gameplay::foxes::tick_foxes(
-            &mut crate::game::server_side::ServerAt {
-                g: &mut *self,
-                lp: &mut *lp,
-            },
-            &mut near,
-        );
-        self.server.item_areas = near;
+        sunrise_gameplay::foxes::tick_foxes(&mut crate::game::server_side::ServerAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
     }
-    /// `Dolphin.pickUpItem` in `Mob.aiStep`'s looting block, and the item
-    /// `Dolphin.MoveToItemGoal` swims to (`Dolphin.ALLOWED_ITEMS`: no pickup delay, alive, in water).
+    /// `Dolphin.pickUpItem` in `Mob.aiStep`'s looting block and the item `Dolphin.MoveToItemGoal` swims to.
     pub(in crate::game) fn tick_dolphins(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let mut near = std::mem::take(&mut self.server.item_areas);
-        sunrise_gameplay::foxes::tick_dolphins(
-            &mut crate::game::server_side::ServerAt {
-                g: &mut *self,
-                lp: &mut *lp,
-            },
-            &mut near,
-        );
-        self.server.item_areas = near;
+        sunrise_gameplay::foxes::tick_dolphins(&mut crate::game::server_side::ServerAt {
+            g: &mut *self,
+            lp: &mut *lp,
+        });
     }
 }

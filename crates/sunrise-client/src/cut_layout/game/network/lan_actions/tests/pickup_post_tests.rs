@@ -1,5 +1,5 @@
 //! `item_picked_up_post` on whole and partial pickups through the game's own pickup
-//! paths, the host's player (`tick_dropped_items`) and a LAN guest (`guest_pickups`),
+//! paths, the host's player (`tick_entities_walk`) and a LAN guest (`guest_pickups`),
 //! with literal counts.
 use mod_api::{
     Hooks, HostTransaction, ItemPickedUpEvent, ItemPickedUpPostEvent, ModEntry, ServerHost,
@@ -53,7 +53,7 @@ impl Hooks for Probe {
             .flatten();
         let (answer, action) = {
             let mut state = self.0.lock().unwrap();
-            state.touched.push((event.item.entity().id(), read));
+            state.touched.push((event.item.entity().id().get(), read));
             (state.answer, state.pre_action.clone())
         };
         match action {
@@ -88,7 +88,11 @@ impl Hooks for Probe {
         host: &mut dyn ServerHost,
         event: &mut ItemPickedUpPostEvent<'_>,
     ) {
-        self.0.lock().unwrap().posted.push(event.item.entity().id());
+        self.0
+            .lock()
+            .unwrap()
+            .posted
+            .push(event.item.entity().id().get());
         self.heard(
             host,
             event.item,
@@ -170,8 +174,16 @@ pub(crate) fn clear_ground(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
 ) {
-    while !lp.common.lv.entities.dropped.is_empty() {
-        game.remove_dropped(lp, 0);
+    let items: Vec<_> = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in items {
+        game.remove_dropped(lp, key);
     }
 }
 
@@ -205,6 +217,7 @@ pub(crate) fn spawn(
     )
     .unwrap()
     .id()
+    .get()
 }
 
 pub(crate) fn ground(
@@ -212,13 +225,12 @@ pub(crate) fn ground(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<u32> {
-    lp.common
-        .lv
-        .entities
-        .dropped
-        .iter()
-        .find(|item| item.core.id == id)
-        .map(|item| item.stack.count)
+    sunrise_gameplay_common::game::commands_common::body_by_id(
+        &lp.common.lv.store,
+        &lp.common.lv.bodies.items,
+        id,
+    )
+    .map(|item| item.stack.count)
 }
 
 pub(crate) fn with_probe(probe: &Probe, test: impl FnOnce()) {
@@ -242,8 +254,7 @@ pub(crate) fn host_case(
     lp.common.pl.inventory[0] = apples(case.room);
     arm(probe, case);
     let id = spawn(game, lp, [1.5, 64.0, 1.5], case);
-    let mut round = game.native_tick_round(lp);
-    game.tick_dropped_items(lp, &mut round);
+    game.tick_entities_walk(lp, true).unwrap();
     game.native_removals_flush(lp);
     let first = lp.common.pl.inventory[0].as_ref().map_or(0, |stack| {
         if &*stack.item == "minecraft:apple" {
@@ -431,26 +442,23 @@ fn guest_pickup_tells_whole_and_partial_pickups_and_keeps_listener_changes() {
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
-use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
-
 fn ground_state(
     _game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<(String, u32, i32)> {
-    lp.common
-        .lv
-        .entities
-        .dropped
-        .iter()
-        .find(|item| item.core.id == id)
-        .map(|item| {
-            (
-                item.stack.item.to_string(),
-                item.stack.count,
-                item.pickup_delay,
-            )
-        })
+    sunrise_gameplay_common::game::commands_common::body_by_id(
+        &lp.common.lv.store,
+        &lp.common.lv.bodies.items,
+        id,
+    )
+    .map(|item| {
+        (
+            item.stack.item.to_string(),
+            item.stack.count,
+            item.pickup_delay,
+        )
+    })
 }
 
 /// Both the host-player and guest pickup paths share one NeoForge
@@ -522,8 +530,7 @@ fn pre_pickup_edits_and_removals_match_on_host_and_guest() {
                     probe.0.lock().unwrap().pre_action = pre_action;
                     let id = spawn(game, lp, at, case);
                     if is_host {
-                        let mut round = game.native_tick_round(lp);
-                        game.tick_dropped_items(lp, &mut round);
+                        game.tick_entities_walk(lp, true).unwrap();
                     } else {
                         let gi = game.guest_index(12).unwrap();
                         game.guest_pickups(lp, gi);

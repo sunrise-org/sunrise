@@ -83,7 +83,7 @@ fn loaded_queue_join_save_refuses_without_losing_remaining_rows() {
                 "both loaded rows must notify"
             );
             assert_eq!(
-                lp.common.lv.entities.dropped.len(),
+                lp.common.lv.bodies.items.iter().len(),
                 2,
                 "both rows remain live"
             );

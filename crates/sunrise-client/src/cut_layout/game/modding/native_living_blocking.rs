@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use mod_api::Hand;
+    use mod_api::{EntityId, Hand};
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::native_entity_refs::tests::with_resident_game;
     use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1;
@@ -10,6 +10,23 @@ mod tests {
     use sunrise_gameplay_common::game::native_living_blocking::NativeLivingBlockingGameExt1;
     use sunrise_items::items::ItemStack;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    /// The live entity `id` names in this level.
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(EntityId::new(id)?)
+            .and_then(|occupant| occupant.entity_key())
+    }
 
     /// A raised shield blocks after vanilla's 5-tick delay (`block_delay_seconds` 0.25), in
     /// either hand, for the player as the damage path sees it and for a mob; a bow in use, an
@@ -80,25 +97,48 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(12).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 12],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let zombie = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
+                let mob = entity_key(lp, 12).unwrap();
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .push(Mob::new(12, kind, Vec3::ZERO, 0.0));
-                let zombie = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
-                let mob = lp.common.lv.entities.mobs.len() - 1;
-                lp.common.lv.entities.mobs[mob]
+                    .get_mut(mob)
+                    .unwrap()
                     .extra
                     .set_slot_stack(OFFHAND, Some(shield));
                 assert_eq!(game.living_is_blocking(lp, zombie), Some(false));
                 assert!(game.living_start_using_item(lp, zombie, Hand::Off));
-                lp.common.lv.entities.mobs[mob].extra.using_item = 5;
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(mob)
+                    .unwrap()
+                    .extra
+                    .using_item = 5;
                 assert_eq!(
                     game.living_is_blocking(lp, zombie),
                     Some(false),
                     "4 ticks of use"
                 );
-                lp.common.lv.entities.mobs[mob].extra.using_item = 6;
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(mob)
+                    .unwrap()
+                    .extra
+                    .using_item = 6;
                 assert_eq!(
                     game.living_is_blocking(lp, zombie),
                     Some(true),

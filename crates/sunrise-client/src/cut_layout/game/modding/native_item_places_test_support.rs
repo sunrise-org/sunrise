@@ -237,7 +237,6 @@ fn with_game_role_and_facts_with(
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        game.reset_entity_residency(lp);
         game.native_lifecycle.begin_open(role.native_authority());
 
         // A game that opened its world resolves its parts; the harness stops

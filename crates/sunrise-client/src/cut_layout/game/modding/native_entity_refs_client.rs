@@ -52,7 +52,7 @@ pub(crate) mod tests {
             collect_entities_in(host, level, min, max)
                 .unwrap()
                 .into_iter()
-                .map(|e| e.id())
+                .map(|e| e.id().get())
                 .collect::<Vec<_>>()
         };
         match std::env::var(CASE).unwrap().as_str() {
@@ -93,17 +93,17 @@ pub(crate) mod tests {
                 let mut seen = Vec::new();
                 assert_eq!(
                     level.visit_entities_in(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, LO, HI, &mut |entity| {
-                        seen.push(entity.id());
+                        seen.push(entity.id().get());
                         let (_, kind, at) = ADMISSIONS
                             .into_iter()
-                            .find(|(id, _, _)| *id as u32 == entity.id())
+                            .find(|(id, _, _)| *id as u32 == entity.id().get())
                             .unwrap();
                         assert_eq!(
                             entity.kind(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }).and_then(|k| k.id(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp })).as_deref(),
                             Some(kind)
                         );
                         assert_eq!(entity.position(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Some(at));
-                        if entity.id() != 55 {
+                        if entity.id().get() != 55 {
                             assert_eq!(entity.bounding_box(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Some([at; 2]));
                         }
                         ControlFlow::Continue(())
@@ -113,16 +113,15 @@ pub(crate) mod tests {
                 assert_eq!(seen, [92, 55, 11, 31]);
 
                 let block = game.entity(lp, 92).unwrap();
-                game.client
-                    .text_displays
-                    .0
-                    .get_mut(&92)
-                    .unwrap()
-                    .metadata(&[
+                game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
+                    id: 92,
+                    values: vec![
                         (10, 1, Value::Int(3)),
                         (20, 2, Value::Float(4.0)),
                         (21, 2, Value::Float(4.0)),
-                    ]);
+                    ],
+                }))
+                .unwrap();
                 game.handle_packet(lp, C::EntityPositionSync(play::EntityPositionSync {
                     id: 92,
                     path: play::PositionPath::Linear([18.5, 65.5, 3.0]),
@@ -141,7 +140,7 @@ pub(crate) mod tests {
                 let tight_hi = [16.75, 66.0, 3.5];
                 let mut seen = Vec::new();
                 let stopped = level.visit_entities_in(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, LO, HI, &mut |entity| {
-                    seen.push(entity.id());
+                    seen.push(entity.id().get());
                     assert_eq!(ids(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, level, tight_lo, tight_hi), [92]);
                     ControlFlow::Break(())
                 });
@@ -214,14 +213,17 @@ pub(crate) mod tests {
         impl Hooks for Probe {
             fn player_tick_post(&self, host: HostSide<'_>, event: &mut PlayerTickPostEvent) {
                 let HostSide::Client(host) = host else { return };
-                if event.player.entity().id() != 18 {
+                let Some(body) = event.player.body(&*host) else {
+                    return;
+                };
+                if body.id().get() != 18 {
                     return;
                 }
                 let level = host.level("minecraft:overworld").unwrap();
                 let found = collect_entities_in(&*host, level, [30.0, 0.0, -0.5], [31.0, 1.8, 0.5])
                     .unwrap()
                     .into_iter()
-                    .map(|e| e.id())
+                    .map(|e| e.id().get())
                     .collect();
                 self.0.lock().unwrap().push(found);
             }
@@ -232,7 +234,7 @@ pub(crate) mod tests {
             collect_entities_in(host, level, min, max)
                 .unwrap()
                 .into_iter()
-                .map(|e| e.id())
+                .map(|e| e.id().get())
                 .collect::<Vec<_>>()
         };
         let connect = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
@@ -315,12 +317,11 @@ pub(crate) mod tests {
                         // on this tick, the pig ahead of the display the display loop moved.
                         add(game, lp, 70, "minecraft:pig", [14.5, 65.5, 3.0]);
                         add(game, lp, 71, "minecraft:block_display", [13.5, 65.5, 3.0]);
-                        game.client
-                            .text_displays
-                            .0
-                            .get_mut(&71)
-                            .unwrap()
-                            .metadata(&[(10, 1, Value::Int(3))]);
+                        game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
+                            id: 71,
+                            values: vec![(10, 1, Value::Int(3))],
+                        }))
+                        .unwrap();
                         sync(game, lp, 70, [20.5, 65.5, 3.0]);
                         sync(game, lp, 71, [22.5, 65.5, 3.0]);
                         game.tick_remote_entities(lp, true);
@@ -375,7 +376,6 @@ pub(crate) mod tests {
                         local.entity_id = 7;
                         local.position = Vec3::new(15.5, 65.5, 3.0);
                         lp.common.pl.player.set_live(local);
-                        game.bind_local_player_residency(lp);
                         add(game, lp, 92, "minecraft:block_display", [15.5, 65.5, 3.0]);
                         game.handle_packet(lp, C::SetPassengers(play::SetPassengers {
                             vehicle: 92,
@@ -388,12 +388,6 @@ pub(crate) mod tests {
                         assert!(near(game, lp).is_empty());
                         // No teleport duration: the display snaps, and its rider with it.
                         sync(game, lp, 92, [40.5, 65.5, 3.0]);
-                        let seat = lp.common.pl.player.as_ref().unwrap().position;
-                        use sunrise_sim::join_seq::residency::table::SectionKey;
-                        assert_eq!(
-                            SectionKey::at(seat.components()),
-                            SectionKey::at([40.5, 65.5, 3.0])
-                        );
                         assert_eq!(near(game, lp), [92, 7]);
                     }
                     _ => unreachable!("unexpected crossing case"),

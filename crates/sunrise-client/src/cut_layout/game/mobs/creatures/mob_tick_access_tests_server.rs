@@ -3,6 +3,7 @@ use crate::game::creatures::borrowed_tick::mob_tick_access_tests::DespawnRecords
 use crate::game::creatures::borrowed_tick::mob_tick_access_tests::ExtendLife;
 use crate::game::creatures::borrowed_tick::mob_tick_access_tests::MoveOnArrowPost;
 use crate::game::creatures::borrowed_tick::mob_tick_access_tests::TickTiming;
+use crate::game::creatures::pending_birth_tests::{entity_key, mob_base};
 use mod_api::ModEntry;
 use std::sync::{
     Arc, Mutex,
@@ -11,9 +12,11 @@ use std::sync::{
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::Dim;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::cold::ColdBase;
 
 /// As on NeoForge, where each projectile ticks in turn: a mod that moves a mob in one arrow's
 /// Post moves it for the next arrow of the same tick, which hits it there.
@@ -41,33 +44,23 @@ fn a_mob_moved_in_one_arrows_post_is_hit_by_the_next_arrow() {
                 ] {
                     assert!(game.run_command(lp, command), "{command}");
                 }
-                first.store(
-                    lp.common.lv.entities.projectiles[0].core.id,
-                    Ordering::Relaxed,
-                );
-                let health = lp
+                let first_arrow = lp
                     .common
                     .lv
-                    .entities
-                    .mobs
+                    .bodies
+                    .projectiles
                     .iter()
-                    .find(|m| m.core.id == 72)
-                    .unwrap()
-                    .health;
+                    .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                    .min()
+                    .unwrap();
+                first.store(first_arrow, Ordering::Relaxed);
+                let pig_key = entity_key(lp, 72).unwrap();
+                let health = lp.common.lv.bodies.mobs.get(pig_key).unwrap().health;
                 game.server.ticked_entities_through = u32::MAX;
                 game.tick_projectiles(lp).unwrap();
-                let pig = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == 72)
-                    .unwrap();
-                assert_eq!(
-                    pig.core.position.z, 5.5,
-                    "the first arrow's Post moved the pig"
-                );
+                let pig = lp.common.lv.bodies.mobs.get(pig_key).unwrap();
+                let pig_z = lp.common.lv.store.base(pig_key).unwrap().position().z;
+                assert_eq!(pig_z, 5.5, "the first arrow's Post moved the pig");
                 assert!(
                     pig.health < health,
                     "the second arrow hit the pig where the Post moved it: {} of {health}",
@@ -101,7 +94,8 @@ fn a_mob_outside_the_entity_tick_list_checks_no_despawn() {
                     .world
                     .chunks
                     .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
-                lp.common.lv.entities.mobs[1].core.position = Vec3::new(24.5, 80.0, 0.5);
+                let pig = game.entity(lp, 72).unwrap();
+                game.entity_set_pos(lp, pig, [24.5, 80.0, 0.5]).unwrap();
                 // Only chunk (0, 0) is forced: (1, 0) is loaded at the next level out.
                 lp.lv
                     .chunk_ticking
@@ -118,12 +112,9 @@ fn a_mob_outside_the_entity_tick_list_checks_no_despawn() {
                 let heard: Vec<u32> = records.lock().unwrap().0.iter().map(|r| r.0).collect();
                 assert_eq!(heard, [71], "only the listed mob checks despawning");
                 assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .any(|mob| mob.core.id == 72),
+                    entity_key(lp, 72)
+                        .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+                        .is_some(),
                     "the unlisted mob stays, though its listener would allow the despawn"
                 );
             });
@@ -168,19 +159,26 @@ fn item_lifetime_edit_in_the_item_tick_still_lands() {
                     0,
                     None,
                 );
-                let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
+                let key = lp
+                    .common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .map(|(key, _)| key)
+                    .next()
+                    .unwrap();
+                let id = lp.common.lv.store.base(key).unwrap().id.get();
                 named.store(id, Ordering::Relaxed);
                 game.server.ticked_entities_through = id;
-                lp.common.lv.entities.dropped.last_mut().unwrap().age = 6000;
-                let mut round = game.native_tick_round(lp);
-                game.tick_dropped_items(lp, &mut round);
+                lp.common.lv.bodies.items.get_mut(key).unwrap().age = 6000;
+                game.tick_item_body(lp, key).unwrap();
                 let item = lp
                     .common
                     .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|item| item.core.id == id)
+                    .bodies
+                    .items
+                    .get(key)
                     .expect("the extended item stayed");
                 assert_eq!(
                     item.lifespan, 6100,
@@ -224,11 +222,12 @@ fn named_projectiles_hear_each_their_own_pre_and_post() {
                 ids = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .projectiles
                     .iter()
-                    .map(|p| p.core.id)
+                    .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
                     .collect();
+                ids.sort_unstable();
                 game.server.ticked_entities_through = u32::MAX;
                 game.tick_projectiles(lp).unwrap();
             });
@@ -280,11 +279,12 @@ pub(crate) fn with_two_pigs(test: impl FnOnce(&mut sunrise_gameplay::game::Serve
             );
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             for (id, x) in [(71u32, 1.0f64), (72u32, 2.0f64)] {
-                let mut mob = Mob::new(id, kind.clone(), Vec3::new(x, 80.0, 0.5), 0.0);
+                let mut mob = Mob::new(kind.clone(), 0.0);
                 mob.no_ai = true;
                 mob.no_gravity = true;
                 mob.ground.on_ground = true;
-                lp.common.lv.entities.mobs.push(mob);
+                let base = mob_base(id, &mob, Vec3::new(x, 80.0, 0.5));
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
             }
         });
         test(game);
@@ -293,5 +293,3 @@ pub(crate) fn with_two_pigs(test: impl FnOnce(&mut sunrise_gameplay::game::Serve
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;

@@ -1,34 +1,147 @@
 //! Dragon-owned identity and attachment metadata.
 use super::*;
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
+
+/// The key of the level's one dragon body, if it holds one.
+pub(in crate::game) fn dragon_key(lp: &crate::game::server_side::ServerTurn) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .bodies
+        .dragons
+        .iter()
+        .next()
+        .map(|(key, _)| key)
+}
+
+pub(in crate::game) fn dragon_ref(lp: &crate::game::server_side::ServerTurn) -> Option<&Dragon> {
+    dragon_in(&lp.common.lv.bodies)
+}
+
+pub(in crate::game) fn dragon_mut(
+    lp: &mut crate::game::server_side::ServerTurn,
+) -> Option<&mut Dragon> {
+    dragon_in_mut(&mut lp.common.lv.bodies)
+}
+
+/// The level's one dragon body, borrowing only the bodies so the rest of the turn stays usable.
+pub(in crate::game) fn dragon_in(bodies: &LevelBodies) -> Option<&Dragon> {
+    bodies.dragons.iter().next().map(|(_, dragon)| dragon)
+}
+
+pub(in crate::game) fn dragon_in_mut(bodies: &mut LevelBodies) -> Option<&mut Dragon> {
+    bodies.dragons.iter_mut().next().map(|(_, dragon)| dragon)
+}
+
+/// `EntityType.ENDER_DRAGON`: sized 16 by 8.
+pub(in crate::game) fn dragon_box(at: Vec3) -> Aabb {
+    Aabb::new(
+        Vec3::new(at.x - 8.0, at.y, at.z - 8.0),
+        Vec3::new(at.x + 8.0, at.y + 8.0, at.z + 8.0),
+    )
+}
+
 impl crate::game::ServerGame<'_> {
     /// Install a replacement only after retiring the previous parts' sidecars.
     pub fn replace_resident_dragon(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         dragon: Dragon,
+    ) -> Option<EntityKey> {
+        if let Some(key) = dragon_key(lp) {
+            self.discard_resident_dragon(lp, key);
+        }
+        self.admit_dragon(lp, dragon, None)
+    }
+
+    /// Files a dragon body and its eight parts in the store, minting nine ids when `dragon.id == 0`.
+    pub fn admit_dragon(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut dragon: Dragon,
+        uuid: Option<[i32; 4]>,
+    ) -> Option<EntityKey> {
+        if dragon.id == 0 {
+            dragon.id = candidate_entity_id(self.server.next_entity);
+            commit_dragon_and_part_ids(&mut self.server.next_entity);
+        }
+        let id = dragon.id;
+        let kind = sunrise_sim::lan::track::settings::kind_by_name("minecraft:ender_dragon")?;
+        let uuid = uuid
+            .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
+            .unwrap_or_else(|| sunrise_sim::save::insecure_uuid(&mut random_source::entity()));
+        lp.common.lv.persist.uuids.insert(id, uuid);
+        let base = EntityBase::new(
+            EntityId::new(id)?,
+            kind,
+            uuid,
+            dragon.position,
+            DEFAULT_MAX_AIR,
+        );
+        let bounds = dragon_box(dragon.position);
+        let parts: Vec<EntityId> = (1..=8).filter_map(|n| EntityId::new(id + n)).collect();
+        let key = crate::game::server_side::entity_io::admit_loaded_body(
+            self,
+            lp,
+            base,
+            ColdBase::new(),
+            bounds,
+            FamilyBody::for_kind(kind),
+            &parts,
+            true,
+            move |bodies, key| {
+                bodies.dragons.insert(key, dragon);
+            },
+        )?;
+        self.sync_dragon_pose(lp);
+        Some(key)
+    }
+
+    /// Publishes the dragon's position and its eight part boxes to the store.
+    pub(in crate::game) fn sync_dragon_pose(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        self.discard_resident_dragon(lp);
-        lp.common.lv.entities.dragon.replace(dragon);
+        let Some(key) = dragon_key(lp) else {
+            return;
+        };
+        let Some(d) = dragon_ref(lp) else {
+            return;
+        };
+        let position = d.position;
+        let boxes: [Aabb; 8] = std::array::from_fn(|part| d.part_box(part));
+        let mut edit = self.edit_server(lp);
+        let _ = edit.set_position(ServerOccupant::Entity(key), position);
+        for (part, bounds) in boxes.into_iter().enumerate() {
+            edit.set_dragon_part_bounds(key, part as u8, bounds);
+        }
     }
 
     /// Physical retirement must forget sidecar data before IDs can be reused,
     /// not merely unregister the attachment index when the parts are dropped.
-    pub fn discard_resident_dragon(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        self.forget_dragon_sidecars_before_discard(lp);
-        lp.common.lv.entities.dragon.discard();
+    pub fn discard_resident_dragon(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        self.forget_dragon_sidecars_before_discard(lp, key);
+        let mut edit = self.edit_server(lp);
+        edit.remove(key, RemovalReason::Discarded);
+        drop(edit);
+        lp.common.lv.bodies.dragons.remove(key);
     }
 
     #[inline(always)]
     fn forget_dragon_sidecars_before_discard(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
     ) {
         if let Some(id) = lp
             .common
             .lv
-            .entities
-            .dragon
-            .as_ref()
+            .bodies
+            .dragons
+            .get(key)
             .filter(|dragon| dragon.id != 0)
             .map(|dragon| dragon.id)
         {
@@ -47,21 +160,15 @@ impl crate::game::ServerGame<'_> {
         lp: &'a crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<(&'a Dragon, usize)> {
-        use sunrise_sim::join_seq::residency::{Source, table::EntityLookup};
-        let EntityLookup::Found {
-            location,
-            value: Target::DragonPart(_),
-        } = self.server_resident_entity(lp, id)
-        else {
-            return None;
-        };
-        if location.owner.dimension != lp.common.lv.dim().key() {
-            return None;
-        }
-        let Source::DragonPart(offset) = location.source else {
-            return None;
-        };
-        Some((lp.common.lv.entities.dragon.as_ref()?, usize::from(offset)))
+        let entry = lp
+            .common
+            .lv
+            .store
+            .dragon_parts()
+            .iter()
+            .find(|entry| entry.part_id.get() == id)?;
+        let dragon = lp.common.lv.bodies.dragons.get(entry.dragon)?;
+        Some((dragon, usize::from(entry.part)))
     }
 
     pub(in crate::game) fn server_resident_dragon_part_index(
@@ -71,18 +178,6 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<usize> {
         self.resident_dragon_part_source(lp, id)
             .map(|(_, part)| part)
-    }
-
-    pub(in crate::game::server_side) fn assign_resident_crystal_ids(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) {
-        crate::game::entity_residency::assign_resident_ids!(
-            lp.common.lv.entities.crystals,
-            c,
-            &mut self.server.next_entity,
-            None
-        );
     }
 }
 
@@ -105,9 +200,10 @@ mod departure_order_tests {
                     lp.common.lv.persist.uuids.insert(id, [0, 0, 0, id as i32]);
                 }
 
-                game.discard_resident_dragon(lp);
+                let key = dragon_key(lp).expect("the dragon is resident");
+                game.discard_resident_dragon(lp, key);
 
-                assert!(lp.common.lv.entities.dragon.as_ref().is_none());
+                assert!(dragon_key(lp).is_none());
                 for id in ids {
                     assert!(!lp.common.lv.persist.no_physics.contains_key(&id));
                     assert!(!lp.common.lv.persist.uuids.contains_key(&id));

@@ -4,6 +4,7 @@
 //! `Nameable.getPlainTextName` for the selector's `name=`.
 use super::Target;
 use crate::game::ServerGame;
+use crate::game::server_side::acting_state::mob_key_of;
 use sunrise_game_data::text::Text;
 
 impl ServerGame<'_> {
@@ -19,13 +20,8 @@ impl ServerGame<'_> {
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .map_or_else(String::new, |g| g.name.clone()),
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
+            Target::Mob(id) => mob_key_of(lp, id)
+                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                 .map_or_else(String::new, |m| m.command_name().plain()),
             other => self.target_base_name(lp, other).plain(),
         }

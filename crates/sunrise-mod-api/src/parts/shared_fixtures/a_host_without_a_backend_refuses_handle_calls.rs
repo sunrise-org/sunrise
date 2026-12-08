@@ -4,7 +4,11 @@ pub(crate) fn a_host_without_a_backend_refuses_handle_calls() {
     // every handle answers its typed refusal, never a no-op success.
     let level = LevelRef::new(WorldEpoch::new(1), crate::DimensionKey::OVERWORLD);
     let mut calls = 0;
-    let entity = EntityRef::new(WorldEpoch::new(1), 1);
+    let entity = EntityRef::new(
+        WorldEpoch::new(1),
+        crate::EntityId::new(1).unwrap(),
+        crate::Incarnation::ENTITY,
+    );
     assert_eq!(
         entity.piston_push_reaction(&NoHost),
         Err(LevelReadError::Unavailable)

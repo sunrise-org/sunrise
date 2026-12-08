@@ -1,19 +1,22 @@
 //! Data-pack frog variants: spawn selection, tadpole growth conversion, save round trip,
-//! entity-data network id -> client texture resolution, and loot view reporting.
+//! entity-data network id -> client texture resolution, and the resolved mob variant.
 use super::*;
+use crate::mobs::TestMob;
 use crate::mobs::variants::{FrogVariant, VariantTables};
+use crate::store::{base::EntityBase, cold::ColdBase};
 use crate::{
     enchant::Enchantments,
     entity_nbt::{self, EntityTagWriter, MobSave},
     items::Items,
     lan::data::{PackRegistryDefinitions, RegistryRef, SyncData},
     mobs::{
-        Mob, MobType, Species, drops,
+        Mob, MobType, Species,
         finalize::{self, Ctx, FinalizeLevel, SpawnData},
         spawn_rules::Reason,
         spawning::LocalDifficulty,
     },
 };
+use mod_api::EntityId;
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc};
 use sunrise_core::{
@@ -86,17 +89,17 @@ impl FinalizeLevel for TestLevel<'_> {
     fn no_collision(&self, _: Aabb) -> bool {
         true
     }
-    fn free_chicken(&self, _: Aabb) -> Option<u32> {
+    fn free_chicken(&self, _: Aabb) -> Option<EntityId> {
         None
     }
-    fn ride_chicken(&mut self, _: u32, _: u32) {}
+    fn ride_chicken(&mut self, _: EntityId, _: EntityId) {}
     fn game_time(&self) -> i64 {
         0
     }
     fn halloween(&self) -> bool {
         false
     }
-    fn create(&mut self, _: &str, _: Reason) -> Option<Mob> {
+    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
         None
     }
     fn spawn_data(&self) -> SpawnData<'_> {
@@ -146,7 +149,7 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
     // Natural spawn in lush_caves selects `test:glow`.
     let mut level = test_level("minecraft:lush_caves", &variants);
     let mut random = LegacyRandom::new(42);
-    let mut frog = Mob::new(1, frog_type(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+    let mut frog = TestMob::new(1, frog_type(), Vec3::new(0.5, 64.0, 0.5), 0.0);
     let mut cx = Ctx {
         level: &mut level,
         random: &mut random,
@@ -154,19 +157,33 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
         created: Vec::new(),
         jockey_rider: None,
     };
-    finalize::finalize(&mut cx, &mut frog, Reason::Natural, None);
+    finalize::finalize(
+        &mut cx,
+        &mut frog.base,
+        &mut ColdBase::new(),
+        &mut frog.mob,
+        Reason::Natural,
+        None,
+    );
     assert_eq!(frog.extra.frog_variant, Some(glow));
     assert_eq!(variants.frog.id(glow), Some("test:glow"));
 
     // Tadpole growth (`Tadpole.ageUp` -> `Frog.finalizeSpawn` with `Conversion`)
     // in lush_caves becomes `test:glow` too.
-    let mut grown = Mob::new(2, frog_type(), Vec3::new(0.5, 64.0, 0.5), 0.0);
-    finalize::finalize(&mut cx, &mut grown, Reason::Conversion, None);
+    let mut grown = TestMob::new(2, frog_type(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+    finalize::finalize(
+        &mut cx,
+        &mut grown.base,
+        &mut ColdBase::new(),
+        &mut grown.mob,
+        Reason::Conversion,
+        None,
+    );
     assert_eq!(grown.extra.frog_variant, Some(glow));
 
     // Outside lush_caves, fallback priority 0 picks `minecraft:temperate`.
     let mut plains = test_level("minecraft:plains", &variants);
-    let mut plain_frog = Mob::new(3, frog_type(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+    let mut plain_frog = TestMob::new(3, frog_type(), Vec3::new(0.5, 64.0, 0.5), 0.0);
     let mut plains_cx = Ctx {
         level: &mut plains,
         random: &mut random,
@@ -174,7 +191,14 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
         created: Vec::new(),
         jockey_rider: None,
     };
-    finalize::finalize(&mut plains_cx, &mut plain_frog, Reason::Conversion, None);
+    finalize::finalize(
+        &mut plains_cx,
+        &mut plain_frog.base,
+        &mut ColdBase::new(),
+        &mut plain_frog.mob,
+        Reason::Conversion,
+        None,
+    );
     assert_eq!(plain_frog.extra.frog_variant, Some(temperate));
 }
 
@@ -205,13 +229,13 @@ fn frog_variant_save_round_trip_keeps_pack_id_and_unknown_falls_back_to_default(
     let kind = frog_type();
     let mut types = HashMap::new();
     types.insert("minecraft:frog".to_owned(), kind.clone());
-    let mut frog = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+    let mut frog = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
     frog.extra.frog_variant = Some(glow);
 
     let mut writer = EntityTagWriter::from_saved(Tag::compound(Vec::<(&str, Tag)>::new()));
     entity_nbt::write_mob(
-        &frog,
-        [1, 2, 3, 4],
+        &frog.mob,
+        &frog.base,
         &mut writer,
         None,
         |_| None,
@@ -227,7 +251,7 @@ fn frog_variant_save_round_trip_keeps_pack_id_and_unknown_falls_back_to_default(
         Some(&Tag::String(JavaString::from("test:glow")))
     );
 
-    let loaded =
+    let (_, loaded) =
         entity_nbt::mob_from_nbt_with_variants(&saved, &types, 2, None, &variants).unwrap();
     assert_eq!(loaded.extra.frog_variant, Some(glow));
 
@@ -235,7 +259,7 @@ fn frog_variant_save_round_trip_keeps_pack_id_and_unknown_falls_back_to_default(
     if let Tag::Compound(map) = &mut unknown {
         map.insert("variant".into(), Tag::String(JavaString::from("test:gone")));
     }
-    let fallback =
+    let (_, fallback) =
         entity_nbt::mob_from_nbt_with_variants(&unknown, &types, 3, None, &variants).unwrap();
     assert_eq!(fallback.extra.frog_variant, Some(temperate));
 }
@@ -282,7 +306,7 @@ fn synced_frog_variant_network_id_resolves_to_pack_asset_id_on_client() {
     });
     let client_variants = VariantTables::from_synced(&dynamic, &VariantTables::default()).unwrap();
 
-    let mut client_frog = Mob::new(1, frog_type(), Vec3::ZERO, 0.0);
+    let mut client_frog = TestMob::new(1, frog_type(), Vec3::ZERO, 0.0);
     let resolve = |mob: &Mob| {
         mob.frog_variant(&client_variants.frog)
             .and_then(|r| client_variants.frog.get(r))
@@ -290,20 +314,19 @@ fn synced_frog_variant_network_id_resolves_to_pack_asset_id_on_client() {
             .unwrap_or("")
     };
     client_frog.extra.frog_variant = Some(RegistryRef::new(glow.network_id()));
-    assert_eq!(resolve(&client_frog), "test:entity/frog/glow");
+    assert_eq!(resolve(&client_frog.mob), "test:entity/frog/glow");
 
     client_frog.extra.frog_variant = Some(RegistryRef::new(temperate.network_id()));
-    assert_eq!(resolve(&client_frog), "entity/frog/frog_temperate");
+    assert_eq!(resolve(&client_frog.mob), "entity/frog/frog_temperate");
 
     // Out-of-range id never falls back to a built-in frog texture.
     client_frog.extra.frog_variant = Some(RegistryRef::new(99));
-    assert_eq!(resolve(&client_frog), "");
+    assert_eq!(resolve(&client_frog.mob), "");
 }
 
-/// (4) `LootEntityView::frog_variant` returns the pack variant's id from the
-/// world registry (and the default variant id when unset).
+/// (4) The mob's resolved frog variant is the pack variant's id, or the default id when unset.
 #[test]
-fn loot_view_returns_pack_frog_variant_id() {
+fn resolved_frog_variant_is_pack_id_or_temperate_default() {
     let files = [
         (
             "frog_variant/minecraft:temperate".to_owned(),
@@ -324,20 +347,20 @@ fn loot_view_returns_pack_frog_variant_id() {
     let variants = packed.variant_tables();
     let glow = variants.frog.lookup("test:glow").unwrap();
 
-    let mut frog = Mob::new(1, frog_type(), Vec3::ZERO, 0.0);
+    let mut frog = TestMob::new(1, frog_type(), Vec3::ZERO, 0.0);
     frog.extra.frog_variant = Some(glow);
-    let entity = drops::loot_entity_with_variants(&frog, None, Some(&variants));
-    assert_eq!(entity.frog_variant.as_deref(), Some("test:glow"));
     assert_eq!(
-        mod_api::__private::LootEntityAccess::frog_variant(&entity),
+        frog.frog_variant(&variants.frog)
+            .and_then(|r| variants.frog.id(r)),
         Some("test:glow")
     );
 
     // Unset frog variant resolves to `minecraft:temperate`.
-    let default_frog = Mob::new(2, frog_type(), Vec3::ZERO, 0.0);
-    let default_entity = drops::loot_entity_with_variants(&default_frog, None, Some(&variants));
+    let default_frog = TestMob::new(2, frog_type(), Vec3::ZERO, 0.0);
     assert_eq!(
-        mod_api::__private::LootEntityAccess::frog_variant(&default_entity),
+        default_frog
+            .frog_variant(&variants.frog)
+            .and_then(|r| variants.frog.id(r)),
         Some("minecraft:temperate")
     );
 }

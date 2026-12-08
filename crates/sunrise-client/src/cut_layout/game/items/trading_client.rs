@@ -86,7 +86,7 @@ pub(crate) mod select_on_a_server_tests {
                 }
                 changed.sort();
                 assert_eq!(changed, [(0, false), (2, false), (38, true)]);
-                assert!(lp.common.lv.entities.orbs.is_empty());
+                assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
                 assert_eq!(
                     lp.common
                         .pl

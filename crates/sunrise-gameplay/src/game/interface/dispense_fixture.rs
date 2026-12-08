@@ -22,8 +22,50 @@ use sunrise_sim::{
     },
     motion::PlayerMotion,
     projectiles::ProjectileKind,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+        key::EntityKey,
+    },
 };
 use sunrise_world::{level::Ticks, registry::BlockStateId};
+
+type Turn = crate::game::server_side::ServerTurn;
+
+/// The entity key the wire id `id` names in this level.
+fn entity_key(lp: &Turn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+/// The key of the entity `id` names unless it is removed.
+fn live_key(lp: &Turn, id: u32) -> Option<EntityKey> {
+    let key = entity_key(lp, id)?;
+    let base = lp.common.lv.store.base(key)?;
+    (!base.is_removed()).then_some(key)
+}
+
+/// A fixture target's base: the wire id, a UUID made of it, and its place and facing.
+fn target_base(
+    id: u32,
+    kind: mod_api::EntityTypeKey,
+    at: sunrise_core::geometry::Vec3,
+    yaw: f32,
+) -> EntityBase {
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(id).expect("non-zero entity id"),
+        kind,
+        [0, 0, 0, id as i32],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    base.yaw = yaw;
+    base
+}
 
 thread_local! {
     /// Level and game events recorded while a fixture case runs.
@@ -199,22 +241,32 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.block_ticks = Ticks::new(0);
         lp.lv.tick_chunks.clear();
         self.sync_tick_chunks(lp);
-        lp.common.lv.entities.mobs.clear();
-        lp.common.lv.entities.dragon.discard();
-        lp.common.lv.entities.dropped.clear();
-        lp.common.lv.entities.projectiles.clear();
-        lp.common.lv.entities.tnts.clear();
-        lp.common.lv.entities.boats.clear();
-        lp.common.lv.entities.carts.clear();
-        lp.common.lv.entities.armor_stands.clear();
-        lp.common.lv.entities.crystals.clear();
-        lp.common.lv.entities.paintings.clear();
-        lp.common.lv.entities.item_frames.clear();
-        lp.common.lv.entities.rockets.clear();
-        self.common.potions.clear_thrown();
+        macro_rules! discard_all {
+            ($($column:ident),*) => {$(
+                let keys: Vec<EntityKey> = lp.common.lv.bodies.$column.iter().map(|(key, _)| key).collect();
+                for key in keys {
+                    self.edit_server(lp).remove(key, RemovalReason::Discarded);
+                    lp.common.lv.bodies.$column.remove(key);
+                }
+            )*};
+        }
+        discard_all!(
+            mobs,
+            dragons,
+            items,
+            projectiles,
+            tnts,
+            boats,
+            carts,
+            armor_stands,
+            crystals,
+            paintings,
+            item_frames,
+            rockets,
+            orbs,
+            falling
+        );
         lp.common.lv.level_events.clear();
-        lp.common.lv.entities.orbs.clear();
-        lp.common.lv.entities.falling.clear();
         // Hopper cooldowns of an earlier case.
         lp.lv.hoppers.clear();
         self.common.ui.rules = Default::default();
@@ -346,41 +398,31 @@ impl crate::game::ServerGame<'_> {
                 Some(Target::Mob(h)) => sunrise_sim::mobs::leash::Holder::Mob(*h),
                 _ => continue,
             };
-            if let Some(m) = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == *id)
+            if let Some(key) = entity_key(lp, *id)
+                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
             {
                 m.extra.leash = Some(holder);
             }
         }
         // Creating the targets must not move the stream the dispenser draws from.
-        lp.common.lv.world.random.set_seed(seed);
+        lp.common.lv.world.random.get_mut().set_seed(seed);
         lp.common.lv.world.block_log = Some(Vec::new());
         self.start_audio_capture();
         LOG.with(|log| *log.borrow_mut() = Some(Vec::new()));
-        let old_mobs: Vec<u32> = lp
-            .common
-            .lv
-            .entities
-            .mobs
+        let lv = &lp.common.lv;
+        let ids = |keys: &mut dyn Iterator<Item = EntityKey>| -> Vec<u32> {
+            keys.filter_map(|key| lv.store.base(key))
+                .map(|base| base.id.get())
+                .collect()
+        };
+        let old_mobs = ids(&mut lv.bodies.mobs.iter().map(|(key, _)| key));
+        let old_stands = ids(&mut lv.bodies.armor_stands.iter().map(|(key, _)| key));
+        let old_vehicles = ids(&mut lv
+            .bodies
+            .boats
             .iter()
-            .map(|m| m.core.id)
-            .collect();
-        let old_stands: Vec<u32> = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .map(|s| s.core.id)
-            .collect();
-        let old_vehicles: Vec<u32> = (lp.common.lv.entities.boats.iter().map(|b| b.core.id))
-            .chain(lp.common.lv.entities.carts.iter().map(|c| c.core.id))
-            .collect();
+            .map(|(key, _)| key)
+            .chain(lv.bodies.carts.iter().map(|(key, _)| key)));
 
         let pos = &case["pos"];
         let origin = BlockPos::new(
@@ -616,7 +658,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.fixture_entities(lp, &old_mobs, &old_stands, &old_vehicles, &mut out);
         if case["pickup_delay"].as_bool().unwrap_or(false) {
-            for item in &lp.common.lv.entities.dropped {
+            for (_, item) in lp.common.lv.bodies.items.iter() {
                 out.push(format!(
                     "pickup {} {}",
                     canon_stack(Some(&item.stack), self.res.items()),
@@ -643,7 +685,10 @@ impl crate::game::ServerGame<'_> {
             out.push(format!("S {} {}", floor_pos(s.at), s.name));
         }
         out.extend(used);
-        out.push(format!("rng {}", lp.common.lv.world.random.next_long()));
+        out.push(format!(
+            "rng {}",
+            lp.common.lv.world.random.get_mut().next_long()
+        ));
         Ok(out)
     }
 
@@ -695,11 +740,29 @@ impl crate::game::ServerGame<'_> {
                 from,
                 None,
             );
-            arrow.core.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.0, 1.0);
             arrow.arrow.as_mut().unwrap().pierce =
                 u8::from(op["pierce"].as_bool().unwrap_or(false));
+            let id = game.take_entity_id();
+            let mut base = target_base(id, arrow.kind.type_key(), from, 0.0);
+            base.velocity = sunrise_core::geometry::Vec3::new(0.0, 0.0, 1.0);
+            let (kind, bounds, held) = (base.kind, arrow.bounds_at(from), arrow.clone());
+            let key = crate::game::server_side::entity_io::admit_loaded_body(
+                game,
+                lp,
+                base,
+                ColdBase::new(),
+                bounds,
+                FamilyBody::for_kind(kind),
+                &[],
+                true,
+                move |bodies, key| {
+                    bodies.projectiles.insert(key, held);
+                },
+            )
+            .ok_or("the arrow clashes with a live entity")?;
             game.projectile_hit(
                 lp,
+                key,
                 &arrow,
                 sunrise_sim::projectiles::Hit::Entity {
                     who: sunrise_sim::mobs::Who::Player,
@@ -1062,49 +1125,38 @@ impl crate::game::ServerGame<'_> {
             let source = game.attack_source(lp, feet);
             let (bonus, hurt) = match targets.first() {
                 Some(&Target::Mob(id)) => {
-                    let index = lp
+                    let key = entity_key(lp, id)
+                        .filter(|&key| lp.common.lv.bodies.mobs.contains(key))
+                        .ok_or("the target is gone")?;
+                    let kind = lp.common.lv.bodies.mobs.get(key).unwrap().kind.id.clone();
+                    let bonus = game.smash_damage_bonus(lp, &kind, Some(id));
+                    let (hurt, _) = game.hurt_by_player(lp, key, base + bonus, source);
+                    let gone = lp.common.lv.store.base(key).is_none_or(|b| b.is_removed());
+                    let mob = lp
                         .common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .position(|m| m.core.id == id)
-                        .ok_or("the target is gone")?;
-                    let kind = lp.common.lv.entities.mobs[index].kind.id.clone();
-                    let bonus = game.smash_damage_bonus(lp, &kind, Some(id));
-                    let join = lp.common.lv.entities.mobs[index].core.join;
-                    let (hurt, _) = game.hurt_by_player(lp, index, base + bonus, source);
-                    let index = game
-                        .common
-                        .mob_index
-                        .find(&lp.common.lv.entities.mobs, id)
-                        .filter(|&i| {
-                            lp.common.lv.entities.mobs[i].core.join == join
-                                && !lp.common.lv.entities.mobs[i].removed
-                        })
+                        .get_mut(key)
+                        .filter(|mob| !gone && !mob.removed)
                         .ok_or("the target is gone")?;
                     // The hurt sound the mob raised, where it stands.
-                    for event in std::mem::take(&mut lp.common.lv.entities.mobs[index].outbox) {
+                    for event in std::mem::take(&mut mob.outbox) {
                         if let sunrise_sim::mobs::MobEvent::Sound(s, at, volume, pitch) = event {
                             game.server_play_sound(&format!("minecraft:{s}"), at, volume, pitch);
                         }
                     }
                     if hurt {
-                        game.weapon_hit(lp, index, sunrise_sim::mobs::Damage::player([0.0; 3]));
+                        game.weapon_hit(lp, key, sunrise_sim::mobs::Damage::player([0.0; 3]));
                     }
                     (bonus, hurt)
                 }
                 Some(&Target::Stand(id)) => {
-                    let index = lp
-                        .common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .position(|s| s.core.id == id)
+                    let key = entity_key(lp, id)
+                        .filter(|&key| lp.common.lv.bodies.armor_stands.contains(key))
                         .ok_or("the target is gone")?;
                     let bonus = game.smash_damage_bonus(lp, "minecraft:armor_stand", Some(id));
-                    (bonus, game.hit_armor_stand(lp, index, |_, _lp, _, _| {}))
+                    (bonus, game.hit_armor_stand(lp, key, |_, _lp, _, _| {}))
                 }
                 _ => return Err("an attack case has a living target or armor stand".into()),
             };
@@ -1163,25 +1215,27 @@ impl crate::game::ServerGame<'_> {
             for (i, t) in targets.iter().enumerate() {
                 let (health, v) = match *t {
                     Target::Mob(id) => {
-                        match lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) {
-                            Some(m) => (num(f64::from(m.health)), m.core.velocity),
+                        let lv = &lp.common.lv;
+                        match entity_key(lp, id)
+                            .and_then(|key| Some((lv.bodies.mobs.get(key)?, lv.store.base(key)?)))
+                        {
+                            Some((m, base)) => (num(f64::from(m.health)), base.velocity),
                             None => continue,
                         }
                     }
-                    Target::Stand(id) => match lp
-                        .common
-                        .lv
-                        .entities
-                        .armor_stands
-                        .iter()
-                        .find(|s| s.core.id == id)
-                    {
-                        Some(s) => ("-".to_owned(), s.core.velocity),
-                        None => {
-                            out.push(format!("V {i} gone"));
-                            continue;
+                    Target::Stand(id) => {
+                        let lv = &lp.common.lv;
+                        match entity_key(lp, id).and_then(|key| {
+                            lv.bodies.armor_stands.contains(key).then_some(())?;
+                            lv.store.base(key)
+                        }) {
+                            Some(base) => ("-".to_owned(), base.velocity),
+                            None => {
+                                out.push(format!("V {i} gone"));
+                                continue;
+                            }
                         }
-                    },
+                    }
                     Target::Boat(_) | Target::Cart(_) => continue,
                 };
                 out.push(format!(
@@ -1193,7 +1247,8 @@ impl crate::game::ServerGame<'_> {
             }
             // What the first target wears, worn by its Thorns.
             if let Some(&Target::Mob(id)) = targets.first()
-                && let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id)
+                && let Some(m) =
+                    entity_key(lp, id).and_then(|key| lp.common.lv.bodies.mobs.get(key))
             {
                 use sunrise_sim::mobs::finalize as f;
                 for (slot, name) in [
@@ -1478,7 +1533,8 @@ impl crate::game::ServerGame<'_> {
             f64::from(bed[2]) + 0.5,
         );
         let yaw = op["yaw"].as_f64().unwrap_or(0.0) as f32;
-        let mut villager = Mob::new(1, kind, lying, yaw);
+        let mut villager = Mob::new(kind, yaw);
+        let mut base = target_base(1, villager.kind.type_key, lying, yaw);
         sunrise_sim::mobs::villager::ext_mut(&mut villager).sleeping_pos = Some(bed);
         let mut events = Vec::new();
         let mob_at = crate::game::server_side::ServerAtRef {
@@ -1486,8 +1542,8 @@ impl crate::game::ServerGame<'_> {
             lp: &*lp,
         };
         let w = mob_at.mob_world_base(&[]);
-        sunrise_sim::mobs::villager::stop_sleeping(&mut villager, &w, &mut events);
-        let p = villager.core.position;
+        sunrise_sim::mobs::villager::stop_sleeping(&mut villager, &mut base, &w, &mut events);
+        let p = base.position();
         Ok(format!(
             "wake {} {} {} {}",
             num(p.x),
@@ -1514,24 +1570,27 @@ impl crate::game::ServerGame<'_> {
         self.server.next_entity += 1;
         let id = self.server.next_entity;
         if let Some(cart) = super::minecarts::CartKind::from_id(kind) {
-            let mut c = super::minecarts::Minecart::new(id, cart, at);
+            let mut c = super::minecarts::Minecart::new(cart, at);
             c.yaw = yaw;
-            lp.common.lv.entities.carts.push(c);
+            let base = target_base(id, super::minecarts::cart_key(cart), at, yaw);
+            self.admit_new_cart(lp, base, ColdBase::new(), c);
             return Ok(Target::Cart(id));
         }
         if let Some((wood, chest)) =
             sunrise_gameplay_common::game::boats_common::any_boat_wood(kind)
         {
             let mut boat =
-                sunrise_gameplay_common::game::boats_common::Boat::new(id, wood.into(), at, yaw);
+                sunrise_gameplay_common::game::boats_common::Boat::new(wood.into(), at, yaw);
             if chest {
                 boat = boat.with_chest();
             }
-            lp.common.lv.entities.boats.push(boat);
+            let base = target_base(id, boat.kind(), at, yaw);
+            self.admit_new_boat(lp, base, ColdBase::new(), boat);
             return Ok(Target::Boat(id));
         }
         if kind == "minecraft:armor_stand" {
-            let mut stand = sunrise_sim::entities::ArmorStand::new(id, at, yaw);
+            let (mut stand, uuid, random) =
+                sunrise_sim::entities::ArmorStand::new_with_uuid(at, yaw);
             stand.marker = e["marker"].as_bool().unwrap_or(false);
             stand.ground.on_ground = e["ground"].as_bool().unwrap_or(false);
             stand.show_arms = e["arms"].as_bool().unwrap_or(false);
@@ -1539,7 +1598,23 @@ impl crate::game::ServerGame<'_> {
             if let Some(last_hit) = e["last_hit"].as_i64() {
                 stand.last_hit = last_hit;
             }
-            lp.common.lv.entities.armor_stands.push(stand);
+            let mut base = target_base(id, mod_api::__private::entity_types::ARMOR_STAND, at, yaw);
+            base.uuid = uuid;
+            let bounds = stand.bounds_at(at);
+            crate::game::server_side::entity_io::admit_loaded_body(
+                self,
+                lp,
+                base,
+                ColdBase::with_random(random),
+                bounds,
+                FamilyBody::for_kind(mod_api::__private::entity_types::ARMOR_STAND),
+                &[],
+                true,
+                move |bodies, key| {
+                    bodies.armor_stands.insert(key, stand);
+                },
+            )
+            .ok_or("the armor stand clashes with a live entity")?;
             return Ok(Target::Stand(id));
         }
         let t = self
@@ -1549,7 +1624,7 @@ impl crate::game::ServerGame<'_> {
             .get(kind)
             .cloned()
             .ok_or_else(|| format!("no mob type {kind}"))?;
-        let mut mob = Mob::new(id, t, at, yaw);
+        let mut mob = Mob::new(t, yaw);
         // EntityType.create equips nothing (that is finalizeSpawn's job).
         mob.extra.set_body_stack(None);
         for slot in sunrise_items::equipment::MAINHAND..=sunrise_items::equipment::HEAD {
@@ -1621,7 +1696,8 @@ impl crate::game::ServerGame<'_> {
                 &mut mob,
             );
         }
-        lp.common.lv.entities.mobs.push(mob);
+        let base = target_base(id, mob.kind.type_key, at, yaw);
+        self.admit_new_mob(lp, base, ColdBase::new(), mob);
         Ok(Target::Mob(id))
     }
 
@@ -1632,21 +1708,11 @@ impl crate::game::ServerGame<'_> {
         target: &Target,
     ) -> impl Iterator<Item = (usize, &'a ItemStack)> {
         let items = match *target {
-            Target::Boat(id) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
+            Target::Boat(id) => live_key(lp, id)
+                .and_then(|key| lp.common.lv.bodies.boats.get(key))
                 .map(|b| &b.items),
-            Target::Cart(id) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)
+            Target::Cart(id) => live_key(lp, id)
+                .and_then(|key| lp.common.lv.bodies.carts.get(key))
                 .map(|c| &c.items),
             Target::Mob(_) | Target::Stand(_) => None,
         };
@@ -1684,26 +1750,21 @@ impl crate::game::ServerGame<'_> {
         let mut line = format!("T {index} ");
         match *target {
             Target::Boat(id) => {
-                match lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
+                match live_key(lp, id).and_then(|key| lp.common.lv.bodies.boats.get(key)) {
                     Some(b) => line.push_str(&b.entity_type()),
                     None => line.push_str("removed"),
                 }
             }
             Target::Cart(id) => {
-                match lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
+                match live_key(lp, id).and_then(|key| lp.common.lv.bodies.carts.get(key)) {
                     Some(c) => line.push_str(c.kind.id()),
                     None => line.push_str("removed"),
                 }
             }
             Target::Stand(id) => {
                 line.push_str("minecraft:armor_stand");
-                let Some(stand) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|s| s.core.id == id)
+                let Some(stand) =
+                    live_key(lp, id).and_then(|key| lp.common.lv.bodies.armor_stands.get(key))
                 else {
                     line.push_str(" removed");
                     return line;
@@ -1722,11 +1783,14 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Mob(id) => {
-                let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+                let Some((key, m)) = entity_key(lp, id)
+                    .and_then(|key| Some((key, lp.common.lv.bodies.mobs.get(key)?)))
+                else {
                     return line + "removed";
                 };
+                let departed = lp.common.lv.store.base(key).is_none_or(|b| b.is_removed());
                 line.push_str(&m.kind.id);
-                if m.removed || !m.alive() {
+                if departed || m.removed || !m.alive() {
                     line.push_str(" removed");
                 }
                 let s = m.species();
@@ -1750,18 +1814,7 @@ impl crate::game::ServerGame<'_> {
                     Species::Mooshroom => Some(!m.is_baby()),
                     Species::Bogged => Some(!x.sheared),
                     Species::SnowGolem => Some(!x.sheared),
-                    Species::CopperGolem => Some(
-                        self.common.golem_shearable(
-                            &lp.common,
-                            lp.common
-                                .lv
-                                .entities
-                                .mobs
-                                .iter()
-                                .position(|o| o.core.id == id)
-                                .unwrap_or(0),
-                        ),
-                    ),
+                    Species::CopperGolem => Some(self.common.golem_shearable(&lp.common, key)),
                     _ => None,
                 };
                 if let Some(r) = ready {
@@ -1815,52 +1868,42 @@ impl crate::game::ServerGame<'_> {
             }
             l
         };
-        for m in lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| !old_mobs.contains(&m.core.id))
-        {
-            let (p, v) = (m.core.position, m.core.velocity);
-            out.push(line(&m.kind.id, [p.x, p.y, p.z], [v.x, v.y, v.z], ""));
+        let lv = &lp.common.lv;
+        let at = |key: EntityKey| {
+            let base = lv.store.base(key)?;
+            let (p, v) = (base.position(), base.velocity);
+            Some(([p.x, p.y, p.z], [v.x, v.y, v.z], base.id.get()))
+        };
+        for (key, m) in lv.bodies.mobs.iter() {
+            if let Some((p, v, id)) = at(key)
+                && !old_mobs.contains(&id)
+            {
+                out.push(line(&m.kind.id, p, v, ""));
+            }
         }
-        if let Some(d) = lp.common.lv.entities.dragon.as_ref() {
-            let p = d.position;
-            out.push(line(
-                "minecraft:ender_dragon",
-                [p.x, p.y, p.z],
-                [0.0; 3],
-                "",
-            ));
+        for (key, _) in lv.bodies.dragons.iter() {
+            if let Some((p, ..)) = at(key) {
+                out.push(line("minecraft:ender_dragon", p, [0.0; 3], ""));
+            }
         }
-        for s in lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .filter(|s| !old_stands.contains(&s.core.id))
-        {
-            let (p, v) = (s.core.position, s.core.velocity);
-            out.push(line(
-                "minecraft:armor_stand",
-                [p.x, p.y, p.z],
-                [v.x, v.y, v.z],
-                "",
-            ));
+        for (key, _) in lv.bodies.armor_stands.iter() {
+            if let Some((p, v, id)) = at(key)
+                && !old_stands.contains(&id)
+            {
+                out.push(line("minecraft:armor_stand", p, v, ""));
+            }
         }
-        for d in &lp.common.lv.entities.dropped {
-            let (p, v) = (d.core.position, d.core.velocity);
-            out.push(line(
-                "minecraft:item",
-                [p.x, p.y, p.z],
-                [v.x, v.y, v.z],
-                &canon_stack(Some(&d.stack), self.common.res.items()),
-            ));
+        for (key, d) in lv.bodies.items.iter() {
+            if let Some((p, v, _)) = at(key) {
+                out.push(line(
+                    "minecraft:item",
+                    p,
+                    v,
+                    &canon_stack(Some(&d.stack), self.common.res.items()),
+                ));
+            }
         }
-        for shot in &lp.common.lv.entities.projectiles {
+        for (key, shot) in lv.bodies.projectiles.iter() {
             let kind = match &shot.kind {
                 ProjectileKind::SpectralArrow { .. } => "minecraft:spectral_arrow",
                 ProjectileKind::Arrow { .. } => "minecraft:arrow",
@@ -1873,76 +1916,60 @@ impl crate::game::ServerGame<'_> {
                 ProjectileKind::ExperienceBottle => "minecraft:experience_bottle",
                 _ => "minecraft:unknown_projectile",
             };
-            let (p, v) = (shot.core.position, shot.core.velocity);
-            out.push(line(kind, [p.x, p.y, p.z], [v.x, v.y, v.z], ""));
+            if let Some((p, v, _)) = at(key) {
+                out.push(line(kind, p, v, ""));
+            }
         }
-        for (kind, p, v) in self.common.potions.thrown_entities() {
-            out.push(line(kind, [p.x, p.y, p.z], [v.x, v.y, v.z], ""));
+        for (key, _) in lv.bodies.rockets.iter() {
+            if let Some((p, v, _)) = at(key) {
+                out.push(line("minecraft:firework_rocket", p, v, ""));
+            }
         }
-        for (p, v) in lp.common.lv.entities.rockets.iter().map(|r| r.motion()) {
-            out.push(line(
-                "minecraft:firework_rocket",
-                [p.x, p.y, p.z],
-                [v.x, v.y, v.z],
-                "",
-            ));
+        for (key, t) in lv.bodies.tnts.iter() {
+            if let Some((p, v, _)) = at(key) {
+                out.push(line("minecraft:tnt", p, v, &format!("fuse={}", t.fuse)));
+            }
         }
-        for t in &lp.common.lv.entities.tnts {
-            let (p, v) = (t.core.position, t.core.velocity);
-            out.push(line(
-                "minecraft:tnt",
-                [p.x, p.y, p.z],
-                [v.x, v.y, v.z],
-                &format!("fuse={}", t.fuse),
-            ));
-        }
-        for b in lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .filter(|b| !old_vehicles.contains(&b.core.id))
-        {
-            let kind = b.entity_type();
-            let (p, v) = (b.core.position, b.core.velocity);
-            out.push(line(&kind, [p.x, p.y, p.z], [v.x, v.y, v.z], ""));
+        for (key, b) in lv.bodies.boats.iter() {
+            if let Some((p, v, id)) = at(key)
+                && !old_vehicles.contains(&id)
+            {
+                out.push(line(&b.entity_type(), p, v, ""));
+            }
         }
         // A merged orb prints once per count, as the oracle does: whether orbs
         // merge depends on entity ids, which differ from vanilla's.
-        for o in &lp.common.lv.entities.orbs {
-            let (p, v) = (o.core.position, o.core.velocity);
-            for _ in 0..o.count.max(1) {
-                out.push(line(
-                    "minecraft:experience_orb",
-                    [p.x, p.y, p.z],
-                    [v.x, v.y, v.z],
-                    &format!("value={}", o.value),
-                ));
+        for (key, o) in lv.bodies.orbs.iter() {
+            if let Some((p, v, _)) = at(key) {
+                for _ in 0..o.count.max(1) {
+                    out.push(line(
+                        "minecraft:experience_orb",
+                        p,
+                        v,
+                        &format!("value={}", o.value),
+                    ));
+                }
             }
         }
-        for c in lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .filter(|c| !old_vehicles.contains(&c.core.id))
-        {
-            let (p, v) = (c.core.position, c.core.velocity);
-            out.push(line(c.kind.id(), [p.x, p.y, p.z], [v.x, v.y, v.z], ""));
+        for (key, c) in lv.bodies.carts.iter() {
+            if let Some((p, v, id)) = at(key)
+                && !old_vehicles.contains(&id)
+            {
+                out.push(line(c.kind.id(), p, v, ""));
+            }
         }
-        for c in &lp.common.lv.entities.crystals {
-            let p = c.position;
-            out.push(line("minecraft:end_crystal", [p.x, p.y, p.z], [0.0; 3], ""));
+        for (key, _) in lv.bodies.crystals.iter() {
+            if let Some((p, ..)) = at(key) {
+                out.push(line("minecraft:end_crystal", p, [0.0; 3], ""));
+            }
         }
         // A hanging entity's position is its box's centre (HangingEntity.recalculateBoundingBox).
         let centre =
             |(lo, hi): ([f64; 3], [f64; 3])| std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0);
-        for p in &lp.common.lv.entities.paintings {
+        for (_, p) in lv.bodies.paintings.iter() {
             out.push(line("minecraft:painting", centre(p.bounds()), [0.0; 3], ""));
         }
-        for f in &lp.common.lv.entities.item_frames {
+        for (_, f) in lv.bodies.item_frames.iter() {
             let kind = if f.glow {
                 "minecraft:glow_item_frame"
             } else {

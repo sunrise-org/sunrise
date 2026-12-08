@@ -19,6 +19,7 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         c: &Minecart,
+        (id, at): (u32, Vec3),
         from: Vec3,
         moved: Vec3,
     ) -> (f64, Option<CartLanding>) {
@@ -34,10 +35,10 @@ impl ServerGame<'_> {
         (
             0.0,
             (distance > 0.0).then(|| CartLanding {
-                id: c.core.id,
+                id,
                 kind: c.kind,
-                at: c.core.position,
-                bounds: c.bounds(),
+                at,
+                bounds: c.bounds_at(at),
                 distance,
             }),
         )

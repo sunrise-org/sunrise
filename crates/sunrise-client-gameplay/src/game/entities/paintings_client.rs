@@ -17,8 +17,16 @@ impl crate::game::ClientGame<'_> {
     ) {
         let sprites = &self.client.gui.atlas.sprites;
         let partial = alpha as f32;
-        for p in &lp.common.lv.entities.paintings {
-            if self.hides_as_camera(lp, p.id) {
+        for (key, p) in lp.common.lv.bodies.paintings.iter() {
+            let Some(id) = self
+                .client
+                .replicas
+                .wire_of_key(key)
+                .map(mod_api::EntityId::get)
+            else {
+                continue;
+            };
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
             // EntityRenderer.shouldRender: default range measured from the box centre.
@@ -28,7 +36,7 @@ impl crate::game::ClientGame<'_> {
             if !self.entity_in_view(camera, (lo + hi) / 2.0, range, lo, hi) {
                 continue;
             }
-            let culling = self.entity_cull_decision(lp, p, 1.0);
+            let culling = self.entity_cull_decision(lp, key, 1.0);
             if culling.hides_entity() {
                 continue;
             }
@@ -52,7 +60,7 @@ impl crate::game::ClientGame<'_> {
                 };
                 let mut entity: mod_api::EntityRenderState =
                     mod_api::__private::built::EntityRenderState {
-                        id: p.id,
+                        id: id,
                         partial,
                         age: p.ticks as f32 + partial,
                         yaw: f32::from(p.facing & 3) * 90.0,
@@ -79,14 +87,14 @@ impl crate::game::ClientGame<'_> {
                     lp,
                     "minecraft:painting",
                     None,
-                    (p.id != 0).then_some(p.id),
+                    (id != 0).then_some(id),
                     &mut entity,
                 );
                 if let Some(resolved) = resolved {
                     let entity_start = out.len();
                     self.mark_motion(
                         entity_start,
-                        sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(p.id),
+                        sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
                     );
                     let light = lp.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
                     let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
@@ -103,7 +111,7 @@ impl crate::game::ClientGame<'_> {
                         packed,
                         out,
                     ) {
-                        self.finish_entity_occlusion(lp, culling, p, out, entity_start);
+                        self.finish_entity_occlusion(lp, culling, key, out, entity_start);
                         continue;
                     }
                 }
@@ -140,7 +148,7 @@ impl crate::game::ClientGame<'_> {
             let entity_start = out.len();
             self.mark_motion(
                 entity_start,
-                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(p.id),
+                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
             );
             let light = lp.common.lv.world.light(p.pos[0], p.pos[1], p.pos[2]);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
@@ -244,7 +252,7 @@ impl crate::game::ClientGame<'_> {
                 strip,
                 0.6,
             );
-            self.finish_entity_occlusion(lp, culling, p, out, entity_start);
+            self.finish_entity_occlusion(lp, culling, key, out, entity_start);
         }
     }
 }

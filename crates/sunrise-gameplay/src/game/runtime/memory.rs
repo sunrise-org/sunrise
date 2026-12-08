@@ -139,8 +139,9 @@ impl ServerGame<'_> {
             size_of::<sunrise_gameplay_common::game::boats_common::Boat>(),
         ];
         let mut by_type: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-        let mut level = |mobs: &[sunrise_sim::mobs::Mob], loose: [usize; 5]| {
-            for m in mobs.iter().filter(|m| !m.removed) {
+        let mut level = |mobs: &sunrise_sim::store::column::SlotColumn<sunrise_sim::mobs::Mob>,
+                         loose: [usize; 5]| {
+            for m in mobs.iter().map(|(_, m)| m).filter(|m| !m.removed) {
                 let bytes = size_of::<sunrise_sim::mobs::Mob>()
                     + size_of_val(&*m.ai)
                     + vec_bytes(&m.outbox)
@@ -163,14 +164,8 @@ impl ServerGame<'_> {
             }
         };
         level(
-            &lp.common.lv.entities.mobs,
-            [
-                lp.common.lv.entities.dropped.len(),
-                lp.common.lv.entities.orbs.len(),
-                lp.common.lv.entities.projectiles.len(),
-                lp.common.lv.entities.carts.len(),
-                lp.common.lv.entities.boats.len(),
-            ],
+            &lp.common.lv.bodies.mobs,
+            crate::game::server_side::levels::entity_counts(&lp.common.lv).loose(),
         );
         for (dim, home) in self.server.levels.0.iter_home() {
             let loose = self
@@ -179,7 +174,7 @@ impl ServerGame<'_> {
                 .0
                 .home_entity_counts(dim)
                 .unwrap_or_default();
-            level(&home.common.entities.mobs, loose);
+            level(&home.common.bodies.mobs, loose);
         }
         let count = by_type.values().map(|r| r.0).sum();
         let bytes = by_type.values().map(|r| r.1).sum();
@@ -341,68 +336,6 @@ pub(in crate::game) mod tests {
         ];
         let names: Vec<_> = biggest(rows, 2).into_iter().map(|r| r.0).collect();
         assert_eq!(names, ["c", "a"]);
-    }
-
-    #[cfg(any())]
-    #[test]
-    #[ignore = "daily"]
-    fn a_servers_report_names_its_entities_and_players_and_leaves_the_rest_unattributed() {
-        use crate::game::test_pos_guest_tests::{GUEST, game};
-        use sunrise_sim::mobs::Mob;
-        let mut resources = None;
-        let mut game = game(&mut resources);
-        game.options.dedicated = Some(Vec::new());
-        for (id, kind) in [(1, "cow"), (2, "cow"), (3, "pig")] {
-            let kind = game
-                .res
-                .mob_types()
-                .get(&format!("minecraft:{kind}"))
-                .unwrap()
-                .clone();
-            game.entities.mobs.push(Mob::new(
-                id,
-                kind,
-                sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-                0.0,
-            ));
-        }
-        // The fixture's guest has no reader, and a packet nobody will read is dropped rather than
-        // kept, so its bytes are not counted (`PlayerSender::publish_reserved`). A queue is counted
-        // while its reader is still to come: this one outlives the report.
-        let (tx, queue) = channel();
-        game.side
-            .lan
-            .as_mut()
-            .unwrap()
-            .hub
-            .guests
-            .update(0, |guest| {
-                guest.sender = sunrise_sim::lan::PlayerSender::new(tx, Arc::default());
-                guest.sender.send(vec![0; 3 << 20]);
-            });
-        let report = game.memory_report();
-        drop(queue);
-        let by_type: std::collections::BTreeMap<_, _> = report
-            .entities
-            .as_ref()
-            .unwrap()
-            .by_type
-            .iter()
-            .map(|(id, n, _)| (id.as_str(), *n))
-            .collect();
-        assert_eq!((by_type["minecraft:cow"], by_type["minecraft:pig"]), (2, 1));
-        let players = report.players.as_ref().unwrap();
-        assert_eq!(players.count, 1);
-        assert_eq!(players.send_queue[0].0, GUEST);
-        assert_eq!(players.send_queue[0].2, 3.0);
-        assert!(report.client_columns.is_none() && report.columns.is_some());
-        let resident = report.process.resident_mb.unwrap();
-        let rest = report.unattributed_mb.unwrap();
-        assert!(
-            (rest - (resident - report.named_mb)).abs() <= 0.15,
-            "{rest} {resident} {}",
-            report.named_mb
-        );
     }
 
     #[test]

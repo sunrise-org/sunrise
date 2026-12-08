@@ -20,7 +20,7 @@ use sunrise_level::{
     containers::{BlockEntity, ModBlockEntity, ModContainer, ModEnergyBuffer},
     world::World,
 };
-use sunrise_sim::{mobs::Mob, save};
+use sunrise_sim::save;
 use sunrise_world::{level::Behaviours, registry::BlockStateId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,15 +151,20 @@ impl Iterator for Slots<'_> {
 impl ExactSizeIterator for Slots<'_> {}
 
 /// State-level container queries shared by the game and comparator signals.
-pub struct Containers<'a> {
+pub struct Containers<
+    'a,
+    O: sunrise_sim::store::column::OccupantKey = sunrise_sim::store::occupant::ServerOccupant,
+> {
     pub world: &'a World,
     pub behaviours: &'a Behaviours,
     pub items: &'a Items,
     pub registry: &'static sunrise_world::registry::BlockRegistry,
     /// Brewing recipes, for what a brewing stand accepts (not needed for signals).
     pub brewing: Option<&'a sunrise_level::brewing::Brewing>,
-    /// The level's mobs, for the cat half of `ChestBlock.isChestBlockedAt`.
-    pub mobs: &'a [Mob],
+    /// The level's entity store, for the cat half of `ChestBlock.isChestBlockedAt`.
+    pub store: &'a sunrise_sim::store::entity_store::EntityStore<O>,
+    /// The level's typed bodies, keyed like `store`.
+    pub bodies: &'a crate::game::resident_state::LevelBodies,
 }
 /// The API snapshots for one offered stack. The offered count may shrink, and an
 /// accepted write (or its notification) may change what the next slot sees.
@@ -310,7 +315,7 @@ impl EntitySnapshot {
     }
 }
 
-impl Containers<'_> {
+impl<O: sunrise_sim::store::column::OccupantKey> Containers<'_, O> {
     pub fn prop(&self, state: BlockStateId, key: &str) -> Option<&str> {
         self.registry
             .state(state)?
@@ -394,7 +399,7 @@ impl Containers<'_> {
                 self.behaviours.facts(above).flags
                     & sunrise_world::level::data::state_flags::CONDUCTOR
                     != 0
-                    || cat_sitting_above(self.mobs, p)
+                    || cat_sitting_above(self.store, self.bodies, p)
             };
             if blocked_chests && is_blocked(pos) {
                 return None;
@@ -788,7 +793,8 @@ impl GameLevel<'_> {
             items: self.items,
             registry: self.registry,
             brewing: None,
-            mobs: self.entities().mobs,
+            store: self.store,
+            bodies: &*self.bodies,
         }
     }
 }
@@ -879,7 +885,7 @@ pub fn builtin_energy(
     Some(mod_energy_buffer(world, state, entity, side)?.is_some())
 }
 
-impl Containers<'_> {
+impl<O: sunrise_sim::store::column::OccupantKey> Containers<'_, O> {
     fn item_target(
         &self,
         state: BlockStateId,

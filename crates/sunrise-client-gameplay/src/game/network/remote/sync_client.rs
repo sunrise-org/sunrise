@@ -5,8 +5,7 @@ use sunrise_level::profile_lookup::TabPlayer;
 pub fn entity_sound_state(
     id: i32,
     player: Option<(i32, [f64; 3], bool)>,
-    mob: Option<sunrise_game_data::sound_source::SoundEntityState>,
-    tracked: &HashMap<i32, crate::game::client_side::remote_client::Tracked>,
+    replica: Option<sunrise_game_data::sound_source::SoundEntityState>,
     dragon: Option<(i32, [f64; 3])>,
 ) -> Option<sunrise_game_data::sound_source::SoundEntityState> {
     use sunrise_game_data::sound_source::SoundEntityState;
@@ -19,13 +18,7 @@ pub fn entity_sound_state(
             removed: false,
         });
     }
-    let mut state = mob.or_else(|| {
-        tracked.get(&id).map(|t| SoundEntityState {
-            position: t.position,
-            silent: t.silent,
-            removed: false,
-        })
-    })?;
+    let mut state = replica?;
     // The dragon's Mob is metadata storage; only Dragon follows its movement.
     if let Some((dragon_id, position)) = dragon
         && dragon_id == id
@@ -61,7 +54,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         let still = self.client.screen == Screen::Dead
             || lp.common.pl.sleeping.is_some()
-            || lp.common.pl.riding.is_some();
+            || self.remote_riding();
         if let Some(player) = lp.common.pl.player.as_mut()
             && !still
         {
@@ -166,46 +159,53 @@ impl crate::game::ClientGame<'_> {
         let board = &self.common.score.board;
         let player_team = board.players_team(&r.profile_name);
         let mut push = Vec3::ZERO;
-        let order = |id: u32| r.ticked_before_player.contains(&id) == before_player;
-        for m in lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| order(m.core.id))
-        {
+        let order = |wire: u32| r.ticked_before_player.contains(&wire) == before_player;
+        let view = self.client.replica_store.view();
+        let actors = crate::game::client_side::scoreboard_client::ClientActors::new(
+            &self.client,
+            &lp.common.lv,
+        );
+        let local_vehicle = self
+            .client
+            .replicas
+            .local()
+            .and_then(|(local, _)| self.client.riding.vehicle_of(local));
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let (Some(wire), Some(base)) = (
+                self.client.replicas.wire_of_key(key).map(|wire| wire.get()),
+                view.base(key),
+            ) else {
+                continue;
+            };
+            if !order(wire) {
+                continue;
+            }
             // Bats never push, nor passengers of one vehicle, nor a spectator; the
             // box test comes before the lookups that far mobs never need (#14053).
             if !m.alive()
                 || m.species() == sunrise_sim::mobs::Species::Bat
-                || lp
-                    .common
-                    .pl
-                    .riding
-                    .is_some_and(|v| v == m.core.id || m.extra.mount == Some(v))
-                || !m.bounds().intersects(bounds)
+                || local_vehicle
+                    .is_some_and(|v| v == key || self.client.riding.vehicle_of(key) == Some(v))
+                || !view.bounds(key).is_some_and(|b| b.intersects(bounds))
             {
                 continue;
             }
             let listed = r
                 .level_players
-                .get(&(m.core.id as i32))
+                .get(&(wire as i32))
                 .and_then(|uuid| r.tab_players.get(uuid));
             let mob_team = listed.map_or_else(
-                || self.client_mob_team_of(lp, m),
+                || self.client_mob_team_of(&actors, wire),
                 |t| board.players_team(&t.name),
             );
-            if r.remote_player_info_game_mode(m.core.id as i32) == Some(SPECTATOR)
+            if r.remote_player_info_game_mode(wire as i32) == Some(SPECTATOR)
                 || !sunrise_game_data::scoreboard::pushable_by(mob_team, player_team, true)
             {
                 continue;
             }
             // Entity.push(Entity), `this` the player.
-            let (mut xa, mut za) = (
-                m.core.position.x - p.position.x,
-                m.core.position.z - p.position.z,
-            );
+            let at = base.position();
+            let (mut xa, mut za) = (at.x - p.position.x, at.z - p.position.z);
             let mut dd = xa.abs().max(za.abs());
             if dd < f64::from(0.01_f32) {
                 continue;
@@ -224,15 +224,17 @@ impl crate::game::ClientGame<'_> {
         // by 0.2 sideways) and from the player's pushEntities (its box).
         let area = Vec3::new(f64::from(0.2_f32), f64::from(-0.01_f32), f64::from(0.2_f32));
         // A boat pushes from its own tick, in the same order as the mobs.
-        for b in lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .filter(|b| order(b.core.id) && lp.common.pl.riding != Some(b.core.id))
-        {
-            let bb = b.bounds();
+        for (key, _) in lp.common.lv.bodies.boats.iter() {
+            let (Some(wire), Some(base), Some(bb)) = (
+                self.client.replicas.wire_of_key(key).map(|wire| wire.get()),
+                view.base(key),
+                view.bounds(key),
+            ) else {
+                continue;
+            };
+            if !order(wire) || local_vehicle == Some(key) {
+                continue;
+            }
             let times = usize::from(
                 bounds.intersects(bb.inflate(area))
                     && sunrise_game_data::scoreboard::pushable_by(None, player_team, true),
@@ -243,7 +245,7 @@ impl crate::game::ClientGame<'_> {
             if times > 0
                 && sunrise_gameplay_common::game::boats_common::boat_pushes(bb, bounds, false)
                 && let Some(v) = sunrise_gameplay_common::game::boats_common::push_impulse(
-                    b.core.position,
+                    base.position(),
                     p.position,
                 )
             {
@@ -286,7 +288,7 @@ impl crate::game::ClientGame<'_> {
             p.sprinting,
         );
         let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
-        let riding = lp.common.pl.riding.is_some();
+        let riding = self.remote_riding();
         let controls_camera = self.controls_camera();
         let (paddles, vehicle): (Vec<S>, Vec<S>) = self
             .remote_vehicle_packets(lp)
@@ -448,28 +450,25 @@ impl crate::game::ClientGame<'_> {
         });
         // The local player is not in mobs, so avoid a guaranteed index miss.
         if player.is_some_and(|p| p.0 == id) {
-            return entity_sound_state(id, player, None, &r.entities, None);
+            return entity_sound_state(id, player, None, None);
         }
-        let mob = self
-            .common
-            .mob_index
-            .get(&lp.common.lv.entities.mobs, id as u32)
-            .map(|m| sunrise_game_data::sound_source::SoundEntityState {
-                position: [m.core.position.x, m.core.position.y, m.core.position.z],
-                silent: m.silent,
-                removed: m.removed,
-            });
-        let dragon = lp
-            .common
-            .lv
-            .entities
-            .dragon
-            .as_ref()
-            .map(|d| (d.id as i32, [d.position.x, d.position.y, d.position.z]));
-        let mut state = entity_sound_state(id, player, mob, &r.entities, dragon)?;
-        // Mob states already use the live position. In particular,
-        // level_entity would find the dragon's stale Mob before its Dragon.
-        if mob.is_some() || dragon.is_some_and(|d| d.0 == id) {
+        let bodies = &lp.common.lv.bodies;
+        let view = self.client.replica_store.view();
+        let key = self.client.replicas.key_by_wire_i32(id);
+        let replica = key.and_then(|key| view.base(key)).map(|base| {
+            sunrise_game_data::sound_source::SoundEntityState {
+                position: base.position().components(),
+                silent: base.synced().silent(),
+                removed: base.is_removed(),
+            }
+        });
+        let dragon = bodies.dragons.iter().next().and_then(|(key, _)| {
+            let wire = self.client.replicas.wire_of_key(key)?;
+            Some((wire.get() as i32, view.base(key)?.position().components()))
+        });
+        let mut state = entity_sound_state(id, player, replica, dragon)?;
+        // Body-backed states already use the live position, and the dragon's own body is its movement.
+        if key.is_some_and(|key| bodies.mobs.contains(key)) || dragon.is_some_and(|d| d.0 == id) {
             return Some(state);
         }
         // Vehicles, projectiles and other simulated objects may have moved
@@ -607,7 +606,7 @@ impl crate::game::ClientGame<'_> {
         // handleMovePlayer: a passenger keeps its own position and look (its vehicle
         // carries it), so a vehicle a datapack teleports every tick doesn't snap the
         // rider's view; the teleport is still accepted, with where the player is.
-        if lp.common.pl.riding.is_some()
+        if self.remote_riding()
             && let Some(player) = lp.common.pl.player.as_ref()
         {
             let at = player.position;
@@ -640,10 +639,9 @@ impl crate::game::ClientGame<'_> {
                 player.local_spectator = self.common.spectator(&lp.common);
                 player.velocity = delta;
                 self.take_carried_attributes(&mut player)?;
-                lp.common.pl.hook.discard();
+                self.discard_own_hook(lp);
                 lp.pl.attachments.retire();
                 lp.common.pl.player.set_live(player);
-                self.bind_local_player_residency(lp);
                 self.client.sway = Default::default();
                 lp.common.pl.eye = 1.62;
                 self.client.previous_eye = 1.62;
@@ -665,13 +663,26 @@ impl crate::game::ClientGame<'_> {
             m.head_pitch = pitch;
         }
         self.ensure_player_model(lp);
-        if let Some(id) = self
-            .client
-            .remote
-            .as_mut()
-            .and_then(|r| r.ghast_dismount.take())
-        {
-            self.place_ghast_under(lp, id, position);
+        if let Some((local, _)) = self.client.replicas.local() {
+            let mut edit = self.client.replica_store.edit();
+            edit.set_position(
+                sunrise_sim::store::occupant::ClientOccupant(local),
+                position,
+            );
+            if let Some((mut actor, _)) = edit.turn_view(local) {
+                actor.set_rotation(yaw, pitch);
+                actor.set_velocity(delta);
+            }
+            edit.commit();
+            if let Some(pose) = self.client.replicas.live_pose_mut(local) {
+                pose.old_pos = position;
+                pose.old_yaw = yaw;
+                pose.old_pitch = pitch;
+                pose.codec_base = position;
+            }
+            if let Some(fact) = self.client.endpoint_facts.get_mut(local) {
+                fact.body = sunrise_sim::store::riding_authority::BodyAvailability::Body;
+            }
         }
         // handleMovePlayer does not change LocalPlayer.sendPosition's baseline:
         // the next tick must still report the corrected state.

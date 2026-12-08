@@ -1,3 +1,4 @@
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 use sunrise_core::geometry::Vec3;
 
 pub trait GameHooks<'g>: crate::game::SideGame<'g> {
@@ -19,7 +20,6 @@ pub trait GameHooks<'g>: crate::game::SideGame<'g> {
         vehicle: u32,
         passenger: u32,
     ) -> Option<Vec3> {
-        let epoch = self.common().native_lifecycle.epoch()?;
         let kind = crate::game::general::general_type_catalog().key(slot);
         if !mod_api::__private::entity_part_hooked(
             mod_api::HookId::RiderPosition,
@@ -28,12 +28,14 @@ pub trait GameHooks<'g>: crate::game::SideGame<'g> {
         ) {
             return None;
         }
+        let vehicle = self.side_mint_entity(lp, vehicle)?;
+        let passenger = self.side_mint_entity(lp, passenger)?;
         let mut position = None;
         self.native_rider_position(
             lp,
             mod_api::__private::RiderPositionCall {
-                vehicle: mod_api::EntityRef::new(epoch, vehicle),
-                passenger: mod_api::EntityRef::new(epoch, passenger),
+                vehicle,
+                passenger,
                 position: &mut position,
             },
             kind,

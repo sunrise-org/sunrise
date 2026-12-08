@@ -11,6 +11,7 @@
 //! goes to the log.
 use super::*;
 use crate::game::api_values::{TryIntoApi, TryIntoEngine};
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 use crate::game::transactions::decision::{
     self, ActionTarget, GameHost, Identity, InvalidReason, MenuId, Outcome, Reply, Side,
     StaleReason,
@@ -203,7 +204,9 @@ pub trait StackedOnOtherGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         else {
             return Pickup::Refused;
         };
-        let actor = mod_api::EntityRef::new(epoch, entity);
+        let Some(actor) = self.side_mint_entity(lp, entity) else {
+            return Pickup::Refused;
+        };
         let identity = Identity {
             side: if server { Side::Server } else { Side::Client },
             world: epoch,

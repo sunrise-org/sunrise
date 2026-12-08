@@ -173,16 +173,30 @@ fn frame(
     kind: &str,
     id: u32,
 ) -> Vec<Vertex> {
-    let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-    let mut mob = Mob::new(id, kind, at, 30.0);
-    (mob.body_yaw, mob.previous_body_yaw) = (30.0, 30.0);
-    lp.common.lv.entities.mobs.clear();
-    lp.common.lv.entities.mobs.push(mob);
+    lp.common.lv.bodies.mobs = Default::default();
+    game.spawn_entity(lp, id as i32, kind, [0.5, 64.0, 0.5], [30.0, 0.0, 30.0]);
     game.prepare_entity_culling(lp);
     let mut out = Vec::new();
     game.mob_geometry(lp, CAMERA, 1.0, &mut out);
     out
+}
+
+fn pose_of(
+    mob: &Mob,
+    pos: sunrise_core::geometry::Vec3,
+) -> sunrise_client_gameplay::game::client_side::replicas::OwnedPose {
+    sunrise_client_gameplay::game::client_side::replicas::OwnedPose {
+        pos,
+        old_pos: pos,
+        yaw: 0.0,
+        old_yaw: 0.0,
+        pitch: 0.0,
+        old_pitch: 0.0,
+        head_yaw: 0.0,
+        old_head_yaw: 0.0,
+        eye_height: 0.0,
+        kind: mob.kind.type_key,
+    }
 }
 
 fn events(heard: &Shared) -> Vec<String> {
@@ -282,9 +296,16 @@ fn a_screens_entity_keeps_the_layers_beside_a_registered_renderer() {
                     .unwrap()
                     .clone();
                 let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-                let zombie = Mob::new_remote(93, kind, at, 0.0);
+                let zombie = Mob::remote(kind, 0.0);
+                let base = sunrise_sim::store::base::EntityBase::new(
+                    mod_api::EntityId::new(93).unwrap(),
+                    zombie.kind.type_key,
+                    [0, 0, 0, 93],
+                    at,
+                    sunrise_sim::store::base::DEFAULT_MAX_AIR,
+                );
                 let mut out = Vec::new();
-                game.gui_entity_geometry(lp, &zombie, &mut out);
+                game.gui_entity_geometry(lp, &zombie, &base, 93, &pose_of(&zombie, at), &mut out);
                 // Seen from its feet: the renderer's quad 100 up, then the layer's 200 up.
                 let heights: Vec<f32> = out
                     .chunks(4)
@@ -367,13 +388,14 @@ fn a_sleeping_or_baby_frame_reads_as_the_model_lays_it() {
             .unwrap()
             .clone();
         let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-        let mut villager = Mob::new(94, kind, at, 0.0);
+        let mut villager = Mob::new(kind, 0.0);
         // A baby asleep in a bed facing east.
         villager.extra.age = -24000;
         villager.extra.ints[1] = 4;
         let state = sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
             &villager,
             94,
+            &pose_of(&villager, sunrise_core::geometry::Vec3::ZERO),
             0.5,
             glam::DVec3::ZERO,
         );
@@ -395,12 +417,7 @@ fn own_yaw_is_independent_of_body_rotation_across_a_wrap() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        let mut mob = Mob::new(
-            95,
-            kind,
-            sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-            10.0,
-        );
+        let mut mob = Mob::new(kind, 10.0);
         mob.previous_yaw = 350.0;
         mob.previous_body_yaw = 30.0;
         mob.body_yaw = 50.0;
@@ -409,6 +426,7 @@ fn own_yaw_is_independent_of_body_rotation_across_a_wrap() {
         let state = sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
             &mob,
             95,
+            &pose_of(&mob, sunrise_core::geometry::Vec3::ZERO),
             0.5,
             glam::DVec3::ZERO,
         );
@@ -428,12 +446,7 @@ fn extracted_living_signs_death_time_and_hurt_overlay_are_literal() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        let mut mob = Mob::new(
-            96,
-            kind,
-            sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
-            0.0,
-        );
+        let mut mob = Mob::new(kind, 0.0);
         mob.body_yaw = 20.0;
         mob.previous_body_yaw = 20.0;
         mob.head_yaw = 50.0;
@@ -445,6 +458,7 @@ fn extracted_living_signs_death_time_and_hurt_overlay_are_literal() {
             sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
                 mob,
                 96,
+                &pose_of(mob, sunrise_core::geometry::Vec3::ZERO),
                 0.5,
                 glam::DVec3::ZERO,
             )

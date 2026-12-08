@@ -12,13 +12,6 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<(&World, &FxHashMap<[i32; 3], Shulker>)> {
         None
     }
-    fn side_parked_mob(
-        &self,
-        dimension: mod_api::DimensionKey,
-        join: JoinSeq,
-    ) -> Option<(Dim, &Mob)> {
-        None
-    }
     fn side_parked_target_visible(&self, dim: Dim, target: &Target) -> Option<bool> {
         None
     }
@@ -26,8 +19,8 @@ impl SideOps for crate::game::client_side::ClientState {
         lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
         id: u32,
-    ) -> EntityLookup<Target> {
-        EntityLookup::Missing
+    ) -> Option<ServerResident> {
+        None
     }
     fn side_remote_sea_level(&self) -> Option<i32> {
         self.remote.as_ref().map(|r| r.sea_level)
@@ -114,9 +107,6 @@ impl SideOps for crate::game::client_side::ClientState {
     ) {
         game.client_give_experience_points(points)
     }
-    fn side_journal_entity(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>, id: u32) {
-        game.client_journal_entity(id)
-    }
     fn side_active_level_ref(
         lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
@@ -126,9 +116,6 @@ impl SideOps for crate::game::client_side::ClientState {
     }
     fn side_recipes<'__side_g>(game: &'__side_g Self::Game<'_>) -> &'__side_g Recipes {
         game.client_recipes()
-    }
-    fn side_reset_entity_residency(lp: &mut crate::game::ClientTurn, game: &mut Self::Game<'_>) {
-        game.client_reset_entity_residency(lp)
     }
     fn side_game_side_meta<'a>(
         common: &sunrise_gameplay_common::game::CommonTurn,
@@ -143,7 +130,7 @@ use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::GameLevel;
 use sunrise_gameplay_common::game::commands_common::Target;
-use sunrise_gameplay_common::game::side_ops::world::SideOps;
+use sunrise_gameplay_common::game::side_ops::world::{ServerResident, SideOps};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk_streamer::ChunkState;
 use sunrise_level::environment::Environment;
@@ -151,9 +138,6 @@ use sunrise_level::fast_hash::FxHashMap;
 use sunrise_level::shulker_box::Shulker;
 use sunrise_level::world::World;
 use sunrise_sim::crafting::Recipes;
-use sunrise_sim::join_seq::JoinSeq;
-use sunrise_sim::join_seq::residency::table::EntityLookup;
-use sunrise_sim::mobs::Mob;
 use sunrise_world::dimension_type::DimensionFacts;
 use sunrise_world::level::Behaviours;
 use sunrise_world::level::Ticks;

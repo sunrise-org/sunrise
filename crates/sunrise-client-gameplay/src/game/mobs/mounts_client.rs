@@ -1,24 +1,29 @@
 use crate::game::ClientGame;
 use sunrise_client::hud::HudBatch;
 use sunrise_sim::mobs::Species;
+use sunrise_sim::store::key::EntityKey;
 
 impl ClientGame<'_> {
+    /// The mount the local player rides: its wire id and replica key.
+    fn riding_mount(&self, lp: &crate::game::ClientTurn) -> Option<(u32, EntityKey)> {
+        let wire = lp.common.pl.riding?;
+        let key = self.client.replicas.key_by_wire_i32(wire as i32)?;
+        Some((wire, key))
+    }
+
     /// `LocalPlayer.jumpableVehicle`: controlled vehicle when it can jump now.
     pub(in crate::game) fn jumpable_mount(&self, lp: &crate::game::ClientTurn) -> Option<u32> {
-        if !self
-            .client
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.first_passenger)
-        {
+        let (wire, key) = self.riding_mount(lp)?;
+        let (local, _) = self.client.replicas.local()?;
+        if self.client.riding.first_passenger(key) != Some(local) {
             return None;
         }
-        let mount = &lp.common.lv.entities.mobs[self.common.mount_index(&lp.common)?];
-        let can_jump = sunrise_gameplay_common::game::CommonGame::jumps(mount.species())
+        let mount = lp.common.lv.bodies.mobs.get(key)?;
+        let can_jump = sunrise_gameplay_common::game::mounts_common::jumps(mount.species())
             && mount.extra.saddled()
             && !(matches!(mount.species(), Species::Camel | Species::CamelHusk)
                 && sunrise_sim::mobs::camel::refuse_to_move(mount));
-        can_jump.then_some(mount.core.id)
+        can_jump.then_some(wire)
     }
 
     /// The jump bar when it is the contextual bar.
@@ -29,10 +34,12 @@ impl ClientGame<'_> {
         w: i32,
         h: i32,
     ) {
-        let Some(i) = self.common.mount_index(&lp.common) else {
+        let Some((_, key)) = self.riding_mount(lp) else {
             return;
         };
-        let m = &lp.common.lv.entities.mobs[i];
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return;
+        };
         // JumpableVehicleBar: `getJumpCooldown`, which only the camel's and
         // the nautilus' dash have; a horse always shows the progress.
         let cooldown = i32::from(
@@ -48,7 +55,18 @@ impl ClientGame<'_> {
     pub(in crate::game) fn mount_jumping(&self, lp: &crate::game::ClientTurn) -> bool {
         lp.common.pl.mount.jump_scale > 0.0 || lp.common.pl.mount.jump_ticks < 0
     }
-    pub(in crate::game) fn client_own_passenger_index(&self, _vehicle: u32) -> usize {
-        self.client.remote.as_ref().map_or(0, |r| r.passenger_index)
+    pub(in crate::game) fn client_own_passenger_index(&self, vehicle: u32) -> usize {
+        let (Some(vehicle), Some((local, _))) = (
+            self.client.replicas.key_by_wire_i32(vehicle as i32),
+            self.client.replicas.local(),
+        ) else {
+            return 0;
+        };
+        self.client
+            .riding
+            .passengers_of(vehicle)
+            .iter()
+            .position(|&key| key == local)
+            .unwrap_or(0)
     }
 }

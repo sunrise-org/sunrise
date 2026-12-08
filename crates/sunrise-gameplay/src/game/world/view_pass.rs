@@ -142,7 +142,6 @@ impl crate::game::ServerGame<'_> {
         {
             return states;
         }
-        self.lan_assign_ids(lp);
         let Some(host) = self.server.lan.as_mut() else {
             return states;
         };
@@ -151,8 +150,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             host.hub.riding = riding;
         }
-        self.lan_entities(lp, &mut states, true, 0, None);
-        self.lan_hook_states(lp, &mut states);
+        self.lan_entities(lp, &mut states, true, 0);
         self.lan_entity_uuids(lp, &mut states);
         self.lan_syncs_looked(lp);
         states
@@ -275,15 +273,15 @@ pub mod tests {
         game.set_root_dim(lp, Dim::Nether).unwrap();
         game.set_allow_commands(true);
         assert!(game.run_command(lp, &format!("summon {entity} 648.5 130 648.5")));
-        let summoned = lp
+        let (key, _) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
             .iter()
-            .find(|m| m.kind.id == entity)
+            .find(|(_, m)| m.kind.id == entity)
             .unwrap();
-        summoned.core.id as i32
+        lp.common.lv.store.base(key).unwrap().id.get() as i32
     }
 
     /// The viewer, a server player.

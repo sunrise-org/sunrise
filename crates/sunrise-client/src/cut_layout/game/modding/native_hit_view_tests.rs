@@ -72,7 +72,7 @@ fn read(
 fn view_read(view: LivingView<'_>) -> Read {
     let stick = mod_api::__private::item_key("minecraft:stick");
     Read {
-        id: view.id(),
+        id: view.id().get(),
         kind: view.kind(),
         health: view.health(),
         absorption: view.absorption(),
@@ -465,13 +465,15 @@ fn a_hit_listener_reads_its_victim_and_causer_live_and_their_attachments_read_on
                 let set_removed = |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
                                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                                    removed: bool| {
+                    let store = &lp.common.lv.store;
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter_mut()
-                        .find(|m| m.core.id == zombie)
+                        .find(|(key, _)| store.base(*key).unwrap().id.get() == zombie)
                         .unwrap()
+                        .1
                         .removed = removed;
                 };
                 set_removed(game, lp, true);

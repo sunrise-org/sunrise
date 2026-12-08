@@ -1,6 +1,48 @@
 #![cfg(test)]
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
+use sunrise_sim::entities::ArmorStand;
+use sunrise_sim::store::key::EntityKey;
+
+fn stand_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> EntityKey {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id).unwrap())
+        .unwrap()
+        .entity_key()
+        .unwrap()
+}
+
+fn stand(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &ArmorStand {
+    lp.common
+        .lv
+        .bodies
+        .armor_stands
+        .get(stand_key(lp, id))
+        .unwrap()
+}
+
+fn stand_pos(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Vec3 {
+    lp.common
+        .lv
+        .store
+        .base(stand_key(lp, id))
+        .unwrap()
+        .position()
+}
+
+fn stand_id_by_uuid(lp: &sunrise_gameplay::game::server_side::ServerTurn, n: i32) -> u32 {
+    let key = lp
+        .common
+        .lv
+        .store
+        .by_uuid(sunrise_sim::store::base::uuid_to_u128([42321, 0, 0, n]))
+        .and_then(sunrise_sim::store::occupant::ServerOccupant::entity_key)
+        .unwrap();
+    lp.common.lv.store.base(key).unwrap().id.get()
+}
+
 #[cfg(test)]
 pub(crate) mod pumpkin_equippable_use_tests {
     use super::*;
@@ -161,6 +203,8 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
     use sunrise_sim::motion::PlayerMotion;
 
+    use super::{stand, stand_id_by_uuid, stand_key, stand_pos};
+
     #[test]
     #[ignore = "daily"]
     fn actual_stand_equipment_compasses_tick_after_loaded_lodestone_removal() {
@@ -192,14 +236,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
             let who = format!("0000a551-0000-0000-0000-{n:012x}");
             let x = f64::from(n * 2) + 0.5;
             assert!(game.run_command(lp, &format!("summon armor_stand {x} 200.0 4.5 {{UUID:[I;42321,0,0,{n}],Health:20f,NoGravity:1b}}")));
-            let id = lp.common.lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| lp.common.lv.persist.uuid_of(a.core.id) == Some([42321, 0, 0, n]))
-                .unwrap()
-                .core
-                .id;
+            let id = stand_id_by_uuid(lp, n);
             let tracker = format!(
                 "{}tracked:{tracked}",
                 if target {
@@ -211,13 +248,8 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
             for hand in ["mainhand", "offhand"] {
                 assert!(game.run_command(lp, &format!("item replace entity {who} weapon.{hand} with compass[minecraft:lodestone_tracker={{{tracker}}},minecraft:custom_data={{marker:{n}}}] 1")));
             }
-            let a = lp.common.lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)
-                .unwrap();
-            assert_eq!(a.core.position, Vec3::new(x, 200.0, 4.5));
+            let a = stand(lp, id);
+            assert_eq!(stand_pos(lp, id), Vec3::new(x, 200.0, 4.5));
             assert!(a.no_gravity);
             assert!(a.first_tick, "fresh actual stand has not ticked yet");
             assert_eq!(a.health, 20.0);
@@ -268,14 +300,9 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
         game.tick_armor_stands(lp).unwrap();
         let mut mismatches = Vec::new();
         for (id, n, target) in ids {
-            let a = lp.common.lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)
-                .unwrap();
+            let a = stand(lp, id);
             assert_eq!(
-                a.core.position,
+                stand_pos(lp, id),
                 Vec3::new(f64::from(n * 2) + 0.5, 200.0, 4.5)
             );
             assert_eq!(a.health, 20.0);
@@ -299,7 +326,7 @@ pub(crate) mod stand_lodestone_inventory_tick_tests {
             }
             let saved = sunrise_sim::entity_nbt::armor_stand_to_nbt(
                 a,
-                [42321, 0, 0, n],
+                lp.common.lv.store.base(stand_key(lp, id)).unwrap(),
                 None,
                 &Default::default(),
             );
@@ -353,21 +380,14 @@ pub(crate) mod postbaseline_lodestone_controls {
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::entities::ArmorStand;
 
+    use super::{stand, stand_id_by_uuid};
+
     fn stack(
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
         slot: usize,
     ) -> &ItemStack {
-        lp.common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == id)
-            .unwrap()
-            .equipment[slot]
-            .as_ref()
-            .unwrap()
+        stand(lp, id).equipment[slot].as_ref().unwrap()
     }
     fn has_target(stack: &ItemStack) -> bool {
         stack
@@ -436,16 +456,7 @@ pub(crate) mod postbaseline_lodestone_controls {
         lp.common.load_ticking_neighbourhood(0, 0);
         assert!(game.run_command(lp, "fill 64 199 64 79 199 79 stone"));
         assert!(game.run_command(lp, &format!("summon armor_stand 65.5 200.0 65.5 {{UUID:[I;42321,0,0,102],Health:20f,NoGravity:1b,equipment:{{mainhand:{}}}}}",item("minecraft:compass",tracked,100,1))));
-        let id = |n| {
-            lp.common.lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| lp.common.lv.persist.uuid_of(a.core.id) == Some([42321, 0, 0, n]))
-                .unwrap()
-                .core
-                .id
-        };
+        let id = |n| stand_id_by_uuid(lp, n);
         let (all, mixed, inactive) = (id(100), id(101), id(102));
         // Direct class ticks do not refresh the headless fixture's tickets.
         // Use the existing ticket model: only chunk zero is forced to tick.
@@ -461,12 +472,7 @@ pub(crate) mod postbaseline_lodestone_controls {
         assert!(lp.common.lv.world.loaded(65, 65));
         let before: Vec<_> = (0..6)
             .map(|slot| {
-                lp.common.lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == mixed)
-                    .unwrap()
+                stand(lp, mixed)
                     .equipment[slot]
                     .as_ref()
                     .map(sunrise_core::nbt::Tag::from)
@@ -486,23 +492,11 @@ pub(crate) mod postbaseline_lodestone_controls {
         game.level_data.game_time += 1;
         game.tick_armor_stands(lp).unwrap();
         assert!(
-            !lp.common.lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == all)
-                .unwrap()
-                .first_tick,
+            !stand(lp, all).first_tick,
             "active stand really ticked"
         );
         assert!(
-            lp.common.lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == inactive)
-                .unwrap()
-                .first_tick,
+            stand(lp, inactive).first_tick,
             "non-ticking guard unchanged"
         );
         for slot in 0..6 {
@@ -520,12 +514,7 @@ pub(crate) mod postbaseline_lodestone_controls {
         }
         let after: Vec<_> = (0..6)
             .map(|slot| {
-                lp.common.lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == mixed)
-                    .unwrap()
+                stand(lp, mixed)
                     .equipment[slot]
                     .as_ref()
                     .map(sunrise_core::nbt::Tag::from)

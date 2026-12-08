@@ -1,5 +1,6 @@
 //! Server-side entity-bound player sound broadcast and entity sound state lookup.
 use crate::game::ServerGame;
+use mod_api::EntityId;
 use sunrise_game_data::sound_source::SoundEntityState;
 use sunrise_gameplay_common::game::entity_sounds_common::saved_silent;
 
@@ -64,30 +65,20 @@ impl ServerGame<'_> {
                 removed: false,
             });
         }
-        if let Some(t) = lp
-            .common
-            .lv
-            .entities
-            .tridents
-            .iter()
-            .find(|t| t.core.id == id)
-        {
+        let lv = &lp.common.lv;
+        let key = lv.store.by_id(EntityId::new(id)?)?.entity_key()?;
+        let position = lv.store.base(key)?.position().components();
+        if lv.bodies.tridents.contains(key) {
             return Some(SoundEntityState {
-                position: [t.core.position.x, t.core.position.y, t.core.position.z],
+                position,
                 silent: false,
                 removed: false,
             });
         }
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-            .map(|m| SoundEntityState {
-                position: [m.core.position.x, m.core.position.y, m.core.position.z],
-                silent: m.silent,
-                removed: m.removed,
-            })
+        lv.bodies.mobs.get(key).map(|m| SoundEntityState {
+            position,
+            silent: m.silent,
+            removed: m.removed,
+        })
     }
 }

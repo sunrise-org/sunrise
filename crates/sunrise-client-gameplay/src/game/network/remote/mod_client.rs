@@ -6,8 +6,7 @@ use mod_api::InteractionKey;
 pub(in crate::game) use session_state::{
     BACKLOG_LIMIT, CHUNK_PACKETS_PER_FRAME, ClientMenu, ConstructingClientLevel, ItemUseAim,
     NoTerrain, OwnProfile, PendingCauldron, PendingItem, PlayerTextures, Remote,
-    RemoteDimensionEntry, ServicesKeys, TICK_DECODE_WAIT, Tracked, client_millis, seat_passengers,
-    skin_entries,
+    RemoteDimensionEntry, ServicesKeys, TICK_DECODE_WAIT, Tracked, client_millis, skin_entries,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -19,7 +18,11 @@ use sunrise_client::{
     hud::HudBatch, particles::TrackingTarget, screen_effects, streaming::MeshStreamer,
 };
 use sunrise_client_lib::net::{Event, Session};
-use sunrise_core::{geometry::Vec3, profile::AccountProperty, random::RandomSource};
+use sunrise_core::{
+    geometry::Vec3,
+    profile::AccountProperty,
+    random::{EntityRandom, RandomSource},
+};
 #[allow(unused_imports)]
 use sunrise_game_data::{Result, text::Text};
 use sunrise_gameplay_common::game::collision_source::Mover;
@@ -51,11 +54,9 @@ use sunrise_gameplay_common::game::remote::keep_client_state;
 use sunrise_gameplay_common::game::remote::look_at_rotation;
 use sunrise_gameplay_common::game::remote::menu_title;
 use sunrise_gameplay_common::game::remote::minecarts::CartLerp;
-use sunrise_gameplay_common::game::remote::mob_pos_rot;
 use sunrise_gameplay_common::game::remote::movement::MovePacket;
 use sunrise_gameplay_common::game::remote::number_format;
 use sunrise_gameplay_common::game::remote::object_skin_changed;
-use sunrise_gameplay_common::game::remote::place_interpolated;
 use sunrise_gameplay_common::game::remote::player_voice_pitch;
 use sunrise_gameplay_common::game::remote::position_packet_pitch;
 use sunrise_gameplay_common::game::remote::remote_object_swings;
@@ -82,7 +83,7 @@ use sunrise_level::{
     world::World,
 };
 use sunrise_protocol::{
-    entity_data::{ITEM_ENTITY_ITEM, Value},
+    entity_data::Value,
     item::{Hashed, Stack},
     packets::{
         Empty,
@@ -97,7 +98,6 @@ use sunrise_sim::first_person_sim::{Hand, SwingAnimation};
 #[allow(unused_imports)]
 use sunrise_sim::{
     entities::{Experience, ExperienceOrb, ItemEntity},
-    join_seq::JoinSeq,
     lan::data::{BIOME_REGISTRY, client_biomes},
     menu::Input,
     mobs::Mob,
@@ -1206,20 +1206,15 @@ impl crate::game::ClientGame<'_> {
             // NoGravity may have arrived before the stack made the item body.
             Some((pending, r.entities.get(&id)?.no_gravity))
         });
-        if let Some(item) = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter_mut()
-            .find(|d| d.core.id == id as u32)
-        {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        if let Some(item) = lp.common.lv.bodies.items.get_mut(key) {
             item.stack = stack;
             return;
         }
         let Some((
             PendingItem {
-                join,
                 position: [x, y, z],
                 velocity,
             },
@@ -1230,25 +1225,23 @@ impl crate::game::ClientGame<'_> {
         };
         let at = Vec3::new(x, y, z);
         // ItemEntity's constructor draws bobOffs from the item's own random.
-        let mut random = sunrise_sim::mobs::entity_random(id as u32, at);
+        let mut random = EntityRandom::own(sunrise_sim::motion::entity_random(id as u32, at));
         let bob = crate::game::client_side::item_entities_client::bob_offset(
             at,
             random.next_float(),
             self.common.clock.still(),
         );
-        // Metadata can arrive after newer entities (including other items). Insert at the
-        // reserved ClientLevel.addEntity slot, not the tail at metadata time.
-        let index = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .partition_point(|item| item.core.join < join);
-        let mut item = ItemEntity::new(id as u32, stack, at, velocity, bob);
-        item.core.join = join;
-        item.random = random;
+        if let Some(slot) = self.client.replica_store.random_mut(key) {
+            *slot = random;
+        }
+        let mut item = ItemEntity::new(stack, at, bob);
         item.no_gravity = no_gravity;
-        lp.common.lv.entities.dropped.insert(index, item);
+        lp.common.lv.bodies.items.insert(key, item);
+        let mut edit = self.client.replica_store.edit();
+        if let Some((mut live, _)) = edit.turn_view(key) {
+            live.set_velocity(velocity);
+        }
+        edit.commit();
     }
     /// `AbstractMinecartRenderer.newExtractState`: sample the same weighted
     /// steps at the frame's partial tick, including corners within one tick.
@@ -1279,12 +1272,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game) fn remote_player_uuid(&self, id: u32) -> Option<u128> {
         let remote = self.client.remote.as_ref()?;
-        if self
-            .client
-            .player_model
-            .as_ref()
-            .is_some_and(|m| m.core.id == id)
-        {
+        if self.client.player_model.is_some() && id == 0 {
             Some(remote.profile)
         } else {
             remote.level_players.get(&(id as i32)).copied()
@@ -1306,16 +1294,6 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_ref()
             .is_some_and(|r| lp.common.pl.player.is_none() || r.level_load.is_active())
-    }
-    /// The `SetPassengers` bookkeeping of the tracked entities.
-    pub(in crate::game::client_side) fn remote_seat_passengers(
-        &mut self,
-        vehicle: u32,
-        passengers: &[i32],
-    ) {
-        if let Some(r) = self.client.remote.as_mut() {
-            seat_passengers(&mut r.entities, vehicle, passengers);
-        }
     }
     /// Whether secondary use skips a block's default interaction on this client.
     pub(in crate::game::client_side) fn remote_secondary_use_skips_block(
@@ -1392,10 +1370,17 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn remote_vehicle_ids(
         &self,
     ) -> impl Iterator<Item = u32> + '_ {
+        let riding = &self.client.riding;
         self.client
-            .remote
-            .iter()
-            .flat_map(|r| r.entities.values().filter_map(|t| t.vehicle))
+            .replicas
+            .iter_wire()
+            .filter_map(move |(_, key, _)| {
+                let vehicle = riding.vehicle_of(key)?;
+                self.client
+                    .replicas
+                    .wire_of_key(vehicle)
+                    .map(|wire| wire.get())
+            })
     }
     pub(in crate::game) fn send_action(&self, lp: &crate::game::ClientTurn, action: i32) {
         self.send(

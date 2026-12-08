@@ -44,7 +44,6 @@ fn game<'a>(
     )
     .unwrap();
     game.with_turn(|game, lp| {
-        game.reset_entity_residency(lp);
         game.native_lifecycle
             .begin_open(Some(mod_api::Authority::IntegratedServer));
         game.build_registries();
@@ -75,10 +74,11 @@ fn tp_moves_a_frame_and_a_painting() {
         assert!(game.run_command(lp, "summon minecraft:item_frame 0 2 2 {Facing:3b}"));
         assert!(game.run_command(lp, "tp @e[type=minecraft:painting,limit=1] 3 2 0"));
         assert!(game.run_command(lp, "tp @e[type=minecraft:item_frame,limit=1] 3 2 2"));
-        assert_eq!(lp.common.lv.entities.paintings.len(), 1);
-        assert_eq!(lp.common.lv.entities.paintings[0].pos, [3, 2, 0]);
-        assert_eq!(lp.common.lv.entities.item_frames.len(), 1);
-        assert_eq!(lp.common.lv.entities.item_frames[0].pos, [3, 2, 2]);
+        let bodies = &lp.common.lv.bodies;
+        assert_eq!(bodies.paintings.iter().len(), 1);
+        assert_eq!(bodies.paintings.iter().next().unwrap().1.pos, [3, 2, 0]);
+        assert_eq!(bodies.item_frames.iter().len(), 1);
+        assert_eq!(bodies.item_frames.iter().next().unwrap().1.pos, [3, 2, 2]);
     });
 }
 
@@ -131,23 +131,23 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
             assert!(game.run_command(lp, &command), "{command}");
         }
         assert!(
-            lp.common.lv.entities.armor_stands.is_empty(),
+            lp.common.lv.bodies.armor_stands.iter().len() == 0,
             "the stand left the overworld"
         );
         assert!(
-            lp.common.lv.entities.dropped.is_empty(),
+            lp.common.lv.bodies.items.iter().len() == 0,
             "the item left the overworld"
         );
         assert!(
-            lp.common.lv.entities.item_frames.is_empty(),
+            lp.common.lv.bodies.item_frames.iter().len() == 0,
             "the frame left the overworld"
         );
         assert!(
-            lp.common.lv.entities.projectiles.is_empty(),
+            lp.common.lv.bodies.projectiles.iter().len() == 0,
             "the arrow left the overworld"
         );
         assert!(
-            lp.common.lv.entities.tnts.is_empty(),
+            lp.common.lv.bodies.tnts.iter().len() == 0,
             "the tnt left the overworld"
         );
         let back = (lp.common.lv.dim() != Dim::Nether
@@ -155,71 +155,21 @@ fn every_entity_kind_follows_a_cross_dimension_tp() {
         .then_some(lp.common.lv.dim())
         .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok());
         assert_eq!(lp.common.lv.dim(), Dim::Nether);
-        let stand = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .next()
-            .expect("stand crossed");
-        assert_eq!(
-            [
-                stand.core.position.x,
-                stand.core.position.y,
-                stand.core.position.z
-            ],
-            [10.5, 64.0, 0.5]
-        );
-        let item = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .next()
-            .expect("item crossed");
-        assert_eq!(
-            [
-                item.core.position.x,
-                item.core.position.y,
-                item.core.position.z
-            ],
-            [11.5, 64.0, 0.5]
-        );
-        let frame = lp
-            .common
-            .lv
-            .entities
-            .item_frames
-            .first()
-            .expect("frame crossed");
+        let position = |lp: &sunrise_gameplay::game::server_side::ServerTurn, key| {
+            let at = lp.common.lv.store.base(key).unwrap().position();
+            [at.x, at.y, at.z]
+        };
+        let bodies = &lp.common.lv.bodies;
+        let (stand, _) = bodies.armor_stands.iter().next().expect("stand crossed");
+        assert_eq!(position(lp, stand), [10.5, 64.0, 0.5]);
+        let (item, _) = bodies.items.iter().next().expect("item crossed");
+        assert_eq!(position(lp, item), [11.5, 64.0, 0.5]);
+        let (_, frame) = bodies.item_frames.iter().next().expect("frame crossed");
         assert_eq!(frame.pos, [12, 64, 0]);
-        let arrow = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .next()
-            .expect("arrow crossed");
-        assert_eq!(
-            [
-                arrow.core.position.x,
-                arrow.core.position.y,
-                arrow.core.position.z
-            ],
-            [13.5, 64.0, 0.5]
-        );
-        let tnt = lp.common.lv.entities.tnts.first().expect("tnt crossed");
-        assert_eq!(
-            [
-                tnt.core.position.x,
-                tnt.core.position.y,
-                tnt.core.position.z
-            ],
-            [14.5, 64.0, 0.5]
-        );
+        let (arrow, _) = bodies.projectiles.iter().next().expect("arrow crossed");
+        assert_eq!(position(lp, arrow), [13.5, 64.0, 0.5]);
+        let (tnt_key, tnt) = bodies.tnts.iter().next().expect("tnt crossed");
+        assert_eq!(position(lp, tnt_key), [14.5, 64.0, 0.5]);
         // `PrimedTnt.teleport`: the new entity has used a portal.
         assert!(tnt.used_portal, "the arrived tnt ignores its portal");
         if let Some(back) = back {

@@ -10,12 +10,15 @@ use sunrise_gameplay::lan::mob_players::guest_view;
 pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
     Present, guest_bounds, omen_of, player_for,
 };
+use sunrise_gameplay_common::game::fishing_common;
+use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use sunrise_gameplay_common::lan::mob_players::GuestViews;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
     lan::{GuestRead, PlayerBodies, PlayerRecords},
     mobs::{MobEvent, PlayerView, Who},
     projectiles::{Hit, Projectile},
+    store::key::EntityKey,
 };
 
 macro_rules! view_loan_paths {
@@ -172,10 +175,7 @@ impl ServerGame<'_> {
     ) -> Result<PlayerView, ViewLoan> {
         use sunrise_core::geometry::border::BorderStatus;
         use sunrise_gameplay_common::game::{held_items::OFFHAND_SLOT, view_vector};
-        use sunrise_sim::{
-            first_person_sim::Hand,
-            join_seq::residency::{Kind, Source},
-        };
+        use sunrise_sim::{first_person_sim::Hand, store::occupant::ServerOccupant};
 
         if self.server.players.actor_conn().is_some() || self.server.players.in_player_action() {
             return Err(ViewLoan::Other);
@@ -203,8 +203,14 @@ impl ServerGame<'_> {
         let p = body.body.motion().ok_or(ViewLoan::Other)?;
         let play = self.server.players.get(g.player).ok_or(ViewLoan::Other)?;
         let combat = play.server.combat.0.record().ok_or(ViewLoan::Other)?;
-        let member = g.residency.identity().ok_or(ViewLoan::Other)?;
-        let owner = g.residency.location().ok_or(ViewLoan::Other)?.owner;
+        let settled = self
+            .server
+            .players
+            .player_body_of(g.player)
+            .zip(mod_api::EntityId::new(g.entity_id as u32))
+            .is_some_and(|(body, id)| {
+                lp.common.lv.store.by_id(id) == Some(ServerOccupant::Player(body))
+            });
         let border = p.border.as_ref().ok_or(ViewLoan::Border)?;
         let level_border = lp.common.lv.border.geometry();
         if border.status() != BorderStatus::Stationary
@@ -216,10 +222,7 @@ impl ServerGame<'_> {
             return Err(ViewLoan::Border);
         }
         if g.uuid != uuid
-            || member.id.get() != g.entity_id as u32
-            || member.source != Source::Guest(conn)
-            || owner.kind != Kind::Player
-            || owner.dimension != lp.common.lv.dim().key()
+            || !settled
             || !g.participates_online()
             || !host.hub.here(lp.lv.hub_level(), g)
             || !g.placed
@@ -240,8 +243,10 @@ impl ServerGame<'_> {
                 .iter()
                 .any(|row| self.server.players.is_faulted(row.player))
             || lp.pl.ender_open.is_some()
-            || lp.common.pl.hook.is_some()
-            || play.common.hook.is_some()
+            || self
+                .own_profile_uuid(lp)
+                .is_some_and(|actor| self.common.own_hook(&lp.common, actor).is_some())
+            || self.common.own_hook(&lp.common, uuid).is_some()
             || (self.common.adv.remote_tree.is_none() && self.common.adv.tree.list.is_empty())
             || play.common.craft_grid.len() != 9
             || play.common.craft_grid.iter().any(Option::is_some)
@@ -298,21 +303,6 @@ impl ServerGame<'_> {
                         !p.attributes.instance(&handle).is_ok_and(|a| !a.is_dirty())
                     })
             })
-            || {
-                let table = self
-                    .common
-                    .resident_entities
-                    .table
-                    .try_borrow()
-                    .map_err(|_| ViewLoan::Other)?;
-                table.membership_enabled() || !table.is_settled_player(&g.residency)
-            }
-            || self
-                .common
-                .resident_entities
-                .local_player
-                .identity()
-                .is_some()
         {
             return Err(ViewLoan::Other);
         }
@@ -516,8 +506,11 @@ impl ServerGame<'_> {
                     host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator()
                 })
                 .map(|g| g.row)
-                .filter_map(|g| self.server.players.get(g.player)?.common.hook.as_ref())
-                .map(|hook| (hook.bounds(), hook.applies_block_effects())),
+                .filter_map(|g| {
+                    let (key, hook) = self.common.own_hook(&lp.common, g.uuid)?;
+                    let at = lp.common.lv.store.base(key)?.position();
+                    Some((fishing_common::bounds(at), hook.applies_block_effects()))
+                }),
         );
     }
     /// The same guests' feet and whether they stand on the ground, for the
@@ -559,6 +552,7 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn lan_projectile_hit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
         p: &Projectile,
         id: u32,
         at: Vec3,
@@ -578,7 +572,7 @@ impl ServerGame<'_> {
                     who: Who::Player,
                     at,
                 };
-                let _ = g.projectile_hit(lp, p, hit);
+                let _ = g.projectile_hit(lp, key, p, hit);
             });
         }
         conn.is_some()
@@ -893,9 +887,9 @@ mod tests {
         cow.extra.leash = Some(sunrise_sim::mobs::leash::Holder::Player);
         cow.extra.leash_player = Some(holder.uuid);
         let guests = vec![(7, holder.clone()), (8, nearby.clone())];
-        assert_eq!(player_for(&cow, None, &guests, None), Some(7));
+        assert_eq!(player_for(&cow, MOB, None, &guests, None), Some(7));
         assert_eq!(
-            player_for(&cow, Some(&holder), &vec![(8, nearby)], None),
+            player_for(&cow, MOB, Some(&holder), &vec![(8, nearby)], None),
             None
         );
     }
@@ -907,7 +901,7 @@ mod tests {
             .join(sunrise_core::VANILLA_VERSION);
         let types = sunrise_sim::mobs::MobTypes::load(&root).ok()?;
         let t = std::sync::Arc::new(types.types.get(kind)?.clone());
-        Some(Mob::new(1, t, MOB, 0.0))
+        Some(Mob::new(t, 0.0))
     }
 
     /// #6781: a golem a guest hit stays angry for 400+ ticks but remembers
@@ -926,10 +920,10 @@ mod tests {
         golem.extra.angry_at = Some(Who::Player);
         // The attacker (conn 7) ran off; a bystander (conn 8) is nearer.
         let guests = vec![(7, view(30.0, false)), (8, view(3.0, false))];
-        assert_eq!(player_for(&golem, None, &guests, Some(7)), Some(7));
+        assert_eq!(player_for(&golem, MOB, None, &guests, Some(7)), Some(7));
         // Calm again (`stopBeingAngry`): the nearest player is seen.
         golem.extra.anger = 0;
         golem.extra.angry_at = None;
-        assert_eq!(player_for(&golem, None, &guests, Some(7)), Some(8));
+        assert_eq!(player_for(&golem, MOB, None, &guests, Some(7)), Some(8));
     }
 }

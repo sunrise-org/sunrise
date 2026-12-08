@@ -2,6 +2,7 @@
 //! module lends it without naming a mob's concrete type.
 use super::Mob;
 use crate::health::{Attributes, HitReads, LivingBody, PlayerBody};
+use crate::store::base::EntityBase;
 use sunrise_world::{
     player_health::PlayerFloatIds, server_player_damage::PlayerBodyRead,
     synced_floats::SyncedFloats,
@@ -11,7 +12,7 @@ use sunrise_world::{
 /// and UUID come from the reads (as a hit's player victim's do, [`PlayerBody::in_place`]).
 #[derive(Clone, Copy)]
 pub enum LendBody<'a> {
-    Mob(&'a Mob),
+    Mob(&'a Mob, &'a EntityBase),
     Player {
         id: i32,
         attributes: &'a Attributes,
@@ -29,9 +30,13 @@ pub struct LivingLend<'a> {
 }
 impl<'a> LivingLend<'a> {
     /// A mob's lend.
-    pub fn mob(mob: &'a Mob, reads: &'a dyn Fn() -> Option<HitReads<'a>>) -> Self {
+    pub fn mob(
+        mob: &'a Mob,
+        base: &'a EntityBase,
+        reads: &'a dyn Fn() -> Option<HitReads<'a>>,
+    ) -> Self {
         Self {
-            body: LendBody::Mob(mob),
+            body: LendBody::Mob(mob, base),
             reads,
         }
     }
@@ -56,21 +61,21 @@ impl<'a> LivingLend<'a> {
     /// The entity's id (`Entity.getId`).
     pub fn id(&self) -> u32 {
         match self.body {
-            LendBody::Mob(m) => m.core.id,
+            LendBody::Mob(_, base) => base.id.get(),
             LendBody::Player { id, .. } => id as u32,
         }
     }
     /// The entity's type name.
     pub fn kind(&self) -> &'a str {
         match self.body {
-            LendBody::Mob(m) => &m.kind.id,
+            LendBody::Mob(m, _) => &m.kind.id,
             LendBody::Player { .. } => "minecraft:player",
         }
     }
     /// The body its reads read, completed from `reads`.
     pub fn living_body(&self, reads: &HitReads<'a>) -> LivingBody<'a> {
         match self.body {
-            LendBody::Mob(m) => LivingBody::Mob(m),
+            LendBody::Mob(m, base) => LivingBody::Mob(m, base),
             LendBody::Player {
                 id,
                 attributes,

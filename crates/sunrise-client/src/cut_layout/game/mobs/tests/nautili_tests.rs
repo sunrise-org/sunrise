@@ -16,6 +16,11 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
 
 fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
@@ -74,6 +79,28 @@ fn game<'a>(
     game
 }
 
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
+fn mob(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+
+fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
 fn spawn(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -81,11 +108,18 @@ fn spawn(
     id: u32,
     at: [f64; 3],
 ) {
-    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.bodies.mobs = Default::default();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let mut m = Mob::new(id, kind, Vec3::new(at[0], at[1], at[2]), 0.0);
+    let mut m = Mob::new(kind, 0.0);
     m.health = m.attrs.max_health;
-    lp.common.lv.entities.mobs.push(m);
+    let base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        m.kind.type_key,
+        [0, 0, 0, id as i32],
+        Vec3::new(at[0], at[1], at[2]),
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), m);
 }
 
 fn target(id: u32) -> Option<InteractTarget> {
@@ -111,22 +145,13 @@ fn a_click_that_does_nothing_still_keeps_the_nautilus() {
             } else {
                 Some(ItemStack::new(item, 2))
             };
-            assert!(
-                !lp.common.lv.entities.mobs[0].persistent,
-                "{item:?} starts unkept"
-            );
+            assert!(!mob(lp, id).persistent, "{item:?} starts unkept");
             assert!(
                 !game.interact_entity(lp, target(id)).unwrap(),
                 "{item:?}: the click is refused"
             );
-            assert!(
-                lp.common.lv.entities.mobs[0].persistent,
-                "{item:?}: the click keeps it"
-            );
-            assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.in_love, 0,
-                "{item:?}: no love"
-            );
+            assert!(mob(lp, id).persistent, "{item:?}: the click keeps it");
+            assert_eq!(mob(lp, id).extra.in_love, 0, "{item:?}: no love");
             assert_eq!(
                 lp.common.pl.inventory[0].as_ref().map(|s| s.count),
                 if item.is_empty() { None } else { Some(2) },
@@ -155,13 +180,13 @@ fn a_tame_zombie_nautilus_at_full_health_falls_in_love() {
             (12, "minecraft:nautilus", "minecraft:entity.nautilus.eat"),
         ] {
             spawn(game, lp, kind, id, [2.5, 64.0, 2.5]);
-            lp.common.lv.entities.mobs[0].extra.tame = true;
-            lp.common.lv.entities.mobs[0].extra.owner = Some([1, 2, 3, 4]);
+            mob_mut(lp, id).extra.tame = true;
+            mob_mut(lp, id).extra.owner = Some([1, 2, 3, 4]);
             lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:cod", 2));
             game.start_audio_capture();
             assert!(game.interact_entity(lp, target(id)).unwrap(), "{kind}");
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.in_love, 600, "{kind}");
-            assert_eq!(lp.common.lv.entities.mobs[0].extra.age, 0, "{kind}");
+            assert_eq!(mob(lp, id).extra.in_love, 600, "{kind}");
+            assert_eq!(mob(lp, id).extra.age, 0, "{kind}");
             assert_eq!(
                 lp.common.pl.inventory[0].as_ref().map(|s| s.count),
                 Some(1),

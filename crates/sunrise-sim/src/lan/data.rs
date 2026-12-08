@@ -17,6 +17,7 @@ use sunrise_protocol::{
     packets::configuration::{RegistryData, RegistryEntry, RegistryTags, TagEntry, UpdateTags},
     registry::{Builtin, Dynamic},
 };
+use sunrise_world::loot::bind::{GenerationSources, LootGeneration};
 use sunrise_world::worldgen::biome::BiomeDefinition;
 use sunrise_world::{damage_source::Catalog, level::classes::is_generated_tag};
 
@@ -694,9 +695,8 @@ impl SyncData {
             commands: None,
             recipes: recipes.data,
             stonecutter_buttons: Arc::default(),
-            advancements: super::advancements::ServerAdvancements::load(
-                Path::new(""),
-                &sunrise_world::loot::PackOverlay::NONE,
+            advancements: super::advancements::ServerAdvancements::from_tree(
+                Arc::new(Tree::default()),
                 super::recipes::BookProjections::default(),
             ),
             content_identity: None,
@@ -707,8 +707,18 @@ impl SyncData {
         overlay: &sunrise_world::loot::PackOverlay,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         sources: &crate::crafting::ResolvedSources,
+        generation: Arc<LootGeneration>,
+        generation_sources: &dyn GenerationSources,
     ) -> Result<Self, String> {
-        Self::load_with(resources, overlay, None, defaults, sources)
+        Self::load_with(
+            resources,
+            overlay,
+            None,
+            defaults,
+            sources,
+            generation,
+            generation_sources,
+        )
     }
 
     /// `load` with the open world's biomes: when its data packs added or
@@ -719,8 +729,19 @@ impl SyncData {
         biomes: Option<&crate::biome::Biomes>,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         sources: &crate::crafting::ResolvedSources,
+        generation: Arc<LootGeneration>,
+        generation_sources: &dyn GenerationSources,
     ) -> Result<Self, String> {
-        Self::load_with_kept(resources, overlay, biomes, None, defaults, sources)
+        Self::load_with_kept(
+            resources,
+            overlay,
+            biomes,
+            None,
+            defaults,
+            sources,
+            generation,
+            generation_sources,
+        )
     }
 
     /// Reload tags and reloadable data against the registries frozen at open,
@@ -731,6 +752,8 @@ impl SyncData {
         kept: &Self,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         sources: &crate::crafting::ResolvedSources,
+        generation: Arc<LootGeneration>,
+        generation_sources: &dyn GenerationSources,
         advancements: &Arc<Tree>,
         world_tags: Option<&WorldTags>,
     ) -> Result<Self, String> {
@@ -744,6 +767,8 @@ impl SyncData {
             SyncLoad::Reload,
             defaults,
             sources,
+            generation,
+            generation_sources,
             Some(advancements),
             world_tags,
         )
@@ -758,6 +783,8 @@ impl SyncData {
         kept: Option<&Self>,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         sources: &crate::crafting::ResolvedSources,
+        generation: Arc<LootGeneration>,
+        generation_sources: &dyn GenerationSources,
     ) -> Result<Self, String> {
         Self::load_with_frozen(
             resources,
@@ -769,6 +796,8 @@ impl SyncData {
             SyncLoad::Fresh,
             defaults,
             sources,
+            generation,
+            generation_sources,
             None,
             None,
         )
@@ -784,6 +813,8 @@ impl SyncData {
         kept: &Self,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         sources: &crate::crafting::ResolvedSources,
+        generation: Arc<LootGeneration>,
+        generation_sources: &dyn GenerationSources,
     ) -> Result<Self, String> {
         Self::load_with_frozen(
             resources,
@@ -795,6 +826,8 @@ impl SyncData {
             SyncLoad::SameFiles,
             defaults,
             sources,
+            generation,
+            generation_sources,
             None,
             None,
         )
@@ -810,6 +843,8 @@ impl SyncData {
         packed: Option<&Arc<PackRegistryDefinitions>>,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         sources: &crate::crafting::ResolvedSources,
+        generation: Arc<LootGeneration>,
+        generation_sources: &dyn GenerationSources,
         advancements: Option<&Arc<Tree>>,
         world_tags: Option<&WorldTags>,
     ) -> Result<Self, String> {
@@ -823,6 +858,8 @@ impl SyncData {
             SyncLoad::Fresh,
             defaults,
             sources,
+            generation,
+            generation_sources,
             advancements,
             world_tags,
         )
@@ -838,6 +875,8 @@ impl SyncData {
         mode: SyncLoad,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         sources: &crate::crafting::ResolvedSources,
+        generation: Arc<LootGeneration>,
+        generation_sources: &dyn GenerationSources,
         advancements: Option<&Arc<Tree>>,
         world_tags: Option<&WorldTags>,
     ) -> Result<Self, String> {
@@ -1166,9 +1205,14 @@ impl SyncData {
                     })
                     .map_err(|error| error.to_string())?;
                     startup::time("sync.advancements", || {
-                        let tree = advancements
-                            .cloned()
-                            .unwrap_or_else(|| Tree::shared(&resources.join("data"), overlay));
+                        let tree = advancements.cloned().unwrap_or_else(|| {
+                            Tree::shared(
+                                &resources.join("data"),
+                                overlay,
+                                generation,
+                                generation_sources,
+                            )
+                        });
                         super::advancements::ServerAdvancements::from_tree(tree, projections)
                     })
                 }
@@ -1561,6 +1605,8 @@ fn changed_dimension_type(name: &str, data: &Tag, levels: &LevelShapes) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::advancements::NoSources;
+    use sunrise_world::loot::default_generation;
 
     fn pack_entries(
         key: &str,
@@ -1867,7 +1913,15 @@ mod tests {
         let rejected = files(br#"{"values":["speed","unknown"]}"#);
         let defaults = sunrise_world::item_defaults::read(root).unwrap();
         let sources = crate::crafting::ResolvedSources::default();
-        let opened = SyncData::load(root, &PackOverlay::new(&valid), &defaults, &sources).unwrap();
+        let opened = SyncData::load(
+            root,
+            &PackOverlay::new(&valid),
+            &defaults,
+            &sources,
+            default_generation(),
+            &NoSources,
+        )
+        .unwrap();
         let mut connected = Dynamic::default();
         connected.add_tags(&opened.tags);
         let overlay = PackOverlay::new(&rejected);
@@ -1877,7 +1931,14 @@ mod tests {
             &opened,
             &defaults,
             &sources,
-            &Arc::new(Tree::load_with(&root.join("data"), &overlay)),
+            default_generation(),
+            &NoSources,
+            &Arc::new(Tree::load_with(
+                &root.join("data"),
+                &overlay,
+                default_generation(),
+                &NoSources,
+            )),
             None,
         )
         .unwrap();
@@ -1897,7 +1958,15 @@ mod tests {
         let mut fresh_join = Dynamic::default();
         fresh_join.add_tags(&reloaded.tags);
         assert_eq!(fresh_join.tag(registry, tag), connected.tag(registry, tag));
-        let fresh_world = SyncData::load(root, &overlay, &defaults, &sources).unwrap();
+        let fresh_world = SyncData::load(
+            root,
+            &overlay,
+            &defaults,
+            &sources,
+            default_generation(),
+            &NoSources,
+        )
+        .unwrap();
         assert!(
             !fresh_world
                 .tags
@@ -1930,6 +1999,8 @@ mod tests {
         let tree = Arc::new(Tree::load_with(
             &data,
             &PackOverlay::new(&files("minecraft:tick")),
+            default_generation(),
+            &NoSources,
         ));
         let reloaded = SyncData::reload(
             root,
@@ -1937,6 +2008,8 @@ mod tests {
             &SyncData::empty(),
             &sunrise_world::item_defaults::read(root).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
             &tree,
             None,
         )
@@ -1966,6 +2039,8 @@ mod tests {
             &PackOverlay::new(&files),
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let heat = open.id("minecraft:damage_type", "demo:heat").unwrap();
@@ -2008,9 +2083,13 @@ mod tests {
             &open,
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
             &Arc::new(Tree::load_with(
                 &root.join("data"),
                 &PackOverlay::new(&changed),
+                default_generation(),
+                &NoSources,
             )),
             None,
         )
@@ -2053,7 +2132,9 @@ mod tests {
                 &root,
                 &PackOverlay::new(&changed),
                 &sunrise_world::item_defaults::read(&root).unwrap(),
-                &crate::crafting::ResolvedSources::default()
+                &crate::crafting::ResolvedSources::default(),
+                default_generation(),
+                &NoSources
             )
             .is_err()
         );
@@ -2062,6 +2143,8 @@ mod tests {
             &PackOverlay::NONE,
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         assert!(fresh.id("minecraft:damage_type", "demo:heat").is_none());
@@ -2079,6 +2162,8 @@ mod tests {
             },
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
         )
         .err()
         .unwrap();
@@ -2327,6 +2412,8 @@ mod tests {
             &PackOverlay::new(&files),
             &item_defaults::read(root.path()).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let registry = format!("minecraft:{kind}");
@@ -2512,6 +2599,8 @@ mod tests {
             &sunrise_world::loot::PackOverlay::new(&files),
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let packets = sync.registry_packets(true, &LevelShapes::VANILLA);
@@ -2814,6 +2903,8 @@ mod tests {
             Some(&biomes),
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &crate::crafting::ResolvedSources::default(),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let packets = sync.registry_packets(true, &LevelShapes::VANILLA);

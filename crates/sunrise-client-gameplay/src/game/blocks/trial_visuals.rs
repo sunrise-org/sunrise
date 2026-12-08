@@ -365,18 +365,13 @@ impl ClientGame<'_> {
                 && let Some(&id) = remote
                     .level_uuids
                     .get(&sunrise_sim::lan::playerdata::ints_uuid(*uuid))
-                && let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id as u32 && !m.removed)
+                && let Some(key) = mod_api::EntityId::from_wire(id)
+                    .and_then(|id| self.client.replicas.key_by_wire(id))
+                && let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| !m.removed)
+                && let Some(base) = self.client.replica_store.view().base(key)
             {
-                players.push((
-                    [m.core.position.x, m.core.position.y, m.core.position.z],
-                    m.height(),
-                ));
+                let at = base.position();
+                players.push(([at.x, at.y, at.z], m.height()));
             }
         }
         if players.is_empty() {

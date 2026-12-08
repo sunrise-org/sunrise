@@ -117,10 +117,10 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let guest = &host.hub.guests[gi];
-        let player = mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, guest.entity_id as u32),
-            guest.uuid,
-        );
+        let Some(record) = self.server.players.record_token(guest.player) else {
+            return;
+        };
+        let player = mod_api::__private::game::player_ref(epoch, record, guest.uuid);
         let _ = self.as_player_at(lp, gi, conn, |game, lp| fire(game, lp, player));
     }
     /// `LivingEntity.checkAutoSpinAttack` for a server's copy of a Riptide
@@ -141,19 +141,26 @@ impl crate::game::ServerGame<'_> {
         }
         let swept = p.bounds();
         let riding = lp.common.pl.riding;
+        let lv = &lp.common.lv;
+        let targets: Vec<_> = lv
+            .bodies
+            .mobs
+            .iter()
+            .filter_map(|(key, m)| {
+                let id = lv.store.base(key)?.id.get();
+                Some((key, id, m.removed, lv.store.bounds(key)?))
+            })
+            .collect();
         let Some(index) = first_spin_target(
             swept,
             riding,
-            lp.common
-                .lv
-                .entities
-                .mobs
+            targets
                 .iter()
-                .map(|m| (m.core.id, m.removed, m.bounds())),
+                .map(|&(_, id, removed, bounds)| (id, removed, bounds)),
         ) else {
             return;
         };
-        self.attack_mob(lp, index);
+        self.attack_mob(lp, targets[index].0);
         if let Some(p) = lp.common.pl.player.as_mut() {
             p.auto_spin_attack_ticks = 0;
             p.auto_spin_attack_dmg = 0.0;
@@ -405,7 +412,6 @@ impl crate::game::ServerGame<'_> {
                     })
                 })
             });
-            g.tick_fishing(lp);
             // Player.aiStep's Inventory.tick and doTick's statistics are the body's.
             if body {
                 g.tick_maps(lp);
@@ -487,7 +493,14 @@ impl crate::game::ServerGame<'_> {
         for slot in sunrise_core::equipment_slot::EquipmentSlot::ALL {
             let living = self
                 .living_equipment_notify_epoch()
-                .map(|epoch| mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, entity_id)));
+                .zip(mod_api::EntityId::new(entity_id))
+                .map(|(epoch, id)| {
+                    mod_api::LivingRef::new(mod_api::EntityRef::new(
+                        epoch,
+                        id,
+                        mod_api::Incarnation::ENTITY,
+                    ))
+                });
             let index = slot as usize;
             let (from, to) = {
                 let Some(host) = self.server.lan.as_ref() else {
@@ -551,9 +564,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         across_levels: bool,
     ) -> sunrise_game_data::Result<()> {
-        let result = self.tick_guest_connections_inner(lp, across_levels);
-        self.server.pickup_columns = None;
-        result
+        self.tick_guest_connections_inner(lp, across_levels)
     }
     pub(in crate::game::server_side) fn tick_guest_connections_inner(
         &mut self,
@@ -591,7 +602,6 @@ impl crate::game::ServerGame<'_> {
             .map(|g| g.conn)
             .collect();
         if !across_levels {
-            let mut active = false;
             for conn in conns {
                 let Some(dim) = self
                     .server
@@ -604,21 +614,6 @@ impl crate::game::ServerGame<'_> {
                 };
                 if dim != lp.common.lv.dim() {
                     continue;
-                }
-                if !active {
-                    active = true;
-                    // Most players aren't in any of the columns items reach.
-                    self.server.pickup_columns = Some(Default::default());
-                    if self.server.lan.as_ref().is_some_and(|h| {
-                        h.hub.guests.iter().any(|g| {
-                            self.server
-                                .players
-                                .get(g.player)
-                                .is_some_and(|p| p.common.hook.is_some())
-                        })
-                    }) {
-                        self.refresh_hook_targets(lp);
-                    }
                 }
                 let sample = sunrise_level::spans::SpanTotal::start_wall();
                 self.tick_guest_connection(lp, conn);
@@ -645,18 +640,6 @@ impl crate::game::ServerGame<'_> {
                     g.placed_moving_colliders(lp),
                     g.common.collision_parts(&lp.common),
                 );
-                // Most players aren't in any of the columns items reach.
-                g.server.pickup_columns = Some(Default::default());
-                if g.server.lan.as_ref().is_some_and(|h| {
-                    h.hub.guests.iter().any(|guest| {
-                        g.server
-                            .players
-                            .get(guest.player)
-                            .is_some_and(|p| p.common.hook.is_some())
-                    })
-                }) {
-                    g.refresh_hook_targets(lp);
-                }
                 while i < conns.len() {
                     let conn = conns[i];
                     let Some(guest_dim) = g
@@ -707,7 +690,6 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_guests_inner(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.tick_level_guests_inner(lp);
         self.tick_guest_connections_inner(lp, false).unwrap();
-        self.server.pickup_columns = None;
     }
     /// The level path: `ServerLevel.tick` calls `ServerPlayer.tick` before the
     /// server starts its connection ticks.
@@ -745,12 +727,6 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let level = lp.lv.hub_level();
-        let sync_sample = sunrise_level::spans::SpanTotal::start_wall();
-        host.hub.sync_initial_health_data(
-            level,
-            &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
-        );
-        spans.sync.add_wall_sample(sync_sample);
         Self::sync_hub_mod_flags(&mut host.hub);
         let turns: Vec<_> = {
             let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);

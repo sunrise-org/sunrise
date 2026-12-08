@@ -68,7 +68,9 @@ pub(crate) mod hatch_tests {
                 }
                 game.server_process_level_events(lp).unwrap();
 
-                let (ghastling, tadpoles) = lp.common.lv.entities.mobs.split_first().unwrap();
+                let mut mobs = lp.common.lv.bodies.mobs.iter();
+                let (ghastling_key, ghastling) = mobs.next().unwrap();
+                let tadpoles: Vec<_> = mobs.map(|(_, tadpole)| tadpole).collect();
                 assert_eq!(ghastling.kind.id, "minecraft:happy_ghast");
                 assert!(ghastling.is_baby());
                 assert!(!ghastling.persistent);
@@ -77,7 +79,7 @@ pub(crate) mod hatch_tests {
                     assert_eq!(tadpole.kind.id, "minecraft:tadpole");
                     assert!(tadpole.persistent);
                 }
-                let (_, saved) = game.save_mob(lp, 0, &[(0, 0)].into()).unwrap();
+                let (_, saved) = game.save_mob(lp, ghastling_key, &[(0, 0)].into()).unwrap();
                 assert_eq!(saved.get("Age"), Some(&Tag::Int(-24000)));
                 assert_eq!(saved.get("PersistenceRequired"), Some(&Tag::Byte(0)));
             });
@@ -133,16 +135,23 @@ pub(crate) mod item_collision_tests {
                 game.tick_world(lp, true).unwrap();
             }
             let rest = |x: f64| {
-                lp.common.lv
-                    .entities
-                    .dropped
+                lp.common
+                    .lv
+                    .bodies
+                    .items
                     .iter()
-                    .find(|d| (d.core.position.x - x).abs() < 0.5)
-                    .map(|d| d.core.position.y)
+                    .map(|(key, _)| lp.common.lv.store.base(key).unwrap().position())
+                    .find(|p| (p.x - x).abs() < 0.5)
+                    .map(|p| p.y)
                     .unwrap()
             };
             assert_eq!(rest(4.5), 200.0, "through the minecart to the stone");
-            let boat_top = lp.common.lv.entities.boats[0].bounds().max_position().y;
+            let boat_top = {
+                let (key, boat) = lp.common.lv.bodies.boats.iter().next().unwrap();
+                boat.bounds_at(lp.common.lv.store.base(key).unwrap().position())
+                    .max_position()
+                    .y
+            };
             assert_eq!(rest(10.5), boat_top, "on the boat");
         });
         });

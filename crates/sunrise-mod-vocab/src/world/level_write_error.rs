@@ -18,9 +18,7 @@ pub enum LevelWriteError {
     InvalidStack(StackWriteError),
     /// The source position is unloaded or does not hold a dispenser.
     InvalidDispenser,
-    /// The operation cannot run inside a Host transaction: it completes a wither pattern.
-    InTransaction,
-    /// An open transaction holds state the operation could touch; nothing changed.
+    /// An open transaction or unsettled state blocks the operation, for example a completed wither pattern; nothing changed.
     Unsettled,
 }
 impl From<LevelReadError> for LevelWriteError {

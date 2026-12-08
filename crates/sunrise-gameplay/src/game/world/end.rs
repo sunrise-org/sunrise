@@ -3,20 +3,36 @@
 //! sky. The dragon fight itself lives in game/mobs/dragon.rs: the podium is
 //! inactive until the dragon dies.
 use super::Dim;
+use mod_api::EntityId;
 use sunrise_core::{
     geometry::Vec3,
     position::BlockPos,
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::end_state::{Arriving, END_SPAWN, GatewayArrival, GatewayJob};
-use sunrise_gameplay_common::game::entity_memory::{ExceptionalMembership, exceptional_location};
+use sunrise_gameplay_common::game::end_state::{END_SPAWN, GatewayArrival, GatewayJob};
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
-use sunrise_sim::join_seq::residency::{IdentityDetails, Kind, table::MembershipRecord};
 #[cfg(test)]
 use sunrise_sim::projectiles::Projectile;
+use sunrise_sim::store::{
+    base::RemovalReason, classes_generated::kind_spec, family::Family, key::EntityKey,
+    occupant::ServerOccupant,
+};
 use sunrise_sim::{mobs::Who, projectiles::ProjectileKind, world_spawn::PlayerSpawnFinder};
+
+/// The live key and family of entity `id` in the level in place.
+fn live_entity(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<(EntityKey, Option<Family>)> {
+    let store = &lp.common.lv.store;
+    let ServerOccupant::Entity(key) = store.by_id(EntityId::new(id)?)? else {
+        return None;
+    };
+    let base = store.base(key).filter(|base| !base.is_removed())?;
+    Some((key, kind_spec(base.kind).map(|spec| spec.family)))
+}
 
 /// `TicketType.PORTAL`'s timeout, in ticks.
 pub(in crate::game) const PORTAL_TICKET: u32 = 300;
@@ -47,44 +63,71 @@ pub(in crate::game::server_side) fn fallback_spawn(
 }
 
 impl crate::game::ServerGame<'_> {
-    /// `EyeOfEnder.tick` for the summoned and loaded eyes: they fly on by
-    /// their motion and shatter on tick 81, dropping nothing.
+    /// `EyeOfEnder.tick` for the summoned and loaded eyes in store order.
     pub(in crate::game::server_side) fn tick_summoned_eyes(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let ticking = self.entity_ticking_area(lp);
-        let mut shattered = Vec::new();
+        let eyes: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .others
+            .iter()
+            .filter(|(_, other)| other.eye.is_some())
+            .map(|(key, _)| key)
+            .collect();
+        for key in eyes {
+            self.tick_summoned_eye(lp, key);
+        }
+    }
+    /// `EyeOfEnder.tick` for one summoned or loaded eye: it flies on by its motion and shatters on tick 81, dropping nothing.
+    pub(in crate::game) fn tick_summoned_eye(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
+            return;
+        };
+        let (id, at) = (base.id.get(), base.position());
+        // ServerLevel.tick: only entities in entity-ticking chunks tick.
+        if !self.entity_ticking_area(lp)(at.x.floor() as i32, at.z.floor() as i32) {
+            return;
+        }
         #[cfg(feature = "state-digest")]
         let dim = lp.common.lv.dim();
-        lp.lv.others.0.retain_mut(|o| {
-            let Some(eye) = o.eye.as_mut() else {
-                return true;
-            };
-            // ServerLevel.tick: only entities in entity-ticking chunks tick.
-            if !ticking(o.position.x.floor() as i32, o.position.z.floor() as i32) {
-                return true;
-            }
-            crate::game::record_turn!(dim, o.id, "minecraft:eye_of_ender", None);
-            // Entity.baseTick: the eye burns down; its hurt does nothing.
-            if eye.fire_ticks > 0 {
-                eye.fire_ticks -= 1;
-            }
-            eye.synced_fire = eye.fire_ticks > 0 || eye.has_visual_fire;
-            let m = eye.motion;
-            o.position = Vec3::new(o.position.x + m.x, o.position.y + m.y, o.position.z + m.z);
-            eye.life += 1;
-            if eye.life <= 80 {
-                return true;
-            }
-            shattered.push([o.position.x, o.position.y, o.position.z]);
-            crate::game::record_departure!(dim, o.id, "minecraft:eye_of_ender", Some("discarded"));
-            false
-        });
-        for at in shattered {
-            self.server_play_sound("minecraft:entity.ender_eye.death", at, 1.0, 1.0);
-            self.server_level_event_at(lp, 2003, at.map(|v| v.floor() as i32), 0);
+        crate::game::record_turn!(dim, id, "minecraft:eye_of_ender", None);
+        let Some(eye) = lp
+            .common
+            .lv
+            .bodies
+            .others
+            .get_mut(key)
+            .and_then(|other| other.eye.as_mut())
+        else {
+            return;
+        };
+        // Entity.baseTick: the eye burns down; its hurt does nothing.
+        if eye.fire_ticks > 0 {
+            eye.fire_ticks -= 1;
         }
+        eye.synced_fire = eye.fire_ticks > 0 || eye.has_visual_fire;
+        let m = eye.motion;
+        eye.life += 1;
+        let life = eye.life;
+        let to = Vec3::new(at.x + m.x, at.y + m.y, at.z + m.z);
+        let mut edit = self.edit_server(lp);
+        let _ = edit.set_position(ServerOccupant::Entity(key), to);
+        if life <= 80 {
+            return;
+        }
+        edit.remove(key, RemovalReason::Discarded);
+        drop(edit);
+        crate::game::record_departure!(dim, id, "minecraft:eye_of_ender", Some("discarded"));
+        let at = [to.x, to.y, to.z];
+        self.server_play_sound("minecraft:entity.ender_eye.death", at, 1.0, 1.0);
+        self.server_level_event_at(lp, 2003, at.map(|v| v.floor() as i32), 0);
     }
 }
 
@@ -218,15 +261,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
         self.common.end.gateway_cooldown = self.common.end.gateway_cooldown.saturating_sub(1);
-        if self.dimension_type(lp).has_ender_dragon_fight {
-            // The fireballs fly with the other projectiles; the breath
-            // clouds tick here, once.
-            self.tick_breath(lp);
-        }
-        // The spikes' crystals (placed above) join before they light a fire:
-        // a mod that cancels one keeps its fire out too.
+        // The spikes' crystals join before they light a fire, so a mod that cancels one keeps its fire out.
         self.native_joins_flush(lp, false, 0);
-        self.tick_crystals(lp);
         self.clear_crystal_fire(lp);
         self.tick_eyes(lp);
         if self.dimension_type(lp).has_ender_dragon_fight {
@@ -929,63 +965,28 @@ impl crate::game::ServerGame<'_> {
                 == "minecraft:end_gateway"
         };
         let ticking = self.entity_ticking_area(lp);
-        let ticks = |at: Vec3| ticking(at.x.floor() as i32, at.z.floor() as i32);
-        let items: Vec<(u32, Vec3, f32, f32)> = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .filter(|e| ticks(e.core.position))
-            .map(|e| (e.core.id, e.core.position, 0.25, 0.25))
-            .collect();
-        let mobs: Vec<(u32, Vec3, f32, f32)> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| ticks(m.core.position) && self.mob_portal_eligible(lp, m))
-            .map(|m| (m.core.id, m.core.position, m.width(), m.height()))
-            .chain(
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .filter(|b| {
-                        ticks(b.core.position) && self.vehicle_can_use_portal(lp, b.core.id)
-                    })
-                    .map(|b| {
-                        (
-                            b.core.id,
-                            b.core.position,
-                            sunrise_gameplay_common::game::boats_common::WIDTH as f32,
-                            sunrise_gameplay_common::game::boats_common::HEIGHT as f32,
-                        )
-                    }),
-            )
-            .chain(
-                lp.common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .filter(|c| {
-                        ticks(c.core.position) && self.vehicle_can_use_portal(lp, c.core.id)
-                    })
-                    .map(|c| {
-                        (
-                            c.core.id,
-                            c.core.position,
-                            super::minecarts::WIDTH as f32,
-                            super::minecarts::HEIGHT as f32,
-                        )
-                    }),
-            )
-            .collect();
         let mut inside: Vec<(u32, BlockPos)> = Vec::new();
-        for (id, to, width, height) in items.into_iter().chain(mobs) {
+        let mut pearls: Vec<(u32, Option<Who>, Option<u32>, BlockPos)> = Vec::new();
+        for (id, key, family, to, [width, height], allowed) in self.gateway_candidates(lp) {
+            if !ticking(to.x.floor() as i32, to.z.floor() as i32) || !allowed {
+                continue;
+            }
+            if family == Family::Projectile {
+                // A pearl's move this tick, from where it started it.
+                let Some(pearl) = lp.common.lv.bodies.projectiles.get(key) else {
+                    continue;
+                };
+                if let Some(pos) = sunrise_sim::end_gateway::swept_gateway(
+                    pearl.previous,
+                    to,
+                    width,
+                    height,
+                    |b| is_gateway(self, b),
+                ) {
+                    pearls.push((id, pearl.owner, pearl.guest, pos));
+                }
+                continue;
+            }
             let from = self.server.portals.before.get(&id).copied().unwrap_or(to);
             let found = sunrise_sim::end_gateway::swept_gateway(from, to, width, height, |p| {
                 is_gateway(self, p)
@@ -994,19 +995,6 @@ impl crate::game::ServerGame<'_> {
                 inside.push((id, pos));
             }
         }
-        // A pearl's move this tick, from where it started it.
-        let pearls: Vec<(u32, Option<Who>, Option<u32>, BlockPos)> = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .filter(|p| ticks(p.core.position))
-            .filter_map(|p| {
-                let pos = sunrise_sim::end_gateway::pearl_gateway(p, |b| is_gateway(self, b))?;
-                Some((p.core.id, p.owner, p.guest, pos))
-            })
-            .collect();
         for (id, owner, guest, pos) in pearls {
             if owner == Some(Who::Player) {
                 self.pearl_owner_in_gateway(lp, guest, pos);
@@ -1080,77 +1068,27 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        // `handlePortal` runs in the entity's tick: one past the simulation
-        // distance waits in its gateway, its state kept as it is.
+        // `handlePortal` runs in the entity's tick: one past the simulation distance waits in its gateway.
         let ticking = self.entity_ticking_area(lp);
-        let ticks = |at: Vec3| ticking(at.x.floor() as i32, at.z.floor() as i32);
-        let ids: Vec<(u32, bool, bool)> = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .map(|e| (e.core.id, true, ticks(e.core.position)))
-            .chain(lp.common.lv.entities.mobs.iter().map(|m| {
-                (
-                    m.core.id,
-                    self.mob_portal_eligible(lp, m),
-                    ticks(m.core.position),
-                )
-            }))
-            .chain(lp.common.lv.entities.boats.iter().map(|b| {
-                (
-                    b.core.id,
-                    self.vehicle_can_use_portal(lp, b.core.id),
-                    ticks(b.core.position),
-                )
-            }))
-            .chain(lp.common.lv.entities.carts.iter().map(|c| {
-                (
-                    c.core.id,
-                    self.vehicle_can_use_portal(lp, c.core.id),
-                    ticks(c.core.position),
-                )
-            }))
-            .chain(
-                lp.common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .filter(|p| matches!(p.kind, ProjectileKind::EnderPearl))
-                    .map(|p| (p.core.id, true, ticks(p.core.position))),
-            )
+        let ids: Vec<(u32, bool, bool, bool)> = self
+            .gateway_candidates(lp)
+            .into_iter()
+            .map(|(id, _, family, at, _, allowed)| {
+                let ticks = ticking(at.x.floor() as i32, at.z.floor() as i32);
+                (id, allowed, ticks, family == Family::Projectile)
+            })
             .collect();
-        let mut present: std::collections::HashSet<u32> =
-            ids.iter().map(|(id, _, _)| *id).collect();
-        // A pearl waiting for its exit keeps its portal cooldown.
-        present.extend(self.common.end.arrivals.iter().map(|a| match &a.traveller {
-            Arriving::Pearl(p) => p.core.id,
-            Arriving::Live(id) => *id,
-        }));
+        let mut present: std::collections::HashSet<u32> = ids.iter().map(|&(id, ..)| id).collect();
+        // A traveller waiting for its exit keeps its portal cooldown.
+        present.extend(self.common.end.arrivals.iter().map(|a| a.traveller));
         self.common
             .end
             .gateways
             .retain(|id, _| present.contains(id));
         let mut leaving: Vec<(u32, BlockPos)> = Vec::new();
-        for (id, allowed, ticking) in ids {
-            if !ticking {
-                continue;
-            }
-            // Only an entity in a gateway has a state: skip the others before
-            // the per-id lookups below, which walk the entity lists.
-            if !self.common.end.gateways.contains_key(&id) {
-                continue;
-            }
-            let is_pearl = lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .any(|p| p.core.id == id && matches!(p.kind, ProjectileKind::EnderPearl));
-            if is_pearl != after_move {
+        for (id, allowed, ticking, is_pearl) in ids {
+            // Only an entity in a gateway has a state.
+            if !ticking || !self.common.end.gateways.contains_key(&id) || is_pearl != after_move {
                 continue;
             }
             let delay = self.dimension_changing_delay(lp, id);
@@ -1170,74 +1108,75 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `Entity.teleportToPortalDestination` for an entity that goes through an
-    /// End gateway: an ordinary same-level entity stays live while the exit loads.
+    /// The End's entities a gateway takes, in store order: id, key, family, position, box, and whether it may use a portal now (items, mobs, empty vehicles, ender pearls).
+    fn gateway_candidates(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Vec<(u32, EntityKey, Family, Vec3, [f32; 2], bool)> {
+        let bodies = &lp.common.lv.bodies;
+        let mut out = Vec::new();
+        for (key, base) in lp.common.lv.store.iter_live_bases() {
+            let Some(family) = kind_spec(base.kind).map(|spec| spec.family) else {
+                continue;
+            };
+            let (id, at) = (base.id.get(), base.position());
+            let candidate = match family {
+                Family::Item => Some(([0.25, 0.25], true)),
+                Family::Mob => bodies.mobs.get(key).map(|m| {
+                    (
+                        [m.width(), m.height()],
+                        self.mob_portal_eligible(lp, m, base),
+                    )
+                }),
+                Family::Boat => Some((
+                    [
+                        sunrise_gameplay_common::game::boats_common::WIDTH as f32,
+                        sunrise_gameplay_common::game::boats_common::HEIGHT as f32,
+                    ],
+                    self.vehicle_can_use_portal(lp, id),
+                )),
+                Family::Cart => Some((
+                    [
+                        super::minecarts::WIDTH as f32,
+                        super::minecarts::HEIGHT as f32,
+                    ],
+                    self.vehicle_can_use_portal(lp, id),
+                )),
+                Family::Projectile => bodies
+                    .projectiles
+                    .get(key)
+                    .filter(|p| matches!(p.kind, ProjectileKind::EnderPearl))
+                    .map(|p| {
+                        let size = p.kind.size() as f32;
+                        ([size, size], true)
+                    }),
+                _ => None,
+            };
+            if let Some((size, allowed)) = candidate {
+                out.push((id, key, family, at, size, allowed));
+            }
+        }
+        out
+    }
+
+    /// `Entity.teleportToPortalDestination` for an entity that goes through an End gateway: it stays live in the End while the exit loads.
     pub(in crate::game::server_side) fn send_through_gateway(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         gateway: BlockPos,
     ) {
-        if matches!(
-            self.level_entity(lp, id as i32),
-            Some(
-                super::commands::Target::Item(_)
-                    | super::commands::Target::Mob(_)
-                    | super::commands::Target::Boat(_)
-                    | super::commands::Target::Cart(_)
-            )
-        ) {
-            let (job, target) = self.gateway_job(lp, [gateway.x, gateway.y, gateway.z]);
-            let arrival = GatewayArrival {
-                traveller: Arriving::Live(id),
-                membership: Default::default(),
-                job,
-                target,
-            };
-            if let Some(waiting) = self.arrive_through_gateway(lp, arrival) {
-                self.common.end.arrivals.push(waiting);
-            }
+        if live_entity(lp, id).is_none() {
             return;
         }
-        if let Some(i) = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .position(|p| p.core.id == id)
-        {
-            let pearl = Box::new(lp.common.lv.entities.projectiles.remove(i));
-            let location =
-                exceptional_location(lp.common.lv.dim().key(), Kind::Projectile, pearl.core.join);
-            let membership = ExceptionalMembership::publish(
-                lp.common.lv.persist.membership_journal(),
-                std::num::NonZeroU32::new(id).map(|id| {
-                    MembershipRecord::transferred(
-                        location,
-                        id,
-                        IdentityDetails {
-                            known_uuid: pearl
-                                .uuid
-                                .or_else(|| lp.common.lv.persist.uuids.get(&id.get()).copied()),
-                            ..IdentityDetails::default()
-                        },
-                        Some(location),
-                    )
-                }),
-            );
-            self.native_leave_skip(lp, id);
-            let (job, target) = self.gateway_job(lp, [gateway.x, gateway.y, gateway.z]);
-            let arrival = GatewayArrival {
-                traveller: Arriving::Pearl(pearl),
-                membership,
-                job,
-                target,
-            };
-            // It is at the exit before it moves this tick, once that has loaded.
-            if let Some(waiting) = self.arrive_through_gateway(lp, arrival) {
-                self.common.end.arrivals.push(waiting);
-            }
+        let (job, target) = self.gateway_job(lp, [gateway.x, gateway.y, gateway.z]);
+        let arrival = GatewayArrival {
+            traveller: id,
+            job,
+            target,
+        };
+        if let Some(waiting) = self.arrive_through_gateway(lp, arrival) {
+            self.common.end.arrivals.push(waiting);
         }
     }
 
@@ -1289,8 +1228,35 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let key = chunk(at);
-        match arrival.traveller {
-            Arriving::Live(id) => {
+        let id = arrival.traveller;
+        match live_entity(lp, id) {
+            Some((pearl, Some(Family::Projectile)))
+                if lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .get(pearl)
+                    .is_some_and(|p| matches!(p.kind, ProjectileKind::EnderPearl)) =>
+            {
+                // A `TeleportTransition` with no motion, rotation 0 and nothing relative: it falls from the exit.
+                let mut edit = self.edit_server(lp);
+                let _ = edit.set_position(ServerOccupant::Entity(pearl), at);
+                if let Some((mut actor, _)) = edit.turn_view(pearl) {
+                    actor.set_velocity(Vec3::ZERO);
+                    actor.set_rotation(0.0, 0.0);
+                }
+                drop(edit);
+                if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(pearl) {
+                    p.previous = at;
+                    // A server tells its clients of the jump at once.
+                    p.needs_sync = true;
+                }
+                // ThrownEnderpearl.teleport: placePortalTicket where it came out.
+                self.common.end.tickets.retain(|(c, _)| *c != key);
+                self.common.end.tickets.push((key, PORTAL_TICKET));
+            }
+            Some(_) => {
                 if let Some(target) = self.level_entity(lp, id as i32) {
                     // Entity.teleportSameDimension keeps the live entity and
                     // its motion, and moves every passenger in the same operation.
@@ -1312,14 +1278,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             }
-            Arriving::Pearl(mut pearl) => {
-                sunrise_sim::end_gateway::place_pearl(&mut pearl, at);
-                // ThrownEnderpearl.teleport: placePortalTicket where it came out.
-                self.common.end.tickets.retain(|(c, _)| *c != key);
-                self.common.end.tickets.push((key, PORTAL_TICKET));
-                drop(arrival.membership);
-                self.add_projectile(lp, *pearl);
-            }
+            None => {}
         }
         None
     }
@@ -1461,8 +1420,21 @@ pub(in crate::game) mod tests {
                 game.add_projectile(
                     lp,
                     Projectile::new(ProjectileKind::EnderPearl, Vec3::ZERO, None),
+                    Vec3::ZERO,
+                    sunrise_core::random::EntityRandom::own(
+                        sunrise_core::random::LegacyRandom::new(0),
+                    ),
                 );
-                let id = lp.common.lv.entities.projectiles[0].core.id;
+                let id = lp
+                    .common
+                    .lv
+                    .store
+                    .iter_live_bases()
+                    .next()
+                    .unwrap()
+                    .1
+                    .id
+                    .get();
                 let pearl = game.entity(lp, id).unwrap();
                 assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
                 // The write refuses a pearl by name: its cooldown is the End

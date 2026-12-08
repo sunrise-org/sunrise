@@ -1146,12 +1146,8 @@ fn an_arm_pose_answer_replaces_the_pose_the_item_gives() {
     let stick = sunrise_items::items::ItemStack::new("minecraft:stick", 1);
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            let mut m = sunrise_sim::mobs::Mob::new(
-                1,
-                game.client_res().player_type().clone().unwrap(),
-                sunrise_core::geometry::Vec3::ZERO,
-                0.0,
-            );
+            let mut m =
+                sunrise_sim::mobs::Mob::new(game.client_res().player_type().clone().unwrap(), 0.0);
             for slot in [
                 sunrise_items::equipment::MAINHAND,
                 sunrise_items::equipment::OFFHAND,
@@ -1626,9 +1622,13 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
             (event.hand == Hand::Main).then_some(ArmPose::ThrowTrident)
         }
     }
-    fn arms(m: &Mob, models: &sunrise_client::mobs_render::ClientMobModels) -> [[f32; 9]; 2] {
+    fn arms(
+        m: &Mob,
+        base: &sunrise_sim::store::base::EntityBase,
+        models: &sunrise_client::mobs_render::ClientMobModels,
+    ) -> [[f32; 9]; 2] {
         let mut poses = Poses::new(models.model(&m.kind.id).unwrap());
-        anim::setup(m, &anim::state(m, 0.0), &mut poses, &HashMap::new());
+        anim::setup(m, base, &anim::state(m, 0.0), &mut poses, &HashMap::new());
         [*poses.get("right_arm"), *poses.get("left_arm")]
     }
     with_client_game(|game| {
@@ -1649,34 +1649,45 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
                 0.0,
             );
             assert_eq!(own_before, [sunrise_core::arm_pose::ArmPose::Item; 2]);
+            let mut keys = Vec::new();
             for (id, kind) in [
                 (60, "minecraft:zombie"),
                 (61, "minecraft:skeleton"),
                 (62, "minecraft:pig"),
             ] {
-                let mut m = Mob::new(
-                    id,
-                    game.res.mob_types().get(kind).unwrap().clone(),
-                    Vec3::ZERO,
-                    0.0,
-                );
+                let mut m = Mob::new(game.res.mob_types().get(kind).unwrap().clone(), 0.0);
                 m.extra
                     .set_slot_stack(MAINHAND, Some(ItemStack::new("minecraft:stick", 2)));
                 m.extra
                     .set_slot_stack(OFFHAND, Some(ItemStack::new("minecraft:brush", 3)));
-                lp.common.lv.entities.mobs.push(m);
+                let bounds = m.bounds_at(Vec3::ZERO);
+                let key = game.admit_object_replica(
+                    lp,
+                    id,
+                    m.kind.type_key,
+                    Vec3::ZERO,
+                    [0.0, 0.0],
+                    bounds,
+                );
+                lp.common.lv.bodies.mobs.insert(key, m);
+                keys.push(key);
             }
-            let mut player = Mob::new(
-                8,
-                game.client_res().player_type().clone().unwrap(),
-                Vec3::ZERO,
-                0.0,
-            );
+            let mut player = Mob::new(game.client_res().player_type().clone().unwrap(), 0.0);
             player
                 .extra
                 .set_slot_stack(MAINHAND, Some(ItemStack::new("minecraft:stick", 1)));
-            lp.common.lv.entities.mobs.push(player);
-            let m = &mut lp.common.lv.entities.mobs[0];
+            let bounds = player.bounds_at(Vec3::ZERO);
+            let key = game.admit_object_replica(
+                lp,
+                8,
+                player.kind.type_key,
+                Vec3::ZERO,
+                [0.0, 0.0],
+                bounds,
+            );
+            lp.common.lv.bodies.mobs.insert(key, player);
+            keys.push(key);
+            let m = lp.common.lv.bodies.mobs.get_mut(keys[0]).unwrap();
             let mut brush = ItemStack::new("minecraft:brush", 3);
             brush.damage = 9;
             m.extra.set_slot_stack(OFFHAND, Some(brush));
@@ -1685,24 +1696,22 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
             m.extra.using_off_hand = true;
             let baseline: Vec<_> = {
                 let models = game.client_res().client_mob_models();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|m| arms(m, models))
+                keys.iter()
+                    .map(|&k| {
+                        let base = *game.client.replica_store.view().base(k).unwrap();
+                        arms(lp.common.lv.bodies.mobs.get(k).unwrap(), &base, models)
+                    })
                     .collect()
             };
             game.extract_remote_arm_poses(lp);
             {
                 let models = game.client_res().client_mob_models();
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .map(|m| arms(m, models))
+                    keys.iter()
+                        .map(|&k| {
+                            let base = *game.client.replica_store.view().base(k).unwrap();
+                            arms(lp.common.lv.bodies.mobs.get(k).unwrap(), &base, models)
+                        })
                         .collect::<Vec<_>>(),
                     baseline
                 );
@@ -1713,24 +1722,34 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
                 || {
                     game.extract_remote_arm_poses(lp);
                     assert_eq!(
-                        lp.common.lv.entities.mobs[0].extra.held_arm_pose,
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get(keys[0])
+                            .unwrap()
+                            .extra
+                            .held_arm_pose,
                         [Some(sunrise_core::arm_pose::ArmPose::ThrowTrident), None]
                     );
                     {
                         let models = game.client_res().client_mob_models();
-                        let posed = arms(&lp.common.lv.entities.mobs[0], models);
+                        let base = *game.client.replica_store.view().base(keys[0]).unwrap();
+                        let posed = arms(
+                            lp.common.lv.bodies.mobs.get(keys[0]).unwrap(),
+                            &base,
+                            models,
+                        );
                         assert!((posed[1][3] + std::f32::consts::PI).abs() < 1e-6);
                         assert_ne!(posed, baseline[0]);
-                        for (m, expected) in
-                            lp.common.lv.entities.mobs[1..].iter().zip(&baseline[1..])
-                        {
-                            assert_eq!(arms(m, models), *expected);
+                        for (&k, expected) in keys[1..].iter().zip(&baseline[1..]) {
+                            let base = *game.client.replica_store.view().base(k).unwrap();
+                            let m = lp.common.lv.bodies.mobs.get(k).unwrap();
+                            assert_eq!(arms(m, &base, models), *expected);
                         }
                     }
                     let empty = Mob::new(
-                        60,
-                        lp.common.lv.entities.mobs[0].kind.clone(),
-                        Vec3::ZERO,
+                        lp.common.lv.bodies.mobs.get(keys[0]).unwrap().kind.clone(),
                         0.0,
                     );
                     assert_eq!(game.held_arm_poses(lp, 60, &empty), [None; 2]);
@@ -1747,12 +1766,11 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
             game.extract_remote_arm_poses(lp);
             let models = game.client_res().client_mob_models();
             assert_eq!(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .map(|m| arms(m, models))
+                keys.iter()
+                    .map(|&k| {
+                        let base = *game.client.replica_store.view().base(k).unwrap();
+                        arms(lp.common.lv.bodies.mobs.get(k).unwrap(), &base, models)
+                    })
                     .collect::<Vec<_>>(),
                 baseline
             );

@@ -13,7 +13,7 @@ use super::{
 };
 use crate::blocks::Fluid;
 use crate::health::DamageLevel;
-use crate::join_seq::JoinList;
+use crate::store::base::EntityBase;
 use std::f32::consts::PI;
 use std::ops::ControlFlow;
 use sunrise_core::geometry::trig::Mth;
@@ -30,7 +30,7 @@ const ROTATE_SPEED: usize = 5;
 
 /// `Squid.spawnInk`: the squirt sound and 30 ink particles shot from under
 /// the squid, turned by its body rotation.
-pub(crate) fn spawn_ink(m: &mut Mob) {
+pub(crate) fn spawn_ink(m: &mut Mob, base: &EntityBase) {
     let sound = if m.species() == Species::GlowSquid {
         "entity.glow_squid.squirt"
     } else {
@@ -44,7 +44,7 @@ pub(crate) fn spawn_ink(m: &mut Mob) {
     // makeSound draws the voice pitch even for a silent squid.
     let pitch = m.voice_pitch();
     if !m.silent {
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let at = [base.position().x, base.position().y, base.position().z];
         m.outbox.push(MobEvent::Sound(
             sound,
             at,
@@ -59,7 +59,7 @@ pub(crate) fn spawn_ink(m: &mut Mob) {
         -m.previous_body_yaw * to_radians,
     );
     let rotate = |v: Vec3| v.rotate_x(x_rot).rotate_y(y_rot);
-    let pos = rotate(Vec3::new(0.0, -1.0, 0.0)).add_vector(m.core.position);
+    let pos = rotate(Vec3::new(0.0, -1.0, 0.0)).add_vector(base.position());
     let offset_scale: f32 = if m.is_baby() { 0.1 } else { 0.3 };
     for _ in 0..30 {
         let x = f64::from(m.random.next_float()) * 0.6 - 0.3;
@@ -80,6 +80,11 @@ pub(crate) fn spawn_ink(m: &mut Mob) {
             speed: f64::from(0.1f32),
             count: 0,
         });
+    }
+}
+pub(crate) fn init_brain(m: &mut Mob, base: &EntityBase) {
+    if matches!(m.species(), Species::Axolotl | Species::Tadpole) {
+        super::animal_brain::init(m, i64::from(base.id.get()));
     }
 }
 pub fn register(m: &mut Mob) {
@@ -125,7 +130,6 @@ pub fn register(m: &mut Mob) {
             // `Axolotl()`: water costs nothing, so swim targets in water pass
             // DefaultRandomPos's malus check.
             m.set_malus(super::path::PathType::Water, 0.0);
-            super::animal_brain::init(m, i64::from(m.core.id));
         }
         S::Tadpole => {
             // `Tadpole()`: `SmoothSwimmingMoveControl(this, 85, 10, 0.02, 0.1, true)`,
@@ -146,7 +150,6 @@ pub fn register(m: &mut Mob) {
             g.add(0, Panic::new(1.25));
             g.add(2, AvoidEntity::new(Avoid::Player, 8.0, 1.6, 1.4));
             g.add(4, FishSwim(Stroll::swimming(1.0, 40)));
-            super::animal_brain::init(m, i64::from(m.core.id));
         }
         S::Cod | S::Salmon | S::TropicalFish | S::Pufferfish => {
             let puffer = m.species() == S::Pufferfish;
@@ -212,26 +215,26 @@ pub fn register(m: &mut Mob) {
     }
 }
 /// Pre-tick updates (Pufferfish.tick puff state).
-pub fn tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if m.species() != Species::Pufferfish || !m.alive() {
         return;
     }
     let puff = m.extra.size;
     if m.extra.counter > 0 {
         if puff == 0 {
-            m.voice("entity.puffer_fish.blow_up", events);
+            m.voice(base, "entity.puffer_fish.blow_up", events);
             m.extra.size = 1;
         } else if m.extra.counter > 40 && puff == 1 {
-            m.voice("entity.puffer_fish.blow_up", events);
+            m.voice(base, "entity.puffer_fish.blow_up", events);
             m.extra.size = 2;
         }
         m.extra.counter += 1;
     } else if puff != 0 {
         if m.extra.counter2 > 60 && puff == 2 {
-            m.voice("entity.puffer_fish.blow_out", events);
+            m.voice(base, "entity.puffer_fish.blow_out", events);
             m.extra.size = 1;
         } else if m.extra.counter2 > 100 && puff == 1 {
-            m.voice("entity.puffer_fish.blow_out", events);
+            m.voice(base, "entity.puffer_fish.blow_out", events);
             m.extra.size = 0;
         }
         m.extra.counter2 += 1;
@@ -266,28 +269,33 @@ pub fn set_age_locked_data(m: &mut Mob) {
     m.extra.age_lock_particle_timer = 40;
 }
 /// Species aiStep additions when serverAiStep is skipped by NoAI.
-pub(super) fn no_ai_step(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub(super) fn no_ai_step(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if m.species() == Species::Pufferfish {
         // Pufferfish.aiStep's mob contacts run even when serverAiStep is skipped.
-        sting_touching_mobs(m, w, events);
+        sting_touching_mobs(m, base, w, events);
     }
     if matches!(m.species(), Species::Squid | Species::GlowSquid) {
         // Squid.aiStep runs outside serverAiStep: tentacle cycle, rotation
         // and sinking velocity on land update even when NoAI skips server AI.
-        squid_ai_step(m);
+        squid_ai_step(m, base);
     }
     if m.species() == Species::GlowSquid {
         glow_squid_dark_tick(m);
     }
     if m.species() == Species::Tadpole {
         // Tadpole.aiStep ages it outside serverAiStep too.
-        grow_up(m, events);
-        super::ai::make_age_locked_particle(m, events);
+        grow_up(m, base, events);
+        super::ai::make_age_locked_particle(m, base, events);
     }
 }
 /// `Tadpole.aiStep`: growing up into a frog after 24000 ticks. A negative
 /// loaded age counts up too (`setAge(age + 1)` has no sign check).
-fn grow_up(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn grow_up(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if !m.extra.age_locked {
         m.extra.age += 1;
         if m.extra.age >= 24_000 && !m.removed {
@@ -295,13 +303,15 @@ fn grow_up(m: &mut Mob, events: &mut Vec<MobEvent>) {
             // Tadpole.ageUp: playSound at its feet, volume 0.15 (not
             // when silent: Entity.playSound).
             if !m.silent {
-                let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+                let at = [base.position().x, base.position().y, base.position().z];
                 events.push(MobEvent::Sound("entity.tadpole.grow_up", at, 0.15, 1.0));
             }
             // `ConversionParams.single(this, false, false)`; the game
             // finalizes the frog and keeps it persistent.
             events.push(MobEvent::Convert {
+                key: base.key(),
                 from: Box::new(m.clone()),
+                from_base: Box::new(*base),
                 kind: "minecraft:frog",
                 params: super::conversion::Params {
                     keep_equipment: false,
@@ -318,40 +328,41 @@ fn grow_up(m: &mut Mob, events: &mut Vec<MobEvent>) {
 /// so the owner can settle its dry-out hurt first.
 pub(super) fn ai_step(
     m: &mut Mob,
+    base: &mut EntityBase,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) -> bool {
     use Species as S;
     match m.species() {
-        S::Squid => squid_ai_step(m),
+        S::Squid => squid_ai_step(m, base),
         S::GlowSquid => {
-            squid_ai_step(m);
-            glow_squid_ai_step(m, events);
+            squid_ai_step(m, base);
+            glow_squid_ai_step(m, base, events);
         }
         S::Tadpole => {
-            grow_up(m, events);
+            grow_up(m, base, events);
             if !m.fluids.in_water && m.ground.on_ground && m.vertical_collision_below {
                 let (a, b) = (m.random.next_float(), m.random.next_float());
-                m.core.velocity = Vec3::new(
-                    m.core.velocity.x + f64::from((a * 2.0 - 1.0) * 0.05),
-                    m.core.velocity.y + 0.4,
-                    m.core.velocity.z + f64::from((b * 2.0 - 1.0) * 0.05),
+                base.velocity = Vec3::new(
+                    base.velocity.x + f64::from((a * 2.0 - 1.0) * 0.05),
+                    base.velocity.y + 0.4,
+                    base.velocity.z + f64::from((b * 2.0 - 1.0) * 0.05),
                 );
                 m.ground.on_ground = false;
-                m.voice("entity.tadpole.flop", events);
+                m.voice(base, "entity.tadpole.flop", events);
             }
             // Tadpole.aiStep: the age lock's particles, after the age.
-            super::ai::make_age_locked_particle(m, events);
+            super::ai::make_age_locked_particle(m, base, events);
         }
         S::Cod | S::Salmon | S::TropicalFish | S::Pufferfish => {
             // AbstractFish.aiStep flops on land (applied before travel next tick).
             if !m.fluids.in_water && m.ground.on_ground && m.vertical_collision_below {
                 let (a, b) = (m.random.next_float(), m.random.next_float());
-                m.core.velocity = Vec3::new(
-                    m.core.velocity.x + f64::from((a * 2.0 - 1.0) * 0.05),
-                    m.core.velocity.y + 0.4,
-                    m.core.velocity.z + f64::from((b * 2.0 - 1.0) * 0.05),
+                base.velocity = Vec3::new(
+                    base.velocity.x + f64::from((a * 2.0 - 1.0) * 0.05),
+                    base.velocity.y + 0.4,
+                    base.velocity.z + f64::from((b * 2.0 - 1.0) * 0.05),
                 );
                 m.ground.on_ground = false;
                 let flop = match m.species() {
@@ -360,22 +371,27 @@ pub(super) fn ai_step(
                     S::TropicalFish => "entity.tropical_fish.flop",
                     _ => "entity.puffer_fish.flop",
                 };
-                m.voice(flop, events);
+                m.voice(base, flop, events);
             }
             if m.species() == S::Pufferfish {
-                sting_touching_mobs(m, w, events);
+                sting_touching_mobs(m, base, w, events);
             }
         }
         S::Dolphin => {
             // Dolphin.tick: moisture out of water, hop on land.
-            if m.fluids.in_water || super::ai::in_rain(m, w) {
+            if m.fluids.in_water || super::ai::in_rain(m, base, w) {
                 m.extra.counter = 2400;
             } else {
                 m.extra.counter -= 1;
                 if m.extra.counter <= 0 {
                     // `Dolphin.tick` hurts with `damageSources().dryOut()`: the
                     // death message names dehydration, not drowning.
-                    m.damage(level, 1.0, super::Damage::of(super::DamageKind::DryOut));
+                    m.damage(
+                        base,
+                        level,
+                        1.0,
+                        super::Damage::of(super::DamageKind::DryOut),
+                    );
                 }
                 return true;
             }
@@ -386,13 +402,13 @@ pub(super) fn ai_step(
 }
 
 /// `Dolphin.tick`: after the dry-out hurt, a grounded dolphin hops and turns.
-pub(super) fn dolphin_hop(m: &mut Mob) {
+pub(super) fn dolphin_hop(m: &mut Mob, base: &mut EntityBase) {
     if m.ground.on_ground {
         let (a, b) = (m.random.next_float(), m.random.next_float());
-        m.core.velocity = Vec3::new(
-            m.core.velocity.x + f64::from((a * 2.0 - 1.0) * 0.2),
-            m.core.velocity.y + 0.5,
-            m.core.velocity.z + f64::from((b * 2.0 - 1.0) * 0.2),
+        base.velocity = Vec3::new(
+            base.velocity.x + f64::from((a * 2.0 - 1.0) * 0.2),
+            base.velocity.y + 0.5,
+            base.velocity.z + f64::from((b * 2.0 - 1.0) * 0.2),
         );
         m.yaw = m.random.next_float() * 360.0;
         m.ground.on_ground = false;
@@ -428,12 +444,17 @@ pub(crate) fn not_scary_for_pufferfish(s: Species) -> bool {
 /// not tested), and each one takes `Pufferfish.touch`: `doTeamsAllowDamage`,
 /// then a `mobAttack` hit for `getPuffState() + 1`. The poison and the sting
 /// sound follow a hit that landed, which only the game layer knows.
-pub(super) fn sting_touching_mobs(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub(super) fn sting_touching_mobs(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if !m.alive() || m.extra.size <= 0 {
         return;
     }
-    let area = m.bounds().inflate(Vec3::new(0.3, 0.3, 0.3));
-    let mob_id = m.core.id;
+    let area = m.bounds(base).inflate(Vec3::new(0.3, 0.3, 0.3));
+    let mob_id = base.id.get();
     for o in w.others_near(area) {
         if o.id != mob_id
             && o.alive
@@ -443,27 +464,27 @@ pub(super) fn sting_touching_mobs(m: &mut Mob, w: &MobWorld, events: &mut Vec<Mo
             events.push(MobEvent::PufferfishSting {
                 mob: mob_id,
                 target: o.id,
-                target_join: None,
+                target_key: None,
             });
         }
     }
 }
 
 /// Squid.aiStep: tentacle cycle, propulsion and body rotation.
-pub(crate) fn squid_ai_step(m: &mut Mob) {
-    squid_step(m, false);
+pub(crate) fn squid_ai_step(m: &mut Mob, base: &mut EntityBase) {
+    squid_step(m, base, false);
 }
 
 /// Squid.aiStep also runs on remote entities: animate from packet velocity,
 /// without running goals or replacing that velocity with the server's movement vector.
 /// A glow squid's own `aiStep` follows it (the dark timer and the glow).
-pub fn squid_client_step(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn squid_client_step(m: &mut Mob, base: &mut EntityBase, events: &mut Vec<MobEvent>) {
     if matches!(m.species(), Species::Squid | Species::GlowSquid) {
         m.anim.vo = m.anim.v;
-        squid_step(m, true);
+        squid_step(m, base, true);
     }
     if m.species() == Species::GlowSquid {
-        glow_squid_ai_step(m, events);
+        glow_squid_ai_step(m, base, events);
     }
 }
 
@@ -498,13 +519,13 @@ pub(super) fn glow_squid_dark_tick(m: &mut Mob) {
 /// `getRandomZ(0.6)` (drawn in that order). A window that simulates the world
 /// and a client of a server both draw it, so the server's own `ai_step` pushes
 /// the event as well (as the nautilus bubbles do).
-fn glow_squid_ai_step(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn glow_squid_ai_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     glow_squid_dark_tick(m);
     let (w, h) = (f64::from(m.width()), f64::from(m.height()));
     let r = &mut m.random;
-    let x = m.core.position.x + w * ((2.0 * r.next_double() - 1.0) * 0.6);
-    let y = m.core.position.y + h * r.next_double();
-    let z = m.core.position.z + w * ((2.0 * r.next_double() - 1.0) * 0.6);
+    let x = base.position().x + w * ((2.0 * r.next_double() - 1.0) * 0.6);
+    let y = base.position().y + h * r.next_double();
+    let z = base.position().z + w * ((2.0 * r.next_double() - 1.0) * 0.6);
     events.push(MobEvent::ParticleAt {
         kind: ParticleType::Glow.name(),
         at: [x, y, z],
@@ -535,7 +556,7 @@ pub fn squid_cycle_event(m: &mut Mob) {
     }
 }
 
-fn squid_step(m: &mut Mob, client: bool) {
+fn squid_step(m: &mut Mob, base: &mut EntityBase, client: bool) {
     let v = &mut m.anim.v;
     v[TENTACLE_MOVEMENT] += v[TENTACLE_SPEED];
     if f64::from(v[TENTACLE_MOVEMENT]) > std::f64::consts::TAU {
@@ -547,8 +568,8 @@ fn squid_step(m: &mut Mob, client: bool) {
                 m.anim.v[TENTACLE_SPEED] = 1.0 / (m.random.next_float() + 1.0) * 0.2;
             }
             m.outbox.push(MobEvent::SquidCycle {
-                mob: m.core.id,
-                at: [m.core.position.x, m.core.position.y, m.core.position.z],
+                mob: base.id.get(),
+                at: [base.position().x, base.position().y, base.position().z],
             });
         }
     }
@@ -560,7 +581,7 @@ fn squid_step(m: &mut Mob, client: bool) {
             if scale > 0.75 {
                 if !client {
                     let mv = m.extra.vector;
-                    m.core.velocity = Vec3::new(mv[0], mv[1], mv[2]);
+                    base.velocity = Vec3::new(mv[0], mv[1], mv[2]);
                 }
                 m.anim.v[ROTATE_SPEED] = 1.0;
             } else {
@@ -569,15 +590,15 @@ fn squid_step(m: &mut Mob, client: bool) {
         } else {
             v[TENTACLE_ANGLE] = 0.0;
             if !client {
-                m.core.velocity = Vec3::new(
-                    m.core.velocity.x * 0.9,
-                    m.core.velocity.y * 0.9,
-                    m.core.velocity.z * 0.9,
+                base.velocity = Vec3::new(
+                    base.velocity.x * 0.9,
+                    base.velocity.y * 0.9,
+                    base.velocity.z * 0.9,
                 );
             }
             m.anim.v[ROTATE_SPEED] *= 0.99;
         }
-        let mv = m.core.velocity;
+        let mv = base.velocity;
         let horizontal = (mv.x * mv.x + mv.z * mv.z).sqrt();
         m.body_yaw += (-(sunrise_core::geometry::trig::atan2(mv.x, mv.z) as f32) * 57.295776
             - m.body_yaw)
@@ -600,9 +621,9 @@ fn squid_step(m: &mut Mob, client: bool) {
             {
                 0.05 * f64::from(effect.amplifier + 1)
             } else {
-                m.core.velocity.y - m.gravity()
+                base.velocity.y - m.gravity()
             };
-            m.core.velocity = Vec3::new(0.0, yd * f64::from(0.98_f32), 0.0);
+            base.velocity = Vec3::new(0.0, yd * f64::from(0.98_f32), 0.0);
         }
         let v = &mut m.anim.v;
         v[X_BODY_ROT] += (-90.0 - v[X_BODY_ROT]) * 0.02;
@@ -611,6 +632,7 @@ fn squid_step(m: &mut Mob, client: bool) {
 /// Water travel for axolotls, fish and dolphins.
 pub(super) fn travel_in_water(
     m: &mut Mob,
+    base: &mut EntityBase,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     input: Vec3,
@@ -621,33 +643,40 @@ pub(super) fn travel_in_water(
         Species::Axolotl | Species::Dolphin => m.ai.speed,
         _ => 0.01,
     };
-    m.move_relative(speed, input);
+    m.move_relative(base, speed, input);
     m.travel_move(
+        base,
         w,
         level,
         events,
         pause,
         sunrise_world::travel::TravelMode::Water,
-        |m, _, _, _| {
-            m.set_velocity(Vec3::new(
-                m.core.velocity.x * 0.9,
-                m.core.velocity.y * 0.9,
-                m.core.velocity.z * 0.9,
-            ));
+        |m, base, _, _, _| {
+            m.set_velocity(
+                base,
+                Vec3::new(
+                    base.velocity.x * 0.9,
+                    base.velocity.y * 0.9,
+                    base.velocity.z * 0.9,
+                ),
+            );
             // Axolotl.travelInWater has no fish sinking or generic water gravity.
             if m.species() != Species::Axolotl && m.ai.target.is_none() {
                 // `Vec3.add(0.0, -0.005, 0.0)`: adding 0.0 turns a -0.0 into 0.0.
-                m.set_velocity(Vec3::new(
-                    m.core.velocity.x + 0.0,
-                    m.core.velocity.y - 0.005,
-                    m.core.velocity.z + 0.0,
-                ));
+                m.set_velocity(
+                    base,
+                    Vec3::new(
+                        base.velocity.x + 0.0,
+                        base.velocity.y - 0.005,
+                        base.velocity.z + 0.0,
+                    ),
+                );
             }
         },
     )
 }
 /// FishMoveControl.tick (fish use it instead of the default move control).
-pub(crate) fn fish_move_control(m: &mut Mob) {
+pub(crate) fn fish_move_control(m: &mut Mob, base: &mut EntityBase) {
     if !matches!(
         m.species(),
         Species::Cod | Species::Salmon | Species::TropicalFish | Species::Pufferfish
@@ -655,7 +684,7 @@ pub(crate) fn fish_move_control(m: &mut Mob) {
         return;
     }
     if m.fluids.eye_in_water {
-        m.core.velocity.y += 0.005;
+        base.velocity.y += 0.005;
     }
     if m.ai.mov.operation == super::control::Operation::MoveTo && !m.ai.nav.is_done() {
         let target = (m.ai.mov.speed_modifier * m.movement_speed()) as f32;
@@ -663,13 +692,13 @@ pub(crate) fn fish_move_control(m: &mut Mob) {
         m.set_speed(speed);
         let [wx, wy, wz] = m.ai.mov.wanted;
         let (xd, yd, zd) = (
-            wx - m.core.position.x,
-            wy - m.core.position.y,
-            wz - m.core.position.z,
+            wx - base.position().x,
+            wy - base.position().y,
+            wz - base.position().z,
         );
         if yd != 0.0 {
             let dd = (xd * xd + yd * yd + zd * zd).sqrt();
-            m.core.velocity.y += f64::from(m.ai.speed) * (yd / dd) * 0.1;
+            base.velocity.y += f64::from(m.ai.speed) * (yd / dd) * 0.1;
         }
         if xd != 0.0 || zd != 0.0 {
             let y_rot = sunrise_core::geometry::trig::atan2_degrees(zd, xd) - 90.0;
@@ -731,7 +760,7 @@ impl Goal for SquidFlee {
         let Some(by) = m.ai.last_hurt_by.and_then(|w| cx.w.target_info(w)) else {
             return false;
         };
-        m.fluids.in_water && m.distance_sqr(by.position) < 100.0
+        m.fluids.in_water && m.distance_sqr(cx.base, by.position) < 100.0
     }
     #[inline]
     fn start(&mut self, _: &mut Mob, _: &mut Cx) {
@@ -748,14 +777,14 @@ impl Goal for SquidFlee {
             return;
         };
         let mut f = [
-            m.core.position.x - by.position.x,
-            m.core.position.y - by.position.y,
-            m.core.position.z - by.position.z,
+            cx.base.position().x - by.position.x,
+            cx.base.position().y - by.position.y,
+            cx.base.position().z - by.position.z,
         ];
         let at = [
-            (m.core.position.x + f[0]).floor() as i32,
-            (m.core.position.y + f[1]).floor() as i32,
-            (m.core.position.z + f[2]).floor() as i32,
+            (cx.base.position().x + f[0]).floor() as i32,
+            (cx.base.position().y + f[1]).floor() as i32,
+            (cx.base.position().z + f[2]).floor() as i32,
         ];
         let air = cx.w.facts.is_air(cx.w.world.block(at[0], at[1], at[2]));
         if cx.w.fluid(at[0], at[1], at[2]) == Fluid::Water || air {
@@ -810,41 +839,51 @@ fn can_be_followed(s: Species, followers: i32) -> bool {
 }
 /// `startFollowing` on a recruit, applied after the recruiter's tick. A fish
 /// another leader took this tick (its snapshot was older) stays with it.
-pub(crate) fn start_following(mobs: &mut JoinList<Mob>, fish: u32, leader: u32) {
-    let alive = |mobs: &[Mob], id: u32| {
-        mobs.iter()
-            .any(|m| m.core.id == id && m.alive() && !m.removed)
-    };
-    let Some(current) = mobs
-        .iter()
-        .find(|m| m.core.id == fish)
-        .map(|m| m.extra.leader)
-    else {
+pub(crate) fn start_following(mobs: &mut impl super::MobRows, fish: u32, leader: u32) {
+    let Some(fish_key) = mobs.key_of(fish) else {
         return;
     };
-    if current.is_some_and(|l| alive(mobs, l)) {
+    let Some(current) = mobs.row(fish_key).map(|(m, _)| m.extra.leader) else {
+        return;
+    };
+    let alive = |id: u32| {
+        mobs.key_of(id)
+            .and_then(|key| mobs.row(key))
+            .is_some_and(|(m, _)| m.alive() && !m.removed)
+    };
+    if current.is_some_and(alive) {
         return;
     }
-    if let Some(m) = mobs.iter_mut().find(|m| m.core.id == fish) {
+    if let Some((m, _)) = mobs.row_mut(fish_key) {
         m.extra.leader = Some(leader);
     }
-    if let Some(m) = mobs.iter_mut().find(|m| m.core.id == leader) {
+    if let Some(leader_key) = mobs.key_of(leader)
+        && let Some((m, _)) = mobs.row_mut(leader_key)
+    {
         m.extra.followers += 1;
     }
 }
 /// `AbstractSchoolingFish.tick`: a leader with no fish of its kind within 8
 /// forgets its school, checked once in 200 ticks on the level's random.
-pub(crate) fn school_tick(m: &mut Mob, w: &MobWorld, level_random: &mut impl RandomSource) {
+pub(crate) fn school_tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    level_random: &mut impl RandomSource,
+) {
     if !schooling(m.species()) || m.extra.followers <= 0 {
         return;
     }
     if level_random.next_int_bound(200).unwrap_or(0) == 1 {
-        let area = m.bounds().inflate(Vec3::new(8.0, 8.0, 8.0));
+        let area = m.bounds(base).inflate(Vec3::new(8.0, 8.0, 8.0));
         let species = m.species();
         let others = w
             .others_near(area)
             .filter(|s| {
-                s.id != m.core.id && s.species == species && s.alive && s.bounds.intersects(area)
+                s.id != base.id.get()
+                    && s.species == species
+                    && s.alive
+                    && s.bounds.intersects(area)
             })
             .count();
         if others == 0 {
@@ -937,7 +976,7 @@ impl Goal for FollowFlockLeader {
         // The fish of its kind around it that lead a school with room or
         // follow no one, in level order; itself as it is now.
         let species = m.species();
-        let area = m.bounds().inflate(Vec3::new(8.0, 8.0, 8.0));
+        let area = m.bounds(cx.base).inflate(Vec3::new(8.0, 8.0, 8.0));
         let mut near: Vec<&crate::mobs::Seen> =
             cx.w.others_near(area)
                 .filter(|s| s.species == species && s.alive && s.bounds.intersects(area))
@@ -947,7 +986,7 @@ impl Goal for FollowFlockLeader {
         let candidates: Vec<(u32, Option<u32>, i32)> = near
             .into_iter()
             .map(|s| {
-                if s.id == m.core.id {
+                if s.id == cx.base.id.get() {
                     (s.id, m.extra.leader, m.extra.followers)
                 } else {
                     (s.id, s.school.0, s.school.1)
@@ -960,7 +999,9 @@ impl Goal for FollowFlockLeader {
         let (leader, school_size) = candidates
             .iter()
             .find(|c| can_be_followed(species, c.2))
-            .map_or((m.core.id, m.extra.followers + 1), |c| (c.0, c.2 + 1));
+            .map_or((cx.base.id.get(), m.extra.followers + 1), |c| {
+                (c.0, c.2 + 1)
+            });
         // addFollowers: the limit counts the leader before it is skipped.
         let room = (max_school_size(species) - school_size).max(0) as usize;
         for &(id, ..) in candidates
@@ -969,7 +1010,7 @@ impl Goal for FollowFlockLeader {
             .take(room)
             .filter(|c| c.0 != leader)
         {
-            if id == m.core.id {
+            if id == cx.base.id.get() {
                 m.extra.leader = Some(leader);
                 cx.events.push(MobEvent::SchoolSize { leader, by: 1 });
             } else {
@@ -984,7 +1025,7 @@ impl Goal for FollowFlockLeader {
         m.extra
             .leader
             .and_then(|l| cx.w.seen(l))
-            .is_some_and(|l| l.alive && m.distance_sqr(l.position) <= 121.0)
+            .is_some_and(|l| l.alive && m.distance_sqr(cx.base, l.position) <= 121.0)
     }
     #[inline]
     fn start(&mut self, _: &mut Mob, _: &mut Cx) {
@@ -1011,7 +1052,7 @@ impl Goal for FollowFlockLeader {
             .filter(|l| l.alive)
         {
             let at = [l.position.x, l.position.y, l.position.z];
-            m.nav_move_to_entity(cx.w, at, 1, 1.0);
+            m.nav_move_to_entity(cx.base, cx.w, at, 1, 1.0);
         }
     }
 }
@@ -1026,14 +1067,14 @@ impl Goal for PufferfishPuff {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let area = m.bounds().inflate(Vec3::new(2.0, 2.0, 2.0));
+        let area = m.bounds(cx.base).inflate(Vec3::new(2.0, 2.0, 2.0));
         let player = cx
             .w
             .selected_player()
             .is_some_and(|p| p.alive && !p.creative && !p.spectator && area.intersects(p.bounds));
         // TARGETING_CONDITIONS: not #not_scary_for_pufferfish, and alive.
         let mob = cx.w.others_near(area).any(|s| {
-            s.id != m.core.id
+            s.id != cx.base.id.get()
                 && s.alive
                 && !not_scary_for_pufferfish(s.species)
                 && area.intersects(s.bounds)
@@ -1093,7 +1134,7 @@ pub fn finalize(m: &mut Mob, r: &mut impl RandomSource) {
     }
 }
 /// Model animation for the water mobs.
-pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
+pub fn anim(m: &Mob, base: &EntityBase, s: &State, p: &mut Poses) {
     use Species as S;
     let amp = if m.fluids.in_water { 1.0 } else { 1.5 };
     match m.species() {
@@ -1131,9 +1172,8 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
         S::Dolphin => {
             p.xrot("body", s.x_rot.to_radians());
             p.yrot("body", s.y_rot.to_radians());
-            let moving = m.core.velocity.x * m.core.velocity.x
-                + m.core.velocity.z * m.core.velocity.z
-                > 1.0e-7;
+            let moving =
+                base.velocity.x * base.velocity.x + base.velocity.z * base.velocity.z > 1.0e-7;
             if moving {
                 p.get("body")[3] += -0.05 - 0.05 * (s.age * 0.3).mcos();
                 p.xrot("tail", -0.1 * (s.age * 0.3).mcos());
@@ -1193,17 +1233,135 @@ pub fn rotations(m: &Mob, alpha: f32, body: f32) -> Option<glam::Mat4> {
     }
 }
 #[cfg(test)]
-mod school_tests {
+mod test_rows {
     use super::*;
+    use crate::mobs::{LiveMobs, MobRows, Seen};
+    use crate::store::key::EntityKey;
+
+    pub(super) struct Rows(pub Vec<(EntityKey, Mob, EntityBase)>);
+
+    struct Others<'a>(Vec<(&'a Mob, &'a EntityBase)>);
+
+    impl LiveMobs for Others<'_> {
+        fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
+            self.0.iter().copied().find(|(_, base)| base.id.get() == id)
+        }
+
+        fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
+            self.0.iter().for_each(|&(mob, base)| visitor(mob, base));
+        }
+    }
+
+    impl FromIterator<(Mob, EntityBase)> for Rows {
+        fn from_iter<I: IntoIterator<Item = (Mob, EntityBase)>>(rows: I) -> Self {
+            Self(
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(slot, (mob, base))| (EntityKey::from_parts(slot as u32, 0), mob, base))
+                    .collect(),
+            )
+        }
+    }
+
+    impl Rows {
+        pub(super) fn mob_at(&self, slot: usize) -> &Mob {
+            &self.0[slot].1
+        }
+
+        pub(super) fn at_mut(&mut self, slot: usize) -> (&mut Mob, &mut EntityBase) {
+            let (_, mob, base) = &mut self.0[slot];
+            (mob, base)
+        }
+
+        pub(super) fn seen_at(&self, slot: usize) -> Seen {
+            let (_, mob, base) = &self.0[slot];
+            mob.seen(base, None, &crate::items::Items::empty())
+        }
+    }
+
+    impl MobRows for Rows {
+        fn key_of(&self, id: u32) -> Option<EntityKey> {
+            self.0
+                .iter()
+                .find(|(_, _, base)| base.id.get() == id)
+                .map(|(key, ..)| *key)
+        }
+
+        fn row(&self, key: EntityKey) -> Option<(&Mob, &EntityBase)> {
+            self.0
+                .iter()
+                .find(|(k, ..)| *k == key)
+                .map(|(_, mob, base)| (mob, base))
+        }
+
+        fn row_mut(&mut self, key: EntityKey) -> Option<(&mut Mob, &mut EntityBase)> {
+            self.0
+                .iter_mut()
+                .find(|(k, ..)| *k == key)
+                .map(|(_, mob, base)| (mob, base))
+        }
+
+        fn pair_mut(
+            &mut self,
+            a: EntityKey,
+            b: EntityKey,
+        ) -> Option<((&mut Mob, &mut EntityBase), (&mut Mob, &mut EntityBase))> {
+            let slot = |key| self.0.iter().position(|(k, ..)| *k == key);
+            let (i, j) = (slot(a)?, slot(b)?);
+            let [x, y] = self.0.get_disjoint_mut([i, j]).ok()?;
+            Some(((&mut x.1, &mut x.2), (&mut y.1, &mut y.2)))
+        }
+
+        fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
+            self.0.iter().for_each(|(_, mob, base)| visitor(mob, base));
+        }
+
+        fn with_rest<R>(
+            &mut self,
+            a: EntityKey,
+            b: Option<EntityKey>,
+            f: impl FnOnce(
+                &mut Mob,
+                &mut EntityBase,
+                Option<(&mut Mob, &mut EntityBase)>,
+                &dyn LiveMobs,
+            ) -> R,
+        ) -> Option<R> {
+            let (mut first, mut second, mut rest) = (None, None, Vec::new());
+            for (key, mob, base) in &mut self.0 {
+                if *key == a {
+                    first = Some((mob, base));
+                } else if b == Some(*key) {
+                    second = Some((mob, base));
+                } else {
+                    rest.push((&*mob, &*base));
+                }
+            }
+            let (mob, base) = first?;
+            if b.is_some() && second.is_none() {
+                return None;
+            }
+            Some(f(mob, base, second, &Others(rest)))
+        }
+    }
+}
+
+#[cfg(test)]
+mod school_tests {
+    use super::test_rows::Rows;
+    use super::*;
+    use crate::mobs::TeamsView;
     use crate::mobs::sensor_scan_tests::kind;
     use std::sync::Arc;
 
-    fn cod(id: u32) -> Mob {
+    fn cod(id: u32) -> (Mob, EntityBase) {
         let mut kind = kind();
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:cod".into();
         k.species = Species::Cod;
-        Mob::new(id, kind, Vec3::ZERO, 0.0)
+        let m = Mob::new(kind, 0.0);
+        let base = crate::mobs::living::test_base(&m, id, Vec3::ZERO);
+        (m, base)
     }
     /// `Salmon.getDefaultDimensions` is `getSalmonScale()` applied to the whole
     /// fish box: small 0.5, medium 1.0, large 1.5.
@@ -1211,7 +1369,7 @@ mod school_tests {
     fn a_salmon_box_follows_its_variant() {
         let mut k = kind();
         Arc::make_mut(&mut k).species = Species::Salmon;
-        let mut m = Mob::new(1, k, Vec3::ZERO, 0.0);
+        let mut m = Mob::new(k, 0.0);
         m.extra.variant = 1;
         let (w, h, e) = m.dims();
         let (bw, bh, be) = (w as f32, h as f32, e as f32);
@@ -1241,7 +1399,7 @@ mod school_tests {
         // Salmon.Variant.DEFAULT: a salmon finalizeSpawn never sized is medium.
         let mut k = kind();
         Arc::make_mut(&mut k).species = Species::Salmon;
-        assert_eq!(Mob::new(2, k, Vec3::ZERO, 0.0).dims(), (w, h, e));
+        assert_eq!(Mob::new(k, 0.0).dims(), (w, h, e));
     }
     /// `Squid.spawnInk`: 30 `sendParticles` calls with a count of 0 and a
     /// speed of 0.1, so the server sends them (the clients scale the offset
@@ -1252,9 +1410,10 @@ mod school_tests {
         let k2 = Arc::make_mut(&mut k);
         k2.id = "minecraft:squid".into();
         k2.species = Species::Squid;
-        let mut m = Mob::new(1, k, Vec3::new(0.0, 60.0, 0.0), 0.0);
+        let mut m = Mob::new(k, 0.0);
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.0, 60.0, 0.0));
         m.silent = true;
-        spawn_ink(&mut m);
+        spawn_ink(&mut m, &base);
         let ink: Vec<_> = m
             .outbox
             .iter()
@@ -1287,13 +1446,14 @@ mod school_tests {
     fn a_tadpole_with_a_negative_age_still_ages() {
         let mut k = kind();
         Arc::make_mut(&mut k).species = Species::Tadpole;
-        let mut m = Mob::new(1, k, Vec3::ZERO, 0.0);
+        let mut m = Mob::new(k, 0.0);
+        let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
         m.extra.age = -100;
         let mut events = Vec::new();
-        grow_up(&mut m, &mut events);
+        grow_up(&mut m, &base, &mut events);
         assert_eq!(m.extra.age, -99);
         m.extra.age_locked = true;
-        grow_up(&mut m, &mut events);
+        grow_up(&mut m, &base, &mut events);
         assert_eq!(m.extra.age, -99);
         assert!(events.is_empty());
     }
@@ -1310,22 +1470,22 @@ mod school_tests {
     }
     #[test]
     fn a_recruit_another_leader_took_stays_with_it() {
-        let mut mobs: JoinList<_> = [cod(1), cod(2), cod(3)].into_iter().collect();
+        let mut mobs: Rows = [cod(1), cod(2), cod(3)].into_iter().collect();
         start_following(&mut mobs, 3, 1);
-        assert_eq!(mobs[2].extra.leader, Some(1));
-        assert_eq!(mobs[0].extra.followers, 1);
+        assert_eq!(mobs.mob_at(2).extra.leader, Some(1));
+        assert_eq!(mobs.mob_at(0).extra.followers, 1);
         start_following(&mut mobs, 3, 2);
-        assert_eq!(mobs[2].extra.leader, Some(1));
-        assert_eq!(mobs[1].extra.followers, 0);
+        assert_eq!(mobs.mob_at(2).extra.leader, Some(1));
+        assert_eq!(mobs.mob_at(1).extra.followers, 0);
         // A dead leader's follower is free again.
-        mobs[0].health = 0.0;
+        mobs.at_mut(0).0.health = 0.0;
         start_following(&mut mobs, 3, 2);
-        assert_eq!(mobs[2].extra.leader, Some(2));
-        assert_eq!(mobs[1].extra.followers, 1);
+        assert_eq!(mobs.mob_at(2).extra.leader, Some(2));
+        assert_eq!(mobs.mob_at(1).extra.followers, 1);
     }
     #[test]
     fn schooling_fish_draw_their_start_delay() {
-        let mut m = cod(1);
+        let (mut m, _) = cod(1);
         let start = FollowFlockLeader::next_start_tick(&mut m);
         assert!((100..=110).contains(&start));
     }
@@ -1333,7 +1493,9 @@ mod school_tests {
 
 #[cfg(test)]
 mod pufferfish_sting_tests {
+    use super::test_rows::Rows;
     use super::*;
+    use crate::mobs::TeamsView;
     use crate::mobs::apply_brain_events;
     use crate::mobs::world::with_test_world;
     use std::sync::Arc;
@@ -1343,13 +1505,10 @@ mod pufferfish_sting_tests {
     fn mob_tick_dispatches_puffed_contacts_with_or_without_ai() {
         assert!(
             with_test_world(&[], |w, types| {
-                let target = Mob::new(
-                    2,
-                    Arc::new(types.types["minecraft:pig"].clone()),
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                );
-                let others = [target.seen(None, &crate::items::Items::empty())];
+                let target = Mob::new(Arc::new(types.types["minecraft:pig"].clone()), 0.0);
+                let target_base =
+                    crate::mobs::living::test_base(&target, 2, Vec3::new(0.5, 64.0, 0.5));
+                let others = [target.seen(&target_base, None, &crate::items::Items::empty())];
                 let world = MobWorld {
                     side: crate::motion::dry_side(),
                     variant_tables: None,
@@ -1359,19 +1518,22 @@ mod pufferfish_sting_tests {
                 };
                 for no_ai in [true, false] {
                     for puff in [0, 2] {
-                        let mut fish = Mob::new(
-                            1,
-                            Arc::new(types.types["minecraft:pufferfish"].clone()),
-                            Vec3::new(0.5, 64.0, 0.5),
-                            0.0,
-                        );
+                        let mut fish =
+                            Mob::new(Arc::new(types.types["minecraft:pufferfish"].clone()), 0.0);
+                        let mut fish_base =
+                            crate::mobs::living::test_base(&fish, 1, Vec3::new(0.5, 64.0, 0.5));
                         fish.no_ai = no_ai;
                         fish.no_gravity = true;
                         fish.persistent = true;
                         fish.extra.size = puff;
                         let mut events = Vec::new();
                         let mut test_level = crate::health::TestLevel::new(0);
-                        assert!(fish.tick(&world, &mut test_level.level(), &mut events));
+                        assert!(fish.tick(
+                            &mut fish_base,
+                            &world,
+                            &mut test_level.level(),
+                            &mut events
+                        ));
                         let stings: Vec<_> = events
                             .iter()
                             .filter_map(|event| match event {
@@ -1398,10 +1560,12 @@ mod pufferfish_sting_tests {
         let mut built = None;
         with_test_world(&[], |_, types| {
             let mob = |id: u32, name: &str, at: Vec3| {
-                Mob::new(id, Arc::new(types.types[name].clone()), at, 0.0)
+                let mob = Mob::new(Arc::new(types.types[name].clone()), 0.0);
+                let base = crate::mobs::living::test_base(&mob, id, at);
+                (mob, base)
             };
             let mut fish = mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
-            fish.extra.size = puff;
+            fish.0.extra.size = puff;
             let targets: Vec<_> = others
                 .iter()
                 .enumerate()
@@ -1409,24 +1573,25 @@ mod pufferfish_sting_tests {
                 .collect();
             built = Some((fish, targets));
         });
-        let (mut fish, targets) = built?;
+        let ((mut fish, mut fish_base), targets) = built?;
         let seen: Vec<_> = targets
             .iter()
-            .map(|m| m.seen(None, &crate::items::Items::empty()))
+            .map(|(m, base)| m.seen(base, None, &crate::items::Items::empty()))
             .collect();
         let mut events = Vec::new();
         with_test_world(&seen, |w, _| {
-            ai_step(&mut fish, w, level, &mut events);
+            ai_step(&mut fish, &mut fish_base, w, level, &mut events);
         });
-        let expected_health: Vec<_> = targets.iter().map(|mob| mob.health).collect();
-        let mut mobs: JoinList<_> = std::iter::once(fish).chain(targets).collect();
-        apply_brain_events(&mut mobs, level, &mut events, 0, &Default::default());
+        let expected_health: Vec<_> = targets.iter().map(|(mob, _)| mob.health).collect();
+        let mut mobs: Rows = std::iter::once((fish, fish_base)).chain(targets).collect();
+        apply_brain_events(&mut mobs, level, &mut events, 0, TeamsView::empty());
         Some(
-            mobs.iter()
+            mobs.0
+                .iter()
                 .skip(1)
                 .zip(expected_health)
-                .filter_map(|(mob, health)| {
-                    (mob.health != health).then_some((mob.core.id, health - mob.health))
+                .filter_map(|((_, mob, base), health)| {
+                    (mob.health != health).then_some((base.id.get(), health - mob.health))
                 })
                 .collect(),
         )
@@ -1480,17 +1645,19 @@ mod pufferfish_sting_tests {
         assert!(
             with_test_world(&[], |w, types| {
                 let make_mob = |id: u32, name: &str, at: Vec3| {
-                    Mob::new(id, Arc::new(types.types[name].clone()), at, 0.0)
+                    let mob = Mob::new(Arc::new(types.types[name].clone()), 0.0);
+                    let base = crate::mobs::living::test_base(&mob, id, at);
+                    (mob, base)
                 };
 
                 // Scenario 1: Default/legacy behavior
                 // Deflated pufferfish (PuffState: 0), cod, or separated mob do not get stung or poisoned.
                 {
-                    let mut deflated =
+                    let (mut deflated, mut deflated_base) =
                         make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     deflated.extra.size = 0;
-                    let pig = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
-                    let seen = [pig.seen(None, &crate::items::Items::empty())];
+                    let (pig, pig_base) = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
+                    let seen = [pig.seen(&pig_base, None, &crate::items::Items::empty())];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1499,7 +1666,7 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut events = Vec::new();
-                    deflated.tick(&world, level, &mut events);
+                    deflated.tick(&mut deflated_base, &world, level, &mut events);
                     assert!(
                         !events
                             .iter()
@@ -1507,9 +1674,10 @@ mod pufferfish_sting_tests {
                         "deflated pufferfish should not emit sting events"
                     );
 
-                    let mut cod = make_mob(3, "minecraft:cod", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut cod, mut cod_base) =
+                        make_mob(3, "minecraft:cod", Vec3::new(0.5, 64.0, 0.5));
                     let mut events = Vec::new();
-                    cod.tick(&world, level, &mut events);
+                    cod.tick(&mut cod_base, &world, level, &mut events);
                     assert!(
                         !events
                             .iter()
@@ -1517,10 +1685,13 @@ mod pufferfish_sting_tests {
                         "cod should not emit sting events"
                     );
 
-                    let mut fish = make_mob(4, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut fish, mut fish_base) =
+                        make_mob(4, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     fish.extra.size = 2;
-                    let far_pig = make_mob(5, "minecraft:pig", Vec3::new(5.0, 64.0, 5.0));
-                    let seen_far = [far_pig.seen(None, &crate::items::Items::empty())];
+                    let (far_pig, far_pig_base) =
+                        make_mob(5, "minecraft:pig", Vec3::new(5.0, 64.0, 5.0));
+                    let seen_far =
+                        [far_pig.seen(&far_pig_base, None, &crate::items::Items::empty())];
                     let world_far = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1529,7 +1700,7 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut events = Vec::new();
-                    fish.tick(&world_far, level, &mut events);
+                    fish.tick(&mut fish_base, &world_far, level, &mut events);
                     assert!(
                         !events
                             .iter()
@@ -1541,11 +1712,14 @@ mod pufferfish_sting_tests {
                 // Scenario 2: Negative cases (invulnerable mob or cooldown mob)
                 {
                     // Invulnerable mob
-                    let mut fish = make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut fish, mut fish_base) =
+                        make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     fish.extra.size = 2;
-                    let mut invuln_pig = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut invuln_pig, invuln_pig_base) =
+                        make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
                     invuln_pig.invulnerable_flag = true;
-                    let seen = [invuln_pig.seen(None, &crate::items::Items::empty())];
+                    let seen =
+                        [invuln_pig.seen(&invuln_pig_base, None, &crate::items::Items::empty())];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1554,17 +1728,23 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut events = Vec::new();
-                    fish.tick(&world, level, &mut events);
+                    fish.tick(&mut fish_base, &world, level, &mut events);
                     assert!(
                         events
                             .iter()
                             .any(|e| matches!(e, MobEvent::PufferfishSting { .. }))
                     );
-                    let mut mobs: JoinList<_> = [fish, invuln_pig].into_iter().collect();
-                    apply_brain_events(&mut mobs, level, &mut events, 0, &Default::default());
-                    assert_eq!(mobs[1].health, 10.0, "invulnerable mob takes no damage");
+                    let mut mobs: Rows = [(fish, fish_base), (invuln_pig, invuln_pig_base)]
+                        .into_iter()
+                        .collect();
+                    apply_brain_events(&mut mobs, level, &mut events, 0, TeamsView::empty());
+                    assert_eq!(
+                        mobs.mob_at(1).health,
+                        10.0,
+                        "invulnerable mob takes no damage"
+                    );
                     assert!(
-                        mobs[1].extra.effects.is_empty(),
+                        mobs.mob_at(1).extra.effects.is_empty(),
                         "invulnerable mob receives no poison"
                     );
                     assert!(
@@ -1575,12 +1755,18 @@ mod pufferfish_sting_tests {
                 );
 
                     // Cooldown mob (already in invulnerability timer with higher or equal last_hurt)
-                    let mut fish = make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut fish, mut fish_base) =
+                        make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     fish.extra.size = 2;
-                    let mut cooldown_pig = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut cooldown_pig, cooldown_pig_base) =
+                        make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
                     cooldown_pig.invulnerable = 20;
                     cooldown_pig.last_hurt = 3.0; // Pufferfish deals 1 + 2 = 3.0 <= 3.0
-                    let seen = [cooldown_pig.seen(None, &crate::items::Items::empty())];
+                    let seen = [cooldown_pig.seen(
+                        &cooldown_pig_base,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1589,17 +1775,19 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut events = Vec::new();
-                    fish.tick(&world, level, &mut events);
+                    fish.tick(&mut fish_base, &world, level, &mut events);
                     assert!(
                         events
                             .iter()
                             .any(|e| matches!(e, MobEvent::PufferfishSting { .. }))
                     );
-                    let mut mobs: JoinList<_> = [fish, cooldown_pig].into_iter().collect();
-                    apply_brain_events(&mut mobs, level, &mut events, 0, &Default::default());
-                    assert_eq!(mobs[1].health, 10.0, "cooldown mob takes no damage");
+                    let mut mobs: Rows = [(fish, fish_base), (cooldown_pig, cooldown_pig_base)]
+                        .into_iter()
+                        .collect();
+                    apply_brain_events(&mut mobs, level, &mut events, 0, TeamsView::empty());
+                    assert_eq!(mobs.mob_at(1).health, 10.0, "cooldown mob takes no damage");
                     assert!(
-                        mobs[1].extra.effects.is_empty(),
+                        mobs.mob_at(1).extra.effects.is_empty(),
                         "cooldown mob receives no poison"
                     );
                     assert!(
@@ -1613,10 +1801,11 @@ mod pufferfish_sting_tests {
                 // Scenario 3: Positive case: touching mob gets stung, takes damage puff_state + 1,
                 // plays sound, receives poison, and its duration decrements in the same tick if it ticks.
                 {
-                    let mut fish = make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut fish, mut fish_base) =
+                        make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     fish.extra.size = 2;
-                    let pig = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
-                    let seen = [pig.seen(None, &crate::items::Items::empty())];
+                    let (pig, pig_base) = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
+                    let seen = [pig.seen(&pig_base, None, &crate::items::Items::empty())];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1627,27 +1816,33 @@ mod pufferfish_sting_tests {
                     let mut events = Vec::new();
 
                     // World Tick 1: Fish ticks first
-                    fish.tick(&world, level, &mut events);
+                    fish.tick(&mut fish_base, &world, level, &mut events);
                     assert!(
                         events
                             .iter()
                             .any(|e| matches!(e, MobEvent::PufferfishSting { .. }))
                     );
-                    let mut mobs: JoinList<_> = [fish, pig].into_iter().collect();
-                    apply_brain_events(&mut mobs, level, &mut events, 0, &Default::default());
+                    let mut mobs: Rows = [(fish, fish_base), (pig, pig_base)].into_iter().collect();
+                    apply_brain_events(&mut mobs, level, &mut events, 0, TeamsView::empty());
 
                     // Assertions after fish tick and apply_brain_events:
                     assert_eq!(
-                        mobs[1].health, 7.0,
+                        mobs.mob_at(1).health,
+                        7.0,
                         "pig takes 1 + 2 = 3.0 damage (10 -> 7)"
                     );
-                    assert_eq!(mobs[1].extra.effects.len(), 1);
-                    assert_eq!(mobs[1].extra.effects[0].id, "minecraft:poison");
+                    assert_eq!(mobs.mob_at(1).extra.effects.len(), 1);
+                    assert_eq!(mobs.mob_at(1).extra.effects[0].id, "minecraft:poison");
                     assert_eq!(
-                        mobs[1].extra.effects[0].duration, 120,
+                        mobs.mob_at(1).extra.effects[0].duration,
+                        120,
                         "poison starts at 120 ticks"
                     );
-                    assert_eq!(mobs[1].extra.effects[0].amplifier, 0, "poison amplifier 0");
+                    assert_eq!(
+                        mobs.mob_at(1).extra.effects[0].amplifier,
+                        0,
+                        "poison amplifier 0"
+                    );
                     assert!(
                     events.iter().any(
                         |e| matches!(e, MobEvent::Sound(s, ..) if *s == "entity.puffer_fish.sting")
@@ -1656,7 +1851,7 @@ mod pufferfish_sting_tests {
                 );
 
                     // World Tick 1 continued: Pig ticks later in the same level tick
-                    let fish_seen = [mobs[0].seen(None, &crate::items::Items::empty())];
+                    let fish_seen = [mobs.seen_at(0)];
                     let world_for_pig = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1665,16 +1860,17 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut pig_events = Vec::new();
-                    mobs[1].tick(&world_for_pig, level, &mut pig_events);
+                    let (pig, pig_base) = mobs.at_mut(1);
+                    pig.tick(pig_base, &world_for_pig, level, &mut pig_events);
                     assert_eq!(
-                        mobs[1].extra.effects[0].duration, 119,
+                        pig.extra.effects[0].duration, 119,
                         "poison duration decrements from 120 to 119 in same level tick"
                     );
 
                     // World Tick 2: Pig ticks on second level tick
-                    mobs[1].tick(&world_for_pig, level, &mut pig_events);
+                    pig.tick(pig_base, &world_for_pig, level, &mut pig_events);
                     assert_eq!(
-                        mobs[1].extra.effects[0].duration, 118,
+                        pig.extra.effects[0].duration, 118,
                         "poison duration decrements from 119 to 118 on second level tick"
                     );
                 }
@@ -1682,13 +1878,14 @@ mod pufferfish_sting_tests {
                 // Scenario 4: Boundary/edge cases: AI and NoAI; multiple touching mobs
                 {
                     // NoAI fish and NoAI target
-                    let mut noai_fish =
+                    let (mut noai_fish, mut noai_fish_base) =
                         make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     noai_fish.no_ai = true;
                     noai_fish.extra.size = 2;
-                    let mut noai_pig = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut noai_pig, noai_pig_base) =
+                        make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
                     noai_pig.no_ai = true;
-                    let seen = [noai_pig.seen(None, &crate::items::Items::empty())];
+                    let seen = [noai_pig.seen(&noai_pig_base, None, &crate::items::Items::empty())];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1697,12 +1894,14 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut events = Vec::new();
-                    noai_fish.tick(&world, level, &mut events);
-                    let mut mobs: JoinList<_> = [noai_fish, noai_pig].into_iter().collect();
-                    apply_brain_events(&mut mobs, level, &mut events, 0, &Default::default());
-                    assert_eq!(mobs[1].health, 7.0);
-                    assert_eq!(mobs[1].extra.effects[0].duration, 120);
-                    let fish_seen = [mobs[0].seen(None, &crate::items::Items::empty())];
+                    noai_fish.tick(&mut noai_fish_base, &world, level, &mut events);
+                    let mut mobs: Rows = [(noai_fish, noai_fish_base), (noai_pig, noai_pig_base)]
+                        .into_iter()
+                        .collect();
+                    apply_brain_events(&mut mobs, level, &mut events, 0, TeamsView::empty());
+                    assert_eq!(mobs.mob_at(1).health, 7.0);
+                    assert_eq!(mobs.mob_at(1).extra.effects[0].duration, 120);
+                    let fish_seen = [mobs.seen_at(0)];
                     let world_for_pig = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1711,25 +1910,29 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut pig_events = Vec::new();
-                    mobs[1].tick(&world_for_pig, level, &mut pig_events);
+                    let (pig, pig_base) = mobs.at_mut(1);
+                    pig.tick(pig_base, &world_for_pig, level, &mut pig_events);
                     assert_eq!(
-                        mobs[1].extra.effects[0].duration, 119,
+                        pig.extra.effects[0].duration, 119,
                         "NoAI pig decrements poison duration to 119 on tick 1"
                     );
-                    mobs[1].tick(&world_for_pig, level, &mut pig_events);
+                    pig.tick(pig_base, &world_for_pig, level, &mut pig_events);
                     assert_eq!(
-                        mobs[1].extra.effects[0].duration, 118,
+                        pig.extra.effects[0].duration, 118,
                         "NoAI pig decrements poison duration to 118 on tick 2"
                     );
 
                     // Multiple touching mobs: two pigs touching fish simultaneously
-                    let mut fish = make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
+                    let (mut fish, mut fish_base) =
+                        make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     fish.extra.size = 2;
-                    let pig_a = make_mob(2, "minecraft:pig", Vec3::new(0.6, 64.0, 0.5));
-                    let pig_b = make_mob(3, "minecraft:pig", Vec3::new(0.4, 64.0, 0.5));
+                    let (pig_a, pig_a_base) =
+                        make_mob(2, "minecraft:pig", Vec3::new(0.6, 64.0, 0.5));
+                    let (pig_b, pig_b_base) =
+                        make_mob(3, "minecraft:pig", Vec3::new(0.4, 64.0, 0.5));
                     let seen = [
-                        pig_a.seen(None, &crate::items::Items::empty()),
-                        pig_b.seen(None, &crate::items::Items::empty()),
+                        pig_a.seen(&pig_a_base, None, &crate::items::Items::empty()),
+                        pig_b.seen(&pig_b_base, None, &crate::items::Items::empty()),
                     ];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
@@ -1739,22 +1942,27 @@ mod pufferfish_sting_tests {
                         ..w.clone()
                     };
                     let mut events = Vec::new();
-                    fish.tick(&world, level, &mut events);
+                    fish.tick(&mut fish_base, &world, level, &mut events);
                     let stings: Vec<_> = events
                         .iter()
                         .filter(|e| matches!(e, MobEvent::PufferfishSting { .. }))
                         .collect();
                     assert_eq!(stings.len(), 2, "both touching pigs stung");
-                    let mut mobs: JoinList<_> = [fish, pig_a, pig_b].into_iter().collect();
-                    apply_brain_events(&mut mobs, level, &mut events, 0, &Default::default());
-                    assert_eq!(mobs[1].health, 7.0, "pig A damaged");
-                    assert_eq!(mobs[2].health, 7.0, "pig B damaged");
+                    let mut mobs: Rows =
+                        [(fish, fish_base), (pig_a, pig_a_base), (pig_b, pig_b_base)]
+                            .into_iter()
+                            .collect();
+                    apply_brain_events(&mut mobs, level, &mut events, 0, TeamsView::empty());
+                    assert_eq!(mobs.mob_at(1).health, 7.0, "pig A damaged");
+                    assert_eq!(mobs.mob_at(2).health, 7.0, "pig B damaged");
                     assert_eq!(
-                        mobs[1].extra.effects[0].duration, 120,
+                        mobs.mob_at(1).extra.effects[0].duration,
+                        120,
                         "pig A receives poison"
                     );
                     assert_eq!(
-                        mobs[2].extra.effects[0].duration, 120,
+                        mobs.mob_at(2).extra.effects[0].duration,
+                        120,
                         "pig B receives poison"
                     );
                 }
@@ -1777,12 +1985,15 @@ mod pufferfish_sting_tests {
                 let mut p = test_player(Vec3::new(0.5, 64.0, 0.5));
                 p.spectator = spectator;
                 world.player = Some(p);
-                let mut fish = Mob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+                let mut fish = Mob::new(kind.clone(), 0.0);
+                let mut fish_base =
+                    crate::mobs::living::test_base(&fish, 1, Vec3::new(0.5, 64.0, 0.5));
                 fish.no_gravity = true;
                 fish.ai.goals.add(1, PufferfishPuff);
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut cx = Cx {
+                    base: &mut fish_base,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -1816,11 +2027,12 @@ mod squid_tests {
         km.id = "minecraft:squid".into();
         km.species = Species::Squid;
         km.gravity = 0.08;
-        let mut squid = Mob::new(1, k, Vec3::ZERO, 0.0);
+        let mut squid = Mob::new(k, 0.0);
+        let mut squid_base = crate::mobs::living::test_base(&squid, 1, Vec3::ZERO);
         squid.no_ai = true;
-        squid_ai_step(&mut squid);
+        squid_ai_step(&mut squid, &mut squid_base);
         assert_eq!(
-            squid.core.velocity,
+            squid_base.velocity,
             Vec3::new(0.0, -0.0784000015258789, 0.0)
         );
     }
@@ -1833,15 +2045,18 @@ mod squid_tests {
         assert!(
             with_test_world(&[], |w, types| {
                 let kind = Arc::new(types.types["minecraft:squid"].clone());
-                let mut squid = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                let mut squid = Mob::new(kind, 0.0);
+                let mut squid_base =
+                    crate::mobs::living::test_base(&squid, 1, Vec3::new(0.5, 64.0, 0.5));
                 squid.no_ai = true;
                 squid.tick(
+                    &mut squid_base,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut Vec::new(),
                 );
                 assert_eq!(
-                    squid.core.velocity,
+                    squid_base.velocity,
                     Vec3::new(0.0, -0.0784000015258789, 0.0)
                 );
             }),

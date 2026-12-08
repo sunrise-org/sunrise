@@ -1,7 +1,13 @@
 #![cfg(test)]
 #[cfg(test)]
 pub(crate) mod attach_tests {
+    use mod_api::EntityId;
     use sunrise_core::geometry::Vec3;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
     use {
         crate::game::load_resources, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -56,8 +62,8 @@ pub(crate) mod attach_tests {
 
     /// The centre of a mob's box: `Leashable.leashDistanceTo`'s own end.
     #[cfg(feature = "client")]
-    fn centre(m: &sunrise_sim::mobs::Mob) -> glam::DVec3 {
-        let b = m.bounds();
+    fn centre(m: &sunrise_sim::mobs::Mob, base: &EntityBase) -> glam::DVec3 {
+        let b = m.bounds(base);
         let (lo, hi) = (b.min_position(), b.max_position());
         glam::DVec3::new(
             (lo.x + hi.x) / 2.0,
@@ -77,39 +83,48 @@ pub(crate) mod attach_tests {
         let mut resources = None;
         let mut game = game(&mut resources);
         game.with_turn(|game, lp| {
+            let mut keys: Vec<EntityKey> = Vec::new();
             for (id, kind, species) in [
                 (1, "minecraft:happy_ghast", Species::HappyGhast),
                 (2, "minecraft:cow", Species::Cow),
             ] {
                 let kind = game.res.mob_types().get(kind).expect(kind).clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(0.5, 64.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 assert_eq!(
-                    lp.common.lv.entities.mobs.last().unwrap().species(),
+                    lp.common.lv.bodies.mobs.get(key).unwrap().species(),
                     species
                 );
+                keys.push(key);
             }
             let at = |index: usize, blocks: f64| {
-                let c = centre(&lp.common.lv.entities.mobs[index]);
+                let c = centre(
+                    lp.common.lv.bodies.mobs.get(keys[index]).unwrap(),
+                    lp.common.lv.store.base(keys[index]).unwrap(),
+                );
                 glam::DVec3::new(c.x + blocks, c.y, c.z)
             };
             assert!(
-                game.can_attach_lead(lp, 0, at(0, 15.0)),
+                game.can_attach_lead(lp, keys[0], at(0, 15.0)),
                 "a happy ghast takes a lead 15 blocks out, as vanilla ties it"
             );
             assert!(
-                !game.can_attach_lead(lp, 0, at(0, 17.0)),
+                !game.can_attach_lead(lp, keys[0], at(0, 17.0)),
                 "past its 16-block snap distance it cannot be tied"
             );
             assert!(
-                game.can_attach_lead(lp, 1, at(1, 11.0)),
+                game.can_attach_lead(lp, keys[1], at(1, 11.0)),
                 "a cow takes a lead inside the default distance"
             );
             assert!(
-                !game.can_attach_lead(lp, 1, at(1, 13.0)),
+                !game.can_attach_lead(lp, keys[1], at(1, 13.0)),
                 "a cow still snaps its lead past 12 blocks"
             );
         });
@@ -136,34 +151,41 @@ pub(crate) mod attach_tests {
                 .get("minecraft:cow")
                 .expect("cow")
                 .clone();
-            let mut cow = Mob::new(1, kind, Vec3::new(1.5, 64.0, 0.5), 0.0);
+            let mut cow = Mob::new(kind, 0.0);
             cow.extra.leash_pending = Some(Pending::Uuid([9, 9, 9, 9]));
-            lp.common.lv.entities.mobs.push(cow);
+            let base = EntityBase::new(
+                EntityId::new(1).unwrap(),
+                cow.kind.type_key,
+                [0, 0, 0, 1],
+                Vec3::new(1.5, 64.0, 0.5),
+                DEFAULT_MAX_AIR,
+            );
+            let key = game.admit_new_mob(lp, base, ColdBase::new(), cow);
             lp.common.pl.inventory[lp.common.pl.selected] =
                 Some(sunrise_items::items::ItemStack::new("minecraft:lead", 1));
 
-            assert!(game.interact_leash(lp, 0, "minecraft:lead"));
+            assert!(game.interact_leash(lp, key, "minecraft:lead"));
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.leash,
+                lp.common.lv.bodies.mobs.get(key).unwrap().extra.leash,
                 Some(Holder::Player)
             );
             assert!(
                 lp.common.pl.inventory[lp.common.pl.selected].is_none(),
                 "the lead is spent"
             );
-            lp.common.lv.entities.mobs[0].age = 101;
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().age = 101;
             game.tick_leads(lp);
             assert_eq!(
-                lp.common.lv.entities.mobs[0].extra.leash,
+                lp.common.lv.bodies.mobs.get(key).unwrap().extra.leash,
                 Some(Holder::Player)
             );
             assert!(
                 !lp.common
                     .lv
-                    .entities
-                    .dropped
+                    .bodies
+                    .items
                     .iter()
-                    .any(|d| &*d.stack.item == "minecraft:lead"),
+                    .any(|(_, d)| &*d.stack.item == "minecraft:lead"),
                 "the forgotten holder drops no second lead"
             );
         });

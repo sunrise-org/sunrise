@@ -7,8 +7,8 @@
 //! victim.
 use super::native_entity_refs::tests::{bind_local_player, run_fresh_cases, with_game};
 use mod_api::{
-    AttachmentDescriptor, AttachmentKey, Flow, HitHost, Holder, Hooks, LivingDamagePostEvent,
-    LivingIncomingDamageEvent, LivingView,
+    AttachmentDescriptor, AttachmentKey, EntityId, Flow, HitHost, Holder, Hooks,
+    LivingDamagePostEvent, LivingIncomingDamageEvent, LivingView,
 };
 use std::sync::{Arc, Mutex};
 use sunrise_command::args::GameMode;
@@ -17,6 +17,8 @@ use sunrise_gameplay::game::server_side::native_living_refs::tests::summon_mob;
 use sunrise_sim::mobs::{Damage, DamageKind, Who};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::projectiles::{Hit, Projectile, ProjectileKind};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 /// The probe's attachment, set to different values on the players.
 const MARK: AttachmentDescriptor<i32> = AttachmentDescriptor::new("probe:mark", || -1);
@@ -54,9 +56,9 @@ impl Probe {
             .unwrap()
             .clone()
             .expect("probe:mark registered");
-        let read = |view: LivingView<'_>| (view.id(), view.health(), view.holder());
+        let read = |view: LivingView<'_>| (view.id().get(), view.health(), view.holder());
         let causing = level.causing().map(read);
-        let victim = level.victim().map(|view| view.id());
+        let victim = level.victim().map(|view| view.id().get());
         let causing = causing.map(|(id, health, holder)| Causer {
             id,
             health,
@@ -222,9 +224,30 @@ fn blast(
 
 /// A projectile of `kind` owned by `owner`, at the origin.
 fn shot(kind: ProjectileKind, owner: Who) -> Projectile {
-    let mut p = Projectile::new(kind, Vec3::new(0.5, 70.0, 0.5), Some(owner));
-    p.core.id = 912;
-    p
+    Projectile::new(kind, Vec3::new(0.5, 70.0, 0.5), Some(owner))
+}
+
+/// Admits `p` as a live projectile, returning its key and id.
+fn admit_shot(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    p: &Projectile,
+) -> (sunrise_sim::store::key::EntityKey, u32) {
+    game.add_projectile(
+        lp,
+        p.clone(),
+        Vec3::new(0.0, 0.0, 0.0),
+        sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(0)),
+    )
+    .expect("the projectile is admitted")
+}
+
+/// The live entity `id` names in this level.
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 fn mob_at(
@@ -232,32 +255,23 @@ fn mob_at(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Vec3 {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .core
-        .position
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.store.base(key).unwrap().position()
 }
 
 fn move_mob(
-    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
     to: Vec3,
 ) {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == id)
-        .unwrap()
-        .core
-        .position = to;
+    let entity = game.entity(lp, id).unwrap();
+    entity
+        .set_pos(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            [to.x, to.y, to.z],
+        )
+        .unwrap();
 }
 
 fn projectile(
@@ -275,10 +289,11 @@ fn projectile(
         },
         Who::Mob(shooter),
     );
+    let (_, shot_id) = admit_shot(game, lp, &arrow);
     let mut damage = Damage::of(DamageKind::Arrow);
     damage.attacker = Some(Who::Mob(shooter));
     damage.from = Some([0.5, 70.0, 0.5]);
-    assert!(game.damage_projectile_with_weapon(lp, &arrow, pig, 2.0, damage, None));
+    assert!(game.damage_projectile_with_weapon(lp, shot_id, &arrow, pig, 2.0, damage, None));
     assert_caused(seen, pig, shooter, 20.0, None);
 }
 
@@ -330,12 +345,12 @@ fn sting(
     lp.common.pl.player.as_mut().unwrap().position = Vec3::new(3.5, 70.0, 3.5);
     let fish = summon_mob(game, lp, "minecraft:pufferfish", "{NoAI:1b}");
     let cow = summon_mob(game, lp, "minecraft:cow", "{NoAI:1b}");
+    let fish_key = entity_key(lp, fish).unwrap();
     lp.common
         .lv
-        .entities
+        .bodies
         .mobs
-        .iter_mut()
-        .find(|m| m.core.id == fish)
+        .get_mut(fish_key)
         .unwrap()
         .extra
         .size = 2;
@@ -370,9 +385,9 @@ fn fangs(
     let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
     move_mob(game, lp, evoker, Vec3::new(30.5, 70.0, 0.5));
     let at = mob_at(game, lp, pig);
-    game.insert_fangs(&mut lp.common, 960, [at.x, at.y, at.z], 0.0, 0, evoker);
+    game.add_fangs(lp, [at.x, at.y, at.z], 0.0, 0, evoker);
     for _ in 0..30 {
-        game.tick_fangs(lp);
+        game.tick_fangs_now(lp).unwrap();
         if !seen.lock().unwrap().is_empty() {
             break;
         }
@@ -393,11 +408,12 @@ fn skull(
         ProjectileKind::WitherSkull { dangerous: false },
         Who::Mob(wither),
     );
+    let (key, _) = admit_shot(game, lp, &p);
     let hit = Hit::Entity {
         who: Who::Mob(pig),
         at,
     };
-    game.wither_skull_hit(lp, &p, hit, [at.x, at.y, at.z])
+    game.wither_skull_hit(lp, key, &p, hit, [at.x, at.y, at.z])
         .unwrap();
     assert_caused(seen, pig, wither, 300.0, None);
 }
@@ -412,8 +428,10 @@ fn wind(
     move_mob(game, lp, owner, Vec3::new(30.5, 70.0, 0.5));
     let at = mob_at(game, lp, pig);
     let p = shot(ProjectileKind::WindCharge, Who::Mob(owner));
+    let (key, _) = admit_shot(game, lp, &p);
     game.wind_charge_hit(
         lp,
+        key,
         &p,
         Hit::Entity {
             who: Who::Mob(pig),
@@ -447,26 +465,51 @@ fn trident(
     assert!(game.run_command(lp, "forceload add 0 0"));
     lp.common.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 8.5);
     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-        72,
-        kind,
+    let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+    let base = EntityBase::new(
+        EntityId::new(72).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, 72],
         Vec3::new(3.0, 64.0, 0.5),
-        0.0,
-    ));
-    let mut t =
-        sunrise_gameplay::trident::ThrownTrident::remote(71, Vec3::new(0.5, 64.5, 0.5), 0.0, 0.0);
-    t.core.velocity = Vec3::new(4.0, 0.0, 0.0);
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    let at = Vec3::new(0.5, 64.5, 0.5);
+    let mut t = sunrise_sim::thrown_trident::ThrownTrident::remote(at, 0.0, 0.0);
     t.owner = 7;
-    t.owner_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(7));
+    t.set_owner_uuid(Some(sunrise_sim::lan::playerdata::uuid_ints(7)));
     t.left_owner = true;
-    lp.common.lv.entities.tridents.push(t);
+    let kind = mod_api::__private::resolved_entity_type_key("minecraft:trident").unwrap();
+    let mut base = EntityBase::new(
+        EntityId::new(71).unwrap(),
+        kind,
+        [0, 0, 0, 71],
+        at,
+        DEFAULT_MAX_AIR,
+    );
+    base.velocity = Vec3::new(4.0, 0.0, 0.0);
+    let bounds = t.bounds_at(at);
+    let key = sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+        game,
+        lp,
+        base,
+        ColdBase::new(),
+        bounds,
+        sunrise_sim::store::entity_store::FamilyBody::for_kind(kind),
+        &[],
+        true,
+        move |bodies, key| {
+            bodies.tridents.insert(key, t);
+        },
+    )
+    .expect("the trident is admitted");
     mark.set(
         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
         Holder::Player(7),
         9,
     )
     .unwrap();
-    game.tick_tridents(lp);
+    game.tick_trident_body(lp, key).unwrap();
     assert_caused(seen, 72, 7, 20.0, Some(9));
 }
 
@@ -534,14 +577,8 @@ fn guest_post(
     mark: &AttachmentKey<i32>,
 ) {
     let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == pig)
-        .unwrap()
-        .health = 0.5;
+    let pig_key = entity_key(lp, pig).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = 0.5;
     mark.set(
         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
         Holder::Player(12),

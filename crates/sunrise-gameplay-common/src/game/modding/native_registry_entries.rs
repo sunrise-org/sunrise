@@ -12,6 +12,7 @@ use sunrise_core::identifier::Identifier;
 use sunrise_mod_runtime::attachments::SharedCodecContext;
 use sunrise_protocol::registry::{Builtin, Dynamic};
 use sunrise_sim::lan::data::SyncData;
+use sunrise_world::loot::bind::{GenerationSources, LootGeneration};
 
 pub enum LocalRegistry<'a> {
     Enchantments(&'a sunrise_items::enchant::Enchantments),
@@ -493,6 +494,8 @@ pub struct LazyServerSync {
     resources: PathBuf,
     item_data: Arc<sunrise_world::item_defaults::ItemData>,
     items: Arc<sunrise_items::items::Items>,
+    loot_generation: Arc<LootGeneration>,
+    generation_sources: Arc<dyn GenerationSources + Send + Sync>,
     loaded: OnceLock<Option<Arc<SyncData>>>,
 }
 
@@ -501,11 +504,15 @@ impl LazyServerSync {
         resources: PathBuf,
         item_data: Arc<sunrise_world::item_defaults::ItemData>,
         items: Arc<sunrise_items::items::Items>,
+        loot_generation: Arc<LootGeneration>,
+        generation_sources: Arc<dyn GenerationSources + Send + Sync>,
     ) -> Self {
         Self {
             resources,
             item_data,
             items,
+            loot_generation,
+            generation_sources,
             loaded: OnceLock::new(),
         }
     }
@@ -518,6 +525,8 @@ impl LazyServerSync {
                     &self.item_data,
                     &self.items,
                     &sunrise_world::loot::PackOverlay::NONE,
+                    &self.loot_generation,
+                    &*self.generation_sources,
                 )
                 .ok()
             })

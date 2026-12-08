@@ -539,7 +539,7 @@ fn respawn_arrivals_hold_movement_then_resume_damage_and_pickups() {
                     game.tick_guests(lp);
                 }
                 assert!(
-                    lp.common.lv.entities.dropped.is_empty(),
+                    lp.common.lv.bodies.items.iter().len() == 0,
                     "pickups resume after arrival"
                 );
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;

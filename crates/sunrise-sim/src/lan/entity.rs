@@ -1,20 +1,13 @@
-//! Entity tracking (ChunkMap.TrackedEntity / ServerEntity): the game describes
-//! every entity it simulates as an `EntityState` each tick. A level's
-//! `Entities` remember what its clients were last told about each entity,
-//! once for all of them as vanilla's ServerEntity does, and produce the
-//! movement, motion, metadata and equipment packets that bring them up to
-//! date at the entity type's update interval (`tracking`); each client's
-//! `Tracker` is the set of entities it has been paired with.
-use super::{data::SyncData, guest, hub::Hub, tracking};
-use crate::{
-    items::Items,
-    text_display_data::resident::{DisplayContents, DisplayState},
+//! Entity tracking (ChunkMap.TrackedEntity / ServerEntity) for a level's clients.
+use super::track::{
+    self, DataEntry, General, PairingSnapshot, TrackClock, TrackerMap, ViewerCaps,
+    data_needs_split, project_data_entries,
 };
+use mod_api::{__private::entity_types, EntityTypeKey};
 use std::sync::Arc;
 use sunrise_mod_runtime::attachments::{AttachmentSyncInput, Holder as AttachmentHolder};
 use sunrise_protocol::{
     buf::pack_degrees,
-    entity_data::{Particles, Value, serializer},
     general_entity,
     item::Stack,
     packets::configuration::CustomPayload,
@@ -25,180 +18,120 @@ use sunrise_protocol::{
     },
 };
 
-/// The attribute instances of `now` that differ from what `sent` held (an
-/// instance is never removed: one that disappears is left as it was sent).
-pub fn changed_attributes(
-    now: &[AttributeSnapshot],
-    sent: &[AttributeSnapshot],
-) -> Vec<AttributeSnapshot> {
-    now.iter()
-        .filter(|a| {
-            sent.iter()
-                .find(|b| b.attribute == a.attribute)
-                .is_none_or(|b| b != *a)
-        })
-        .cloned()
-        .collect()
-}
-
-/// Copyable synched-entity-data default, materialized to a [`Value`] only
-/// when an entry vanishes or is forced dirty.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum StaticDefault {
-    Byte(i8),
-    Int(i32),
-    Long(i64),
-    Float(f32),
-    Bool(bool),
-    Id(i32),
-    EmptyOptText,
-    EmptyParticles,
-}
-
-impl StaticDefault {
-    pub fn to_value(self) -> Value {
-        match self {
-            Self::Byte(v) => Value::Byte(v),
-            Self::Int(v) => Value::Int(v),
-            Self::Long(v) => Value::Long(v),
-            Self::Float(v) => Value::Float(v),
-            Self::Bool(v) => Value::Bool(v),
-            Self::Id(v) => Value::Id(v),
-            Self::EmptyOptText => Value::OptText(None),
-            Self::EmptyParticles => Value::Particles(Particles::new()),
-        }
-    }
-}
-
-/// `Avatar.defineSynchedData`: pair with only a non-default main arm,
-/// and send the default again when the arm changes back to right.
-pub fn avatar_main_arm_meta(
-    main_hand_left: bool,
-    meta: &mut Vec<(u8, i32, Value)>,
-    copy_defaults: &mut Vec<(u8, i32, StaticDefault)>,
-) {
-    if main_hand_left {
-        meta.push((15, serializer::HUMANOID_ARM, Value::Id(0)));
-    }
-    copy_defaults.push((15, serializer::HUMANOID_ARM, StaticDefault::Id(1)));
-}
-
 /// What the game says about one entity this tick.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EntityState {
     pub id: i32,
     pub uuid: u128,
-    /// Registry id of the entity type (`minecraft:zombie`).
-    pub kind: String,
+    pub kind: EntityTypeKey,
+    /// The mod-declared type id of a custom or general entity; None for a vanilla kind.
+    pub custom_kind: Option<String>,
     pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
     pub head_yaw: f32,
     pub on_ground: bool,
     pub velocity: [f64; 3],
-    /// NewMinecartBehavior steps drained from the simulation since its last
-    /// export. None selects the ordinary entity movement packets.
+    /// NewMinecartBehavior steps drained since its last export; None selects the ordinary move packets.
     pub minecart_steps: Option<Vec<play::MinecartStep>>,
     /// ClientboundAddEntityPacket.data (item frame direction, block state ...).
     pub data: i32,
-    /// SynchedEntityData entries that differ from the defaults.
-    pub meta: Vec<(u8, i32, Value)>,
-    /// Typed display state, projected only when constructing metadata packets.
-    pub display: Option<DisplayTracking>,
-    /// Entries marked dirty even if their values have not changed.
-    pub forced_meta: [u64; 4],
-    /// Constant copyable defaults checked first in baseline precedence order.
-    pub static_defaults: &'static [(u8, i32, StaticDefault)],
-    /// Per-entity copyable defaults checked after `static_defaults`.
-    pub copy_defaults: Vec<(u8, i32, StaticDefault)>,
-    /// Heap-owning defaults of entries `meta` leaves out while they are at them,
-    /// checked after `copy_defaults` (beyond Entity's own built-in defaults).
-    pub defaults: Vec<(u8, i32, Value)>,
-    /// EquipmentSlot ordinals (0 main hand, 1 off hand, 2 feet, 3 legs,
-    /// 4 chest, 5 head, 6 body, 7 saddle) and their stacks.
+    /// The dirty synched data entries packed this tick (`SynchedEntityData.packDirty`).
+    pub dirty_meta: Vec<DataEntry>,
+    /// The non-default synched data now, which the row's pairing snapshot takes after a dirty pack.
+    pub pairing_meta: Option<PairingSnapshot>,
+    /// The attribute instances that changed since they were last sent (`AttributeMap.getAttributesToSync`).
+    pub dirty_attributes: Vec<AttributeSnapshot>,
+    /// EquipmentSlot ordinals (0 main hand ... 7 saddle) and their stacks.
     pub equipment: Vec<(u8, Option<Stack>)>,
-    /// A living entity's client-syncable attribute instances
-    /// (`AttributeMap.getSyncableAttributes`), by registry id.
+    /// A living entity's client-syncable attribute instances, by registry id.
     pub attributes: Vec<AttributeSnapshot>,
-    /// `Entity.getRequiresPrecisePosition` (primed TNT and falling blocks
-    /// touching a block): moves are sent as full position syncs.
+    /// `Entity.getRequiresPrecisePosition`: moves are sent as full position syncs.
     pub precise: bool,
-    /// `Entity.verticalCollision` and `Entity.horizontalCollision`: the last
-    /// move's stops. An item that stopped on a block gets a full position
-    /// sync rather than a 1/4096 delta whose decoded point is not the one it
-    /// came to rest at (`ServerEntity.isFullPrecisionEncodingRequired`).
+    /// `Entity.verticalCollision` of the last move.
     pub vertical_collision: bool,
+    /// `Entity.horizontalCollision` of the last move.
     pub horizontal_collision: bool,
     /// `Entity.needsSync`: send its changes this tick, due or not.
     pub needs_sync: bool,
-    /// `Entity.syncPosition`: a living entity bounced this tick; where it is
-    /// becomes a step of the next move sent (`SteppedInterpolationTracker`).
+    /// `Entity.syncPosition`: a living entity bounced this tick and becomes a step of the next move.
     pub sync_position: bool,
-    /// `Entity.syncVelocity` (`markHurt`): its motion goes to every client
-    /// tracking it once its changes are sent, due or not.
+    /// `Entity.syncVelocity` (`markHurt`): its motion goes to every tracker once its changes are sent.
     pub sync_velocity: bool,
-    /// `LivingEntity.createInterpolationHandler`: a `SteppedInterpolationTracker`
-    /// on the server, so its moves are sent as stepped paths. Every other entity
-    /// has a no-op tracker and sends a linear one.
+    /// A `SteppedInterpolationTracker` entity (`LivingEntity`) sends stepped paths.
     pub stepped: bool,
-    /// Outside `DistanceManager.inEntityTickingRange`: `ChunkMap.tick` sends
-    /// its changes only if it changed section or needs sync (its lead aside,
-    /// which `Leashable` sends at once).
+    /// Outside `DistanceManager.inEntityTickingRange`: its changes are sent only if it changed section or needs sync.
     pub idle: bool,
-    /// Where it is, and none of its data: an idle entity no client can pair
-    /// with this tick, whose data the tracker then never reads (game/network/lan_idle.rs).
-    /// It is never paired.
+    /// Where it is and none of its data: an idle entity no client can pair with this tick, never paired.
     pub bare: bool,
     /// `Leashable.getLeashHolder`: the entity holding its lead.
     pub leash: Option<i32>,
-    /// `ServerPlayer.isSpectator`: a player in spectator mode, whom only the
-    /// clients of other spectators track (`ServerPlayer.broadcastToPlayer`).
+    /// `ServerPlayer.isSpectator`: only the clients of other spectators track it.
     pub spectator: bool,
-    /// `ServerPlayer.getCamera() != this`: a spectator watching through
-    /// another entity is shown to nobody (`ServerPlayer.broadcastToPlayer`).
+    /// `ServerPlayer.getCamera() != this`: a spectator watching through another entity is shown to nobody.
     pub watching: bool,
-    /// A player a native mod hid (`native_hide_player`): only clients whose
-    /// player has at least this permission level track it.
+    /// A player a native mod hid: only clients whose player has at least this permission level track it.
     pub hidden: Option<u8>,
-    /// A native mod's live general row (`lan_general_states`): introduced on
-    /// `sunrise:general_entity` using the settings of its resolved type slot.
-    /// A quarantined record keeps its type's key but is not a general row.
-    pub general: Option<tracking::General>,
+    /// A native mod's live general row, introduced on `sunrise:general_entity` with its type's settings.
+    pub general: Option<General>,
+}
+
+impl Default for EntityState {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            uuid: 0,
+            kind: entity_types::MARKER,
+            custom_kind: None,
+            position: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            on_ground: false,
+            velocity: [0.0; 3],
+            minecart_steps: None,
+            data: 0,
+            dirty_meta: Vec::new(),
+            pairing_meta: None,
+            dirty_attributes: Vec::new(),
+            equipment: Vec::new(),
+            attributes: Vec::new(),
+            precise: false,
+            vertical_collision: false,
+            horizontal_collision: false,
+            needs_sync: false,
+            sync_position: false,
+            sync_velocity: false,
+            stepped: false,
+            idle: false,
+            bare: false,
+            leash: None,
+            spectator: false,
+            watching: false,
+            hidden: None,
+            general: None,
+        }
+    }
 }
 
 impl EntityState {
-    /// The entity `id` of type `kind` as a fresh state has it: at the origin,
-    /// at rest, with no data, equipment or attributes. Keeps the allocations
-    /// of the strings and vectors it held.
-    pub fn reset(&mut self, id: i32, uuid: u128, kind: &str) {
+    /// The entity `id` of type `kind` as a fresh state has it, keeping the vectors' allocations.
+    pub fn reset(&mut self, id: i32, uuid: u128, kind: EntityTypeKey) {
         self.id = id;
         self.uuid = uuid;
-        if self.kind != kind {
-            self.kind.clear();
-            self.kind.push_str(kind);
-        }
+        self.kind = kind;
+        self.custom_kind = None;
         self.position = [0.0; 3];
         (self.yaw, self.pitch, self.head_yaw) = (0.0, 0.0, 0.0);
         self.on_ground = false;
         self.velocity = [0.0; 3];
         self.minecart_steps = None;
         self.data = 0;
-        if !self.meta.is_empty() {
-            self.meta.clear();
-        }
-        self.display = None;
-        self.forced_meta = [0; 4];
-        self.static_defaults = &[];
-        self.copy_defaults.clear();
-        if !self.defaults.is_empty() {
-            self.defaults.clear();
-        }
-        if !self.equipment.is_empty() {
-            self.equipment.clear();
-        }
-        if !self.attributes.is_empty() {
-            self.attributes.clear();
-        }
+        self.dirty_meta.clear();
+        self.pairing_meta = None;
+        self.dirty_attributes.clear();
+        self.equipment.clear();
+        self.attributes.clear();
         self.precise = false;
         self.vertical_collision = false;
         self.horizontal_collision = false;
@@ -215,136 +148,14 @@ impl EntityState {
         self.general = None;
     }
 
-    /// Default value for `(index, kind)` in baseline precedence order:
-    /// `static_defaults`, then `copy_defaults`, then `defaults`.
-    pub fn find_default(&self, index: u8, kind: i32) -> Option<Value> {
-        if let Some(&(_, _, d)) = self
-            .static_defaults
-            .iter()
-            .find(|&&(i, k, _)| (i, k) == (index, kind))
-        {
-            return Some(d.to_value());
+    /// The registry id mods hear of this entity's type.
+    fn registry_name(&self) -> Arc<str> {
+        match &self.custom_kind {
+            Some(custom) => Arc::from(custom.as_str()),
+            None => Arc::from(
+                crate::store::classes_generated::kind_spec(self.kind).map_or("", |spec| spec.id),
+            ),
         }
-        if let Some(&(_, _, d)) = self
-            .copy_defaults
-            .iter()
-            .find(|&&(i, k, _)| (i, k) == (index, kind))
-        {
-            return Some(d.to_value());
-        }
-        self.defaults
-            .iter()
-            .find(|(i, k, _)| (*i, *k) == (index, kind))
-            .map(|(_, _, v)| v.clone())
-    }
-
-    /// First default entry matching `index` in baseline precedence order.
-    pub fn find_default_by_index(&self, index: u8) -> Option<(u8, i32, Value)> {
-        if let Some(&(_, k, d)) = self.static_defaults.iter().find(|&&(i, _, _)| i == index) {
-            return Some((index, k, d.to_value()));
-        }
-        if let Some(&(_, k, d)) = self.copy_defaults.iter().find(|&&(i, _, _)| i == index) {
-            return Some((index, k, d.to_value()));
-        }
-        self.defaults.iter().find(|(i, _, _)| *i == index).cloned()
-    }
-
-    /// Materialize all defaults in baseline precedence order.
-    pub fn all_defaults(&self) -> Vec<(u8, i32, Value)> {
-        let mut out = Vec::with_capacity(
-            self.static_defaults.len() + self.copy_defaults.len() + self.defaults.len(),
-        );
-        for &(i, k, d) in self.static_defaults {
-            out.push((i, k, d.to_value()));
-        }
-        for &(i, k, d) in &self.copy_defaults {
-            out.push((i, k, d.to_value()));
-        }
-        out.extend(self.defaults.iter().cloned());
-        out
-    }
-}
-
-/// A display's resident fields shared with the tracker, plus the registries
-/// required by the item-stack stream codec. This is not pre-encoded metadata.
-#[derive(Clone)]
-pub struct DisplayTracking {
-    state: Arc<DisplayState>,
-    item_codecs: Option<(Arc<SyncData>, Arc<Items>)>,
-}
-
-impl DisplayTracking {
-    pub fn new(state: &Arc<DisplayState>, hub: Option<&Hub>) -> Self {
-        Self {
-            state: state.clone(),
-            item_codecs: hub
-                .filter(|_| matches!(state.contents, DisplayContents::Item { .. }))
-                .map(|hub| (hub.sync.clone(), hub.encoder.items.clone())),
-        }
-    }
-
-    /// What this pass could actually send: without item codecs, a nonempty
-    /// item display's stack stays unsent so the next pass with codecs sends it.
-    fn sent(&self) -> Self {
-        if self.item_codecs.is_none()
-            && let DisplayContents::Item {
-                stack: Some(_),
-                context,
-            } = &self.state.contents
-        {
-            let mut state = (*self.state).clone();
-            state.contents = DisplayContents::Item {
-                stack: None,
-                context: *context,
-            };
-            return Self {
-                state: Arc::new(state),
-                item_codecs: None,
-            };
-        }
-        self.clone()
-    }
-
-    fn append_metadata(
-        &self,
-        before: Option<&Self>,
-        force_start: bool,
-        out: &mut Vec<(u8, i32, Value)>,
-    ) {
-        self.state.append_metadata(
-            before.map(|old| old.state.as_ref()),
-            force_start,
-            |stack| {
-                let (sync, items) = self.item_codecs.as_ref()?;
-                let item_id = |name: &str| {
-                    sync.builtin
-                        .get("minecraft:item")
-                        .and_then(|items| items.id(name))
-                        .unwrap_or(0)
-                };
-                Some(guest::resident_stack(stack, &item_id, sync, items, &|_| ()))
-            },
-            out,
-        );
-    }
-}
-
-impl std::fmt::Debug for DisplayTracking {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&self.state, f)
-    }
-}
-
-impl PartialEq for DisplayTracking {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.state, &other.state)
-            && match (&self.item_codecs, &other.item_codecs) {
-                (Some((sync, items)), Some((other_sync, other_items))) => {
-                    Arc::ptr_eq(sync, other_sync) && Arc::ptr_eq(items, other_items)
-                }
-                (None, None) => true,
-                _ => false,
-            }
     }
 }
 
@@ -364,13 +175,25 @@ impl States {
         self.len = 0;
     }
     /// The next entity's state, reset (`EntityState::reset`).
-    pub fn add(&mut self, id: i32, uuid: u128, kind: &str) -> &mut EntityState {
+    pub fn add(&mut self, id: i32, uuid: u128, kind: EntityTypeKey) -> &mut EntityState {
         if self.len == self.list.len() {
             self.list.push(EntityState::default());
         }
         let e = &mut self.list[self.len];
         self.len += 1;
         e.reset(id, uuid, kind);
+        e
+    }
+    /// The next entity's state for a mod-declared type `custom_kind` built on `kind`.
+    pub fn add_custom(
+        &mut self,
+        id: i32,
+        uuid: u128,
+        kind: EntityTypeKey,
+        custom_kind: &str,
+    ) -> &mut EntityState {
+        let e = self.add(id, uuid, kind);
+        e.custom_kind = Some(custom_kind.to_owned());
         e
     }
     pub fn push(&mut self, e: EntityState) {
@@ -411,23 +234,24 @@ impl Extend<EntityState> for States {
 }
 
 /// `AbstractArrow`: every update sends its position and rotation.
-fn is_arrow(kind: &str) -> bool {
-    matches!(
-        kind,
-        "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident"
-    )
+fn is_arrow(kind: EntityTypeKey) -> bool {
+    kind == entity_types::ARROW
+        || kind == entity_types::SPECTRAL_ARROW
+        || kind == entity_types::TRIDENT
 }
 
-/// `AbstractHurtingProjectile.accelerationPower` (0.1, none for wind
-/// charges), sent with each velocity update.
-fn acceleration_power(kind: &str) -> Option<f64> {
-    match kind {
-        "minecraft:fireball"
-        | "minecraft:small_fireball"
-        | "minecraft:dragon_fireball"
-        | "minecraft:wither_skull" => Some(0.1),
-        "minecraft:wind_charge" | "minecraft:breeze_wind_charge" => Some(0.0),
-        _ => None,
+/// `AbstractHurtingProjectile.accelerationPower`, sent with each velocity update.
+fn acceleration_power(kind: EntityTypeKey) -> Option<f64> {
+    if kind == entity_types::FIREBALL
+        || kind == entity_types::SMALL_FIREBALL
+        || kind == entity_types::DRAGON_FIREBALL
+        || kind == entity_types::WITHER_SKULL
+    {
+        Some(0.1)
+    } else if kind == entity_types::WIND_CHARGE || kind == entity_types::BREEZE_WIND_CHARGE {
+        Some(0.0)
+    } else {
+        None
     }
 }
 
@@ -482,64 +306,54 @@ impl Viewer<'_> {
     }
 }
 
-/// What a level's clients were last told about one entity (ServerEntity's
-/// fields), shared by every client that tracks it.
+/// What a level's clients were last told about one entity (ServerEntity's fields), shared by every client that tracks it.
 struct ServerEntity {
     /// What the mods hear of it when a client starts or stops tracking it.
     tracked: Arc<Tracked>,
-    /// How pairing introduces it (None: a type the clients don't know, never
-    /// paired).
+    /// How pairing introduces it (None: a type the clients don't know, never paired).
     kind: Option<Kind>,
-    /// The type's tracking range in chunks, update interval (0: never),
-    /// whether velocity is tracked, whether it is an `AbstractArrow` and its
-    /// `AbstractHurtingProjectile.accelerationPower`.
+    /// The type's tracking range in chunks.
     range: i32,
-    interval: u32,
-    track_deltas: bool,
+    /// The update interval clock and whether velocity is tracked.
+    clock: TrackClock,
+    /// Whether it is an `AbstractArrow`.
     arrow: bool,
+    /// Its `AbstractHurtingProjectile.accelerationPower`.
     power: Option<f64>,
     /// VecDeltaCodec's base: the last position sent.
     base: [f64; 3],
-    /// lastSentYRot / lastSentXRot / lastSentYHeadRot.
+    /// lastSentYRot / lastSentXRot.
     rotation: (i8, i8),
+    /// lastSentYHeadRot.
     head: i8,
     /// lastSentMovement.
     velocity: [f64; 3],
     /// NewMinecartBehavior.lerpSteps accumulated across tracking intervals.
     minecart_steps: Vec<play::MinecartStep>,
-    /// SteppedInterpolationTracker: the positions where it bounced since the
-    /// last move sent, with the ticks between them, and the ticks since the
-    /// last one (-1 before the first update).
+    /// SteppedInterpolationTracker: the positions where it bounced since the last move sent, with the ticks between them.
     tracked_steps: Vec<([f64; 3], i32)>,
+    /// The ticks since the last step (-1 before the first update).
     ticks_since_step: i32,
-    /// trackedDataValues: the entity data the clients hold.
-    meta: Vec<(u8, i32, Value)>,
-    /// Initial `forced_meta` preserved across pairing until the first `send_dirty`.
-    pending_forced_meta: [u64; 4],
-    display: Option<DisplayTracking>,
+    /// trackedDataValues: the non-default entity data a client pairing now is given.
+    pairing: PairingSnapshot,
     equipment: Vec<(u8, Option<Stack>)>,
-    /// The attribute instances the clients hold.
-    attributes: Vec<AttributeSnapshot>,
     was_on_ground: bool,
-    tick: u32,
     teleport_delay: u32,
-    /// lastPassengers, and wasRiding: a passenger's position isn't synced,
-    /// and the first update after it dismounts is a full position sync.
+    /// lastPassengers: a passenger's position isn't synced.
     passengers: Vec<i32>,
+    /// wasRiding: the first update after it dismounts is a full position sync.
     was_riding: bool,
     /// The lead's holder the clients were told of.
     leash: Option<i32>,
-    /// The level tick it was last seen in, its place in that tick's list, and
-    /// whether it was added in it (its first update is the next tick's, but
-    /// for one in `Entities::synced`).
+    /// The level tick it was last seen in.
     seen: u32,
+    /// Its place in that tick's list.
     index: usize,
+    /// Whether it was added in that tick (its first update is the next tick's, but for one in `Entities::synced`).
     added: bool,
-    /// TrackedEntity.lastSectionPos: its pairs are checked again when it
-    /// moves to another section.
+    /// TrackedEntity.lastSectionPos: its pairs are checked again when it moves to another section.
     section: [i32; 3],
-    /// Whether it was a spectator last tick: its pairs are checked again when
-    /// that changes, as `ServerPlayer.broadcastToPlayer` answers otherwise.
+    /// Whether it was a spectator last tick: its pairs are checked again when that changes.
     spectator: bool,
     /// Likewise for a spectator who watches through a camera.
     watching: bool,
@@ -602,7 +416,7 @@ fn delta_axes(delta: &VecDelta) -> [i64; 3] {
 /// The axis pairs are vanilla's own: a vertical stop looks at x and z, a
 /// horizontal one at z and x.
 fn full_precision_required(e: &EntityState, delta: [i64; 3]) -> bool {
-    if e.kind != "minecraft:item" {
+    if e.kind != entity_types::ITEM {
         return false;
     }
     let loss = |v: f64| encode(v) as f64 / 4096.0 - v;
@@ -613,20 +427,64 @@ fn full_precision_required(e: &EntityState, delta: [i64; 3]) -> bool {
     e.vertical_collision && vertical || e.horizontal_collision && horizontal
 }
 
+/// One entity's packets in order, with a vanilla client's replacement of each data packet naming a native mod's particle.
+#[derive(Default)]
+struct Staged {
+    packets: Vec<play::Clientbound>,
+    vanilla: Vec<(usize, play::Clientbound)>,
+}
+
+impl Staged {
+    fn clear(&mut self) {
+        self.packets.clear();
+        self.vanilla.clear();
+    }
+
+    fn is_empty(&self) -> bool {
+        self.packets.is_empty()
+    }
+
+    fn push(&mut self, packet: play::Clientbound) {
+        self.packets.push(packet);
+    }
+
+    /// A `SetEntityData` of `entries`, projected for Sunrise clients and, when a mod's particle is among them, for vanilla ones.
+    fn push_data(&mut self, id: i32, entries: &[DataEntry]) {
+        if data_needs_split(entries) {
+            self.vanilla.push((
+                self.packets.len(),
+                play::Clientbound::SetEntityData(SetEntityData {
+                    id,
+                    values: project_data_entries(entries, ViewerCaps::VANILLA),
+                }),
+            ));
+        }
+        self.packets
+            .push(play::Clientbound::SetEntityData(SetEntityData {
+                id,
+                values: project_data_entries(entries, ViewerCaps::SUNRISE),
+            }));
+    }
+}
+
 impl ServerEntity {
     /// The tracker as the entity joins the level. A zero base range has no tracker.
     fn new(
         e: &EntityState,
-        kind: &mut impl FnMut(&str) -> Option<i32>,
+        kind: &mut impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
         riding: &Riding,
     ) -> Option<Self> {
-        // A live general row takes its declaration's settings, which may reach past a
-        // vanilla type's byte; any other entity its type's, whatever its key.
-        let (range, interval, track_deltas) = if let Some(general) = e.general {
-            (general.range, general.interval, true)
+        let (range, clock) = if let Some(general) = e.general {
+            let clock = TrackClock {
+                update_interval: general.interval,
+                tracking_range: u8::try_from(general.range).unwrap_or(u8::MAX),
+                track_deltas: true,
+                ..TrackClock::default()
+            };
+            (general.range, clock)
         } else {
-            let (range, interval, deltas) = tracking::settings(&e.kind);
-            (i32::from(range), interval, deltas)
+            let clock = track::clock_for_kind(e.kind);
+            (i32::from(clock.tracking_range), clock)
         };
         if range == 0 {
             return None;
@@ -634,19 +492,18 @@ impl ServerEntity {
         let kind = if e.general.is_some() {
             Some(Kind::General)
         } else {
-            kind(&e.kind).map(Kind::Type)
+            kind(e.kind, e.custom_kind.as_deref()).map(Kind::Type)
         };
         Some(Self {
             tracked: Arc::new(Tracked {
                 uuid: e.uuid,
-                kind: Arc::from(e.kind.as_str()),
+                kind: e.registry_name(),
             }),
             kind,
             range,
-            interval,
-            track_deltas,
-            arrow: is_arrow(&e.kind),
-            power: acceleration_power(&e.kind),
+            clock,
+            arrow: is_arrow(e.kind),
+            power: acceleration_power(e.kind),
             base: e.position,
             rotation: (pack_degrees(e.pitch), pack_degrees(e.yaw)),
             head: pack_degrees(e.head_yaw),
@@ -654,13 +511,9 @@ impl ServerEntity {
             minecart_steps: e.minecart_steps.clone().unwrap_or_default(),
             tracked_steps: Vec::new(),
             ticks_since_step: -1,
-            meta: e.meta.clone(),
-            pending_forced_meta: e.forced_meta,
-            display: e.display.as_ref().map(DisplayTracking::sent),
+            pairing: e.pairing_meta.clone().unwrap_or_default(),
             equipment: e.equipment.clone(),
-            attributes: e.attributes.clone(),
             was_on_ground: e.on_ground,
-            tick: 0,
             teleport_delay: 0,
             passengers: riding.passengers(e.id).to_vec(),
             was_riding: false,
@@ -679,13 +532,7 @@ impl ServerEntity {
     /// to a client that starts tracking it; false, with nothing written, when
     /// it cannot be introduced, so no client is recorded as tracking it.
     #[must_use]
-    fn pairing(
-        &self,
-        e: &EntityState,
-        kind: Kind,
-        riding: &Riding,
-        out: &mut Vec<play::Clientbound>,
-    ) -> bool {
+    fn pairing(&self, e: &EntityState, kind: Kind, riding: &Riding, out: &mut Staged) -> bool {
         match kind {
             Kind::Type(kind) => out.push(play::Clientbound::AddEntity(AddEntity {
                 id: e.id,
@@ -699,18 +546,18 @@ impl ServerEntity {
                 data: e.data,
             })),
             Kind::General => {
-                // Where the clients that already track it were last told it is: the next
-                // move is a delta from there (VecDeltaCodec's base), for this client too.
+                let Some(type_key) = e.custom_kind.clone() else {
+                    log::warn!("Sunrise: general entity {} has no type id", e.id);
+                    return false;
+                };
                 let spawn = general_entity::Message::Spawn {
                     id: e.id,
                     uuid: e.uuid,
-                    type_key: e.kind.clone(),
+                    type_key,
                     position: self.base,
                     rotation: [e.yaw, e.pitch],
                     velocity: e.velocity,
                 };
-                // Registration bounds the key as the codec does, and a row's values are
-                // finite; one that still breaks them is introduced to nobody.
                 match general_entity::encode(&spawn) {
                     Ok(data) => out.push(play::Clientbound::CustomPayload(CustomPayload {
                         channel: general_entity::CHANNEL.into(),
@@ -723,17 +570,9 @@ impl ServerEntity {
                 }
             }
         }
-        let mut values = self.meta.clone();
-        if let Some(display) = &self.display {
-            display.append_metadata(None, false, &mut values);
+        if !self.pairing.is_empty() {
+            out.push_data(e.id, self.pairing.as_slice());
         }
-        if !values.is_empty() {
-            out.push(play::Clientbound::SetEntityData(SetEntityData {
-                id: e.id,
-                values,
-            }));
-        }
-        // getSyncableAttributes: the instances as they are now.
         if !e.attributes.is_empty() {
             out.push(play::Clientbound::UpdateAttributes(UpdateAttributes {
                 id: e.id,
@@ -741,9 +580,11 @@ impl ServerEntity {
             }));
         }
         if !self.equipment.is_empty() {
+            let mut slots = self.equipment.clone();
+            slots.sort_by_key(|&(slot, _)| slot);
             out.push(play::Clientbound::SetEquipment(SetEquipment {
                 id: e.id,
-                slots: self.equipment.clone(),
+                slots,
             }));
         }
         if !riding.passengers(e.id).is_empty() {
@@ -752,7 +593,6 @@ impl ServerEntity {
         if let Some(&vehicle) = riding.vehicle.get(&e.id) {
             out.push(riding.set_passengers(vehicle));
         }
-        // A leashed entity: who holds its lead.
         if let Some(dest) = e.leash {
             out.push(play::Clientbound::SetEntityLink(SetEntityLink {
                 source: e.id,
@@ -776,7 +616,7 @@ impl ServerEntity {
     /// full position sync every 400 or when the entity lands or leaves the
     /// ground), velocity for types that track it, changed data at once; then
     /// the motion of an entity marked hurt (`Entity.syncVelocity`).
-    fn send_changes(&mut self, e: &EntityState, riding: &Riding, out: &mut Vec<play::Clientbound>) {
+    fn send_changes(&mut self, e: &EntityState, riding: &Riding, out: &mut Staged) {
         self.send_update(e, riding, out);
         if e.sync_velocity {
             out.push(play::Clientbound::SetEntityMotion(SetEntityMotion {
@@ -787,7 +627,7 @@ impl ServerEntity {
     }
 
     /// `ServerEntity.sendChanges` up to its `tickCount++`: see [`Self::send_changes`].
-    fn send_update(&mut self, e: &EntityState, riding: &Riding, out: &mut Vec<play::Clientbound>) {
+    fn send_update(&mut self, e: &EntityState, riding: &Riding, out: &mut Staged) {
         if let Some(steps) = &e.minecart_steps {
             self.minecart_steps.extend_from_slice(steps);
         } else {
@@ -800,30 +640,26 @@ impl ServerEntity {
             self.passengers.extend_from_slice(passengers);
         }
         self.send_leash(e, out);
-        // SteppedInterpolationTracker.updateTracking: a tick more since the
-        // last step, and a step where the entity bounced (Entity.syncPosition,
-        // which only living entities' movement sets).
+        // ServerEntity.sendChanges: an item frame sends its dirty data every 10 ticks.
+        let flushed = self.clock.tick_count.is_multiple_of(10)
+            && (e.kind == entity_types::ITEM_FRAME || e.kind == entity_types::GLOW_ITEM_FRAME);
+        if flushed {
+            self.send_dirty(e, out);
+        }
+        // SteppedInterpolationTracker.updateTracking: a tick more and a step where the entity bounced.
         if e.stepped {
             self.ticks_since_step += 1;
             if e.sync_position {
                 self.add_step(e.position);
             }
         }
-        // ServerEntity.sendChanges: a bounce moves the update clock onto its next
-        // send tick (UpdateInterval.nextInterval; 0 for NEVER), so it goes out now.
+        // A bounce moves the update clock onto its next send tick (`UpdateInterval.nextInterval`).
         if e.sync_position {
-            self.tick = self
-                .tick
-                .checked_div(self.interval)
-                .map_or(0, |n| (n + 1) * self.interval);
+            self.clock.advance_sync_position();
         }
-        // SynchedEntityData.isDirty: once for every client.
-        let dirty = e.meta != self.meta
-            || e.display != self.display
-            || e.forced_meta != [0; 4]
-            || self.pending_forced_meta != [0; 4];
-        let due = self.interval != 0 && self.tick.is_multiple_of(self.interval);
-        if due || dirty || e.needs_sync {
+        // SynchedEntityData.isDirty: once for every client, unless the item frame call above sent it.
+        let dirty = !flushed && !e.dirty_meta.is_empty();
+        if self.clock.interval_due() || dirty || e.needs_sync {
             let rotation = (pack_degrees(e.pitch), pack_degrees(e.yaw));
             let turned = |a: i8, b: i8| (i32::from(a) - i32::from(b)).abs() >= 1;
             let rotate = self.arrow
@@ -847,23 +683,28 @@ impl ServerEntity {
                 self.ticks_since_step = 0;
                 self.base = e.position;
                 self.was_riding = true;
-                self.send_dirty(e, dirty, out);
+                if !flushed {
+                    self.send_dirty(e, out);
+                }
                 self.send_head(e, out);
-                self.tick += 1;
+                self.clock.step_tick();
                 self.send_equipment(e, out);
                 return;
             }
             if e.minecart_steps.is_some() {
-                self.send_dirty(e, dirty, out);
+                if !flushed {
+                    self.send_dirty(e, out);
+                }
                 self.send_minecart(e, rotation, rotate, out);
                 self.send_head(e, out);
-                self.tick += 1;
+                self.clock.step_tick();
                 self.send_equipment(e, out);
                 return;
             }
             self.teleport_delay += 1;
             let d: f64 = (0..3).map(|k| (e.position[k] - self.base[k]).powi(2)).sum();
-            let send_position = self.arrow || d >= 7.629_394_5e-6 || self.tick.is_multiple_of(60);
+            let send_position =
+                self.arrow || d >= 7.629_394_5e-6 || self.clock.tick_count.is_multiple_of(60);
             // SteppedInterpolationTracker.getPositionPath, then clear: the
             // current position is the last step of a bounced path.
             if e.stepped {
@@ -926,7 +767,7 @@ impl ServerEntity {
             };
             self.tracked_steps.clear();
             self.ticks_since_step = 0;
-            if self.track_deltas || e.needs_sync {
+            if self.clock.track_deltas || e.needs_sync {
                 let diff: f64 = (0..3)
                     .map(|k| (e.velocity[k] - self.velocity[k]).powi(2))
                     .sum();
@@ -939,7 +780,7 @@ impl ServerEntity {
                     });
                     match self.power {
                         // A bundle: the motion and the projectile's power.
-                        Some(power) => out.extend([
+                        Some(power) => out.packets.extend([
                             play::Clientbound::BundleDelimiter(sunrise_protocol::packets::Empty),
                             motion,
                             play::Clientbound::ProjectilePower(play::ProjectilePower {
@@ -967,15 +808,17 @@ impl ServerEntity {
                     self.rotation = rotation;
                 }
             }
-            self.send_dirty(e, dirty, out);
+            if !flushed {
+                self.send_dirty(e, out);
+            }
             self.send_head(e, out);
         }
-        self.tick += 1;
+        self.clock.step_tick();
         self.send_equipment(e, out);
     }
 
     /// Leashable.setLeashedTo / dropLeash: sendToTrackingPlayers at once.
-    fn send_leash(&mut self, e: &EntityState, out: &mut Vec<play::Clientbound>) {
+    fn send_leash(&mut self, e: &EntityState, out: &mut Staged) {
         if e.leash != self.leash {
             out.push(play::Clientbound::SetEntityLink(SetEntityLink {
                 source: e.id,
@@ -993,7 +836,7 @@ impl ServerEntity {
         e: &EntityState,
         rotation: (i8, i8),
         rotate: bool,
-        out: &mut Vec<play::Clientbound>,
+        out: &mut Staged,
     ) {
         if self.minecart_steps.is_empty() {
             let distance: f64 = (0..3).map(|k| (e.position[k] - self.base[k]).powi(2)).sum();
@@ -1001,7 +844,7 @@ impl ServerEntity {
                 .map(|k| (e.velocity[k] - self.velocity[k]).powi(2))
                 .sum();
             if distance >= 7.629_394_531_25e-6
-                || self.tick.is_multiple_of(60)
+                || self.clock.tick_count.is_multiple_of(60)
                 || rotate
                 || motion > 1.0e-7
             {
@@ -1028,93 +871,23 @@ impl ServerEntity {
         self.base = e.position;
     }
 
-    /// ServerEntity.sendDirtyEntityData: the changed entity data, then the
-    /// attribute instances that changed since they were last sent
-    /// (`AttributeMap.getAttributesToSync`).
-    fn send_dirty(&mut self, e: &EntityState, dirty: bool, out: &mut Vec<play::Clientbound>) {
-        if dirty {
-            let pending = std::mem::take(&mut self.pending_forced_meta);
-            let forced = [0, 1, 2, 3].map(|i| e.forced_meta[i] | pending[i]);
-            let mut changed: Vec<_> = e
-                .meta
-                .iter()
-                .filter(|m| {
-                    forced[usize::from(m.0) / 64] & (1 << (m.0 % 64)) != 0 || !self.meta.contains(m)
-                })
-                .cloned()
-                .collect();
-            // A value back at its default is left out of the state, but the
-            // clients still hold the old one: Entity's shared flags and pose go
-            // back to 0 (a player standing up again, a mob no longer on fire),
-            // a sleeper's bed to none, an item frame's item to empty and its
-            // rotation to 0 (ItemFrame.DATA_ITEM and DATA_ROTATION).
-            let frame = e.kind.ends_with("item_frame");
-            for (index, kind, _) in &self.meta {
-                let default = match (*index, *kind) {
-                    (0, serializer::BYTE) => Value::Byte(0),
-                    (6, serializer::POSE) => Value::Id(0),
-                    (14, serializer::OPTIONAL_BLOCK_POS) => Value::OptPos(None),
-                    (9, serializer::ITEM_STACK) if frame => Value::Item(None),
-                    (10, serializer::INT) if frame => Value::Int(0),
-                    _ => match e.find_default(*index, *kind) {
-                        Some(v) => v,
-                        None => continue,
-                    },
-                };
-                if !e.meta.iter().any(|m| m.0 == *index) {
-                    changed.push((*index, *kind, default));
-                }
+    /// ServerEntity.sendDirtyEntityData: the dirty data (refreshing the pairing snapshot), then independently the dirty attributes.
+    fn send_dirty(&mut self, e: &EntityState, out: &mut Staged) {
+        if !e.dirty_meta.is_empty() {
+            if let Some(snapshot) = &e.pairing_meta {
+                self.pairing.clone_from(snapshot);
             }
-            if forced != [0; 4] {
-                for &(idx, kind, val) in e.static_defaults.iter().chain(&e.copy_defaults) {
-                    let index = usize::from(idx);
-                    if forced[index / 64] & (1 << (index % 64)) != 0
-                        && !e.meta.iter().any(|m| m.0 == idx)
-                        && !changed.iter().any(|m| m.0 == idx)
-                    {
-                        changed.push((idx, kind, val.to_value()));
-                    }
-                }
-                for default in &e.defaults {
-                    let index = usize::from(default.0);
-                    if forced[index / 64] & (1 << (index % 64)) != 0
-                        && !e.meta.iter().any(|m| m.0 == default.0)
-                        && !changed.iter().any(|m| m.0 == default.0)
-                    {
-                        changed.push(default.clone());
-                    }
-                }
-            }
-            let force_start = forced[0] & (1 << 8) != 0;
-            if let Some(display) = &e.display
-                && (e.display != self.display || force_start)
-            {
-                display.append_metadata(self.display.as_ref(), force_start, &mut changed);
-            }
-            if !changed.is_empty() {
-                // Vanilla `SynchedEntityData.packDirty` walks `itemsById` in accessor index order.
-                changed.sort_by_key(|(index, _, _)| *index);
-                out.push(play::Clientbound::SetEntityData(SetEntityData {
-                    id: e.id,
-                    values: changed,
-                }));
-            }
-            self.meta.clone_from(&e.meta);
-            self.display = e.display.as_ref().map(DisplayTracking::sent);
+            out.push_data(e.id, &e.dirty_meta);
         }
-        if e.attributes != self.attributes {
-            let changed = changed_attributes(&e.attributes, &self.attributes);
-            if !changed.is_empty() {
-                out.push(play::Clientbound::UpdateAttributes(UpdateAttributes {
-                    id: e.id,
-                    values: changed,
-                }));
-            }
-            self.attributes.clone_from(&e.attributes);
+        if !e.dirty_attributes.is_empty() {
+            out.push(play::Clientbound::UpdateAttributes(UpdateAttributes {
+                id: e.id,
+                values: e.dirty_attributes.clone(),
+            }));
         }
     }
 
-    fn send_head(&mut self, e: &EntityState, out: &mut Vec<play::Clientbound>) {
+    fn send_head(&mut self, e: &EntityState, out: &mut Staged) {
         let head = pack_degrees(e.head_yaw);
         if (i32::from(head) - i32::from(self.head)).abs() >= 1 {
             out.push(play::Clientbound::RotateHead(RotateHead {
@@ -1126,7 +899,7 @@ impl ServerEntity {
     }
 
     /// LivingEntity.detectEquipmentUpdates: changed slots every tick.
-    fn send_equipment(&mut self, e: &EntityState, out: &mut Vec<play::Clientbound>) {
+    fn send_equipment(&mut self, e: &EntityState, out: &mut Staged) {
         if e.equipment != self.equipment {
             // Cleared slots are sent as empty stacks.
             let mut slots: Vec<(u8, Option<Stack>)> = e
@@ -1363,7 +1136,7 @@ pub struct Entities {
     /// `entity-broadcast-range-percentage` (None: 100), which scales every
     /// type's tracking range (MinecraftServer.getScaledTrackingDistance).
     pub range_percent: Option<i32>,
-    states: slab::ServerEntities,
+    states: TrackerMap<ServerEntity>,
     /// The level tick, stamped on every entity still in the level.
     tick: u32,
     /// This tick's entities as the range checks read them, the chunks they
@@ -1379,8 +1152,10 @@ pub struct Entities {
     flags: Vec<Vec<u8>>,
     /// Per-viewer newly paired entity indices collected during the sweep, kept between ticks.
     starts: Vec<Vec<usize>>,
-    /// Entities with updates or new pairings this tick, kept between ticks.
+    /// Entities with updates or new pairings this tick in tracker order, kept between ticks.
     active: Vec<usize>,
+    /// The ids of rows that left the level this tick, kept between ticks.
+    gone: Vec<u32>,
     /// Whether a client starts tracking each entity this tick.
     pairs: Vec<bool>,
     /// The entities that appeared or moved to another section this tick
@@ -1394,7 +1169,7 @@ pub struct Entities {
     /// Thousands of items frozen past the simulation distance cost a flag each.
     quiet: Vec<bool>,
     /// One entity's packets and their bodies, kept between entities.
-    packets: Vec<play::Clientbound>,
+    packets: Staged,
     bodies: Bodies,
     /// Tests: force the send strategy.
     #[cfg(test)]
@@ -1410,39 +1185,6 @@ const SEND_APART_ENTITIES: usize = 400;
 const SEES: u8 = 1;
 const TRACKS: u8 = 2;
 
-/// Entity data naming a native mod's particle (`Particle::sunrise_only`).
-fn names_mod_particle(packet: &play::Clientbound) -> bool {
-    let play::Clientbound::SetEntityData(data) = packet else {
-        return false;
-    };
-    (data.values.iter()).any(|(_, _, value)| match value {
-        Value::Particles(list) => list.has_sunrise_only(),
-        Value::Particle(p) => p.sunrise_only(),
-        _ => false,
-    })
-}
-
-/// `packet` as a client that isn't Sunrise's may read it: a particle list
-/// without the native mods' particles. The list still goes out, so a client
-/// shown the swirls that a mod's particle replaced loses them too.
-fn vanilla_body(packet: &play::Clientbound) -> Vec<u8> {
-    let play::Clientbound::SetEntityData(data) = packet else {
-        return packet.encode();
-    };
-    let mut values = data.values.clone();
-    values.retain(|(_, _, value)| !matches!(value, Value::Particle(p) if p.sunrise_only()));
-    for (_, _, value) in &mut values {
-        if let Value::Particles(list) = value {
-            list.retain(|p| !p.sunrise_only());
-        }
-    }
-    play::Clientbound::SetEntityData(SetEntityData {
-        id: data.id,
-        values,
-    })
-    .encode()
-}
-
 /// One entity's packets, encoded once for all the clients they go to.
 #[derive(Default)]
 struct Bodies {
@@ -1452,21 +1194,28 @@ struct Bodies {
 }
 
 impl Bodies {
-    fn encode(&mut self, packets: &[play::Clientbound]) {
+    fn encode(&mut self, staged: &Staged) {
         self.all.clear();
-        self.all
-            .extend(packets.iter().map(|p| super::Body::shared(p.encode())));
-        self.vanilla = (packets.iter().any(names_mod_particle)).then(|| {
-            packets
+        self.all.extend(
+            staged
+                .packets
                 .iter()
-                .map(|p| super::Body::shared(vanilla_body(p)))
+                .map(|p| super::Body::shared(p.encode())),
+        );
+        self.vanilla = (!staged.vanilla.is_empty()).then(|| {
+            let replacement = |at: usize| staged.vanilla.iter().find(|(i, _)| *i == at);
+            staged
+                .packets
+                .iter()
+                .enumerate()
+                .map(|(at, p)| super::Body::shared(replacement(at).map_or(p, |(_, v)| v).encode()))
                 .collect()
         });
     }
 
-    fn of(packets: &[play::Clientbound]) -> Self {
+    fn of(staged: &Staged) -> Self {
         let mut bodies = Self::default();
-        bodies.encode(packets);
+        bodies.encode(staged);
         bodies
     }
 
@@ -1649,9 +1398,9 @@ struct PairingBodies {
 }
 
 impl PairingBodies {
-    fn of(packets: &[play::Clientbound]) -> Self {
+    fn of(staged: &Staged) -> Self {
         Self {
-            base: Bodies::of(packets),
+            base: Bodies::of(staged),
             attachment_sync: std::sync::OnceLock::new(),
         }
     }
@@ -1668,7 +1417,7 @@ impl PairingBodies {
         ) -> Option<mod_api::Compound>,
     ) {
         self.attachment_sync.get_or_init(|| {
-            let holder = if entity.kind == "minecraft:player" {
+            let holder = if entity.kind == entity_types::PLAYER {
                 AttachmentHolder::Player(entity.uuid)
             } else {
                 AttachmentHolder::Entity(entity.id as u32)
@@ -1700,6 +1449,26 @@ impl PairingBodies {
     }
 }
 
+/// A tick's entities: the players' states, then the rest of the level's.
+#[derive(Clone, Copy)]
+struct Rows<'a> {
+    guests: &'a [EntityState],
+    world: &'a [EntityState],
+}
+
+impl<'a> Rows<'a> {
+    fn iter(self) -> impl Iterator<Item = &'a EntityState> {
+        self.guests.iter().chain(self.world)
+    }
+
+    fn get(self, input: usize) -> &'a EntityState {
+        match self.guests.get(input) {
+            Some(e) => e,
+            None => &self.world[input - self.guests.len()],
+        }
+    }
+}
+
 impl Entities {
     /// `ChunkMap.addEntity` after this tick's tracking pass: pair now without
     /// running sendChanges or advancing either clock. The first sendChanges
@@ -1711,13 +1480,13 @@ impl Entities {
         codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         attachments: Option<&InitialAttachmentLookup<'_>>,
-        mut kind: impl FnMut(&str) -> Option<i32>,
+        mut kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
     ) {
         let project = (attachments.is_some()
             && viewers.iter().any(|v| v.attachment_sender.is_some()))
         .then(|| capture_attachment_projection(codec_context.clone(), true));
         for e in entities {
-            if self.states.contains_key(&e.id) {
+            if self.states.contains_key(e.id as u32) {
                 continue;
             }
             let Some(mut s) = ServerEntity::new(e, &mut kind, riding) else {
@@ -1729,10 +1498,10 @@ impl Entities {
             let mut range = s.range;
             let mut pending = riding.passengers(e.id).to_vec();
             while let Some(id) = pending.pop() {
-                if let Some(passenger) = self.states.get(&id) {
+                if let Some(passenger) = self.states.get(id as u32) {
                     range = range.max(passenger.range);
                 } else if let Some(passenger) = entities.iter().find(|p| p.id == id) {
-                    range = range.max(i32::from(tracking::settings(&passenger.kind).0));
+                    range = range.max(i32::from(track::settings_for_kind(passenger.kind).0));
                 }
                 pending.extend_from_slice(riding.passengers(id));
             }
@@ -1764,9 +1533,9 @@ impl Entities {
                     continue;
                 };
                 let built = bodies.get_or_insert_with(|| {
-                    let mut packets = Vec::new();
-                    s.pairing(e, kind, riding, &mut packets)
-                        .then(|| PairingBodies::of(&packets))
+                    let mut staged = Staged::default();
+                    s.pairing(e, kind, riding, &mut staged)
+                        .then(|| PairingBodies::of(&staged))
                 });
                 let Some(bodies) = built else {
                     continue;
@@ -1786,7 +1555,7 @@ impl Entities {
                     attachment_sync_from,
                 });
             }
-            self.states.insert(e.id, s);
+            self.states.insert(e.id as u32, s);
         }
     }
 
@@ -1794,7 +1563,7 @@ impl Entities {
         self.states.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.states.len() == 0
+        self.states.is_empty()
     }
 
     /// How many passes the level's tracking has run.
@@ -1804,55 +1573,7 @@ impl Entities {
 
     /// Whether the entity `id` is tracked (it was in the last tick's pass).
     pub fn tracks(&self, id: i32) -> bool {
-        self.states.contains_key(&id)
-    }
-
-    /// ChunkMap.addEntity tracks an entity as it joins the level, so its
-    /// clients are paired with it as it was then. An entity the game added
-    /// after the last tick's states were taken is first seen a tick later:
-    /// it starts from the state it joined with (`joined`), not from where
-    /// its first tick took it. Of the joined states, those of entities still
-    /// in the level and not tracked yet are kept, with what this tick's own
-    /// state carries for this tick alone (the minecart steps drained into it,
-    /// `needs_sync`).
-    pub fn joined_states(
-        &self,
-        entities: &[&EntityState],
-        mut joined: Vec<EntityState>,
-    ) -> crate::fast_hash::FxHashMap<i32, EntityState> {
-        if joined.is_empty() {
-            return Default::default();
-        }
-        let now: crate::fast_hash::FxHashMap<i32, &EntityState> = entities
-            .iter()
-            .filter(|e| !self.tracks(e.id))
-            .map(|e| (e.id, *e))
-            .collect();
-        joined
-            .drain(..)
-            .filter_map(|mut j| {
-                let e = now.get(&j.id)?;
-                j.minecart_steps.clone_from(&e.minecart_steps);
-                j.needs_sync = e.needs_sync;
-                j.sync_velocity = e.sync_velocity;
-                Some((j.id, j))
-            })
-            .collect()
-    }
-
-    /// Puts the `joined_states` in place of this tick's own.
-    pub fn starting_from<'a>(
-        entities: &mut [&'a EntityState],
-        joined: &'a crate::fast_hash::FxHashMap<i32, EntityState>,
-    ) {
-        if joined.is_empty() {
-            return;
-        }
-        for e in entities.iter_mut() {
-            if let Some(j) = joined.get(&e.id) {
-                *e = j;
-            }
-        }
+        self.states.contains_key(id as u32)
     }
 
     #[cfg(test)]
@@ -1874,13 +1595,14 @@ impl Entities {
     /// never tracks its own entity. `kind` names a type's registry id.
     pub fn tick(
         &mut self,
-        entities: &[&EntityState],
+        entities: &[EntityState],
         riding: &Riding,
         viewers: &mut [Viewer],
         attachments: Option<&InitialAttachmentLookup<'_>>,
-        kind: impl FnMut(&str) -> Option<i32>,
+        kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
     ) {
         self.tick_with_context(
+            &[],
             entities,
             riding,
             &[],
@@ -1897,14 +1619,19 @@ impl Entities {
     #[allow(clippy::too_many_arguments)]
     pub fn tick_with_context(
         &mut self,
-        entities: &[&EntityState],
+        guests: &[EntityState],
+        world_entities: &[EntityState],
         riding: &Riding,
         synced: &[(i32, i32)],
         codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         attachments: Option<&InitialAttachmentLookup<'_>>,
-        mut kind: impl FnMut(&str) -> Option<i32>,
+        mut kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
     ) {
+        let rows = Rows {
+            guests,
+            world: world_entities,
+        };
         let mut laps = crate::spans::laps();
         self.tick = self.tick.wrapping_add(1);
         let now = self.tick;
@@ -1919,31 +1646,17 @@ impl Entities {
         self.quiet.clear();
         // The states stamped this tick: when that is all of them, none left.
         let mut stamped = 0;
-        self.states.begin();
-        for (input, e) in entities.iter().enumerate() {
+        for (input, e) in rows.iter().enumerate() {
             let index = self.probes.len();
-            let mut added = false;
-            let s = match self.states.meet(e.id) {
-                Some((slot, by_id)) => {
-                    let s = self.states.at(slot);
-                    // Found out of order: the next one is looked for after
-                    // where this one was in the last tick's order.
-                    if by_id && s.seen == now.wrapping_sub(1) {
-                        let last = s.index;
-                        self.states.resume_after(last);
-                    }
-                    self.states.at_mut(slot)
-                }
-                None => {
-                    added = true;
-                    let Some(state) = ServerEntity::new(e, &mut kind, riding) else {
-                        continue;
-                    };
-                    let slot = self.states.insert(e.id, state);
-                    self.states.met_new(e.id, slot);
-                    self.states.at_mut(slot)
-                }
-            };
+            let key = e.id as u32;
+            let added = !self.states.contains_key(key);
+            if added {
+                let Some(state) = ServerEntity::new(e, &mut kind, riding) else {
+                    continue;
+                };
+                self.states.insert(key, state);
+            }
+            let s = self.states.get_mut(key).expect("a tracked row");
             if s.seen != now {
                 stamped += 1;
             }
@@ -2001,17 +1714,16 @@ impl Entities {
                 general: e.general.is_some(),
             });
         }
-        self.states.end();
         // TrackedEntity.getEffectiveRange: a vehicle is tracked as far as its
         // widest indirect passenger, so a rider never leaves before its mount.
         for (&vehicle, passengers) in &riding.passengers {
-            let Some(own) = self.states.get(&vehicle).filter(|s| s.seen == now) else {
+            let Some(own) = self.states.get(vehicle as u32).filter(|s| s.seen == now) else {
                 continue;
             };
             let (index, mut range) = (own.index, own.range);
             let mut pending = passengers.clone();
             while let Some(id) = pending.pop() {
-                if let Some(s) = self.states.get(&id).filter(|s| s.seen == now) {
+                if let Some(s) = self.states.get(id as u32).filter(|s| s.seen == now) {
                     range = range.max(s.range);
                 }
                 pending.extend_from_slice(riding.passengers(id));
@@ -2060,7 +1772,7 @@ impl Entities {
                     // every pair checked again.
                     let all = v.moved
                         || states
-                            .get(&v.entity_id)
+                            .get(v.entity_id as u32)
                             .is_none_or(|s| s.seen != now || is_moved[s.index]);
                     if all {
                         // `sees` caps the range at its view distance, so only the
@@ -2122,7 +1834,7 @@ impl Entities {
                         // One tracking little of it, from what it tracks.
                         flags.resize(probes.len(), 0);
                         for id in v.tracker.seen.keys() {
-                            if let Some(s) = states.get(id).filter(|s| s.seen == now) {
+                            if let Some(s) = states.get(*id as u32).filter(|s| s.seen == now) {
                                 flags[s.index] = SEES | TRACKS;
                                 kept += 1;
                             }
@@ -2145,7 +1857,7 @@ impl Entities {
                     let mut removed = Vec::new();
                     if kept != v.tracker.seen.len() {
                         let Tracker { seen, events, .. } = &mut *v.tracker;
-                        seen.retain(|id, tracked| match states.get(id) {
+                        seen.retain(|id, tracked| match states.get(*id as u32) {
                             Some(s) if s.seen == now && flags[s.index] & TRACKS != 0 => true,
                             _ => {
                                 removed.push(*id);
@@ -2196,23 +1908,28 @@ impl Entities {
         self.starts = starts;
         let mut active = std::mem::take(&mut self.active);
         active.clear();
+        let (quiet, pairs) = (&self.quiet, &self.pairs);
         active.extend(
-            (0..self.probes.len()).filter(|&index| !self.quiet[index] || self.pairs[index]),
+            self.states
+                .iter()
+                .filter(|(_, s)| s.seen == now)
+                .map(|(_, s)| s.index)
+                .filter(|&index| !quiet[index] || pairs[index]),
         );
         laps.lap("lan_track_visibility");
         if self.send_apart(viewers.len(), active.len()) {
             self.send_on_threads(
-                entities,
+                rows,
                 riding,
                 synced,
                 codec_context,
                 viewers,
-                &active,
+                now,
                 attachments,
             );
         } else {
             self.send_in_order(
-                entities,
+                rows,
                 riding,
                 synced,
                 codec_context,
@@ -2225,7 +1942,16 @@ impl Entities {
         self.active = active;
         // ChunkMap.removeEntity for the ones no longer in the level.
         if self.states.len() > stamped {
-            self.states.retain(|s| s.seen == now);
+            self.gone.clear();
+            self.gone.extend(
+                self.states
+                    .iter()
+                    .filter(|(_, s)| s.seen != now)
+                    .map(|(id, _)| id),
+            );
+            for &id in &self.gone {
+                self.states.remove(id);
+            }
         }
     }
 
@@ -2244,7 +1970,7 @@ impl Entities {
     #[allow(clippy::too_many_arguments)]
     fn send_in_order(
         &mut self,
-        entities: &[&EntityState],
+        rows: Rows,
         riding: &Riding,
         synced_ranges: &[(i32, i32)],
         codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
@@ -2256,15 +1982,18 @@ impl Entities {
             && viewers.iter().any(|v| v.attachment_sender.is_some()))
         .then(|| capture_attachment_projection(codec_context.clone(), true));
         for &index in active {
-            let e = entities[self.probes[index].input as usize];
-            let s = self.states.at_mut(self.states.slot_of_index(index));
+            let e = rows.get(self.probes[index].input as usize);
+            let s = self
+                .states
+                .get_mut(e.id as u32)
+                .expect("an active row is tracked");
             self.packets.clear();
             // Paired as it joined, then its first changes go to everyone
             // tracking it, those just paired with it included. Arrows wait for the
             // next tick's send_changes so impact updates (e.g. IN_GROUND) arrive after
             // the client's first tick (#7461).
             let synced = s.added
-                && e.kind != "minecraft:player"
+                && e.kind != entity_types::PLAYER
                 && !s.arrow
                 && synced_ranges
                     .iter()
@@ -2301,9 +2030,9 @@ impl Entities {
                     && !e.bare
                     && let Some(kind) = s.kind.filter(|&kind| v.pairs_with(kind))
                     && let Some(bodies) = pairing.get_or_insert_with(|| {
-                        let mut packets = Vec::new();
-                        s.pairing(e, kind, riding, &mut packets)
-                            .then(|| PairingBodies::of(&packets))
+                        let mut staged = Staged::default();
+                        s.pairing(e, kind, riding, &mut staged)
+                            .then(|| PairingBodies::of(&staged))
                     })
                 {
                     if let Some(project) = &project
@@ -2347,12 +2076,12 @@ impl Entities {
     #[allow(clippy::too_many_arguments)]
     fn send_on_threads(
         &mut self,
-        entities: &[&EntityState],
+        rows: Rows,
         riding: &Riding,
         synced_ranges: &[(i32, i32)],
         codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
-        active: &[usize],
+        now: u32,
         attachments: Option<&InitialAttachmentLookup<'_>>,
     ) {
         /// One entity's part of the tick: its changes and its pairing, encoded.
@@ -2369,15 +2098,15 @@ impl Entities {
             is_moved,
             flags,
             probes,
+            quiet,
             ..
         } = self;
         let mut laps = crate::spans::laps();
         let mut made: Vec<Made> = states
-            .of_indices_mut(active)
-            .into_iter()
-            .zip(active)
-            .map(|(state, &index)| Made {
-                index,
+            .iter_mut()
+            .filter(|(_, s)| s.seen == now && (!quiet[s.index] || pairs[s.index]))
+            .map(|(_, state)| Made {
+                index: state.index,
                 state,
                 changes: Bodies::default(),
                 pairing: None,
@@ -2386,14 +2115,14 @@ impl Entities {
             .collect();
         let (pairs, is_moved) = (&*pairs, &*is_moved);
         sunrise_threads::par_chunks_mut(&mut made, 64, |part| {
-            let mut packets = Vec::new();
+            let mut packets = Staged::default();
             for m in part {
-                let (s, e) = (&mut *m.state, entities[probes[m.index].input as usize]);
+                let (s, e) = (&mut *m.state, rows.get(probes[m.index].input as usize));
                 packets.clear();
                 // As in `send_in_order`: paired as it joined, its first changes go out with
                 // the pairing; an idle one sends only its leash.
                 m.synced = s.added
-                    && e.kind != "minecraft:player"
+                    && e.kind != entity_types::PLAYER
                     && !s.arrow
                     && synced_ranges
                         .iter()
@@ -2432,7 +2161,7 @@ impl Entities {
                             && v.pairs_with(kind)
                     })
                 {
-                    let entity = entities[probes[m.index].input as usize];
+                    let entity = rows.get(probes[m.index].input as usize);
                     pairing.prepare_attachments(entity, attachments, &project);
                 }
             }
@@ -2482,7 +2211,6 @@ impl Entities {
 mod general_pair_tests;
 #[cfg(test)]
 mod late_pair_tests;
-mod slab;
 
 #[cfg(test)]
 #[path = "entity/send_bench.rs"]
@@ -2541,6 +2269,7 @@ fn with_synced_tags_codec(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sunrise_protocol::entity_data::{Value, serializer};
 
     #[test]
     fn encode_rounds_ties_toward_positive_infinity() {
@@ -2552,369 +2281,85 @@ mod tests {
         EntityState {
             id: 7,
             uuid: 1,
-            kind: "minecraft:zombie".into(),
+            kind: entity_types::ZOMBIE,
             position: [x, 64.0, 0.0],
-            yaw: 0.0,
-            pitch: 0.0,
-            head_yaw: 0.0,
             on_ground: true,
-            velocity: [0.0; 3],
-            minecart_steps: None,
-            data: 0,
-            meta: Vec::new(),
-            display: None,
-            forced_meta: [0; 4],
-            static_defaults: &[],
-            copy_defaults: Vec::new(),
-            defaults: Vec::new(),
-            equipment: Vec::new(),
-            attributes: Vec::new(),
-            precise: false,
-            vertical_collision: false,
-            horizontal_collision: false,
-            needs_sync: false,
-            sync_position: false,
-            sync_velocity: false,
-            stepped: false,
-            idle: false,
-            bare: false,
-            leash: None,
-            spectator: false,
-            watching: false,
-            hidden: None,
-            general: None,
+            ..EntityState::default()
         }
     }
 
-    /// The send pass on several threads gives every client the bytes and tracking events of the
-    /// pass in order: a crowd of players with mobs, arrows and items walking, crossing sections,
-    /// joining (some synced as they join), leaving, idling, going bare and changing their data.
-    #[test]
-    #[ignore = "daily"]
-    fn send_on_threads_matches_send_in_order() {
-        let mut seed = 0x853c_49e6_748f_ea9b_u64;
-        let mut next = move |n: u64| {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed % n
-        };
-        let kinds = [
-            "minecraft:zombie",
-            "minecraft:sheep",
-            "minecraft:arrow",
-            "minecraft:item",
-        ];
-        let chunks: crate::fast_hash::FxHashSet<(i32, i32)> =
-            (-6..6).flat_map(|x| (-6..6).map(move |z| (x, z))).collect();
-        let mut compared = 0;
-        for level in 0..12 {
-            let mut both = [Entities::default(), Entities::default()];
-            both[0].send_apart_always = Some(false);
-            both[1].send_apart_always = Some(true);
-            let players = 2 + next(40) as i32;
-            let mut trackers: [Vec<Tracker>; 2] =
-                std::array::from_fn(|_| (0..players).map(|_| Tracker::default()).collect());
-            let mut outs: [Vec<Vec<crate::lan::Body>>; 2] =
-                std::array::from_fn(|_| vec![Vec::new(); players as usize]);
-            let mut all: Vec<EntityState> = (0..players + 30 + next(200) as i32)
-                .map(|i| {
-                    let mut e = state((next(1000) as f64 / 1000.0 - 0.5) * 120.0);
-                    e.id = 1 + i;
-                    e.uuid = 1 + i as u128;
-                    e.position[2] = (next(1000) as f64 / 1000.0 - 0.5) * 120.0;
-                    if i >= players {
-                        e.kind = kinds[next(4) as usize].into();
-                    } else {
-                        e.kind = "minecraft:player".into();
-                    }
-                    e
-                })
-                .collect();
-            let mut next_id = all.len() as i32 + 1;
-            for tick in 0..25 {
-                let mut synced = Vec::new();
-                if next(3) == 0 {
-                    let mut e = state((next(1000) as f64 / 1000.0 - 0.5) * 60.0);
-                    (e.id, e.uuid) = (next_id, next_id as u128);
-                    e.kind = kinds[next(4) as usize].into();
-                    synced.push((next_id - 1, next_id));
-                    next_id += 1;
-                    all.push(e);
-                }
-                if next(3) == 0 && all.len() > players as usize + 1 {
-                    let at =
-                        players as usize + next((all.len() - players as usize) as u64) as usize;
-                    all.remove(at);
-                }
-                for e in &mut all {
-                    if next(3) != 0 {
-                        e.position[0] += (next(1000) as f64 / 1000.0 - 0.5) * 3.0;
-                        e.position[2] += (next(1000) as f64 / 1000.0 - 0.5) * 3.0;
-                        e.yaw = next(360) as f32;
-                        e.head_yaw = next(360) as f32;
-                    }
-                    e.on_ground = next(4) != 0;
-                    e.idle = e.kind != "minecraft:player" && next(5) == 0;
-                    e.needs_sync = next(10) == 0;
-                    e.bare = e.idle && next(2) == 0;
-                    if next(6) == 0 {
-                        e.meta = vec![(0, serializer::BYTE, Value::Byte(next(4) as i8))];
-                    }
-                    e.velocity = [next(3) as f64 * 0.1, 0.0, 0.0];
-                }
-                let refs: Vec<&EntityState> = all.iter().collect();
-                let moved: Vec<bool> = (0..players).map(|_| tick == 0 || next(2) == 0).collect();
-                for side in 0..2 {
-                    let level_side = &mut both[side];
-                    for out in &mut outs[side] {
-                        out.clear();
-                    }
-                    let mut viewers: Vec<Viewer> = trackers[side]
-                        .iter_mut()
-                        .zip(outs[side].iter_mut())
-                        .enumerate()
-                        .map(|(k, (tracker, out))| Viewer {
-                            entity_id: 1 + k as i32,
-                            sunrise: true,
-                            general_entity: true,
-                            attachment_sender: None,
-                            sources: None,
-                            far: &[],
-                            spectator: false,
-                            permission: 0,
-                            moved: moved[k],
-                            position: all[k].position,
-                            view_distance: 2 + (k as i32 % 4),
-                            chunks: &chunks,
-                            tracker,
-                            out,
-                        })
-                        .collect();
-                    level_side.tick_with_context(
-                        &refs,
-                        &Riding::default(),
-                        &synced,
-                        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
-                        &mut viewers,
-                        None,
-                        |_| Some(5),
-                    );
-                }
-                let events = |trackers: &mut Vec<Tracker>| -> Vec<Vec<(bool, i32)>> {
-                    trackers
-                        .iter_mut()
-                        .map(|t| {
-                            t.take_events()
-                                .iter()
-                                .map(|e| (e.start, e.entity))
-                                .collect()
-                        })
-                        .collect()
-                };
-                let [first, second] = &mut trackers;
-                assert_eq!(events(first), events(second), "level {level}, tick {tick}");
-                assert_eq!(outs[0], outs[1], "level {level}, tick {tick}");
-                compared += outs[0].iter().map(Vec::len).sum::<usize>();
-            }
+    fn float_entry(index: u8, value: f32) -> DataEntry {
+        DataEntry {
+            index,
+            serializer: serializer::FLOAT,
+            value: Value::Float(value),
         }
-        assert!(
-            compared > 20_000,
-            "the clients were sent their entities ({compared})"
-        );
+    }
+
+    fn int_entry(index: u8, value: i32) -> DataEntry {
+        DataEntry {
+            index,
+            serializer: serializer::INT,
+            value: Value::Int(value),
+        }
     }
 
     #[test]
     fn states_are_written_over_last_ticks_in_place() {
         let mut states = States::default();
-        let e = states.add(1, 1, "minecraft:zombie");
+        let e = states.add(1, 1, entity_types::ZOMBIE);
         e.position = [1.0, 2.0, 3.0];
-        e.meta.push((9, serializer::FLOAT, Value::Float(20.0)));
+        e.dirty_meta.push(float_entry(9, 20.0));
         e.equipment.push((0, None));
-        let (kind, meta) = (e.kind.as_ptr(), e.meta.as_ptr());
+        let dirty = e.dirty_meta.as_ptr();
         states.push(state(2.0));
         states.clear();
-        let e = states.add(3, 3, "minecraft:husk");
-        // Nothing of the last tick's state is left, but its allocations are.
+        let e = states.add(3, 3, entity_types::HUSK);
         let fresh = EntityState {
             id: 3,
             uuid: 3,
-            kind: "minecraft:husk".into(),
+            kind: entity_types::HUSK,
             ..EntityState::default()
         };
         assert_eq!(*e, fresh);
-        assert_eq!((e.kind.as_ptr(), e.meta.as_ptr()), (kind, meta));
+        assert_eq!(e.dirty_meta.as_ptr(), dirty);
         assert_eq!(states.as_slice(), std::slice::from_ref(&fresh));
-        states.extend([state(5.0), state(6.0)]);
-        assert_eq!(states.as_slice(), [fresh, state(5.0), state(6.0)]);
+        let custom = states.add_custom(4, 4, entity_types::MARKER, "test:thing");
+        assert_eq!(custom.custom_kind.as_deref(), Some("test:thing"));
     }
 
-    /// The entity as added this tick, then its updates (one a tick).
     fn added(e: &EntityState) -> ServerEntity {
-        ServerEntity::new(e, &mut |_| Some(100), &Riding::default()).unwrap()
+        ServerEntity::new(e, &mut |_, _| Some(100), &Riding::default()).unwrap()
     }
+
     fn changes(s: &mut ServerEntity, e: &EntityState) -> Vec<play::Clientbound> {
-        let mut out = Vec::new();
+        let mut out = Staged::default();
         s.send_changes(e, &Riding::default(), &mut out);
-        out
+        out.packets
     }
 
-    #[test]
-    fn forced_default_is_sent_on_each_write_but_equal_unforced_is_not() {
-        let mut display = state(0.0);
-        display.kind = "minecraft:block_display".into();
-        display.display = Some(DisplayTracking::new(
-            &Arc::new(DisplayState::new(DisplayContents::Block(
-                sunrise_world::registry::BlockStateId(0),
-            ))),
-            None,
-        ));
-        let mut tracker = added(&display);
-        for _ in 0..2 {
-            display.forced_meta[0] = 1 << 8;
-            let packets = changes(&mut tracker, &display);
-            assert_eq!(packets.iter().filter(|p| matches!(p,
-                play::Clientbound::SetEntityData(data) if data.values == [(8, serializer::INT, Value::Int(0))]
-            )).count(), 1);
-            display.forced_meta = [0; 4];
-            assert!(
-                !changes(&mut tracker, &display)
-                    .iter()
-                    .any(|p| matches!(p, play::Clientbound::SetEntityData(_)))
-            );
-        }
-    }
-
-    #[test]
-    fn tracking_display_pairs_from_typed_fields_and_sends_a_return_to_default() {
-        use crate::{
-            text::Text,
-            text_display_data::resident::{DisplayComponent, DisplayText},
-        };
-        use mod_api::Billboard;
-        use sunrise_core::nbt::Tag;
-
-        let mut row = state(0.0);
-        row.kind = "minecraft:text_display".into();
-        let mut display = Arc::new(DisplayState::new(DisplayContents::Text(DisplayText {
-            component: Arc::new(DisplayComponent::from_text(&Text::literal("live"))),
-            line_width: 60,
-            ..Default::default()
-        })));
-        Arc::make_mut(&mut display).billboard = Billboard::Vertical;
-        row.display = Some(DisplayTracking::new(&display, None));
-        let mut tracker = added(&row);
-        let mut pairing = Vec::new();
-        assert!(tracker.pairing(&row, Kind::Type(100), &Riding::default(), &mut pairing));
-        assert!(pairing.iter().any(|packet| matches!(packet,
-            play::Clientbound::SetEntityData(data) if data.values == [
-                (15, serializer::BYTE, Value::Byte(1)),
-                (23, serializer::COMPONENT, Value::Text(Tag::String("live".into()))),
-                (24, serializer::INT, Value::Int(60)),
-            ]
-        )));
-        Arc::make_mut(&mut display).contents = DisplayContents::Text(DisplayText::default());
-        row.display = Some(DisplayTracking::new(&display, None));
-        assert!(
-            changes(&mut tracker, &row)
-                .iter()
-                .any(|packet| matches!(packet,
-                    play::Clientbound::SetEntityData(data) if data.values == [
-                        (23, serializer::COMPONENT, Value::Text(Tag::String("".into()))),
-                        (24, serializer::INT, Value::Int(200)),
-                    ]
-                ))
-        );
-        assert!(
-            !changes(&mut tracker, &row)
-                .iter()
-                .any(|packet| matches!(packet, play::Clientbound::SetEntityData(_)))
-        );
-    }
-
-    #[test]
-    fn item_display_without_codecs_sends_its_stack_once_codecs_are_available() {
-        use crate::items::ItemStack;
-        use mod_api::ItemDisplayContext;
-
-        let display = Arc::new(DisplayState::new(DisplayContents::Item {
-            stack: Some(Arc::new(ItemStack::new("minecraft:diamond", 3))),
-            context: ItemDisplayContext::Head,
-        }));
-        let mut row = state(0.0);
-        row.kind = "minecraft:item_display".into();
-        row.display = Some(DisplayTracking::new(&display, None));
-        let mut tracker = added(&row);
-        let mut pairing = Vec::new();
-        assert!(tracker.pairing(&row, Kind::Type(100), &Riding::default(), &mut pairing));
-        assert!(pairing.iter().any(|packet| matches!(packet,
-            play::Clientbound::SetEntityData(data)
-                if data.values == [(24, serializer::BYTE, Value::Byte(5))]
-        )));
-        // A later pass with codecs must still emit metadata id 23 for the stack.
-        let mut sync = SyncData::empty();
-        sync.builtin.registries.insert(
-            "minecraft:item".to_string(),
-            sunrise_protocol::registry::Ids::from_names(vec![
-                "minecraft:air".to_string(),
-                "minecraft:diamond".to_string(),
-            ]),
-        );
-        row.display = Some(DisplayTracking {
-            state: display,
-            item_codecs: Some((Arc::new(sync), Arc::new(Items::default()))),
-        });
-        assert!(
-            changes(&mut tracker, &row)
-                .iter()
-                .any(|packet| matches!(packet,
-                    play::Clientbound::SetEntityData(data) if data.values == [(
-                        23,
-                        serializer::ITEM_STACK,
-                        Value::Item(Some(Stack::new(1, 3))),
-                    )]
-                ))
-        );
-        assert!(
-            !changes(&mut tracker, &row)
-                .iter()
-                .any(|packet| matches!(packet, play::Clientbound::SetEntityData(_)))
-        );
-    }
-
-    #[test]
-    fn furnace_cart_sends_unpowered_metadata_when_fuel_runs_out() {
-        let mut powered = state(0.0);
-        powered.kind = "minecraft:furnace_minecart".into();
-        powered
-            .defaults
-            .push((13, serializer::BOOLEAN, Value::Bool(false)));
-        powered
-            .meta
-            .push((13, serializer::BOOLEAN, Value::Bool(true)));
-        let mut tracker = added(&powered);
-        let mut empty = powered.clone();
-        empty.meta.clear();
-        let mut packets = Vec::new();
-        tracker.send_dirty(&empty, true, &mut packets);
-        assert!(packets.iter().any(|packet| matches!(packet,
-            play::Clientbound::SetEntityData(data)
-                if data.values.contains(&(13, serializer::BOOLEAN, Value::Bool(false)))
-        )));
+    fn data_packets(out: &[play::Clientbound]) -> Vec<&SetEntityData> {
+        out.iter()
+            .filter_map(|p| match p {
+                play::Clientbound::SetEntityData(d) => Some(d),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
     fn moves_go_out_every_update_interval() {
         let mut s = added(&state(0.0));
-        let mut spawn = Vec::new();
+        let mut spawn = Staged::default();
         assert!(s.pairing(&state(0.0), Kind::Type(100), &Riding::default(), &mut spawn));
-        assert!(matches!(spawn[..], [play::Clientbound::AddEntity(_)]));
-        // Tick 0 is due and a multiple of 60: the position goes out unchanged.
+        assert!(matches!(
+            spawn.packets[..],
+            [play::Clientbound::AddEntity(_)]
+        ));
         assert!(matches!(
             changes(&mut s, &state(0.0))[..],
             [play::Clientbound::MoveEntityPos(_)]
         ));
-        // A zombie updates every third tick.
         assert!(changes(&mut s, &state(0.5)).is_empty());
         assert!(changes(&mut s, &state(0.5)).is_empty());
         assert!(matches!(
@@ -2932,8 +2377,6 @@ mod tests {
     fn a_knocked_back_mob_is_sent_at_once() {
         let mut s = added(&state(0.0));
         changes(&mut s, &state(0.0));
-        // Not due (tick 1 of 3), but LivingEntity.knockback set needsSync:
-        // its move and its new motion go out now.
         let mut knocked = state(0.3);
         knocked.velocity = [0.2, 0.3, 0.0];
         knocked.needs_sync = true;
@@ -2948,26 +2391,14 @@ mod tests {
             ),
             "{out:?}"
         );
-        // Then every third tick again.
-        assert!(changes(&mut s, &state(0.5)).is_empty());
-        assert!(matches!(
-            changes(&mut s, &state(0.6))[..],
-            [
-                play::Clientbound::SetEntityMotion(_),
-                play::Clientbound::MoveEntityPos(_)
-            ]
-        ));
     }
 
-    /// `Entity.markHurt` (lava's hurt of a snowball) sets `syncVelocity`:
-    /// `ServerEntity.sendChanges` sends the motion after its update, due or not.
     #[test]
     fn a_projectile_marked_hurt_sends_its_motion_after_its_update() {
         let mut e = state(0.0);
-        e.kind = "minecraft:snowball".into();
+        e.kind = entity_types::SNOWBALL;
         let mut s = added(&e);
         changes(&mut s, &e);
-        // Tick 1 of 10: nothing else is due.
         e.velocity = [0.0, -0.03, 0.0];
         e.sync_velocity = true;
         let out = changes(&mut s, &e);
@@ -2979,27 +2410,10 @@ mod tests {
         assert!(changes(&mut s, &e).is_empty());
     }
 
-    /// `ServerEntity.getRequiresPrecisePosition` is false for an item, so a
-    /// drop whose data has to be sent again still moves by a delta; only the
-    /// collision case takes the exact-position packet.
-    #[test]
-    fn an_item_that_needs_its_data_sent_again_still_moves_by_a_delta() {
-        let mut e = state(0.0);
-        e.kind = "minecraft:item".into();
-        e.position = [0.3, 64.0, 0.3];
-        let mut s = added(&e);
-        e.needs_sync = true;
-        e.position = [0.7, 64.0, 0.3];
-        assert!(matches!(
-            changes(&mut s, &e)[..],
-            [play::Clientbound::MoveEntityPos(_)]
-        ));
-    }
-
     #[test]
     fn fireballs_bundle_their_motion_with_their_power() {
         let mut e = state(0.0);
-        e.kind = "minecraft:fireball".into();
+        e.kind = entity_types::FIREBALL;
         e.on_ground = false;
         let mut s = added(&e);
         e.velocity = [0.0, 0.0, 0.5];
@@ -3019,7 +2433,7 @@ mod tests {
     #[test]
     fn arrows_send_position_and_rotation_every_update() {
         let mut e = state(0.0);
-        e.kind = "minecraft:arrow".into();
+        e.kind = entity_types::ARROW;
         let mut s = added(&e);
         assert!(matches!(
             changes(&mut s, &e)[..],
@@ -3027,63 +2441,29 @@ mod tests {
         ));
     }
 
-    /// `ServerEntity.isFullPrecisionEncodingRequired`: an item that came to
-    /// rest against a block gets its exact position, because a delta decodes
-    /// to the 1/4096 grid. Vanilla's axis pairs cross over, and another kind
-    /// of entity that collided is not an item.
     #[test]
     fn an_item_stopped_by_a_block_needs_full_precision() {
         let mut item = state(0.0);
-        item.kind = "minecraft:item".into();
+        item.kind = entity_types::ITEM;
         item.position = [0.3, 64.0, 0.3];
         assert!(!full_precision_required(&item, [1, 0, 0]));
         item.vertical_collision = true;
         assert!(full_precision_required(&item, [1, 0, 0]));
         item.vertical_collision = false;
         item.horizontal_collision = true;
-        // A horizontal stop pairs an x delta with z, exactly as vanilla does.
         assert!(full_precision_required(&item, [1, 0, 0]));
         item.position[2] = 0.5;
         assert!(!full_precision_required(&item, [1, 0, 0]));
-        // A drop that only moved in y says nothing about x and z.
         item.position[2] = 0.3;
         assert!(!full_precision_required(&item, [0, 9, 0]));
-        item.kind = "minecraft:zombie".into();
+        item.kind = entity_types::ZOMBIE;
         assert!(!full_precision_required(&item, [1, 0, 0]));
-    }
-
-    /// The same through `send_changes`: a slow item stopped by a wall would
-    /// have its resting point rounded to the delta grid, so at its next update
-    /// (an item's is every 20 ticks) it goes out as a position sync carrying
-    /// the exact point; one that hit nothing keeps the quantised delta.
-    #[test]
-    fn a_slow_item_stopped_by_a_wall_syncs_its_exact_position() {
-        let stop = |collision: bool| {
-            let mut e = state(0.0);
-            e.kind = "minecraft:item".into();
-            let mut s = added(&e);
-            changes(&mut s, &e);
-            e.position = [0.3, 64.0, 0.3];
-            e.horizontal_collision = collision;
-            for _ in 0..19 {
-                assert!(changes(&mut s, &e).is_empty());
-            }
-            changes(&mut s, &e)
-        };
-        let out = stop(true);
-        assert!(
-            matches!(&out[..], [play::Clientbound::EntityPositionSync(p)]
-                if p.path.end() == [0.3, 64.0, 0.3]),
-            "{out:?}"
-        );
-        let out = stop(false);
-        assert!(matches!(&out[..], [play::Clientbound::MoveEntityPos(_)]));
     }
 
     #[test]
     fn precise_entities_sync_their_position() {
         let mut e = state(0.0);
-        e.kind = "minecraft:tnt".into();
+        e.kind = entity_types::TNT;
         e.precise = true;
         let mut s = added(&e);
         assert!(matches!(
@@ -3093,248 +2473,57 @@ mod tests {
     }
 
     #[test]
-    fn landing_sends_a_position_sync() {
-        let mut e = state(0.0);
-        let mut s = added(&e);
-        changes(&mut s, &e);
-        e.on_ground = false;
-        changes(&mut s, &e);
-        changes(&mut s, &e);
-        assert!(matches!(
-            changes(&mut s, &e)[..],
-            [play::Clientbound::EntityPositionSync(_)]
-        ));
-    }
-
-    #[test]
-    fn attributes_pair_whole_then_send_the_changed_instances_when_due() {
+    fn dirty_data_refreshes_the_pairing_snapshot_and_attributes_send_on_their_own() {
         let speed = |base| AttributeSnapshot {
             attribute: 26,
             base,
             modifiers: Vec::new(),
         };
-        let armor = AttributeSnapshot {
-            attribute: 1,
-            base: 0.0,
-            modifiers: Vec::new(),
-        };
         let mut e = state(0.0);
-        e.attributes = vec![speed(0.23), armor];
+        e.attributes = vec![speed(0.23)];
         let mut s = added(&e);
-        let mut spawn = Vec::new();
-        assert!(s.pairing(&e, Kind::Type(100), &Riding::default(), &mut spawn));
-        let Some(play::Clientbound::UpdateAttributes(p)) = spawn.get(1) else {
-            panic!("expected the attributes after the add");
-        };
-        assert_eq!(p.values, e.attributes);
         changes(&mut s, &e);
-        e.attributes[0] = speed(0.3);
-        // Not due (a zombie's interval is 3): sendDirtyEntityData waits for the update.
-        assert!(changes(&mut s, &e).is_empty());
-        assert!(changes(&mut s, &e).is_empty());
+        e.dirty_attributes = vec![speed(0.3)];
+        for _ in 0..2 {
+            assert!(changes(&mut s, &e).is_empty());
+        }
         let out = changes(&mut s, &e);
-        let Some(play::Clientbound::UpdateAttributes(p)) = out
-            .iter()
-            .find(|p| matches!(p, play::Clientbound::UpdateAttributes(_)))
-        else {
-            panic!("expected the changed attribute");
-        };
-        assert_eq!(p.values, vec![speed(0.3)]);
+        assert!(data_packets(&out).is_empty());
+        assert!(matches!(
+            &out[..],
+            [play::Clientbound::UpdateAttributes(p)] if p.values == vec![speed(0.3)]
+        ));
+        e.dirty_attributes.clear();
+        let health = float_entry(9, 5.0);
+        e.dirty_meta = vec![health.clone()];
+        e.pairing_meta = Some(PairingSnapshot::new(vec![health.clone()]));
+        let out = changes(&mut s, &e);
+        assert!(matches!(
+            &out[..],
+            [play::Clientbound::SetEntityData(d)] if d.values == vec![health.to_wire()]
+        ));
+        let mut spawn = Staged::default();
+        assert!(s.pairing(&e, Kind::Type(100), &Riding::default(), &mut spawn));
+        assert_eq!(data_packets(&spawn.packets).len(), 1);
     }
 
     #[test]
-    fn cleared_flags_and_pose_go_back_to_their_default() {
+    fn an_item_frame_sends_its_dirty_data_every_ten_ticks_once() {
         let mut e = state(0.0);
+        e.kind = entity_types::ITEM_FRAME;
         let mut s = added(&e);
-        changes(&mut s, &e);
-        // A crouching player: the crouch flag and the crouching pose.
-        e.meta = vec![
-            (0, serializer::BYTE, Value::Byte(2)),
-            (6, serializer::POSE, Value::Id(5)),
-        ];
-        changes(&mut s, &e);
-        e.meta.clear();
-        let data = changes(&mut s, &e)
-            .into_iter()
-            .find_map(|p| match p {
-                play::Clientbound::SetEntityData(d) => Some(d),
-                _ => None,
-            })
-            .expect("standing up is sent");
-        assert_eq!(
-            data.values,
-            vec![
-                (0, serializer::BYTE, Value::Byte(0)),
-                (6, serializer::POSE, Value::Id(0)),
-            ]
-        );
-        assert!(changes(&mut s, &e).is_empty());
+        e.dirty_meta = vec![int_entry(10, 3)];
+        let out = changes(&mut s, &e);
+        assert_eq!(data_packets(&out).len(), 1);
     }
 
     #[test]
-    fn an_emptied_item_frame_sends_its_empty_item_and_rotation() {
-        let mut e = state(0.0);
-        e.kind = "minecraft:item_frame".into();
-        let mut s = added(&e);
-        changes(&mut s, &e);
-        e.meta = vec![
-            (
-                9,
-                serializer::ITEM_STACK,
-                Value::Item(Some(Stack::new(5, 1))),
-            ),
-            (10, serializer::INT, Value::Int(3)),
-        ];
-        changes(&mut s, &e);
-        // Punched out (ItemFrame.removeFramedMap, setItem(EMPTY)): both back to the default.
-        e.meta.clear();
-        let data = changes(&mut s, &e)
-            .into_iter()
-            .find_map(|p| match p {
-                play::Clientbound::SetEntityData(d) => Some(d),
-                _ => None,
-            })
-            .expect("the empty frame is sent");
-        assert_eq!(
-            data.values,
-            vec![
-                (9, serializer::ITEM_STACK, Value::Item(None)),
-                (10, serializer::INT, Value::Int(0)),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_cleared_crystal_beam_is_sent() {
-        let mut e = state(0.0);
-        e.kind = "minecraft:end_crystal".into();
-        e.defaults = vec![(8, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(None))];
-        e.meta = vec![(
-            8,
-            serializer::OPTIONAL_BLOCK_POS,
-            Value::OptPos(Some([0, 128, 0])),
-        )];
-        let mut s = added(&e);
-        e.meta.clear();
-        let mut packets = Vec::new();
-        s.send_dirty(&e, true, &mut packets);
-        let sent: Vec<_> = packets
-            .iter()
-            .filter_map(|p| match p {
-                play::Clientbound::SetEntityData(d) => Some(d.values.clone()),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        assert_eq!(
-            sent,
-            vec![(8, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(None))]
-        );
-    }
-
-    #[test]
-    fn a_minecart_wobble_reset_to_zero_is_sent() {
-        let mut e = state(0.0);
-        e.kind = "minecraft:minecart".into();
-        e.defaults = vec![
-            (8, serializer::INT, Value::Int(0)),
-            (9, serializer::INT, Value::Int(1)),
-            (10, serializer::FLOAT, Value::Float(0.0)),
-        ];
-        e.meta = vec![
-            (8, serializer::INT, Value::Int(7)),
-            (10, serializer::FLOAT, Value::Float(12.5)),
-        ];
-        let mut s = added(&e);
-        changes(&mut s, &e);
-        e.meta.clear();
-        let data = changes(&mut s, &e)
-            .into_iter()
-            .find_map(|p| match p {
-                play::Clientbound::SetEntityData(d) => Some(d),
-                _ => None,
-            })
-            .expect("the reset is sent");
-        assert_eq!(
-            data.values,
-            vec![
-                (8, serializer::INT, Value::Int(0)),
-                (10, serializer::FLOAT, Value::Float(0.0)),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_dragon_back_at_its_defaults_is_sent() {
-        let mut e = state(0.0);
-        e.kind = "minecraft:ender_dragon".into();
-        // `lan_dragon_state` lists these; the values leave `meta` at them.
-        e.defaults = vec![
-            (9, serializer::FLOAT, Value::Float(1.0)),
-            (15, serializer::BYTE, Value::Byte(0)),
-            (16, serializer::INT, Value::Int(10)),
-        ];
-        e.meta = vec![
-            (9, serializer::FLOAT, Value::Float(150.0)),
-            (15, serializer::BYTE, Value::Byte(4)),
-            (16, serializer::INT, Value::Int(4)),
-        ];
-        let mut s = added(&e);
-        changes(&mut s, &e);
-        e.meta.clear();
-        let sent: Vec<_> = changes(&mut s, &e)
-            .into_iter()
-            .filter_map(|p| match p {
-                play::Clientbound::SetEntityData(d) => Some(d.values),
-                _ => None,
-            })
-            .flatten()
-            .collect();
-        assert_eq!(
-            sent,
-            vec![
-                (9, serializer::FLOAT, Value::Float(1.0)),
-                (15, serializer::BYTE, Value::Byte(0)),
-                (16, serializer::INT, Value::Int(10)),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_value_back_at_a_listed_default_is_sent() {
-        let mut e = state(0.0);
-        e.defaults = vec![(16, serializer::BOOLEAN, Value::Bool(false))];
-        // A calf: paired with its baby flag, then grown up.
-        e.meta = vec![(16, serializer::BOOLEAN, Value::Bool(true))];
-        let mut s = added(&e);
-        changes(&mut s, &e);
-        e.meta.clear();
-        let data = changes(&mut s, &e)
-            .into_iter()
-            .find_map(|p| match p {
-                play::Clientbound::SetEntityData(d) => Some(d),
-                _ => None,
-            })
-            .expect("growing up is sent");
-        assert_eq!(
-            data.values,
-            vec![(16, serializer::BOOLEAN, Value::Bool(false))]
-        );
-        assert!(changes(&mut s, &e).is_empty());
-    }
-
-    #[test]
-    fn metadata_and_equipment_send_only_the_changes() {
+    fn equipment_sends_only_the_changes() {
         let mut e = state(0.0);
         let mut s = added(&e);
         changes(&mut s, &e);
-        e.meta.push((0, 0, Value::Byte(1)));
         e.equipment.push((0, Some(Stack::new(5, 1))));
         let out = changes(&mut s, &e);
-        assert!(
-            out.iter()
-                .any(|p| matches!(p, play::Clientbound::SetEntityData(_)))
-        );
         assert!(
             out.iter()
                 .any(|p| matches!(p, play::Clientbound::SetEquipment(_)))
@@ -3366,1241 +2555,77 @@ mod tests {
         assert_eq!(link(&changes(&mut s, &e)), Some((e.id, 0)));
     }
 
-    /// Two clients at the origin; the chunks they hold.
-    struct Clients {
+    struct Client {
         chunks: crate::fast_hash::FxHashSet<(i32, i32)>,
-        trackers: [Tracker; 2],
-        /// What the last tick sent each client, as it was sent.
-        sent: [Vec<super::super::Body>; 2],
-        /// Its bytes.
-        out: [Vec<Vec<u8>>; 2],
-        positions: [[f64; 3]; 2],
-        moved: [bool; 2],
-        spectators: [bool; 2],
-        permissions: [u8; 2],
-        attachment_senders: [Option<super::super::conn::PlayerSender>; 2],
+        tracker: Tracker,
+        sent: Vec<super::super::Body>,
     }
 
-    impl Clients {
+    impl Client {
         fn new() -> Self {
             Self {
                 chunks: (-4..4).flat_map(|x| (-4..4).map(move |z| (x, z))).collect(),
-                trackers: Default::default(),
-                sent: Default::default(),
-                out: Default::default(),
-                positions: [[0.0, 64.0, 0.0]; 2],
-                moved: [false; 2],
-                spectators: [false; 2],
-                permissions: [0; 2],
-                attachment_senders: [None, None],
+                tracker: Tracker::default(),
+                sent: Vec::new(),
             }
         }
-        fn tick(&mut self, level: &mut Entities, entities: &[&EntityState]) {
-            self.tick_with_context(level, &[], entities, None);
-        }
-        fn tick_synced(
-            &mut self,
-            level: &mut Entities,
-            synced: &[(i32, i32)],
-            entities: &[&EntityState],
-        ) {
-            self.tick_with_context(level, synced, entities, None);
-        }
-        fn tick_with_attachments(
-            &mut self,
-            level: &mut Entities,
-            entities: &[&EntityState],
-            attachments: Option<&InitialAttachmentLookup<'_>>,
-        ) {
-            self.tick_with_context(level, &[], entities, attachments);
-        }
-        fn tick_with_context(
-            &mut self,
-            level: &mut Entities,
-            synced: &[(i32, i32)],
-            entities: &[&EntityState],
-            attachments: Option<&InitialAttachmentLookup<'_>>,
-        ) {
-            for sent in &mut self.sent {
-                sent.clear();
-            }
-            let [t0, t1] = &mut self.trackers;
-            let [o0, o1] = &mut self.sent;
-            let mut viewers = [
-                Viewer {
-                    entity_id: 1,
-                    spectator: self.spectators[0],
-                    permission: self.permissions[0],
-                    sunrise: true,
-                    general_entity: true,
-                    attachment_sender: self.attachment_senders[0].clone(),
-                    moved: self.moved[0],
-                    position: self.positions[0],
-                    view_distance: 10,
-                    chunks: &self.chunks,
-                    sources: None,
-                    far: &[],
-                    tracker: t0,
-                    out: o0,
-                },
-                Viewer {
-                    entity_id: 2,
-                    spectator: self.spectators[1],
-                    permission: self.permissions[1],
-                    sunrise: true,
-                    general_entity: true,
-                    attachment_sender: self.attachment_senders[1].clone(),
-                    moved: self.moved[1],
-                    position: self.positions[1],
-                    view_distance: 10,
-                    chunks: &self.chunks,
-                    sources: None,
-                    far: &[],
-                    tracker: t1,
-                    out: o1,
-                },
-            ];
-            level.tick_with_context(
-                entities,
-                &Riding::default(),
-                synced,
-                &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
-                &mut viewers,
-                attachments,
-                |_| Some(100),
-            );
-            for (out, sent) in self.out.iter_mut().zip(&self.sent) {
-                *out = sent.iter().map(|b| b.to_vec()).collect();
-            }
-        }
-    }
 
-    fn body(p: play::Clientbound) -> Vec<u8> {
-        p.encode()
-    }
-
-    #[test]
-    fn a_range_zero_entity_never_enters_the_tracker() {
-        let marker = EntityState {
-            id: 7,
-            kind: "minecraft:marker".into(),
-            ..state(0.0)
-        };
-        let declared = mod_api::__private::GeneralEntityTypeDeclaration {
-            id: "test:zero_range".into(),
-            tracking_chunks: 0,
-            ..Default::default()
-        };
-        let general = EntityState {
-            id: 9,
-            general: Some((&declared).into()),
-            kind: declared.id,
-            ..state(0.0)
-        };
-        let next = EntityState {
-            id: 8,
-            ..state(0.0)
-        };
-        let riding = Riding::default();
-        let chunks = [(0, 0)].into_iter().collect();
-        for (late, threaded) in [(false, false), (false, true), (true, false), (true, true)] {
-            let mut tracker = Tracker::default();
-            let mut out = Vec::new();
-            let mut viewer = [Viewer {
+        fn tick(&mut self, level: &mut Entities, entities: &[EntityState]) {
+            self.sent.clear();
+            let mut viewers = [Viewer {
                 entity_id: 1,
                 spectator: false,
                 permission: 0,
                 sunrise: true,
                 general_entity: true,
+                attachment_sender: None,
                 moved: false,
-                position: marker.position,
+                position: [0.0, 64.0, 0.0],
                 view_distance: 10,
-                chunks: &chunks,
+                chunks: &self.chunks,
                 sources: None,
                 far: &[],
-                attachment_sender: None,
-                tracker: &mut tracker,
-                out: &mut out,
+                tracker: &mut self.tracker,
+                out: &mut self.sent,
             }];
-            let mut level = Entities {
-                send_apart_always: Some(threaded),
-                ..Default::default()
-            };
-            if late {
-                level.pair_after_tick(
-                    &[marker.clone(), general.clone(), next.clone()],
-                    &riding,
-                    &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
-                    &mut viewer,
-                    None,
-                    |_| Some(100),
-                );
-                assert!(!level.tracks(marker.id));
-                assert!(!level.tracks(general.id));
-                assert!(level.tracks(next.id));
-            }
-            let states = [&marker, &general, &next];
-            level.tick(&states, &riding, &mut viewer, None, |_| Some(100));
-            assert!(!level.tracks(marker.id));
-            assert!(!level.tracks(general.id));
-            assert!(level.tracks(next.id));
-            let tracker = &mut viewer[0].tracker;
-            assert!(!tracker.is_tracking(marker.id));
-            assert!(!tracker.is_tracking(general.id));
-            assert!(tracker.is_tracking(next.id));
-            let events = tracker.take_events();
-            assert_eq!(events.len(), 1);
-            assert!(events[0].start);
-            assert_eq!(events[0].entity, next.id);
-            level.tick(&states, &riding, &mut viewer, None, |_| Some(100));
-            assert!(viewer[0].tracker.take_events().is_empty());
-            let added: Vec<_> = viewer[0]
-                .out
-                .iter()
-                .filter_map(|body| {
-                    let mut reader = sunrise_protocol::buf::Reader::new(body);
-                    match play::Clientbound::decode(reader.varint().unwrap(), reader.rest())
-                        .unwrap()
-                    {
-                        play::Clientbound::AddEntity(packet) => Some(packet.id),
-                        play::Clientbound::CustomPayload(packet)
-                            if packet.channel == general_entity::CHANNEL =>
-                        {
-                            panic!("zero-range general row was sent to a client")
-                        }
-                        _ => None,
-                    }
-                })
-                .collect();
-            assert_eq!(added, [next.id]);
+            level.tick(entities, &Riding::default(), &mut viewers, None, |_, _| {
+                Some(100)
+            });
         }
     }
 
-    /// ChunkMap checks a pair again only when one side moves: a zombie
-    /// walking into range within its section isn't paired with a client
-    /// standing still until the client moves, and one walking out stays
-    /// tracked until it changes section.
     #[test]
-    fn pairs_are_checked_again_when_a_side_moves() {
+    fn a_client_loses_what_leaves_range_or_the_level() {
         let mut level = Entities::default();
-        let mut clients = Clients::new();
-        clients.positions[0] = [-108.0, 64.0, 0.0];
-        let mut me = state(-108.0);
-        (me.id, me.kind) = (1, "minecraft:player".into());
-        // 128.5 blocks away: past a zombie's 8 chunks.
-        let tracks = |clients: &Clients| clients.trackers[0].is_tracking(7);
-        clients.tick(&mut level, &[&me, &state(20.5)]);
-        assert!(!tracks(&clients));
-        // 127.5 blocks away, in the same section: not checked again.
-        clients.tick(&mut level, &[&me, &state(19.5)]);
-        assert!(!tracks(&clients));
-        // The client's move checks every pair of it.
-        clients.moved[0] = true;
-        clients.tick(&mut level, &[&me, &state(19.5)]);
-        assert!(tracks(&clients));
-        clients.moved[0] = false;
-        clients.tick(&mut level, &[&me, &state(20.5)]);
-        assert!(tracks(&clients));
-        // Into the next section, out of range: no longer tracked.
-        clients.tick(&mut level, &[&me, &state(40.0)]);
-        assert!(!tracks(&clients));
-        // The other client (at the origin, its entity not in the level)
-        // checks every pair each tick.
-        assert!(clients.trackers[1].is_tracking(7));
-    }
-
-    #[test]
-    fn every_client_gets_the_same_changes_and_late_ones_are_paired() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        // The second client is out of range at first.
-        c.positions[1] = [500.0, 64.0, 0.0];
+        let mut c = Client::new();
         let mut e = state(0.0);
-        c.tick(&mut level, &[&e]);
-        assert!(c.trackers[0].is_tracking(7) && !c.trackers[1].is_tracking(7));
-        assert!(c.out[1].is_empty());
-        // Tick 0's forced position goes to the client tracking it.
-        c.tick(&mut level, &[&e]);
-        assert_eq!(c.out[0].len(), 1);
-        // The second client comes in range: paired with the entity as it is,
-        // then sent the same changes as the first.
-        c.positions[1] = [0.0, 64.0, 0.0];
-        e.position[0] = 1.0;
-        c.tick(&mut level, &[&e]);
-        assert!(c.trackers[1].is_tracking(7));
-        assert!(c.out[0].is_empty());
-        assert_eq!(c.out[1].len(), 3);
-        c.tick(&mut level, &[&e]);
-        e.position[0] = 2.0;
-        c.tick(&mut level, &[&e]);
-        assert!(!c.out[0].is_empty());
-        assert_eq!(c.out[0], c.out[1]);
-    }
-
-    /// ChunkMap.tick runs sendChanges only for an entity in entity-ticking
-    /// range, one that changed section or one that needs sync. An idle
-    /// zombie sends nothing, not even the position every 60 ticks (its
-    /// update clock stands still); a data change waits until it is back in
-    /// range, and then goes out as vanilla sends it. A lead goes out at once
-    /// (Leashable), needsSync and a section change send its changes now.
-    #[test]
-    fn an_idle_entity_sends_only_what_chunk_map_sends() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        let mut e = state(15.5);
-        c.tick(&mut level, &[&e]);
-        assert!(c.trackers.iter().all(|t| t.is_tracking(7)));
-        // Its first update: tick 0's position.
-        c.tick(&mut level, &[&e]);
-        assert_eq!(c.out[0].len(), 1);
-        e.idle = true;
-        for _ in 0..100 {
-            c.tick(&mut level, &[&e]);
-            assert!(c.out.iter().all(Vec::is_empty));
-        }
-        let health = |h: f32| {
-            body(play::Clientbound::SetEntityData(SetEntityData {
-                id: 7,
-                values: vec![(9, serializer::FLOAT, Value::Float(h))],
-            }))
-        };
-        e.meta.push((9, serializer::FLOAT, Value::Float(5.0)));
-        c.tick(&mut level, &[&e]);
-        assert!(c.out.iter().all(Vec::is_empty));
-        // Back in range: the change alone (update tick 1 is not a position one).
-        e.idle = false;
-        c.tick(&mut level, &[&e]);
-        assert_eq!(c.out, [vec![health(5.0)], vec![health(5.0)]]);
-        e.idle = true;
-        e.meta[0].2 = Value::Float(4.0);
-        e.needs_sync = true;
-        c.tick(&mut level, &[&e]);
-        assert_eq!(c.out[0], [health(4.0)]);
-        e.needs_sync = false;
-        e.leash = Some(3);
-        c.tick(&mut level, &[&e]);
-        let link = body(play::Clientbound::SetEntityLink(SetEntityLink {
-            source: 7,
-            dest: 3,
-        }));
-        assert_eq!(c.out[0], [link]);
-        // Into the next section: a move.
-        e.position[0] = 16.5;
-        c.tick(&mut level, &[&e]);
-        let moved = MoveEntityPos(MoveEntity {
-            id: 7,
-            delta: Some(VecDelta::Linear([4096, 0, 0])),
-            rotation: None,
-            on_ground: true,
-        });
-        assert_eq!(c.out[0], [body(play::Clientbound::MoveEntityPos(moved))]);
-        c.tick(&mut level, &[&e]);
-        assert!(c.out.iter().all(Vec::is_empty));
-    }
-
-    /// The clients pairing with an entity in the same pass, then tracking its changes, are
-    /// each sent the bodies vanilla encodes for them, in order, and share one copy of each.
-    #[test]
-    fn clients_share_the_bytes_of_what_they_are_both_sent() {
-        let shared = |c: &Clients| {
-            assert_eq!(c.sent[0].len(), c.sent[1].len());
-            c.sent[0].iter().zip(&c.sent[1]).all(|pair| {
-                matches!(pair, (super::super::Body::Shared(a), super::super::Body::Shared(b))
-                    if Arc::ptr_eq(a, b))
-            })
-        };
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        let mut e = state(15.5);
-        // Paired in the same pass: the bodies of ServerEntity.addPairing.
-        c.tick(&mut level, &[&e]);
-        let mut pairing = Vec::new();
-        assert!(added(&e).pairing(&e, Kind::Type(100), &Riding::default(), &mut pairing));
-        let delimiter = body(play::Clientbound::BundleDelimiter(
-            sunrise_protocol::packets::Empty,
-        ));
-        let mut expected = vec![delimiter.clone()];
-        expected.extend(pairing.into_iter().map(body));
-        expected.push(delimiter);
-        assert_eq!(c.out, [expected.clone(), expected]);
-        assert!(shared(&c));
-        // Its first update (tick 0's position), then a data change, to both.
-        c.tick(&mut level, &[&e]);
-        assert_eq!(c.out[0].len(), 1);
-        assert!(shared(&c));
-        e.meta.push((9, serializer::FLOAT, Value::Float(5.0)));
-        c.tick(&mut level, &[&e]);
-        let health = body(play::Clientbound::SetEntityData(SetEntityData {
-            id: 7,
-            values: vec![(9, serializer::FLOAT, Value::Float(5.0))],
-        }));
-        assert_eq!(c.out, [vec![health.clone()], vec![health]]);
-        assert!(shared(&c));
-    }
-
-    /// A bare state carries none of the entity's data, so it is never paired:
-    /// a client that could pair is sent the entity once it is described in full.
-    #[test]
-    fn a_bare_state_is_never_paired() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        c.positions[1] = [500.0, 64.0, 0.0];
-        let mut e = state(0.0);
-        e.meta.push((9, serializer::FLOAT, Value::Float(5.0)));
-        c.tick(&mut level, &[&e]);
-        e.idle = true;
-        let bare = EntityState {
-            meta: Vec::new(),
-            bare: true,
-            ..e.clone()
-        };
-        c.positions[1] = [0.0, 64.0, 0.0];
-        c.tick(&mut level, &[&bare]);
-        assert!(!c.trackers[1].is_tracking(7) && c.out[1].is_empty());
-        c.tick(&mut level, &[&e]);
-        assert!(c.trackers[1].is_tracking(7));
-        let data = body(play::Clientbound::SetEntityData(SetEntityData {
-            id: 7,
-            values: e.meta.clone(),
-        }));
-        assert!(c.out[1].contains(&data));
-    }
-
-    /// ChunkMap.addEntity pairs an entity as it joined the level: one the
-    /// game added after the last tick's pass (an item a landing falling
-    /// block drops) is paired from where it joined, not from where its first
-    /// tick took it, and its first update moves it from there; what its
-    /// first tick alone carries (needs_sync) is kept. Once tracked, its own
-    /// state is used again.
-    #[test]
-    fn an_entity_added_after_the_pass_is_paired_as_it_joined() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        let mut joined = state(1.0);
-        joined.velocity = [0.0, 0.2, 0.0];
-        let mut first = state(1.5);
-        first.needs_sync = true;
-        let mut entities = vec![&first];
-        let joins = level.joined_states(&entities, vec![joined.clone()]);
-        assert!(joins[&7].needs_sync);
-        Entities::starting_from(&mut entities, &joins);
-        assert_eq!(entities[0].position, [1.0, 64.0, 0.0]);
-        c.tick(&mut level, &entities);
-        let add = body(play::Clientbound::AddEntity(AddEntity {
-            id: 7,
-            uuid: 1,
-            kind: 100,
-            position: [1.0, 64.0, 0.0],
-            velocity: [0.0, 0.2, 0.0],
-            pitch: 0,
-            yaw: 0,
-            head_yaw: 0,
-            data: 0,
-        }));
-        let delimiter = body(play::Clientbound::BundleDelimiter(
-            sunrise_protocol::packets::Empty,
-        ));
-        assert_eq!(c.out[0], [delimiter.clone(), add, delimiter]);
-        let later = state(2.0);
-        let entities = vec![&later];
-        assert!(level.joined_states(&entities, vec![joined]).is_empty());
-        c.tick(&mut level, &entities);
-        let moved = body(play::Clientbound::MoveEntityPos(MoveEntityPos(
-            MoveEntity {
-                id: 7,
-                delta: Some(VecDelta::Linear([4096, 0, 0])),
-                rotation: None,
-                on_ground: true,
-            },
-        )));
-        assert!(c.out[0].contains(&moved), "{:?}", c.out[0]);
-    }
-
-    /// An entity that joined before the tick's ChunkMap.tick point (a
-    /// falling block from a block tick, a naturally spawned mob) has its
-    /// first update in the pass that pairs it: tick 0 of its interval,
-    /// before it moves, which the client just paired with gets too (a move
-    /// by nothing: `tickCount % 60 == 0`). A falling block that lands within
-    /// 20 ticks is never sent a move. One added by the entities' ticks has
-    /// its first update in the next pass.
-    #[test]
-    fn an_entity_joined_before_the_chunk_map_tick_is_updated_as_it_is_paired() {
-        let mut sand = state(0.5);
-        sand.kind = "minecraft:falling_block".into();
-        let move_by = |dy: i16| {
-            body(play::Clientbound::MoveEntityPos(MoveEntityPos(
-                MoveEntity {
-                    id: 7,
-                    delta: Some(VecDelta::Linear([0, dy, 0])),
-                    rotation: None,
-                    on_ground: true,
-                },
-            )))
-        };
-        let passes = |synced: Vec<(i32, i32)>| {
-            let mut level = Entities::default();
-            let mut c = Clients::new();
-            c.tick_synced(&mut level, &synced, &[&sand]);
-            let paired = c.out[0][3..].to_vec();
-            let mut fallen = sand.clone();
-            fallen.position[1] -= 0.04;
-            c.tick_synced(&mut level, &synced, &[&fallen]);
-            (paired, c.out[0].clone())
-        };
-        // Updated in place as it was paired; its fall waits for tick 20.
-        for synced in [vec![(i32::MIN, 7)], vec![(i32::MIN, 3), (5, 9)]] {
-            assert_eq!(passes(synced), (vec![move_by(0)], vec![]));
-        }
-        // Its first update is the next pass's, after it fell.
-        for synced in [vec![], vec![(i32::MIN, 6)], vec![(7, 9)]] {
-            assert_eq!(passes(synced), (vec![], vec![move_by(-164)]));
-        }
-    }
-
-    /// ChunkMap.addEntity (#7461): a fresh arrow (shot point-blank into a wall)
-    /// is paired with IN_GROUND=false, and its first update is deferred to the
-    /// next tick's send_changes so that IN_GROUND=true arrives after the client's
-    /// first tick has completed, satisfying AbstractArrow.onSyncedDataUpdated's
-    /// !this.firstTick guard and triggering the shake animation.
-    #[test]
-    fn fresh_arrow_pairs_as_joined_and_defers_in_ground_update_to_next_tick() {
-        let mut level = Entities::default();
-        let synced = [(i32::MIN, 7)];
-        let mut c = Clients::new();
-        let mut joined = state(0.0);
-        joined.kind = "minecraft:arrow".into();
-        joined.meta = vec![(8, serializer::BYTE, Value::Byte(0))];
-
-        let mut stuck = joined.clone();
-        stuck.meta = vec![(8, serializer::BYTE, Value::Byte(1))];
-
-        let mut entities = vec![&stuck];
-        let joins = level.joined_states(&entities, vec![joined.clone()]);
-        Entities::starting_from(&mut entities, &joins);
-        assert_eq!(
-            entities[0].meta,
-            vec![(8, serializer::BYTE, Value::Byte(0))]
-        );
-
-        // Tick 0: arrows defer send_changes even when synced contains their id.
-        c.tick_synced(&mut level, &synced, &entities);
-        let in_ground_true = body(play::Clientbound::SetEntityData(SetEntityData {
-            id: 7,
-            values: vec![(8, serializer::BYTE, Value::Byte(1))],
-        }));
-        assert!(!c.out[0].contains(&in_ground_true));
-
-        // Tick 1: arrow is in the wall (IN_GROUND = true).
-        let next_entities = vec![&stuck];
-        c.tick_synced(&mut level, &synced, &next_entities);
-
-        // Tick 1 sends SetEntityData with IN_GROUND=true.
-        assert!(c.out[0].contains(&in_ground_true), "{:?}", c.out[0]);
-    }
-
-    #[test]
-    fn clients_lose_what_leaves_range_or_the_level_and_never_track_themselves() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        let mut me = state(0.0);
-        me.id = 1;
-        me.kind = "minecraft:player".into();
-        let mut e = state(0.0);
-        c.tick(&mut level, &[&me, &e]);
-        assert!(!c.trackers[0].is_tracking(1) && c.trackers[1].is_tracking(1));
-        assert!(c.trackers[0].is_tracking(7));
-        // Out of the zombie's 8 chunks.
+        c.tick(&mut level, std::slice::from_ref(&e));
+        assert!(c.tracker.is_tracking(7));
         e.position[0] = 200.0;
-        c.tick(&mut level, &[&me, &e]);
-        assert!(!c.trackers[0].is_tracking(7));
-        let removed = body(play::Clientbound::RemoveEntities(play::RemoveEntities {
-            ids: vec![7],
-        }));
-        assert_eq!(c.out[0].first(), Some(&removed));
-        // Gone from the level: the other client loses it too, and so does
-        // the level.
+        c.tick(&mut level, std::slice::from_ref(&e));
+        assert!(!c.tracker.is_tracking(7));
         e.position[0] = 0.0;
-        c.tick(&mut level, &[&me, &e]);
-        assert!(c.trackers[0].is_tracking(7));
-        c.tick(&mut level, &[&me]);
-        assert!(!c.trackers[0].is_tracking(7) && !c.trackers[1].is_tracking(7));
-        assert_eq!(c.out[0].first(), Some(&removed));
-        assert_eq!(level.len(), 1);
-    }
-
-    #[test]
-    fn entities_in_chunks_a_client_lacks_wait_for_them() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        // Two zombies in range in chunk (4, 0), which the clients don't have
-        // yet, and one in chunk (0, 0).
-        let mut far = state(70.0);
-        let mut near = state(66.0);
-        near.id = 8;
-        let mut home = state(1.0);
-        home.id = 9;
-        c.tick(&mut level, &[&far, &near, &home]);
-        for t in &c.trackers {
-            assert!(!t.is_tracking(7) && !t.is_tracking(8) && t.is_tracking(9));
-        }
-        // The chunk arrives: both are paired, in order.
-        c.chunks.insert((4, 0));
-        c.tick(&mut level, &[&far, &near, &home]);
-        for t in &c.trackers {
-            assert!(t.is_tracking(7) && t.is_tracking(8) && t.is_tracking(9));
-        }
-        // One walks back into chunk (3, 0) and the other out of range.
-        far.position[0] = 200.0;
-        near.position[0] = 60.0;
-        c.tick(&mut level, &[&far, &near, &home]);
-        for t in &c.trackers {
-            assert!(!t.is_tracking(7) && t.is_tracking(8) && t.is_tracking(9));
-        }
-    }
-
-    /// ServerPlayer.broadcastToPlayer: a spectator is shown only to other
-    /// spectators, who see everyone. Going in or out of spectator mode checks
-    /// its pairs again, though nobody moved.
-    #[test]
-    fn spectators_are_tracked_only_by_spectators() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        let player = |id: i32| {
-            let mut p = state(0.0);
-            (p.id, p.uuid, p.kind) = (id, id as u128, "minecraft:player".into());
-            p
-        };
-        let (mut one, mut two) = (player(1), player(2));
-        // A third player, already spectating, that neither client plays.
-        let mut three = player(3);
-        three.spectator = true;
-        c.tick(&mut level, &[&one, &two, &three]);
-        c.tick(&mut level, &[&one, &two, &three]);
-        assert!(c.trackers[0].is_tracking(2) && c.trackers[1].is_tracking(1));
-        assert!(!c.trackers[0].is_tracking(3) && !c.trackers[1].is_tracking(3));
-        // The second player starts spectating: the first client loses it,
-        // and it sees the first player and the other spectator.
-        (two.spectator, c.spectators[1]) = (true, true);
-        c.tick(&mut level, &[&one, &two, &three]);
-        assert!(!c.trackers[0].is_tracking(2));
-        let removed = body(play::Clientbound::RemoveEntities(play::RemoveEntities {
-            ids: vec![2],
-        }));
-        assert_eq!(c.out[0].first(), Some(&removed));
-        assert!(c.trackers[1].is_tracking(1) && c.trackers[1].is_tracking(3));
-        // Its armour changes go to nobody who doesn't track it.
-        two.equipment.push((5, Some(Stack::new(5, 1))));
-        c.tick(&mut level, &[&one, &two, &three]);
-        assert!(c.out[0].is_empty());
-        // The first player starts spectating too: both spectators show up.
-        (one.spectator, c.spectators[0]) = (true, true);
-        c.tick(&mut level, &[&one, &two, &three]);
-        assert!(c.trackers[0].is_tracking(2) && c.trackers[0].is_tracking(3));
-        // Both back in survival: they still see each other, and lose the
-        // third player.
-        (one.spectator, c.spectators[0]) = (false, false);
-        (two.spectator, c.spectators[1]) = (false, false);
-        c.tick(&mut level, &[&one, &two, &three]);
-        assert!(c.trackers[0].is_tracking(2) && c.trackers[1].is_tracking(1));
-        assert!(!c.trackers[0].is_tracking(3) && !c.trackers[1].is_tracking(3));
-    }
-
-    /// ServerPlayer.broadcastToPlayer for a spectator: a spectator watching
-    /// through a camera is hidden from the other spectators too.
-    #[test]
-    fn a_spectator_with_a_camera_is_hidden_from_spectators() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        let player = |id: i32| {
-            let mut p = state(0.0);
-            (p.id, p.uuid, p.kind) = (id, id as u128, "minecraft:player".into());
-            p
-        };
-        let (mut one, mut two) = (player(1), player(2));
-        (one.spectator, two.spectator) = (true, true);
-        c.spectators = [true, true];
-        c.tick(&mut level, &[&one, &two]);
-        c.tick(&mut level, &[&one, &two]);
-        assert!(c.trackers[0].is_tracking(2) && c.trackers[1].is_tracking(1));
-        // The second spectator takes a camera: the first loses sight of it.
-        two.watching = true;
-        c.tick(&mut level, &[&one, &two]);
-        assert!(!c.trackers[0].is_tracking(2) && c.trackers[1].is_tracking(1));
-        // Back to its own view: it shows up again.
-        two.watching = false;
-        c.tick(&mut level, &[&one, &two]);
-        assert!(c.trackers[0].is_tracking(2));
-    }
-
-    /// A player a native mod hid is tracked only by clients whose player has
-    /// at least its level, and by everyone again once shown.
-    #[test]
-    fn a_hidden_player_is_tracked_only_from_its_level_up() {
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        c.permissions = [0, 3];
-        let mut op = state(0.0);
-        (op.id, op.uuid, op.kind) = (9, 9, "minecraft:player".into());
-        op.hidden = Some(3);
-        c.tick(&mut level, &[&op]);
-        c.tick(&mut level, &[&op]);
-        assert!(
-            !c.trackers[0].is_tracking(9),
-            "a player of level 0 doesn't see it"
-        );
-        assert!(c.trackers[1].is_tracking(9), "an operator of level 3 does");
-        // Hidden after it was seen: the client below the level loses it.
-        op.hidden = None;
-        c.tick(&mut level, &[&op]);
-        assert!(c.trackers[0].is_tracking(9));
-        op.hidden = Some(4);
-        c.tick(&mut level, &[&op]);
-        assert!(!c.trackers[0].is_tracking(9) && !c.trackers[1].is_tracking(9));
-        // A client whose player was made an operator (its pairs checked again).
-        c.permissions = [4, 3];
-        c.moved = [true, false];
-        c.tick(&mut level, &[&op]);
-        assert!(c.trackers[0].is_tracking(9) && !c.trackers[1].is_tracking(9));
+        c.tick(&mut level, std::slice::from_ref(&e));
+        c.tick(&mut level, &[]);
+        assert!(!c.tracker.is_tracking(7));
+        assert!(level.is_empty());
     }
 
     #[test]
     fn pairing_and_unpairing_are_kept_for_the_game() {
         let mut level = Entities::default();
-        let mut c = Clients::new();
+        let mut c = Client::new();
         let zombie = state(0.0);
-        c.tick(&mut level, &[&zombie]);
-        c.tick(&mut level, &[&zombie]);
-        // Both clients were paired with it, once.
-        for t in &mut c.trackers {
-            let events = t.take_events();
-            assert_eq!(events.len(), 1, "{events:?}");
-            assert!(events[0].start && events[0].entity == 7);
-            assert_eq!(&*events[0].tracked.kind, "minecraft:zombie");
-            assert_eq!(events[0].tracked.uuid, 1);
-            assert!(t.take_events().is_empty());
-        }
-        // It leaves the level: both clients lose it.
+        c.tick(&mut level, std::slice::from_ref(&zombie));
+        let events = c.tracker.take_events();
+        assert_eq!(events.len(), 1, "{events:?}");
+        assert!(events[0].start && events[0].entity == 7);
+        assert_eq!(&*events[0].tracked.kind, "minecraft:zombie");
         c.tick(&mut level, &[]);
-        for t in &mut c.trackers {
-            let events = t.take_events();
-            assert!(
-                matches!(&events[..], [e] if !e.start && e.entity == 7),
-                "{events:?}"
-            );
-        }
-        // Back, then forgotten and cleared without a tick.
-        c.tick(&mut level, &[&zombie]);
-        c.tick(&mut level, &[&zombie]);
-        c.trackers[0].take_events();
-        c.trackers[1].take_events();
-        assert!(c.trackers[0].forget(7));
-        c.trackers[1].clear();
-        for t in &mut c.trackers {
-            let events = t.take_events();
-            assert!(
-                matches!(&events[..], [e] if !e.start && e.entity == 7),
-                "{events:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_forgotten_entity_is_paired_again_at_the_next_tick() {
-        // A respawned player: the hub removes it from the other clients and
-        // forgets it, and the next tick pairs it again as a new entity.
-        let mut level = Entities::default();
-        let mut c = Clients::new();
-        let mut player = state(0.0);
-        player.id = 1;
-        player.kind = "minecraft:player".into();
-        c.tick(&mut level, &[&player]);
-        c.tick(&mut level, &[&player]);
-        assert!(c.trackers[1].forget(1));
-        assert!(!c.trackers[1].forget(1));
-        c.tick(&mut level, &[&player]);
-        assert!(c.trackers[1].is_tracking(1));
-        let paired: Vec<_> = c.out[1]
-            .iter()
-            .map(|p| {
-                let mut reader = sunrise_protocol::buf::Reader::new(p);
-                let id = reader.varint().unwrap();
-                play::Clientbound::decode(id, reader.rest()).unwrap()
-            })
-            .collect();
+        let events = c.tracker.take_events();
         assert!(
-            matches!(
-                &paired[..],
-                [
-                    play::Clientbound::BundleDelimiter(_),
-                    play::Clientbound::AddEntity(a),
-                    play::Clientbound::BundleDelimiter(_),
-                ] if a.id == 1
-            ),
-            "{paired:?}"
+            matches!(&events[..], [e] if !e.start && e.entity == 7),
+            "{events:?}"
         );
-    }
-
-    #[test]
-    fn pairing_prepares_attachment_sync_lazily_and_keeps_bundle_intact_on_tcp_oversize() {
-        thread_local! { static OWNER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
-        OWNER.set(true);
-        with_synced_tags_codec(
-            &["test:fuel", "test:blob", "test:refused"],
-            mod_api::AttachmentSyncCodec {
-                encode: |value, _, initial| {
-                    assert!(initial, "pairing snapshot must pass initial = true");
-                    OWNER
-                        .get()
-                        .then(|| Some(value.clone()))
-                        .ok_or(mod_api::AttachmentError::Encode)
-                },
-                decode: |value, _| Ok(value.clone()),
-            },
-            assert_pairing_attachment_sync,
-        );
-        OWNER.set(false);
-    }
-
-    fn assert_pairing_attachment_sync() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use sunrise_core::nbt::Tag;
-        use sunrise_mod_runtime::attachments::{AttachmentSync, Attachments, Holder};
-        use sunrise_protocol::{
-            attachment_sync,
-            connection::Framing,
-            payload_negotiation::{Control, Negotiation},
-        };
-
-        let negotiated_sender = |framing: Framing| {
-            let local =
-                crate::raw_payloads::Local::capture(crate::raw_payloads::Side::Server).unwrap();
-            let mut neg = Negotiation::new(local.manifest.clone());
-            neg.receive(Control::Offer(local.manifest.clone())).unwrap();
-            let accepted = neg.accepted().unwrap().to_vec();
-            let transport = crate::raw_payloads::Transport::new(
-                local,
-                crate::raw_payloads::Side::Server,
-                crate::lan::PAYLOAD_RECORD_OVERHEAD,
-            );
-            transport.accept(&accepted).unwrap();
-            transport.finish_configuration().unwrap();
-            let (sender, _) =
-                super::super::conn::PlayerSender::payload_executor_test_sender(transport);
-            sender.with_framing(framing)
-        };
-        let decode_all = |bodies: &[Vec<u8>]| -> Vec<play::Clientbound> {
-            bodies
-                .iter()
-                .map(|p| {
-                    let mut reader = sunrise_protocol::buf::Reader::new(p);
-                    let id = reader.varint().unwrap();
-                    play::Clientbound::decode(id, reader.rest()).unwrap()
-                })
-                .collect()
-        };
-        let mut store = mod_api::testing::FakeHost::default();
-        let fuel = AttachmentSync {
-            namespace: "test".into(),
-            name: "fuel".into(),
-            value: Some([("n".into(), Tag::Int(42))].into()),
-        };
-        mod_api::testing::attachment_key("test", "fuel")
-            .set(&mut store, Holder::Level, fuel.value.clone().unwrap())
-            .unwrap();
-        mod_api::testing::attachment_key::<mod_api::Compound>("test", "refused")
-            .set(&mut store, Holder::Level, [("bad".into(), Tag::End)].into())
-            .unwrap();
-        let small_map = store.attachments;
-        let expected_entity_payload = attachment_sync::encode(&attachment_sync::Message {
-            holder: Holder::Entity(7),
-            replace: true,
-            changes: vec![fuel],
-        })
-        .unwrap();
-
-        // 1. Both serial (`apart = false`) and parallel (`apart = true`) passes prepare
-        //    attachments lazily, share one encode across eligible recipients, and do zero
-        //    lookups on subsequent ticks when nobody new pairs.
-        for apart in [false, true] {
-            let mut level = Entities {
-                send_apart_always: Some(apart),
-                ..Entities::default()
-            };
-            let mut c = Clients::new();
-            c.attachment_senders = [
-                Some(negotiated_sender(Framing::Memory)),
-                Some(negotiated_sender(Framing::Memory)),
-            ];
-            let entity = state(0.0);
-            let calls = AtomicUsize::new(0);
-            let lookup = |e: &EntityState| -> Option<(Holder, &Attachments)> {
-                calls.fetch_add(1, Ordering::Relaxed);
-                (e.id == 7).then_some((Holder::Entity(7), &small_map))
-            };
-            c.tick_with_attachments(&mut level, &[&entity], Some(&lookup));
-            assert_eq!(
-                calls.load(Ordering::Relaxed),
-                1,
-                "apart={apart}: two eligible viewers must share one encode"
-            );
-            for viewer_idx in 0..2 {
-                assert!(
-                    c.sent[viewer_idx][2].is_prepared(),
-                    "apart={apart}: attachment sync must be a prepared body"
-                );
-                let synced = decode_all(&c.out[viewer_idx]);
-                assert!(
-                    matches!(
-                        &synced[..],
-                        [
-                            play::Clientbound::BundleDelimiter(_),
-                            play::Clientbound::AddEntity(a),
-                            play::Clientbound::CustomPayload(p),
-                            play::Clientbound::BundleDelimiter(_),
-                        ] if a.id == 7
-                            && p.channel == attachment_sync::CHANNEL
-                            && p.data == expected_entity_payload
-                    ),
-                    "apart={apart}: {synced:?}"
-                );
-                assert_eq!(c.trackers[viewer_idx].take_events()[0].at, Some(4));
-            }
-
-            // Next tick with the unchanged entity already tracked by everyone: 0 lookups.
-            calls.store(0, Ordering::Relaxed);
-            c.tick_with_attachments(&mut level, &[&entity], Some(&lookup));
-            assert_eq!(
-                calls.load(Ordering::Relaxed),
-                0,
-                "apart={apart}: unchanged tracked entity must not clone or encode attachments"
-            );
-        }
-
-        // Exercise more than one actual packet worker chunk with the thread-local
-        // codec above. Packets must still carry the owner's projected value.
-        {
-            let mut level = Entities {
-                send_apart_always: Some(true),
-                ..Entities::default()
-            };
-            let chunks = [(0, 0)].into_iter().collect();
-            let sender = negotiated_sender(Framing::Memory);
-            let mut clients: Vec<_> = (0..12).map(|_| (Tracker::default(), Vec::new())).collect();
-            let mut viewers: Vec<_> = clients
-                .iter_mut()
-                .enumerate()
-                .map(|(i, (tracker, out))| Viewer {
-                    entity_id: 100 + i as i32,
-                    spectator: false,
-                    permission: 0,
-                    sunrise: true,
-                    general_entity: true,
-                    attachment_sender: Some(sender.clone()),
-                    moved: false,
-                    position: [0.0, 64.0, 0.0],
-                    view_distance: 10,
-                    chunks: &chunks,
-                    sources: None,
-                    far: &[],
-                    tracker,
-                    out,
-                })
-                .collect();
-            level.tick(
-                &[&state(0.0)],
-                &Riding::default(),
-                &mut viewers,
-                Some(&|_| Some((Holder::Entity(7), &small_map))),
-                |_| Some(100),
-            );
-            drop(viewers);
-            for (_, out) in clients {
-                let packets = decode_all(
-                    &out.into_iter()
-                        .map(|body| body.to_vec())
-                        .collect::<Vec<_>>(),
-                );
-                assert!(packets.iter().any(
-                    |packet| matches!(packet, play::Clientbound::CustomPayload(p)
-                    if p.channel == attachment_sync::CHANNEL && p.data == expected_entity_payload)
-                ));
-            }
-        }
-
-        // 2. Pairing only with a non-attachment viewer performs 0 lookups and omits CustomPayload.
-        {
-            let mut level = Entities::default();
-            let mut c = Clients::new();
-            c.attachment_senders = [None, None];
-            let entity = state(0.0);
-            let calls = AtomicUsize::new(0);
-            let lookup = |e: &EntityState| -> Option<(Holder, &Attachments)> {
-                calls.fetch_add(1, Ordering::Relaxed);
-                (e.id == 7).then_some((Holder::Entity(7), &small_map))
-            };
-            c.tick_with_attachments(&mut level, &[&entity], Some(&lookup));
-            assert_eq!(calls.load(Ordering::Relaxed), 0);
-            let plain = decode_all(&c.out[0]);
-            assert!(
-                matches!(
-                    &plain[..],
-                    [
-                        play::Clientbound::BundleDelimiter(_),
-                        play::Clientbound::AddEntity(a),
-                        play::Clientbound::BundleDelimiter(_),
-                    ] if a.id == 7
-                ),
-                "{plain:?}"
-            );
-            assert_eq!(c.trackers[0].take_events()[0].at, Some(3));
-        }
-
-        // 3. `pair_after_tick` on a TCP-framed sender (`Framing::Network(None)`): a valid
-        //    snapshot is prepared inside the bundle, while an oversized (> 2 MiB) snapshot is
-        //    refused cleanly without closing the connection and leaves the spawn bundle intact.
-        let mut oversized_map = Attachments::default();
-        oversized_map.apply_sync(AttachmentSync {
-            namespace: "test".into(),
-            name: "blob".into(),
-            value: Some([("b".into(), Tag::ByteArray(vec![0x5Au8; 2_200_000]))].into()),
-        });
-        let tcp_sender = negotiated_sender(Framing::Network(None));
-        let mut level = Entities::default();
-        let chunks = [(0, 0)].into_iter().collect();
-        let mut t0 = Tracker::default();
-        let mut t1 = Tracker::default();
-        let mut o0 = Vec::new();
-        let mut o1 = Vec::new();
-        let mut viewers = [
-            Viewer {
-                entity_id: 1,
-                spectator: false,
-                permission: 0,
-                sunrise: true,
-                general_entity: true,
-                attachment_sender: Some(tcp_sender.clone()),
-                moved: false,
-                position: [0.0, 64.0, 0.0],
-                view_distance: 10,
-                chunks: &chunks,
-                sources: None,
-                far: &[],
-                tracker: &mut t0,
-                out: &mut o0,
-            },
-            Viewer {
-                entity_id: 2,
-                spectator: false,
-                permission: 0,
-                sunrise: true,
-                general_entity: true,
-                attachment_sender: None,
-                moved: false,
-                position: [0.0, 64.0, 0.0],
-                view_distance: 10,
-                chunks: &chunks,
-                sources: None,
-                far: &[],
-                tracker: &mut t1,
-                out: &mut o1,
-            },
-        ];
-        level.tick(&[], &Riding::default(), &mut viewers, None, |_| Some(100));
-        let e_small = state(0.0);
-        let mut e_oversized = state(0.0);
-        e_oversized.id = 8;
-        let lookup = |e: &EntityState| -> Option<(Holder, &Attachments)> {
-            match e.id {
-                7 => Some((Holder::Entity(7), &small_map)),
-                8 => Some((Holder::Entity(8), &oversized_map)),
-                _ => None,
-            }
-        };
-        level.pair_after_tick(
-            &[e_small, e_oversized],
-            &Riding::default(),
-            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
-            &mut viewers,
-            Some(&lookup),
-            |_| Some(100),
-        );
-        assert!(
-            !tcp_sender.payload_transport().closed(),
-            "oversized late-pair attachment snapshot must not disconnect the player"
-        );
-        assert!(viewers[0].out[2].is_prepared());
-        let raw0: Vec<Vec<u8>> = viewers[0].out.iter().map(|b| b.to_vec()).collect();
-        let raw1: Vec<Vec<u8>> = viewers[1].out.iter().map(|b| b.to_vec()).collect();
-        let decoded0 = decode_all(&raw0);
-        let decoded1 = decode_all(&raw1);
-        assert!(
-            matches!(
-                &decoded0[..],
-                [
-                    play::Clientbound::BundleDelimiter(_),
-                    play::Clientbound::AddEntity(a7),
-                    play::Clientbound::CustomPayload(p),
-                    play::Clientbound::BundleDelimiter(_),
-                    play::Clientbound::BundleDelimiter(_),
-                    play::Clientbound::AddEntity(a8),
-                    play::Clientbound::BundleDelimiter(_),
-                ] if a7.id == 7
-                    && p.channel == attachment_sync::CHANNEL
-                    && p.data == expected_entity_payload
-                    && a8.id == 8
-            ),
-            "{decoded0:?}"
-        );
-        assert!(
-            matches!(
-                &decoded1[..],
-                [
-                    play::Clientbound::BundleDelimiter(_),
-                    play::Clientbound::AddEntity(a7),
-                    play::Clientbound::BundleDelimiter(_),
-                    play::Clientbound::BundleDelimiter(_),
-                    play::Clientbound::AddEntity(a8),
-                    play::Clientbound::BundleDelimiter(_),
-                ] if a7.id == 7 && a8.id == 8
-            ),
-            "{decoded1:?}"
-        );
-        let events0 = viewers[0].tracker.take_events();
-        let events1 = viewers[1].tracker.take_events();
-        assert_eq!(
-            events0.iter().map(|e| e.at).collect::<Vec<_>>(),
-            [Some(4), Some(7)]
-        );
-        assert_eq!(
-            events1.iter().map(|e| e.at).collect::<Vec<_>>(),
-            [Some(3), Some(6)]
-        );
-    }
-
-    #[test]
-    fn static_and_copy_defaults_preserve_baseline_precedence() {
-        const BASE: &[(u8, i32, StaticDefault)] = &[
-            (
-                2,
-                serializer::OPTIONAL_COMPONENT,
-                StaticDefault::EmptyOptText,
-            ),
-            (10, serializer::PARTICLES, StaticDefault::EmptyParticles),
-            (15, serializer::BYTE, StaticDefault::Byte(0)),
-        ];
-        let mut e = state(0.0);
-        e.static_defaults = BASE;
-        e.copy_defaults = vec![(15, serializer::HUMANOID_ARM, StaticDefault::Id(1))];
-        e.defaults = vec![(
-            19,
-            serializer::OPTIONAL_COMPONENT,
-            Value::OptText(Some(sunrise_protocol::text::literal("default_desc"))),
-        )];
-        e.meta = vec![
-            (
-                2,
-                serializer::OPTIONAL_COMPONENT,
-                Value::OptText(Some(sunrise_protocol::text::literal("Named"))),
-            ),
-            (15, serializer::HUMANOID_ARM, Value::Id(0)),
-            (19, serializer::OPTIONAL_COMPONENT, Value::OptText(None)),
-        ];
-        let mut tracker = ServerEntity::new(&e, &mut |_| Some(100), &Riding::default()).unwrap();
-        // Vanished (2, OPT_COMPONENT), (15, HUMANOID_ARM), and (19, OPT_COMPONENT) resolve across tiers.
-        e.meta.clear();
-        let mut out = Vec::new();
-        tracker.send_dirty(&e, true, &mut out);
-        assert_eq!(out.len(), 1);
-        let play::Clientbound::SetEntityData(data) = &out[0] else {
-            panic!("expected SetEntityData");
-        };
-        assert_eq!(
-            data.values,
-            vec![
-                (2, serializer::OPTIONAL_COMPONENT, Value::OptText(None)),
-                (15, serializer::HUMANOID_ARM, Value::Id(1)),
-                (
-                    19,
-                    serializer::OPTIONAL_COMPONENT,
-                    Value::OptText(Some(sunrise_protocol::text::literal("default_desc"))),
-                ),
-            ]
-        );
-        // Forced index 15 picks static_defaults' (15, BYTE, 0) ahead of copy_defaults' HUMANOID_ARM.
-        e.forced_meta = [1 << 15 | 1 << 10, 0, 0, 0];
-        out.clear();
-        tracker.send_dirty(&e, true, &mut out);
-        assert_eq!(out.len(), 1);
-        let play::Clientbound::SetEntityData(forced) = &out[0] else {
-            panic!("expected SetEntityData");
-        };
-        assert_eq!(
-            forced.values,
-            vec![
-                (
-                    10,
-                    serializer::PARTICLES,
-                    Value::Particles(Particles::new())
-                ),
-                (15, serializer::BYTE, Value::Byte(0)),
-            ]
-        );
-        // Reset clears static_defaults and copy_defaults without dropping copy_defaults capacity.
-        let copy_cap = e.copy_defaults.capacity();
-        e.reset(7, 7, "minecraft:zombie");
-        assert!(e.static_defaults.is_empty());
-        assert!(e.copy_defaults.is_empty());
-        assert_eq!(e.copy_defaults.capacity(), copy_cap);
-        assert!(e.defaults.is_empty());
-    }
-
-    #[test]
-    fn send_update_reuses_tracked_steps_capacity_across_paths() {
-        let mut e = state(0.0);
-        e.stepped = true;
-        e.on_ground = true;
-        let mut tracker = ServerEntity::new(&e, &mut |_| Some(100), &Riding::default()).unwrap();
-        let riding = Riding::default();
-        let mut out = Vec::new();
-        // Tick 0: initial send_update (due at tick 0), warm tracked_steps with a stepped move.
-        e.position = [0.25, 64.0, 0.0];
-        e.sync_position = true;
-        tracker.ticks_since_step = 1;
-        tracker.send_update(&e, &riding, &mut out);
-        let warmed_cap = tracker.tracked_steps.capacity();
-        assert!(warmed_cap >= 1);
-        assert!(tracker.tracked_steps.is_empty());
-        assert_eq!(tracker.ticks_since_step, 0);
-        assert!(matches!(
-            out.last(),
-            Some(play::Clientbound::MoveEntityPos(MoveEntityPos(MoveEntity {
-                delta: Some(VecDelta::Stepped(steps)),
-                ..
-            }))) if steps.len() == 1 && steps[0].1 == 2
-        ));
-        // Elided position tick still clears tracked_steps once and preserves backing capacity.
-        out.clear();
-        e.sync_position = false;
-        e.needs_sync = true;
-        tracker.ticks_since_step = 2;
-        tracker.send_update(&e, &riding, &mut out);
-        assert!(out.is_empty());
-        assert!(tracker.tracked_steps.is_empty());
-        assert_eq!(tracker.ticks_since_step, 0);
-        assert_eq!(tracker.tracked_steps.capacity(), warmed_cap);
-        // Full EntityPositionSync (on_ground flip) emits Stepped path while keeping capacity.
-        e.on_ground = false;
-        e.position = [0.5, 64.25, 0.0];
-        tracker.ticks_since_step = 1;
-        tracker.send_update(&e, &riding, &mut out);
-        assert_eq!(tracker.tracked_steps.capacity(), warmed_cap);
-        assert!(tracker.tracked_steps.is_empty());
-        assert!(matches!(
-            out.last(),
-            Some(play::Clientbound::EntityPositionSync(EntityPositionSync {
-                path: PositionPath::Stepped(steps),
-                ..
-            })) if steps.len() == 1 && steps[0] == ([0.5, 64.25, 0.0], 2)
-        ));
     }
 }

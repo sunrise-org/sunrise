@@ -2,6 +2,7 @@
 //! the item in use and running code with the other hand acting, `Inventory.add`, and the worn glider
 //! and freeze-immune gear.
 use super::*;
+use sunrise_sim::store::key::EntityKey;
 
 /// `Inventory.SLOT_OFFHAND`: the `using` slot of an off-hand item.
 pub const OFFHAND_SLOT: usize = 40;
@@ -199,17 +200,28 @@ impl crate::game::CommonGame<'_> {
             .map_or(value, |definition| definition.sanitize(value))
     }
 
-    /// `Entity.getKnownSpeed` of the mob at `index`, per second: its root vehicle's.
-    pub fn mob_speed(&self, lp: &crate::game::CommonTurn, index: usize) -> Vec3 {
-        let mut mob = &lp.lv.entities.mobs[index];
-        while let Some(vehicle) = mob
-            .extra
-            .mount
-            .and_then(|v| lp.lv.entities.mobs.iter().find(|m| m.core.id == v))
+    /// `Entity.getKnownSpeed` of the mob under `key`, per second: its root vehicle's.
+    pub fn mob_speed(&self, lp: &crate::game::CommonTurn, key: EntityKey) -> Option<Vec3> {
+        let lv = &lp.lv;
+        let mut root = key;
+        while let Some(vehicle) = lv
+            .bodies
+            .mobs
+            .get(root)
+            .and_then(|m| m.extra.mount)
+            .and_then(|id| lv.store.by_id(mod_api::EntityId::new(id)?)?.entity_key())
+            .filter(|k| lv.bodies.mobs.contains(*k))
         {
-            mob = vehicle;
+            root = vehicle;
         }
-        mob.core.position.subtract(mob.previous).scale(20.0)
+        let mob = lv.bodies.mobs.get(root)?;
+        Some(
+            lv.store
+                .base(root)?
+                .position()
+                .subtract(mob.previous)
+                .scale(20.0),
+        )
     }
 
     /// The armour (head first) and off hand in `EquipmentSlot` order.
@@ -220,36 +232,6 @@ impl crate::game::CommonGame<'_> {
     ) -> [Option<ItemStack>; 5] {
         let [head, chest, legs, feet] = lp.pl.armor.clone();
         [head, chest, legs, feet, lp.pl.offhand.clone()]
-    }
-
-    /// `ThrowableProjectile.tick`'s `applyGravity` and `applyInertia`.
-    pub fn thrown_potion_motion(
-        &self,
-        lp: &crate::game::CommonTurn,
-        t: &mut super::potions_common::ThrownPotion,
-    ) {
-        let gravity = if &*t.stack.item == "minecraft:experience_bottle" {
-            0.07
-        } else {
-            0.05
-        };
-        let at = t.position;
-        let water = self
-            .res
-            .facts()
-            .get(lp.lv.world.block(
-                at.x.floor() as i32,
-                at.y.floor() as i32,
-                at.z.floor() as i32,
-            ))
-            .fluid
-            == sunrise_items::blocks::Fluid::Water;
-        let inertia = f64::from(if water { 0.8_f32 } else { 0.99_f32 });
-        t.velocity = Vec3::new(
-            t.velocity.x * inertia,
-            (t.velocity.y - gravity) * inertia,
-            t.velocity.z * inertia,
-        );
     }
 
     /// Whether the stack has `DataComponents.DEATH_PROTECTION`, whatever item it is.
@@ -419,20 +401,43 @@ impl crate::game::CommonGame<'_> {
         (seconds.max(0.0) * 20.0).floor() as u32
     }
 
-    /// The hook's position this frame.
-    pub fn hook_position(&self, lp: &crate::game::CommonTurn, alpha: f64) -> Option<glam::DVec3> {
-        let h = lp.pl.hook.as_ref()?;
+    /// The bobber `owner` cast: the hook in the level whose `Projectile.getOwner` is that player.
+    pub fn own_hook<'a>(
+        &self,
+        lp: &'a crate::game::CommonTurn,
+        owner: u128,
+    ) -> Option<(EntityKey, &'a super::fishing_common::Hook)> {
+        lp.lv
+            .bodies
+            .hooks
+            .iter()
+            .find(|(_, h)| h.owner_ref.is_some_and(|o| o.uuid() == owner))
+    }
+
+    /// The position of the hook `owner` cast this frame.
+    pub fn hook_position(
+        &self,
+        lp: &crate::game::CommonTurn,
+        owner: u128,
+        alpha: f64,
+    ) -> Option<glam::DVec3> {
+        let (key, h) = self.own_hook(lp, owner)?;
+        let at = lp.lv.store.base(key)?.position();
         let lerp = |a: f64, b: f64| a + (b - a) * alpha;
         Some(glam::DVec3::new(
-            lerp(h.previous.x, h.position.x),
-            lerp(h.previous.y, h.position.y),
-            lerp(h.previous.z, h.position.z),
+            lerp(h.previous.x, at.x),
+            lerp(h.previous.y, at.y),
+            lerp(h.previous.z, at.z),
         ))
     }
 
-    /// The hook for `sunrise-ctl status`.
-    pub fn hook_status(&self, lp: &crate::game::CommonTurn) -> Option<serde_json::Value> {
-        let h = lp.pl.hook.as_ref()?;
+    /// The hook `owner` cast, for `sunrise-ctl status`.
+    pub fn hook_status(
+        &self,
+        lp: &crate::game::CommonTurn,
+        owner: u128,
+    ) -> Option<serde_json::Value> {
+        let (_, h) = self.own_hook(lp, owner)?;
         Some(serde_json::json!({
             "state": format!("{:?}", h.state),
             "nibble": h.nibble,
@@ -1362,7 +1367,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: '__loan,
     {
-        lp.common.pl.hook.as_ref()?;
+        self.own_hook(&lp.common, self.own_uuid(lp))?;
         if self.main_hand_rod(lp) {
             self.held(&lp.common)
         } else {
@@ -1393,7 +1398,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if !mod_api::__private::listened(mod_api::HookId::FishingMedium) {
             return None;
         }
-        let epoch = self.native_lifecycle.epoch()?;
+        let hook = self.side_mint_entity(lp, id)?;
         let server = self.is_logical_server();
         let level = self.side_current_level_ref(lp)?;
         let caster = if own {
@@ -1405,7 +1410,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.native_fishing_medium(
             lp,
             level,
-            mod_api::EntityRef::new(epoch, id),
+            hook,
             [position.x, position.y, position.z],
             caster,
             owner.map(|o| [o.x, o.y, o.z]),
@@ -1479,32 +1484,21 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         .as_ref()
                         .map(|p| (p.position, f64::from(p.dimensions.height)))
                 } else {
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id && m.alive())
-                        .map(|m| (m.core.position, f64::from(m.height())))
-                        .or_else(|| {
-                            lp.common
-                                .lv
-                                .entities
-                                .carts
-                                .iter()
-                                .find(|c| c.core.id == id)
-                                .map(|c| (c.core.position, super::minecarts::HEIGHT))
-                        })
-                        .or_else(|| {
-                            lp.common
-                                .lv
-                                .entities
-                                .dropped
-                                .iter()
-                                .find(|i| i.core.id == id)
-                                .map(|i| {
-                                    (i.core.position, sunrise_sim::entities::ItemEntity::WIDTH)
-                                })
+                    let lv = &lp.common.lv;
+                    mod_api::EntityId::new(id)
+                        .and_then(|e| lv.store.by_id(e)?.entity_key())
+                        .and_then(|key| {
+                            let at = lv.store.base(key)?.position();
+                            if let Some(m) = lv.bodies.mobs.get(key) {
+                                return m.alive().then(|| (at, f64::from(m.height())));
+                            }
+                            if lv.bodies.carts.contains(key) {
+                                return Some((at, super::minecarts::HEIGHT));
+                            }
+                            lv.bodies
+                                .items
+                                .contains(key)
+                                .then_some((at, sunrise_sim::entities::ItemEntity::WIDTH))
                         })
                 };
                 return match hooked {

@@ -2,6 +2,7 @@
 //! The same route names the mode and runs travel, including species overrides.
 use super::super::{Species, allay, aquatic, frog, guardian, nautilus, turtle, undead, vex};
 use super::{DamageLevel, Fluid, Mob, MobEvent, MobWorld, TravelPause, Vec3};
+use crate::store::base::EntityBase;
 use std::ops::ControlFlow;
 use sunrise_world::travel::TravelMode;
 
@@ -44,19 +45,20 @@ impl TravelRoute {
 impl Mob {
     pub(in crate::mobs) fn travel_until_pause(
         &mut self,
+        base: &mut EntityBase,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         mut input: Vec3,
         events: &mut Vec<MobEvent>,
         pause: bool,
     ) -> ControlFlow<TravelPause> {
-        let Some(route) = self.travel_route(w) else {
+        let Some(route) = self.travel_route(base, w) else {
             return ControlFlow::Continue(());
         };
-        let mut velocity = self.core.velocity;
+        let mut velocity = base.velocity;
         if !crate::travel_gate::decide_controlled(
             w.loop_context,
-            self.core.id,
+            base.id.get(),
             &self.kind.id,
             || route.mode(),
             &mut input,
@@ -65,7 +67,7 @@ impl Mob {
         ) {
             return ControlFlow::Continue(());
         }
-        self.set_velocity(velocity);
+        self.set_velocity(base, velocity);
         // Camel.travel: on the ground, a camel that sits or changes pose keeps
         // the vertical part of its motion and drops the horizontal input.
         if super::super::camel::is_camel(self.species())
@@ -73,43 +75,51 @@ impl Mob {
             && super::super::camel::refuse_to_move(self)
         {
             let vertical = Vec3::new(0.0, 1.0, 0.0);
-            self.set_velocity(self.core.velocity.multiply(vertical));
+            let kept = base.velocity.multiply(vertical);
+            self.set_velocity(base, kept);
             input = input.multiply(vertical);
         }
         match route {
-            TravelRoute::Air => self.travel_in_air(w, level, input, events, pause, false),
-            TravelRoute::AirEndingGlide => self.travel_in_air(w, level, input, events, pause, true),
-            TravelRoute::Fluid { water } => {
-                self.travel_in_fluid(w, level, input, events, pause, water)
+            TravelRoute::Air => self.travel_in_air(base, w, level, input, events, pause, false),
+            TravelRoute::AirEndingGlide => {
+                self.travel_in_air(base, w, level, input, events, pause, true)
             }
-            TravelRoute::Glide => self.travel_fall_flying(w, level, events, pause),
-            TravelRoute::Flying => self.travel_flying(w, level, input, events, pause),
-            TravelRoute::Allay => allay::travel(self, w, level, input, events, pause),
+            TravelRoute::Fluid { water } => {
+                self.travel_in_fluid(base, w, level, input, events, pause, water)
+            }
+            TravelRoute::Glide => self.travel_fall_flying(base, w, level, events, pause),
+            TravelRoute::Flying => self.travel_flying(base, w, level, input, events, pause),
+            TravelRoute::Allay => allay::travel(self, base, w, level, input, events, pause),
             TravelRoute::Vex => {
-                vex::travel(self, w);
+                vex::travel(self, base, w);
                 ControlFlow::Continue(())
             }
             // Squid.travel moves by its current velocity alone, even out of water.
             TravelRoute::Squid => self.travel_move(
+                base,
                 w,
                 level,
                 events,
                 pause,
                 sunrise_world::travel::TravelMode::VelocityOnly,
-                |_, _, _, _| {},
+                |_, _, _, _, _| {},
             ),
-            TravelRoute::Fish => aquatic::travel_in_water(self, w, level, input, events, pause),
-            TravelRoute::Drowned => undead::drowned_travel(self, w, level, input, events, pause),
-            TravelRoute::Frog => frog::travel(self, w, level, input, events, pause),
-            TravelRoute::Guardian => guardian::travel(self, w, level, input, events, pause),
-            TravelRoute::Nautilus => nautilus::travel(self, w, level, input, events, pause),
-            TravelRoute::Turtle => turtle::travel(self, w, level, input, events, pause),
+            TravelRoute::Fish => {
+                aquatic::travel_in_water(self, base, w, level, input, events, pause)
+            }
+            TravelRoute::Drowned => {
+                undead::drowned_travel(self, base, w, level, input, events, pause)
+            }
+            TravelRoute::Frog => frog::travel(self, base, w, level, input, events, pause),
+            TravelRoute::Guardian => guardian::travel(self, base, w, level, input, events, pause),
+            TravelRoute::Nautilus => nautilus::travel(self, base, w, level, input, events, pause),
+            TravelRoute::Turtle => turtle::travel(self, base, w, level, input, events, pause),
         }
     }
 
     // Decide once, before mod input or velocity can change. Species overrides
     // take precedence over the generic branches; Shulkers do not travel.
-    fn travel_route(&self, w: &MobWorld) -> Option<TravelRoute> {
+    fn travel_route(&self, base: &EntityBase, w: &MobWorld) -> Option<TravelRoute> {
         use Species as S;
         let water = self.fluids.in_water;
         Some(match self.species() {
@@ -129,7 +139,9 @@ impl Mob {
                 TravelRoute::Fish
             }
             S::Drowned
-                if water && self.was_eye_in_water && undead::drowned_wants_to_swim(self, w) =>
+                if water
+                    && self.was_eye_in_water
+                    && undead::drowned_wants_to_swim(self, base, w) =>
             {
                 TravelRoute::Drowned
             }
@@ -140,17 +152,14 @@ impl Mob {
             _ if self.kind.flags.flying => TravelRoute::Flying,
             _ => {
                 // shouldTravelInFluid: not where the fluid at its feet holds it up.
-                let (x, y, z) = (
-                    self.core.position.x.floor() as i32,
-                    self.core.position.y.floor() as i32,
-                    self.core.position.z.floor() as i32,
-                );
+                let p = base.position();
+                let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
                 let stands_on_fluid =
                     self.kind.flags.lava_walker && w.fluid(x, y, z) == Fluid::Lava;
                 if self.is_in_liquid() && self.affected_by_fluids() && !stands_on_fluid {
                     TravelRoute::Fluid { water }
                 } else if self.extra.fall_flying {
-                    if self.on_climbable(w) {
+                    if self.on_climbable(base, w) {
                         TravelRoute::AirEndingGlide
                     } else {
                         TravelRoute::Glide
@@ -205,14 +214,25 @@ mod tests {
                         (3, "minecraft:squid", 1.0, 1.0),
                         (4, "minecraft:shulker", 0.0, 1.0),
                     ] {
-                        let mut mob = Mob::new(id, Arc::new(types.types[name].clone()), at, 0.0);
-                        mob.core.velocity = Vec3::new(1.0, 0.0, 0.0);
-                        mob.travel(w, &mut test_level.level(), Vec3::ZERO, &mut Vec::new());
-                        assert_eq!(mob.core.position.x, at.x + dx, "{name} displacement");
-                        assert_eq!(mob.core.velocity.x, vx, "{name} drag");
+                        let mut mob = crate::mobs::TestMob::new(
+                            id,
+                            Arc::new(types.types[name].clone()),
+                            at,
+                            0.0,
+                        );
+                        mob.base.velocity = Vec3::new(1.0, 0.0, 0.0);
+                        mob.mob.travel(
+                            &mut mob.base,
+                            w,
+                            &mut test_level.level(),
+                            Vec3::ZERO,
+                            &mut Vec::new(),
+                        );
+                        assert_eq!(mob.base.position().x, at.x + dx, "{name} displacement");
+                        assert_eq!(mob.base.velocity.x, vx, "{name} drag");
                         if name == "minecraft:allay" {
                             assert_eq!(
-                                mob.core.velocity.y, 0.0,
+                                mob.base.velocity.y, 0.0,
                                 "allay flight does not apply gravity"
                             );
                         }
@@ -282,7 +302,7 @@ mod tests {
                     &[],
                     put_lava_at_the_zombie,
                     |w, types| {
-                        let mut mob = Mob::new(
+                        let mut mob = crate::mobs::TestMob::new(
                             1,
                             Arc::new(types.types["minecraft:zombie"].clone()),
                             Vec3::new(0.5, 80.0, 0.5),
@@ -290,10 +310,16 @@ mod tests {
                         );
                         mob.fluids.in_lava = true;
                         mob.fluids.lava = 1.0;
-                        mob.core.velocity = start;
+                        mob.base.velocity = start;
                         let mut test_level = crate::health::TestLevel::new(0);
-                        mob.travel(w, &mut test_level.level(), Vec3::ZERO, &mut Vec::new());
-                        left = Some((mob.core.velocity, mob.core.position.x));
+                        mob.mob.travel(
+                            &mut mob.base,
+                            w,
+                            &mut test_level.level(),
+                            Vec3::ZERO,
+                            &mut Vec::new(),
+                        );
+                        left = Some((mob.base.velocity, mob.base.position().x));
                     }
                 ),
                 "prepared resources are required"

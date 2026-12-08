@@ -59,18 +59,12 @@ impl Hooks for Silent {
 /// A mannequin named "Bob" in view, whose tag has two lines: its description (the score line)
 /// and its name.
 fn add_bob(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
-    lp.common.lv.entities.mobs.clear();
-    let kind = game
-        .res
-        .mob_types()
-        .get("minecraft:mannequin")
-        .unwrap()
-        .clone();
-    let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-    let mut bob = sunrise_client::mobs::Mob::new(77, kind, at, 0.0);
+    use crate::game::client_side::native_render_pair_tests::spawn_entity;
+    spawn_entity(game, lp, "minecraft:mannequin", 77, [0.5, 64.0, 0.5], 0);
+    let key = game.client.replicas.key_by_wire_i32(77).unwrap();
+    let bob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
     bob.custom_name = Some("Bob".into());
     bob.name_visible = true;
-    lp.common.lv.entities.mobs.push(bob);
 }
 
 /// One frame's name tags: the depth-tested vertices and the see-through ones, as bytes.

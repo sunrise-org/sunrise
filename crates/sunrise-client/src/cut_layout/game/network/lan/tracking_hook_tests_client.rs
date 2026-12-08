@@ -3,6 +3,7 @@ use crate::game::server_side::lan::tracking_hook_tests::Sent;
 use crate::game::server_side::lan::tracking_hook_tests::at;
 use crate::game::server_side::lan::tracking_hook_tests::tick_until_heard;
 use crate::game::server_side::lan::tracking_hook_tests::with_two_items;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 
 /// A stop whose removal waits for a captured sound: the item's sound comes after one from an
@@ -22,16 +23,10 @@ fn a_stop_waiting_for_a_sound_is_heard_after_its_removal() {
                 [0.0; 3],
                 32767,
             );
-            let fresh = lp.common.lv.entities.dropped.last().unwrap().core.id;
-            let index = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .position(|d| d.core.id == near)
-                .unwrap();
-            let _ = lp.common.lv.entities.dropped.remove(index);
+            let fresh = game.server.next_entity;
+            let gone = game.entity(lp, near).unwrap();
+            assert!(game.entity_remove(lp, gone, mod_api::RemovalReason::Discarded));
+            game.native_removals_flush(lp);
             let sound = |entity: u32| sunrise_game_data::sound_source::ServerSound {
                 event: "minecraft:entity.item.pickup".into(),
                 source: 7,

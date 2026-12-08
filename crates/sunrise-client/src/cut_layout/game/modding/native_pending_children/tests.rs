@@ -16,6 +16,8 @@ use sunrise_gameplay::game::{
 };
 use sunrise_mod_runtime::attachments::Attachments;
 use sunrise_sim::mobs::{Mob, finalize};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
 
 fn initial(
     game: &ServerGame<'_>,
@@ -24,12 +26,21 @@ fn initial(
     breeding: bool,
 ) -> PendingMob {
     let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-    let mut mob = Mob::new(id, kind, Vec3::new(id as f64, 64.0, 8.5), 0.0);
+    let mut mob = Mob::new(kind, 0.0);
+    let mut base = EntityBase::new(
+        mod_api::EntityId::new(id).unwrap(),
+        mod_api::__private::entity_types::COW,
+        [1, 2, 3, id as i32],
+        Vec3::new(f64::from(id), 64.0, 8.5),
+        DEFAULT_MAX_AIR,
+    );
     if breeding {
-        finalize::set_baby(&mut mob, true);
+        finalize::set_baby(&mut mob, &mut base, true);
     }
     PendingMob {
         mob,
+        base,
+        cold: ColdBase::new(),
         uuid: Some([1, 2, 3, id as i32]),
         attachments: Attachments::default(),
         initialized: false,
@@ -88,7 +99,7 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
         game.with_turn(|game, lp| {
             let dim = lp.common.lv.dim().id();
             let before = (
-                lp.common.lv.entities.mobs.len(),
+                lp.common.lv.bodies.mobs.iter().len(),
                 lp.common.lv.persist.uuids.len(),
                 game.entity_attachments.len(),
             );
@@ -151,7 +162,7 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
                     .unwrap();
                 assert_eq!(
                     (
-                        lp.common.lv.entities.mobs.len(),
+                        lp.common.lv.bodies.mobs.iter().len(),
                         lp.common.lv.persist.uuids.len(),
                         game.entity_attachments.len()
                     ),
@@ -159,9 +170,9 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
                 );
             }
             assert_eq!(pending.len(), 3);
-            assert_eq!(pending[0].mob.core.id, 71);
+            assert_eq!(pending[0].base.id.get(), 71);
             assert_eq!(pending[0].mob.yaw, 90.0);
-            assert_eq!(pending[0].mob.core.position, Vec3::new(1.25, 65.0, -2.5));
+            assert_eq!(pending[0].base.position(), Vec3::new(1.25, 65.0, -2.5));
             assert!(pending[0].mob.is_baby());
             assert_eq!(pending[0].mob.extra.spawn_tags, ["test:kept"]);
             assert!(
@@ -172,7 +183,7 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
                     .entries()
                     .any(|(_, name, _)| name == "NeverClone")
             );
-            assert_eq!(pending[1].mob.core.id, 73);
+            assert_eq!(pending[1].base.id.get(), 73);
             assert_eq!(pending[2].mob.kind.id, "minecraft:slime");
             assert_eq!(pending[2].mob.extra.size, 4);
             assert_eq!(pending[2].mob.extra.spawn_tags, ["test:detached_edit"]);
@@ -490,7 +501,7 @@ fn scoped_editors_coexist_with_mutable_server_host() {
                 );
             }
             assert_eq!(pending[0].mob.yaw, 90.0);
-            assert_eq!(pending[0].mob.core.position, Vec3::new(9.25, 65.0, 4.5));
+            assert_eq!(pending[0].base.position(), Vec3::new(9.25, 65.0, 4.5));
             assert_eq!(slot.unwrap().mob.yaw, 45.0);
         });
     });
@@ -540,10 +551,7 @@ fn nested_pending_editors_use_independent_stack_frames() {
                     .unwrap();
             }
             assert_eq!(outer_children[0].mob.yaw, 30.0);
-            assert_eq!(
-                outer_children[0].mob.core.position,
-                Vec3::new(5.0, 65.0, 5.0)
-            );
+            assert_eq!(outer_children[0].base.position(), Vec3::new(5.0, 65.0, 5.0));
         });
     });
 }

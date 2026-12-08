@@ -209,7 +209,11 @@ fn exercise(reopen: bool) {
                         .unwrap(),
                     10
                 );
-                let foreign_player = mod_api::__private::game::player_ref(player.entity(), 13);
+                let foreign_player = mod_api::__private::game::player_ref(
+                    player.epoch(),
+                    mod_api::PlayerRecord::new(13).unwrap(),
+                    player.uuid(),
+                );
                 let foreign = mod_api::__private::game::menu_ref(
                     foreign_player,
                     window,
@@ -510,7 +514,7 @@ mod owner {
                     player: 13,
                     slot: 0,
                 };
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 let moved: Result<(), TransactionError<()>> =
                     (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                         as &mut dyn ServerHost)
@@ -537,7 +541,7 @@ mod owner {
                                 .is_some_and(|s| s.count == 64 && &*s.item == "minecraft:stone")
                         })
                 );
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
             });
         });
     }
@@ -638,15 +642,23 @@ mod owner {
                     .common
                     .inventory
                     .fill(Some(ItemStack::new("minecraft:stone", 64)));
-                let dropped = lp.common.lv.entities.dropped.len();
+                let dropped = lp.common.lv.bodies.items.iter().len();
                 let given = (&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                     as &mut dyn ServerHost)
                     .transaction(|host, _| Ok::<_, ()>(player.give_stack(host, diamond)));
                 assert_eq!(given, Ok(Ok(None)));
-                assert_eq!(lp.common.lv.entities.dropped.len(), dropped);
+                assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
                 game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                     .unwrap();
-                let [overflow] = lp.common.lv.entities.dropped.as_ref() else {
+                let overflows: Vec<_> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .items
+                    .iter()
+                    .map(|(_, item)| item)
+                    .collect();
+                let [overflow] = overflows.as_slice() else {
                     panic!("the full guest's level should have one overflow drop");
                 };
                 assert_eq!(overflow.stack, ItemStack::new("minecraft:diamond", 1));

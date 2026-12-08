@@ -2,9 +2,8 @@
 //! sensors, shriekers and wardens (`GameEventDispatcher`), the vibration
 //! ticker, redstone output, resonance, shrieks, warden summoning, and catalysts.
 use super::Result;
-use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use crate::game::server_side::respawn_scope::ActorLock;
-use mod_api::PositionSource;
+use mod_api::{__private::entity_types as vt, EntityId, PositionSource};
 use std::collections::HashSet;
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3},
@@ -14,7 +13,9 @@ use sunrise_core::{
 use sunrise_game_data::who::EventSource;
 use sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer;
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
-use sunrise_sim::join_seq::ListStamp;
+use sunrise_sim::store::{
+    base::BaseFlags, entity_store::FamilyBody, key::EntityKey, occupant::ServerOccupant,
+};
 use sunrise_world::registry::BlockStateId;
 use {
     sunrise_level::containers::BlockEntity, sunrise_level::fast_hash::FxHashMap,
@@ -81,10 +82,51 @@ impl PlayerSource {
 pub(in crate::game) enum Standing {
     Mob {
         id: u32,
-        join: sunrise_sim::join_seq::JoinSeq,
+        key: EntityKey,
         at: [f64; 3],
     },
     Player(PlayerSource),
+}
+
+/// The live entity `id` names in this level, exact while its slot generation holds.
+fn entity_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .directory()
+        .by_id(EntityId::new(id)?)?
+        .entity_key()
+}
+
+/// The live mob `id` names in this level.
+fn mob_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    entity_key(lp, id).filter(|&key| lp.common.lv.bodies.mobs.contains(key))
+}
+
+/// Whether another entity rides the mob `id`.
+fn mob_has_rider(lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    mob_key(lp, id).is_some_and(|key| {
+        lp.common
+            .lv
+            .store
+            .riding()
+            .has_passengers(ServerOccupant::Entity(key))
+    })
+}
+
+/// The wire id of an entity occupant of this level.
+fn occupant_id(lp: &crate::game::server_side::ServerTurn, at: ServerOccupant) -> Option<u32> {
+    Some(lp.common.lv.store.base(at.entity_key()?)?.id.get())
+}
+
+/// The wardens and allays of this level, the mobs that hear game events, in store order.
+fn listener_keys(lp: &crate::game::server_side::ServerTurn, out: &mut Vec<EntityKey>) {
+    let view = lp.common.lv.store.view();
+    out.extend(
+        view.iter_bases()
+            .filter(|(_, base)| matches!(base.kind, vt::WARDEN | vt::ALLAY))
+            .map(|(key, _)| key),
+    );
 }
 
 impl crate::game::ServerGame<'_> {
@@ -220,10 +262,8 @@ pub struct SculkState {
     pub actor: Option<Who>,
     pub(in crate::game) ticks: u32,
     pub tracker_loaded: bool,
-    /// The wardens' and allays' slots in the mob list, and the list they were
-    /// read from: see `listener_slots`.
-    pub(in crate::game) listeners: Vec<u32>,
-    pub(in crate::game) listeners_of: Option<ListStamp>,
+    /// Recyclable buffer for the listener keys of an event posted outside the mobs' own events.
+    pub(in crate::game) listeners: Vec<EntityKey>,
 }
 
 /// How far from a warden's or an allay's feet an event may be heard: their
@@ -250,21 +290,17 @@ pub(in crate::game) struct MobSculkSnapshot {
     resting: bool,
 }
 
-/// Where each mob is in `Game::mobs` while the mobs' events are posted, for
-/// the thousands of lookups by id they make, and whether any mob listens.
+/// The mobs that listen while the mobs' events are posted.
 #[derive(Default)]
 pub(in crate::game) struct MobSlots {
-    /// The first slot of each id, as a scan would find.
-    pub(in crate::game) by_id: FxHashMap<u32, usize>,
-    /// The wardens and allays (the mobs that listen): slot and id.
-    pub(in crate::game) listeners: Vec<(usize, u32)>,
+    /// The wardens and allays, in store order.
+    pub(in crate::game) listeners: Vec<EntityKey>,
     /// `Game::next_entity` when they were taken: unchanged, no mob joined.
     pub(in crate::game) next_entity: u32,
 }
 
 impl MobSlots {
     fn clear(&mut self) {
-        self.by_id.clear();
         self.listeners.clear();
         self.next_entity = 0;
     }
@@ -291,7 +327,6 @@ impl SculkState {
         let ticks = Default::default();
         let tracker_loaded = Default::default();
         let listeners = Default::default();
-        let listeners_of = Default::default();
         (
             Self {
                 tracker,
@@ -310,7 +345,6 @@ impl SculkState {
                 ticks,
                 tracker_loaded,
                 listeners,
-                listeners_of,
             },
             level,
         )
@@ -494,18 +528,14 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         state: Option<BlockStateId>,
     ) -> Context {
-        let dampens = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .find(|item| item.core.id == id)
-            .is_some_and(|item| {
+        let dampens = entity_key(lp, id)
+            .and_then(|key| lp.common.lv.bodies.items.get(key))
+            .map(|item| &item.stack)
+            .is_some_and(|stack| {
                 world_items!(self)
                     .item_tags
                     .get("minecraft:dampens_vibrations")
-                    .is_some_and(|tag| tag.contains(item.stack.item.as_ref()))
+                    .is_some_and(|tag| tag.contains(stack.item.as_ref()))
             });
         Context {
             source: Some(EventSource::Entity(id)),
@@ -710,24 +740,18 @@ impl crate::game::ServerGame<'_> {
         let at = block_of(pos);
         let radius = sculk::notification_radius(event).min(16);
         let near = lp.lv.sculk.index.within(at, radius);
-        // The wardens and allays that may hear it, in the mobs' order, while
-        // the slots taken for the mobs' events hold; else every mob is asked.
+        // The listeners that may hear it, while those taken for the mobs' events hold; else a store walk finds them.
         let mobs = self.server.sculk.active.as_ref().and_then(|s| {
             let mut near = Vec::new();
-            for &(i, id) in &s.listeners {
-                let mob = lp.common.lv.entities.mobs.get(i)?;
-                if mob.core.id != id {
-                    return None;
-                }
-                // A mod's game-event listener may have moved it since the slots were taken.
-                let from = [
-                    mob.core.position.x,
-                    mob.core.position.y,
-                    mob.core.position.z,
-                ];
-                let d = dist_sqr_f(from, pos);
+            for &key in &s.listeners {
+                let Some(base) = lp.common.lv.store.base(key) else {
+                    continue;
+                };
+                // A mod's game-event listener may have moved it since the listeners were taken.
+                let at = base.position();
+                let d = dist_sqr_f([at.x, at.y, at.z], pos);
                 if d.is_nan() || d <= LISTENING_MOB_REACH * LISTENING_MOB_REACH {
-                    near.push(i);
+                    near.push(key);
                 }
             }
             (s.next_entity == self.server.next_entity).then_some(near)
@@ -748,20 +772,20 @@ impl crate::game::ServerGame<'_> {
         }
         match mobs {
             Some(mobs) => {
-                for i in mobs {
-                    self.mob_listen(lp, i, event, pos, &ctx, source);
+                for key in mobs {
+                    self.mob_listen(lp, key, event, pos, &ctx, source);
                 }
             }
             None => {
-                let stamp = lp.common.lv.entities.mobs.stamp();
-                let slots = self.listener_slots(lp, stamp);
-                for &i in &slots {
-                    if (i as usize) < lp.common.lv.entities.mobs.len() {
-                        self.mob_listen(lp, i as usize, event, pos, &ctx, source);
-                    }
+                // Taken: an event a listener posts while it hears this one walks the store itself.
+                let mut keys = std::mem::take(&mut self.server.sculk.listeners);
+                keys.clear();
+                listener_keys(lp, &mut keys);
+                for &key in &keys {
+                    self.mob_listen(lp, key, event, pos, &ctx, source);
                 }
-                self.server.sculk.listeners = slots;
-                self.server.sculk.listeners_of = Some(stamp);
+                keys.clear();
+                self.server.sculk.listeners = keys;
             }
         }
     }
@@ -810,13 +834,11 @@ impl crate::game::ServerGame<'_> {
         if !self.server.sculk.falling_items.is_empty() {
             let mut present = std::mem::take(&mut self.server.sculk.present_scratch);
             present.clear();
+            let view = lp.common.lv.store.view();
             present.extend(
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .map(|item| item.core.id),
+                view.iter_bases()
+                    .filter(|(key, _)| matches!(view.body(*key), Some(FamilyBody::Item(_))))
+                    .map(|(_, base)| base.id.get()),
             );
             self.server
                 .sculk
@@ -830,20 +852,21 @@ impl crate::game::ServerGame<'_> {
         let ticking = self.entity_ticking_area(lp);
         let mut items = std::mem::take(&mut self.server.sculk.ore_items_scratch);
         items.clear();
+        let view = lp.common.lv.store.view();
         items.extend(
-            lp.common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .filter(|i| {
-                    i.ground.on_ground
+            view.iter_bases()
+                .filter(|(key, base)| {
+                    matches!(view.body(*key), Some(FamilyBody::Item(_)))
+                        && base.flags.contains(BaseFlags::ON_GROUND)
                         && ticking(
-                            i.core.position.x.floor() as i32,
-                            i.core.position.z.floor() as i32,
+                            base.position().x.floor() as i32,
+                            base.position().z.floor() as i32,
                         )
                 })
-                .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z]),
+                .map(|(_, base)| {
+                    let at = base.position();
+                    [at.x, at.y, at.z]
+                }),
         );
         for &at in &items {
             self.step_on_redstone_ore(lp, at, false);
@@ -859,12 +882,7 @@ impl crate::game::ServerGame<'_> {
         let prev_active = self.server.sculk.active.take();
         let mut slots = std::mem::take(&mut self.server.sculk.pool);
         slots.clear();
-        for (i, m) in lp.common.lv.entities.mobs.iter().enumerate() {
-            slots.by_id.entry(m.core.id).or_insert(i);
-            if matches!(m.species(), Species::Warden | Species::Allay) {
-                slots.listeners.push((i, m.core.id));
-            }
-        }
+        listener_keys(lp, &mut slots.listeners);
         slots.next_entity = self.server.next_entity;
         self.server.sculk.active = Some(slots);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(self, lp)));
@@ -881,25 +899,27 @@ impl crate::game::ServerGame<'_> {
     pub fn tick_mob_sculk_events(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let mut snapshot = std::mem::take(&mut self.server.sculk.mob_snapshot_scratch);
         snapshot.clear();
-        snapshot.extend(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .filter(|m| m.alive())
-                .map(|m| MobSculkSnapshot {
-                    id: m.core.id,
-                    at: [m.core.position.x, m.core.position.y, m.core.position.z],
-                    on_ground: m.ground.on_ground,
-                    in_water: m.fluids.in_water,
-                    species: m.species(),
-                    damaged: m.last_damage.map(|(_, t)| t),
-                    vehicle: m.extra.mount,
-                    age: m.age,
-                    resting: m.species() == Species::Bat && sunrise_sim::mobs::bat::resting(m),
-                }),
-        );
+        let view = lp.common.lv.store.view();
+        for (key, base) in view.iter_bases() {
+            let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+                continue;
+            };
+            let at = base.position();
+            snapshot.push(MobSculkSnapshot {
+                id: base.id.get(),
+                at: [at.x, at.y, at.z],
+                on_ground: base.flags.contains(BaseFlags::ON_GROUND),
+                in_water: base.flags.contains(BaseFlags::IN_WATER),
+                species: m.species(),
+                damaged: m.last_damage.map(|(_, t)| t),
+                vehicle: view
+                    .riding()
+                    .vehicle_of(ServerOccupant::Entity(key))
+                    .and_then(|vehicle| occupant_id(lp, vehicle)),
+                age: base.tick_count,
+                resting: m.species() == Species::Bat && sunrise_sim::mobs::bat::resting(m),
+            });
+        }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.with_mob_sculk_slots(lp, |game, lp| {
                 // Tick-scoped mob motion and ore checks only apply to ticking mobs.
@@ -922,9 +942,9 @@ impl crate::game::ServerGame<'_> {
                         game.step_on_redstone_ore(lp, at, false);
                     }
                     // A mob first seen already riding raised its event when it spawned.
-                    let seen = game
-                        .mob_slot(lp, id)
-                        .is_some_and(|i| lp.common.lv.entities.mobs[i].movement_emission.is_some());
+                    let seen = mob_key(lp, id)
+                        .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+                        .is_some_and(|m| m.movement_emission.is_some());
                     game.mount_events(lp, Who::Mob(id), vehicle, seen);
                     let emits = !matches!(species, Species::Shulker);
                     if emits && !ticked {
@@ -982,7 +1002,12 @@ impl crate::game::ServerGame<'_> {
         if !self.server.sculk.damaged.is_empty() || !self.server.sculk.mounts.is_empty() {
             let mut alive = std::mem::take(&mut self.server.sculk.present_scratch);
             alive.clear();
-            alive.extend(lp.common.lv.entities.mobs.iter().map(|m| m.core.id));
+            let view = lp.common.lv.store.view();
+            alive.extend(
+                view.iter_bases()
+                    .filter(|(key, _)| lp.common.lv.bodies.mobs.contains(*key))
+                    .map(|(_, base)| base.id.get()),
+            );
             self.server.sculk.damaged.retain(|id, _| alive.contains(id));
             self.server.sculk.mounts.retain(|who, _| match who {
                 Who::Player => false,
@@ -1099,7 +1124,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         for _ in 0..20 {
-            let r = &mut lp.common.lv.world.random;
+            let r = lp.common.lv.world.random.get_mut();
             let dx = r.next_int_bound(11).unwrap_or(0) - 5;
             let dz = r.next_int_bound(11).unwrap_or(0) - 5;
             let Some(at) = self.spawn_position(lp, key.0 + dx, key.1 + 6, key.2 + dz, 6) else {
@@ -1111,30 +1136,32 @@ impl crate::game::ServerGame<'_> {
                 f64::from(at.2) + 0.5,
             ];
             let yaw = mod_api::client::camera::wrap_degrees(
-                lp.common.lv.world.random.next_float() * 360.0,
+                lp.common.lv.world.random.get_mut().next_float() * 360.0,
             );
-            advance_entity_id_counter(&mut self.server.next_entity);
-            let mut mob = Mob::new(
-                self.server.next_entity,
-                kind.clone(),
-                sunrise_core::geometry::Vec3::new(spot[0], spot[1], spot[2]),
-                yaw,
-            );
+            let id = self.take_entity_id();
+            let (own, uuid) = sunrise_sim::mobs::living_random();
+            let Some(mut new) = Self::unadmitted_mob(
+                id,
+                uuid,
+                Vec3::new(spot[0], spot[1], spot[2]),
+                Mob::with_random(kind.clone(), yaw, own),
+            ) else {
+                continue;
+            };
             // Warden.finalizeSpawn, then Mob.finalizeSpawn's draws from the
             // level random: the follow range bonus and left-handedness.
             let mut events = Vec::new();
-            warden::finalize(&mut mob, true, &mut events);
+            warden::finalize(&mut new.mob, &new.base, true, &mut events);
             let _ = self.handle_mob_events(lp, events);
-            let r = &mut lp.common.lv.world.random;
+            let r = lp.common.lv.world.random.get_mut();
             let bonus = r.triangle(0.0, 0.11485000000000001);
-            mob.attrs.follow_range += mob.kind.follow_range * bonus;
-            mob.update_max_visited_nodes();
+            new.mob.attrs.follow_range += new.mob.kind.follow_range * bonus;
+            new.mob.update_max_visited_nodes();
             let _left_handed = r.next_float() < 0.05;
-            if !self.warden_fits(lp, &mob) {
+            if !self.warden_fits(lp, new.bounds()) {
                 continue;
             }
-            lp.common.lv.entities.mobs.push(mob);
-            self.admit_new_mobs(lp, lp.common.lv.entities.mobs.len() - 1);
+            self.admit_new_mob(lp, new.base, new.cold, new.mob);
             return true;
         }
         false
@@ -1171,15 +1198,24 @@ impl crate::game::ServerGame<'_> {
             }
             Some("dig") => {
                 // Let every warden's minute of calm run out.
-                for m in lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .filter(|m| m.species() == Species::Warden)
-                {
-                    warden::expire_dig_cooldown(m);
+                let wardens: Vec<EntityKey> = {
+                    let view = lp.common.lv.store.view();
+                    view.iter_bases()
+                        .filter(|(key, _)| {
+                            lp.common
+                                .lv
+                                .bodies
+                                .mobs
+                                .get(*key)
+                                .is_some_and(|m| m.species() == Species::Warden)
+                        })
+                        .map(|(key, _)| key)
+                        .collect()
+                };
+                for key in wardens {
+                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                        warden::expire_dig_cooldown(m);
+                    }
                 }
                 Ok(serde_json::json!({ "ok": true }))
             }
@@ -1578,37 +1614,14 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         state: Option<BlockStateId>,
     ) -> Context {
-        let mob = self
-            .mob_slot(lp, id)
-            .map(|i| &lp.common.lv.entities.mobs[i]);
-        self.context_of_mob(mob, id, state)
-    }
-    /// The slot of the first mob with this id, from the slots taken for the
-    /// mobs' events while the mob is still there (mobs are only appended
-    /// meanwhile), else from the mob index (as a scan finds it).
-    pub(in crate::game) fn mob_slot(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        id: u32,
-    ) -> Option<usize> {
-        if let Some(slots) = &self.server.sculk.active
-            && let Some(&i) = slots.by_id.get(&id)
-            && lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .get(i)
-                .is_some_and(|m| m.core.id == id)
-        {
-            return Some(i);
-        }
-        self.common.mob_index.find(&lp.common.lv.entities.mobs, id)
+        let mob = mob_key(lp, id).and_then(|key| lp.common.lv.bodies.mobs.get(key));
+        self.context_of_mob(mob, id, mob_has_rider(lp, id), state)
     }
     pub(in crate::game::server_side) fn context_of_mob(
         &self,
         mob: Option<&Mob>,
         id: u32,
+        riding: bool,
         state: Option<BlockStateId>,
     ) -> Context {
         Context {
@@ -1623,7 +1636,7 @@ impl crate::game::ServerGame<'_> {
             dampens: mob.is_some_and(|m| m.species() == Species::Warden),
             targetable: mob.is_some_and(warden::can_be_targeted),
             living: true,
-            player: mob.is_some_and(|m| m.rider.is_some()),
+            player: riding,
         }
     }
     pub(in crate::game) fn who_context(
@@ -1674,34 +1687,6 @@ impl crate::game::ServerGame<'_> {
 
     // ---- posting ----
 
-    /// The slots of the wardens and allays (the mobs that hear game events),
-    /// in list order, for an event posted outside the mobs' own events. A walk
-    /// over the list misses the cache once per mob, and a busy server posts
-    /// hundreds of such events a tick: one walk serves until the list is next
-    /// written to ([`ListStamp`]).
-    pub(in crate::game) fn listener_slots(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        stamp: ListStamp,
-    ) -> Vec<u32> {
-        let mut slots = std::mem::take(&mut self.server.sculk.listeners);
-        // Taken: an event a listener posts while it hears this one finds none
-        // and walks the list itself.
-        if self.server.sculk.listeners_of.take() != Some(stamp) {
-            slots.clear();
-            slots.extend(
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| matches!(m.species(), Species::Warden | Species::Allay))
-                    .map(|(i, _)| i as u32),
-            );
-        }
-        slots
-    }
     /// The context with the saved identities of its source and owner, as
     /// `VibrationInfo`'s constructor takes them from the entities when the
     /// event is heard. Only what the context already names is filled.
@@ -1742,34 +1727,46 @@ impl crate::game::ServerGame<'_> {
             None => None,
         }
     }
-    /// The mob at `index` hears a game event, if it is a warden or an allay.
+    /// The mob at `key` hears a game event, if it is a warden or an allay.
     pub(in crate::game) fn mob_listen(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         event: &'static str,
         pos: [f64; 3],
         ctx: &Context,
         source: Option<ActorLock>,
     ) {
-        if lp.common.lv.entities.mobs[index].species() == Species::Warden
-            && lp.common.lv.entities.mobs[index].alive()
-        {
-            self.warden_listen(lp, index, event, pos, ctx, source);
+        let Some(species) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .filter(|m| m.alive())
+            .map(Mob::species)
+        else {
+            return;
+        };
+        if species == Species::Warden {
+            self.warden_listen(lp, key, event, pos, ctx, source);
         }
-        if lp.common.lv.entities.mobs[index].species() == Species::Allay
-            && lp.common.lv.entities.mobs[index].alive()
-        {
-            self.allay_listen(lp, index, event, pos, ctx);
+        if species == Species::Allay {
+            self.allay_listen(lp, key, event, pos, ctx);
             // Allay.JukeboxListener, its own listener beside the vibrations'.
             let playing = match event {
                 "minecraft:jukebox_play" => Some(true),
                 "minecraft:jukebox_stop_play" => Some(false),
                 _ => None,
             };
-            let m = &mut lp.common.lv.entities.mobs[index];
+            let Some(base) = lp.common.lv.store.base(key) else {
+                return;
+            };
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                return;
+            };
             if let Some(playing) = playing
-                && allay::hears_jukebox(m, pos)
+                && allay::hears_jukebox(m, base, pos)
             {
                 let at = pos.map(|v| v.floor() as i32);
                 allay::set_jukebox_playing(m, at, playing);
@@ -1795,10 +1792,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) {
-        if let Some(t) = self
-            .common
-            .mob_index
-            .get(&lp.common.lv.entities.mobs, id)
+        if let Some(t) = mob_key(lp, id)
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
             .and_then(|m| m.last_damage.map(|(_, t)| t))
         {
             self.server.sculk.damaged.insert(id, t);
@@ -1819,10 +1814,12 @@ impl crate::game::ServerGame<'_> {
                 .player
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]),
-            Who::Mob(id) => self.mob_slot(lp, id).map(|i| {
-                let p = lp.common.lv.entities.mobs[i].core.position;
-                [p.x, p.y, p.z]
-            }),
+            Who::Mob(id) => mob_key(lp, id)
+                .and_then(|key| lp.common.lv.store.base(key))
+                .map(|base| {
+                    let p = base.position();
+                    [p.x, p.y, p.z]
+                }),
         };
         if let Some(at) = at {
             self.post_game_event_with(lp, event, at, |g, lp| g.who_context(lp, Some(who), None));
@@ -1973,49 +1970,49 @@ impl crate::game::ServerGame<'_> {
             .map(String::as_str)
     }
 
-    /// `Warden.VibrationUser`: accept a vibration for the warden at `index`.
+    /// `Warden.VibrationUser`: accept a vibration for the warden at `key`.
     pub(in crate::game::server_side) fn warden_listen(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         event: &'static str,
         pos: [f64; 3],
         ctx: &Context,
         source: Option<ActorLock>,
     ) {
         let now = self.common.level_data.game_time;
-        let ctx = warden::heard_by(
-            *ctx,
-            &self.mob_teams(lp),
-            lp.common.lv.entities.mobs[index].core.id,
-        );
-        let (occludes, world) = (&self.server.sculk.tables.occludes, &lp.common.lv.world);
+        let Some(base) = lp.common.lv.store.base(key) else {
+            return;
+        };
+        let id = base.id.get();
+        let ctx = {
+            let at = crate::game::server_side::ServerAtRef {
+                g: &*self,
+                lp: &*lp,
+            };
+            warden::heard_by(*ctx, at.teams_view(), id)
+        };
         let tags = self.items().game_event_tags.clone();
-        let avoided = warden::listen(
-            &mut lp.common.lv.entities.mobs[index],
-            now,
-            event,
-            pos,
-            &ctx,
-            &tags,
-            |a, b| {
-                sculk::is_occluded(a, b, |p| {
-                    let state = world.block(p.x, p.y, p.z);
-                    occludes.get(state.0 as usize).copied().unwrap_or(false)
-                })
-            },
-        );
+        let (occludes, world) = (&self.server.sculk.tables.occludes, &lp.common.lv.world);
+        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
+        let avoided = warden::listen(mob, base, now, event, pos, &ctx, &tags, |a, b| {
+            sculk::is_occluded(a, b, |p| {
+                let state = world.block(p.x, p.y, p.z);
+                occludes.get(state.0 as usize).copied().unwrap_or(false)
+            })
+        });
         if avoided {
             self.trigger_player_of(lp, source, "minecraft:avoid_vibration");
         }
     }
 
-    /// `VibrationSystem.Listener.handleGameEvent` for the allay at `index`
-    /// (`Allay.VibrationUser`).
+    /// `VibrationSystem.Listener.handleGameEvent` for the allay at `key` (`Allay.VibrationUser`).
     pub(in crate::game::server_side) fn allay_listen(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
         event: &'static str,
         pos: [f64; 3],
         ctx: &Context,
@@ -2024,21 +2021,18 @@ impl crate::game::ServerGame<'_> {
         let (occludes, world) = (&self.server.sculk.tables.occludes, &lp.common.lv.world);
         let dimension = lp.common.lv.dim().id();
         let tags = self.items().game_event_tags.clone();
-        allay::listen(
-            &mut lp.common.lv.entities.mobs[index],
-            now,
-            event,
-            pos,
-            ctx,
-            &tags,
-            dimension,
-            |a, b| {
-                sculk::is_occluded(a, b, |p| {
-                    let state = world.block(p.x, p.y, p.z);
-                    occludes.get(state.0 as usize).copied().unwrap_or(false)
-                })
-            },
-        );
+        let Some(base) = lp.common.lv.store.base(key) else {
+            return;
+        };
+        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
+        allay::listen(mob, base, now, event, pos, ctx, &tags, dimension, |a, b| {
+            sculk::is_occluded(a, b, |p| {
+                let state = world.block(p.x, p.y, p.z);
+                occludes.get(state.0 as usize).copied().unwrap_or(false)
+            })
+        });
     }
 
     // ---- ticking ----
@@ -2195,7 +2189,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         who: Option<Who>,
     ) -> bool {
-        matches!(who, Some(Who::Mob(id)) if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.rider.is_some()))
+        matches!(who, Some(Who::Mob(id)) if mob_has_rider(lp, id))
     }
     /// `SculkSensorBlock.activate`.
     pub(in crate::game::server_side) fn activate_sensor(
@@ -2257,9 +2251,12 @@ impl crate::game::ServerGame<'_> {
         let prefilter = mod_api::__private::mods().is_empty();
         let mut standing = std::mem::take(&mut self.server.sculk.standing_scratch);
         standing.clear();
-        for m in &lp.common.lv.entities.mobs {
-            if m.alive() && m.ground.on_ground {
-                let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let view = lp.common.lv.store.view();
+        for (entity, base) in view.iter_bases() {
+            let alive = lp.common.lv.bodies.mobs.get(entity).is_some_and(Mob::alive);
+            if alive && base.flags.contains(BaseFlags::ON_GROUND) {
+                let position = base.position();
+                let at = [position.x, position.y, position.z];
                 if prefilter {
                     let key = (
                         at[0].floor() as i32,
@@ -2271,8 +2268,8 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 standing.push(Standing::Mob {
-                    id: m.core.id,
-                    join: m.core.join,
+                    id: base.id.get(),
+                    key: entity,
                     at,
                 });
             }
@@ -2328,8 +2325,8 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let state = lp.common.lv.world.block(key.0, key.1, key.2);
-            let is_warden = matches!(*entry, Standing::Mob { id, join, .. }
-                if lp.common.lv.entities.mobs.iter().any(|m| m.core.id == id && m.core.join == join && m.species() == Species::Warden));
+            let is_warden = matches!(*entry, Standing::Mob { key, .. }
+                if lp.common.lv.bodies.mobs.get(key).is_some_and(|m| m.species() == Species::Warden));
             match self.kind_of_state(state.0) {
                 KIND_SENSOR | KIND_CALIBRATED => {
                     if is_warden
@@ -2427,12 +2424,16 @@ impl crate::game::ServerGame<'_> {
         key: (i32, i32, i32),
     ) -> bool {
         let c = center(key);
-        let warden_nearby = lp.common.lv.entities.mobs.iter().any(|m| {
-            m.species() == Species::Warden
-                && m.alive()
-                && (m.core.position.x - c[0]).abs() < 24.0
-                && (m.core.position.y + f64::from(m.height()) / 2.0 - c[1]).abs() < 24.0
-                && (m.core.position.z - c[2]).abs() < 24.0
+        let view = lp.common.lv.store.view();
+        let warden_nearby = view.iter_bases().any(|(key, base)| {
+            let at = base.position();
+            lp.common.lv.bodies.mobs.get(key).is_some_and(|m| {
+                m.species() == Species::Warden
+                    && m.alive()
+                    && (at.x - c[0]).abs() < 24.0
+                    && (at.y + f64::from(m.height()) / 2.0 - c[1]).abs() < 24.0
+                    && (at.z - c[2]).abs() < 24.0
+            })
         });
         // The only player is the one who set it off.
         let mut trackers = [self.server.sculk.tracker];
@@ -2503,7 +2504,7 @@ impl crate::game::ServerGame<'_> {
             4 => "minecraft:entity.warden.listening_angry",
             _ => return,
         };
-        let r = &mut lp.common.lv.world.random;
+        let r = lp.common.lv.world.random.get_mut();
         let mut offset = |v: i32| v + r.next_int_bound(21).unwrap_or(0) - 10;
         let at = [
             f64::from(offset(key.0)),
@@ -2542,21 +2543,23 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn warden_fits(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
-        mob: &Mob,
+        bounds: Aabb,
     ) -> bool {
-        let bounds = mob.bounds();
         let player_blocks = self
             .level_players_iter(lp)
             .any(|p| p.alive && !p.spectator && p.bounds.intersects(bounds));
-        if player_blocks
-            || lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| !m.removed && m.alive() && m.bounds().intersects(bounds))
-        {
+        let view = lp.common.lv.store.view();
+        let mob_blocks = view.iter_bases().any(|(key, base)| {
+            !base.is_removed()
+                && lp.common.lv.bodies.mobs.get(key).is_some_and(Mob::alive)
+                && lp
+                    .common
+                    .lv
+                    .store
+                    .bounds(key)
+                    .is_some_and(|other| other.intersects(bounds))
+        });
+        if player_blocks || mob_blocks {
             return false;
         }
         let others: Vec<sunrise_sim::mobs::Seen> = Vec::new();
@@ -2693,7 +2696,7 @@ impl crate::game::ServerGame<'_> {
             },
             lp,
         );
-        let pitch = 0.6 + lp.common.lv.world.random.next_float() * 0.4;
+        let pitch = 0.6 + lp.common.lv.world.random.get_mut().next_float() * 0.4;
         self.server_play_sound("minecraft:block.sculk_catalyst.bloom", c, 2.0, pitch);
     }
 
@@ -2960,21 +2963,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<[f64; 3]> {
-        let p = if let Some(i) = self.mob_slot(lp, id) {
-            lp.common.lv.entities.mobs[i].core.position
-        } else if let Some(b) = lp.common.lv.entities.boats.iter().find(|b| b.core.id == id) {
-            b.core.position
-        } else if let Some(c) = lp.common.lv.entities.carts.iter().find(|c| c.core.id == id) {
-            c.core.position
-        } else {
-            lp.common
-                .lv
-                .entities
-                .cushions
-                .iter()
-                .find(|c| c.id == id)?
-                .position
-        };
+        let p = lp.common.lv.store.base(entity_key(lp, id)?)?.position();
         Some([p.x, p.y, p.z])
     }
     /// `Entity.startRiding` and `removeVehicle`: `entity_mount` at the new
@@ -3079,8 +3068,13 @@ impl crate::game::ServerGame<'_> {
         match who {
             Who::Player => lp.common.pl.player.as_ref()?.ground.supporting_block,
             Who::Mob(id) => {
-                let slot = self.mob_slot(lp, id)?;
-                lp.common.lv.entities.mobs[slot].ground.supporting_block
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(mob_key(lp, id)?)?
+                    .ground
+                    .supporting_block
             }
         }
     }
@@ -3092,8 +3086,8 @@ impl crate::game::ServerGame<'_> {
         match who {
             Who::Player => Some(&mut lp.pl.sculk_steps),
             Who::Mob(id) => {
-                let slot = self.mob_slot(lp, id)?;
-                Some(&mut lp.common.lv.entities.mobs[slot].movement_emission)
+                let key = mob_key(lp, id)?;
+                Some(&mut lp.common.lv.bodies.mobs.get_mut(key)?.movement_emission)
             }
         }
     }
@@ -3213,20 +3207,16 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    /// `LivingEntity.die` with the catalyst's reach: a death event at the
-    /// mob's position.
+    /// `LivingEntity.die` with the catalyst's reach: a death event for mob `id` at `at`.
     pub(in crate::game) fn sculk_mob_died(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
+        id: u32,
+        at: [f64; 3],
     ) {
-        let ctx = self.context_of_mob(Some(m), m.core.id, None);
-        self.post_game_event(
-            lp,
-            "minecraft:entity_die",
-            [m.core.position.x, m.core.position.y, m.core.position.z],
-            ctx,
-        );
+        let ctx = self.context_of_mob(Some(m), id, mob_has_rider(lp, id), None);
+        self.post_game_event(lp, "minecraft:entity_die", at, ctx);
     }
     /// `Entity.kill` for an entity that is no mob (`BlockAttachedEntity.kill`,
     /// `ArmorStand.kill`, `VehicleEntity.destroy`): removed, then
@@ -3322,8 +3312,15 @@ pub(in crate::game) mod tests {
                     [0.0; 3],
                     0,
                 );
-                let id = lp.common.lv.entities.dropped[0].core.id;
-                let entity = game.entity(lp, id).unwrap();
+                let item_ids = |lp: &crate::game::server_side::ServerTurn| -> Vec<u32> {
+                    let view = lp.common.lv.store.view();
+                    view.iter_bases()
+                        .filter(|(key, _)| matches!(view.body(*key), Some(FamilyBody::Item(_))))
+                        .map(|(_, base)| base.id.get())
+                        .collect()
+                };
+                let wool = item_ids(lp)[0];
+                let entity = game.entity(lp, wool).unwrap();
                 assert!(game.entity_game_event(lp, entity, "minecraft:step"));
                 assert!(
                     game.sculk_entity(lp, (1, 64, 1))
@@ -3333,7 +3330,15 @@ pub(in crate::game) mod tests {
                         .current
                         .is_none()
                 );
-                lp.common.lv.entities.dropped[0].stack = ItemStack::new("minecraft:stone", 1);
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:stone", 1),
+                    [3.5, 64.0, 1.5],
+                    [0.0; 3],
+                    0,
+                );
+                let id = *item_ids(lp).iter().find(|&&id| id != wool).unwrap();
+                let entity = game.entity(lp, id).unwrap();
                 assert!(game.entity_game_event(lp, entity, "minecraft:step"));
                 let (info, _) = game
                     .sculk_entity(lp, (1, 64, 1))
@@ -3480,7 +3485,10 @@ pub(in crate::game) mod tests {
                                 std::num::NonZeroU32::MIN,
                             ),
                             body: sunrise_gameplay_common::game::transactions::BodyGuard::Console(
-                                game.common.resident_entities.local_player.join(),
+                                sunrise_sim::lan::player_record::PlayerBody {
+                                    key: sunrise_sim::lan::PlayerKey::CONSOLE,
+                                    guard: sunrise_sim::lan::player_record::BodyGuard::FIRST,
+                                },
                             ),
                             facts: SourceFacts {
                                 entity_id: 0,
@@ -3566,56 +3574,51 @@ pub(in crate::game) mod tests {
                     lp.common.lv.world.set(1, 64, 1, sensor).unwrap();
                     lp.common.lv.world.set(2, 64, 1, shrieker).unwrap();
                     game.sculk_sync_index(lp);
-                    if lp.common.pl.player.is_none() {
-                        lp.common
-                            .pl
-                            .player
-                            .set_live(PlayerMotion::new(game.motion, Vec3::new(3.5, 64.0, 1.5)));
-                        game.server_bind_local_player_residency(lp);
-                    }
-                    if game.common.level.player_uuid.is_none() {
-                        game.common.level.player_uuid = Some([1, 2, 3, 4]);
-                    }
-                    let captured = game
-                        .capture_player_source(lp)
-                        .expect("live player source before hook");
-                    let living = LivingRef::new(
-                        game.entity(lp, captured.facts.entity_id as u32)
-                            .expect("resident player entity"),
-                    );
-                    *target.lock().unwrap() = Some(living);
-                    let at = [3.5, 64.0, 1.5];
-                    let sourced = game.player_context(lp, None);
-                    game.post_deferred_game_event(
-                        lp,
-                        "minecraft:step",
-                        at,
-                        sourced,
-                        Some(42),
-                        Some(captured.deferred()),
-                    );
-                    assert!(
-                        game.lock_in_level(lp, captured.lock, LevelKey::of(&lp.common.lv)),
-                        "corpse remains resident in the same level"
-                    );
-                    assert!(
-                        game.sculk_entity(lp, (2, 64, 1))
+                    let console_body =
+                        Box::new(PlayerMotion::new(game.motion, Vec3::new(3.5, 64.0, 1.5)));
+                    game.with_console_body(lp, console_body, |game, lp| {
+                        crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 1);
+                        let captured = game
+                            .capture_player_source(lp)
+                            .expect("live player source before hook");
+                        let living = LivingRef::new(
+                            game.entity(lp, captured.facts.entity_id as u32)
+                                .expect("resident player entity"),
+                        );
+                        *target.lock().unwrap() = Some(living);
+                        let at = [3.5, 64.0, 1.5];
+                        let sourced = game.player_context(lp, None);
+                        game.post_deferred_game_event(
+                            lp,
+                            "minecraft:step",
+                            at,
+                            sourced,
+                            Some(42),
+                            Some(captured.deferred()),
+                        );
+                        assert!(
+                            game.lock_in_level(lp, captured.lock, LevelKey::of(&lp.common.lv)),
+                            "corpse remains resident in the same level"
+                        );
+                        assert!(
+                            game.sculk_entity(lp, (2, 64, 1))
+                                .unwrap()
+                                .vibration
+                                .selector
+                                .current
+                                .is_none(),
+                            "shrieker must not qualify when source died in hook"
+                        );
+                        let (info, _) = game
+                            .sculk_entity(lp, (1, 64, 1))
                             .unwrap()
                             .vibration
                             .selector
                             .current
-                            .is_none(),
-                        "shrieker must not qualify when source died in hook"
-                    );
-                    let (info, _) = game
-                        .sculk_entity(lp, (1, 64, 1))
-                        .unwrap()
-                        .vibration
-                        .selector
-                        .current
-                        .expect("sensor still hears step as source-absent");
-                    assert_eq!(info.source, None);
-                    assert_eq!(info.source_uuid, None);
+                            .expect("sensor still hears step as source-absent");
+                        assert_eq!(info.source, None);
+                        assert_eq!(info.source_uuid, None);
+                    });
                 })
             });
         });
@@ -3754,10 +3757,19 @@ pub(in crate::game) mod tests {
                         .spawn_mob_raw(lp, "minecraft:allay", [2.5, 64.0, 0.5], true)
                         .expect("allay spawns");
                     assert!(game.server.sculk.active.is_none());
+                    let hurt = |lp: &mut crate::game::server_side::ServerTurn, tick: i64| {
+                        let key = mob_key(lp, pig_id).expect("pig is in the store");
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .expect("pig is a mob")
+                            .last_damage = Some((Damage::of(DamageKind::Generic), tick));
+                    };
 
                     // Real VanillaGameEvent hook observes damage events and mod panics are contained cleanly.
-                    lp.common.lv.entities.mobs[0].last_damage =
-                        Some((Damage::of(DamageKind::Generic), 1));
+                    hurt(lp, 1);
                     game.tick_mob_sculk_events(lp);
                     assert_eq!(
                         heard.lock().unwrap().as_slice(),
@@ -3766,8 +3778,7 @@ pub(in crate::game) mod tests {
                     assert!(game.server.sculk.active.is_none());
 
                     panic_next.store(true, Ordering::Release);
-                    lp.common.lv.entities.mobs[0].last_damage =
-                        Some((Damage::of(DamageKind::Generic), 2));
+                    hurt(lp, 2);
                     game.tick_mob_sculk_events(lp);
                     assert!(!panic_next.load(Ordering::Acquire));
                     assert_eq!(
@@ -3779,8 +3790,7 @@ pub(in crate::game) mod tests {
                     assert!(game.server.sculk.mob_snapshot_scratch.capacity() > 0);
 
                     // Top-level unwind through tick_mob_sculk_events clears active and restores pooled buffers.
-                    lp.common.lv.entities.mobs[0].last_damage =
-                        Some((Damage::of(DamageKind::Generic), 3));
+                    hurt(lp, 3);
                     let top = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         let _fault = GameEventFaultGuard::arm("sculk-top-unwind");
                         game.tick_mob_sculk_events(lp);
@@ -3788,10 +3798,9 @@ pub(in crate::game) mod tests {
                     let top_err = top.expect_err("top-level tick_mob_sculk_events should unwind");
                     assert_eq!(top_err.downcast_ref::<&str>(), Some(&"sculk-top-unwind"));
                     assert!(game.server.sculk.active.is_none());
-                    assert!(game.server.sculk.pool.by_id.is_empty());
                     assert!(game.server.sculk.pool.listeners.is_empty());
                     assert_eq!(game.server.sculk.pool.next_entity, 0);
-                    assert!(game.server.sculk.pool.by_id.capacity() > 0);
+                    assert!(game.server.sculk.pool.listeners.capacity() > 0);
                     assert!(game.server.sculk.mob_snapshot_scratch.is_empty());
                     assert!(game.server.sculk.mob_snapshot_scratch.capacity() > 0);
 
@@ -3804,21 +3813,16 @@ pub(in crate::game) mod tests {
                             .as_ref()
                             .expect("outer scope is active");
                         let outer_next = outer.next_entity;
-                        let outer_by_id = outer.by_id.clone();
                         let outer_listeners = outer.listeners.clone();
-                        assert_eq!(outer_by_id.get(&pig_id), Some(&0));
-                        assert_eq!(outer_by_id.get(&allay_id), Some(&1));
-                        assert_eq!(outer_listeners, vec![(1, allay_id)]);
+                        let allay_key = mob_key(lp, allay_id).expect("allay is in the store");
+                        assert_eq!(outer_listeners, vec![allay_key]);
 
-                        // Advance next_entity and mob slots so inner active differs from outer active.
-                        let extra_id = game
-                            .spawn_mob_raw(lp, "minecraft:pig", [4.5, 64.0, 0.5], true)
+                        // Advance next_entity so inner active differs from outer active.
+                        game.spawn_mob_raw(lp, "minecraft:pig", [4.5, 64.0, 0.5], true)
                             .expect("extra pig spawns");
                         assert_ne!(game.server.next_entity, outer_next);
-                        assert!(!outer_by_id.contains_key(&extra_id));
 
-                        lp.common.lv.entities.mobs[0].last_damage =
-                            Some((Damage::of(DamageKind::Generic), 4));
+                        hurt(lp, 4);
                         let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             let _fault = GameEventFaultGuard::arm("sculk-nested-unwind");
                             game.tick_mob_sculk_events(lp);
@@ -3836,18 +3840,15 @@ pub(in crate::game) mod tests {
                             .as_ref()
                             .expect("outer scope restored on nested unwind");
                         assert_eq!(restored.next_entity, outer_next);
-                        assert_eq!(restored.by_id, outer_by_id);
                         assert_eq!(restored.listeners, outer_listeners);
-                        assert!(game.server.sculk.pool.by_id.is_empty());
                         assert!(game.server.sculk.pool.listeners.is_empty());
                         assert_eq!(game.server.sculk.pool.next_entity, 0);
-                        assert!(game.server.sculk.pool.by_id.capacity() > 0);
+                        assert!(game.server.sculk.pool.listeners.capacity() > 0);
                         assert!(game.server.sculk.mob_snapshot_scratch.is_empty());
                         assert!(game.server.sculk.mob_snapshot_scratch.capacity() > 0);
 
                         // Normal nested exit also preserves the exact outer scope.
-                        lp.common.lv.entities.mobs[0].last_damage =
-                            Some((Damage::of(DamageKind::Generic), 5));
+                        hurt(lp, 5);
                         game.tick_mob_sculk_events(lp);
                         let after_normal = game
                             .server
@@ -3856,14 +3857,12 @@ pub(in crate::game) mod tests {
                             .as_ref()
                             .expect("outer scope preserved on normal nested exit");
                         assert_eq!(after_normal.next_entity, outer_next);
-                        assert_eq!(after_normal.by_id, outer_by_id);
                         assert_eq!(after_normal.listeners, outer_listeners);
                     });
 
                     // Normal top-level exit returns active to None and restores mob_snapshot_scratch.
                     assert!(game.server.sculk.active.is_none());
-                    lp.common.lv.entities.mobs[0].last_damage =
-                        Some((Damage::of(DamageKind::Generic), 6));
+                    hurt(lp, 6);
                     game.tick_mob_sculk_events(lp);
                     assert!(game.server.sculk.active.is_none());
                     assert!(game.server.sculk.mob_snapshot_scratch.is_empty());

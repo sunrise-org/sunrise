@@ -1,5 +1,6 @@
 use super::GameLevel;
 use super::api_values::{TryIntoApi, TryIntoEngine};
+use crate::game::container_loot_level::{BlockRollKind, BlockTableRoll};
 use crate::game::transactions::RemovedRow;
 use std::collections::HashMap;
 use sunrise_core::position::BlockPos;
@@ -883,7 +884,8 @@ impl mod_api::BlockRemovalEffects for RemovalEffects<'_> {
 
 impl GameLevel<'_> {
     fn pop_resource(&mut self, pos: [i32; 3], stack: ItemStack) {
-        if let Some(at) = admitted_pop_position(&mut self.world.random, pos, self.rules.block_drops)
+        if let Some(at) =
+            admitted_pop_position(self.world.random.get_mut(), pos, self.rules.block_drops)
         {
             self.spill.spawns.push(Spawn {
                 random: None,
@@ -906,7 +908,7 @@ impl GameLevel<'_> {
     /// An item `atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(random,
     /// 0.7)` with the default pickup delay (`ComposterBlock.extractProduce`).
     pub(in crate::game) fn pop_above(&mut self, pos: BlockPos, item: std::sync::Arc<str>) {
-        let at = removal::jukebox_pop_position(&mut self.world.random, pos);
+        let at = removal::jukebox_pop_position(self.world.random.get_mut(), pos);
         self.spill.spawns.push(Spawn {
             random: None,
             stack: ItemStack::new(&item, 1),
@@ -915,86 +917,36 @@ impl GameLevel<'_> {
             delay: 10,
         });
     }
-    /// `Block.dropFromBlockInteractLootTable` with `Block.popResource` of
-    /// every stack.
+    /// `Block.dropFromBlockInteractLootTable` with `Block.popResource` of every stack.
     pub(in crate::game) fn drop_interact_loot(
         &mut self,
         pos: BlockPos,
         state: BlockStateId,
         table: &'static str,
     ) {
-        let loot = self.loot.clone();
-        let matcher = |predicate: &serde_json::Value, entity: &sunrise_world::loot::LootEntity| {
-            loot.as_ref()
-                .is_some_and(|data| data.entity_matches(predicate, Some(entity)))
-        };
-        let interacting = self.interacting.as_ref().map(|entity| {
-            (
-                entity,
-                &matcher as &dyn Fn(&serde_json::Value, &sunrise_world::loot::LootEntity) -> bool,
-            )
-        });
-        // `LocationCheck` reads from ORIGIN, the block's centre, through the
-        // advancement path's `LocationPredicate` over this level's own state.
-        // The roll draws from a copy of the level random, which the location
-        // reads of the world leave no hand on.
-        let origin = [pos.x, pos.y, pos.z];
-        let centre = origin.map(|c| f64::from(c) + 0.5);
         let source = world_source(
             self.world,
-            origin,
+            [pos.x, pos.y, pos.z],
             &self.facts.get(state).name,
             self.items,
             |key, entity, block| self.encode_live_block_entity(key, entity, block),
         );
-        let (block_entity, block_components) = match source {
-            Some(source) => (Some(source.nbt.clone()), Some(source.components.clone())),
-            None => (None, None),
-        };
-        let place = sunrise_world::loot::LootPlace {
-            origin: Some(centre),
-            block_entity,
-            block_components,
-            storage: Some(self.loot_storage.clone()),
-            level: Some(sunrise_world::loot::LootLevel {
-                dimension: self.location.dimension.to_owned(),
-                game_time: self.game_time,
-                day_time: self.day_time,
-                raining: self.raining,
-                thundering: self.thundering,
-                clocks: self.loot_clocks.clone(),
-            }),
-        };
-        let level = super::location_world::LevelLocation {
-            world: &*self.world,
-            registry: self.registry,
-            facts: self.facts,
-            biomes: self.biomes,
-            items: self.items,
-            collision: self.collision,
-            hoppers: &*self.positions.hoppers,
-            raining: self.raining,
-            thundering: self.thundering,
-            refs: self.location,
-        };
-        let read = |predicate: &serde_json::Value, at: [f64; 3]| {
-            sunrise_sim::advancements::location(predicate, at, &level)
-        };
-        let mut random = self.world.random.clone();
-        let drops = sunrise_world::loot::with_native_loot_place(place, || {
-            self.items.interact_loot(
-                table,
-                self.registry,
-                state,
-                interacting,
-                self.interacting_tool.as_ref(),
-                Some(sunrise_sim::advancements::loot_location(centre, &read)),
-                &mut random,
-                self.rand_sequences,
-                self.seed,
-            )
+        let tool = self.interacting_tool.clone();
+        let drops = self.roll_block_table(BlockTableRoll {
+            table,
+            pos,
+            state,
+            kind: BlockRollKind::Interact,
+            roll: sunrise_items::items::BlockLootRoll {
+                held: tool.as_ref(),
+                ..Default::default()
+            },
+            source: source.as_deref(),
         });
-        self.world.random = random;
+        let drops = drops.unwrap_or_else(|error| {
+            log::error!("block interact loot {table} at {pos:?}: {error}");
+            Vec::new()
+        });
         let start = self.spill.spawns.len();
         for stack in drops {
             if &*stack.item != "minecraft:air" && stack.count > 0 {
@@ -1009,12 +961,7 @@ impl GameLevel<'_> {
             table,
         });
     }
-    /// `Block.dropResources(state, level, pos, blockEntity)`: the block's loot
-    /// (from its random sequence, else the level random), with what its block
-    /// entity copies into it, popped at once. While a mod's machine breaks
-    /// the block (`native_machine_destroy_block`), the loot is rolled with its
-    /// `drop_tool` (`dropResources(.., entity, tool)`) and, given `drop_into`,
-    /// kept there instead of popped.
+    /// `Block.dropResources(state, level, pos, blockEntity)` popped at once, or kept in `drop_into` while a mod's machine breaks the block.
     pub fn drop_resources_now(&mut self, pos: BlockPos, state: BlockStateId) {
         let key = (pos.x, pos.y, pos.z);
         let at = [pos.x, pos.y, pos.z];
@@ -1095,7 +1042,7 @@ impl GameLevel<'_> {
         let name = self.facts.get(state).name.clone();
         let Some(amount) = self
             .part_break_experience(pos, state, breaker, tool, block_entity)
-            .or_else(|| removal::break_experience(&mut self.world.random, &name))
+            .or_else(|| removal::break_experience(self.world.random.get_mut(), &name))
         else {
             return 0;
         };
@@ -1111,7 +1058,7 @@ impl GameLevel<'_> {
             tool,
             "minecraft:block_experience",
             &ctx,
-            &mut self.world.random,
+            self.world.random.get_mut(),
             amount as f32,
         );
         (experience as i32).max(0) as u32
@@ -1140,7 +1087,7 @@ impl GameLevel<'_> {
             .filter(|stack| &*stack.item != "minecraft:air" && stack.count > 0)
             .filter_map(|stack| {
                 let position = admitted_pop_position(
-                    &mut self.world.random,
+                    self.world.random.get_mut(),
                     [pos.x, pos.y, pos.z],
                     self.rules.block_drops,
                 )?;
@@ -1226,7 +1173,7 @@ impl GameLevel<'_> {
         while amount > 0 {
             let value = removal::orb_value(amount);
             amount -= value;
-            let merge_id = self.world.random.next_int_bound(40).unwrap_or(0);
+            let merge_id = self.world.random.get_mut().next_int_bound(40).unwrap_or(0);
             self.spill.orbs.push((at, value, merge_id));
         }
     }
@@ -1384,7 +1331,7 @@ impl GameLevel<'_> {
                             let xp = sunrise_level::containers::create_experience(
                                 count,
                                 experience,
-                                &mut self.world.random,
+                                self.world.random.get_mut(),
                             );
                             self.award_orbs(at, xp);
                         }
@@ -1411,7 +1358,7 @@ impl GameLevel<'_> {
                             self.jukebox_stopped(pos, old);
                             neighbour_updates += 1;
                         }
-                        let at = removal::jukebox_pop_position(&mut self.world.random, pos);
+                        let at = removal::jukebox_pop_position(self.world.random.get_mut(), pos);
                         self.spawn_removal_item(record, at, None);
                         neighbour_updates += 1;
                     }
@@ -1609,15 +1556,7 @@ impl GameLevel<'_> {
             PreRemove::Contents { slots, .. } if &*name == "minecraft:decorated_pot" => {
                 // Containers.dropContents reads getTheItem, which unpacks the loot table.
                 let mut tag = tag;
-                super::decorated_pot::unpack_loot(
-                    &mut tag,
-                    self.loot.as_deref(),
-                    &mut self.world.random,
-                    self.rand_sequences,
-                    self.seed,
-                    self.items,
-                    sunrise_world::loot::ContainerLootContext::default(),
-                );
+                self.unpack_saved_pot_loot(&mut tag);
                 let mut items = vec![None; slots];
                 items[0] = tag.get("item").and_then(sunrise_sim::save::item_from_nbt);
                 items
@@ -1636,7 +1575,7 @@ impl GameLevel<'_> {
     pub fn drop_item_stack(&mut self, pos: BlockPos, stack: Option<ItemStack>) {
         let stack = stack.filter(|s| &*s.item != "minecraft:air");
         let count = stack.as_ref().map_or(0, |s| s.count);
-        for piece in removal::drop_item_stack(&mut self.world.random, pos, count) {
+        for piece in removal::drop_item_stack(self.world.random.get_mut(), pos, count) {
             let Some(stack) = &stack else { break };
             self.spill.spawns.push(Spawn {
                 random: None,

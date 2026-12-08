@@ -1,6 +1,8 @@
 use crate::game::ServerGame;
+use mod_api::EntityId;
 use sunrise_gameplay_common::mount_rules::has_mount_menu;
 use sunrise_level::containers::BlockEntity;
+use sunrise_sim::store::key::EntityKey;
 
 /// Authoritative per-turn input flags for the active server actor (guest or host-over-pipe).
 /// `attack` and `use_item` are CONTINUATION flags (`play.digging.is_some()` / `self.using.is_some()`),
@@ -245,19 +247,21 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn server_request_mount_menu(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
     ) {
         assert!(
             self.is_logical_server(),
             "server_request_mount_menu called on Client role"
         );
-        let Some(m) = lp.common.lv.entities.mobs.get(index) else {
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
             return;
         };
         if !has_mount_menu(m.species()) {
             return;
         }
-        let mob_id = m.core.id;
+        let Some(mob_id) = lp.common.lv.store.base(key).map(|base| base.id.get()) else {
+            return;
+        };
         lp.common.pl.station = None;
         lp.common.pl.container = None;
         lp.common.pl.craft_size = 2;
@@ -276,24 +280,35 @@ impl ServerGame<'_> {
             self.is_logical_server(),
             "server_open_ridden_mount_menu called on Client role"
         );
-        let Some(id) = lp.common.pl.riding else {
-            return false;
-        };
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
+        let Some(key) = self
+            .server_acting_vehicle_id(lp)
+            .and_then(|id| mob_key_of(lp, id))
         else {
             return false;
         };
-        let m = &lp.common.lv.entities.mobs[index];
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return false;
+        };
         if !has_mount_menu(m.species()) || !m.extra.tame || !m.alive() {
             return false;
         }
-        self.server_request_mount_menu(lp, index);
+        self.server_request_mount_menu(lp, key);
         true
     }
+}
+
+/// The live entity a wire id names in the installed level.
+pub(in crate::game) fn entity_key_of(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+/// The live mob a wire id names in the installed level.
+pub(in crate::game) fn mob_key_of(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<EntityKey> {
+    entity_key_of(lp, id).filter(|&key| lp.common.lv.bodies.mobs.contains(key))
 }

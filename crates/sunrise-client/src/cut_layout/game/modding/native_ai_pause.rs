@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests {
     use super::super::native_entity_refs::tests::{bind_local_player, with_game};
-    use mod_api::{EntityRef, MobAiPauseRefusal, MobRef, WorldEpoch};
+    use mod_api::{EntityId, EntityRef, Incarnation, MobAiPauseRefusal, MobRef, WorldEpoch};
     use std::sync::Arc;
     use sunrise_core::{geometry::Vec3, nbt::Tag};
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
@@ -11,6 +11,11 @@ mod tests {
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::mobs::{Mob, Who};
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
 
     /// A server level with a stone floor at y 64 over chunk (0, 0) and a
     /// player bound as entity 20.
@@ -50,10 +55,24 @@ mod tests {
         at: Vec3,
     ) -> MobRef {
         let kind = game.res.mob_types().get(name).unwrap().clone();
-        let mut m = Mob::new(id, kind, at, 0.0);
+        let mut m = Mob::new(kind, 0.0);
         m.ground.on_ground = true;
-        lp.common.lv.entities.mobs.push(m);
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            m.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), m);
         game.mob(lp, game.entity(lp, id).unwrap()).unwrap()
+    }
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
     }
 
     fn mob<'a>(
@@ -61,14 +80,16 @@ mod tests {
         lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
         handle: MobRef,
     ) -> &'a Mob {
-        let id = handle.entity().id();
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id)
-            .unwrap()
+        let key = entity_key(lp, handle.entity().id().get()).unwrap();
+        lp.common.lv.bodies.mobs.get(key).unwrap()
+    }
+
+    fn mob_base<'a>(
+        lp: &'a sunrise_gameplay::game::server_side::ServerTurn,
+        handle: MobRef,
+    ) -> &'a EntityBase {
+        let key = entity_key(lp, handle.entity().id().get()).unwrap();
+        lp.common.lv.store.base(key).unwrap()
     }
 
     fn mob_mut<'a>(
@@ -76,14 +97,8 @@ mod tests {
         lp: &'a mut sunrise_gameplay::game::server_side::ServerTurn,
         handle: MobRef,
     ) -> &'a mut Mob {
-        let id = handle.entity().id();
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id)
-            .unwrap()
+        let key = entity_key(lp, handle.entity().id().get()).unwrap();
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap()
     }
 
     fn tick(
@@ -229,9 +244,9 @@ mod tests {
                     "the resume keeps the path"
                 );
                 assert_eq!(mob(game, lp, pig).ai.nav.target_pos, target);
-                let x = mob(game, lp, pig).core.position.x;
+                let x = mob_base(lp, pig).position().x;
                 tick(game, lp, 20);
-                assert!(mob(game, lp, pig).core.position.x > x + 0.5, "and walks it");
+                assert!(mob_base(lp, pig).position().x > x + 0.5, "and walks it");
             });
         });
     }
@@ -389,9 +404,9 @@ mod tests {
                 }
                 let m = mob(game, lp, allay);
                 assert!(
-                    m.core.position.y < 67.5,
+                    mob_base(lp, allay).position().y < 67.5,
                     "did not climb: {}",
-                    m.core.position.y
+                    mob_base(lp, allay).position().y
                 );
                 assert!(m.ai.mov.has_wanted(), "the move target is kept");
                 assert_eq!(m.ai.mov.wanted, wanted);
@@ -487,16 +502,9 @@ mod tests {
                 let reload = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
                               lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                               id: u32| {
-                    let index = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .position(|m| m.core.id == id)
-                        .unwrap();
-                    let saved = game.mob_tree_nbt(lp, index);
-                    lp.common.lv.entities.mobs.remove(index);
+                    let key = entity_key(lp, id).unwrap();
+                    let saved = game.mob_tree_nbt(lp, key);
+                    lp.common.lv.bodies.mobs.remove(key);
                     game.forget_entity(lp, id);
                     let id = game.load_mob(lp, saved.clone(), None).unwrap();
                     (saved, game.mob(lp, game.entity(lp, id).unwrap()).unwrap())
@@ -527,7 +535,7 @@ mod tests {
                     ),
                     Ok(())
                 );
-                let (saved, pig) = reload(game, lp, pig.entity().id());
+                let (saved, pig) = reload(game, lp, pig.entity().id().get());
                 assert_eq!(paused_value(&saved), None);
                 assert!(saved.get("NoAI").is_none());
                 let attachments = saved
@@ -583,9 +591,17 @@ mod tests {
                     );
                 };
 
-                let stale = MobRef::new(EntityRef::new(WorldEpoch::new(999), 40));
+                let stale = MobRef::new(EntityRef::new(
+                    WorldEpoch::new(999),
+                    EntityId::new(40).unwrap(),
+                    Incarnation::ENTITY,
+                ));
                 refused(game, lp, stale, MobAiPauseRefusal::Stale);
-                let gone = MobRef::new(EntityRef::new(epoch, 999));
+                let gone = MobRef::new(EntityRef::new(
+                    epoch,
+                    EntityId::new(999).unwrap(),
+                    Incarnation::ENTITY,
+                ));
                 refused(game, lp, gone, MobAiPauseRefusal::Stale);
 
                 game.server.held_out.push(40);
@@ -594,17 +610,25 @@ mod tests {
 
                 let mut dragon = Dragon::new(Vec3::new(8.0, 80.0, 8.0), 0.0, 0);
                 dragon.id = 50;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.admit_dragon(lp, dragon, None);
                 refused(
                     game,
                     lp,
-                    MobRef::new(EntityRef::new(epoch, 50)),
+                    MobRef::new(EntityRef::new(
+                        epoch,
+                        EntityId::new(50).unwrap(),
+                        Incarnation::ENTITY,
+                    )),
                     MobAiPauseRefusal::NoAiStep,
                 );
                 refused(
                     game,
                     lp,
-                    MobRef::new(EntityRef::new(epoch, 51)),
+                    MobRef::new(EntityRef::new(
+                        epoch,
+                        EntityId::new(51).unwrap(),
+                        Incarnation::ENTITY,
+                    )),
                     MobAiPauseRefusal::NoAiStep,
                 );
 

@@ -47,21 +47,20 @@ impl ClientGame<'_> {
             let at = lp.common.pl.player.as_ref().map(|p| p.position);
             (item, at)
         } else {
-            let mob = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id as u32 && m.extra.using_item > 0);
-            let item = mob.and_then(|m| {
+            let mob = self.client.replicas.key_by_wire_i32(id).and_then(|key| {
+                let m = lp.common.lv.bodies.mobs.get(key)?;
+                let at = self.client.replica_store.view().base(key)?.position();
+                Some((m, at))
+            });
+            let mob = mob.filter(|(m, _)| m.extra.using_item > 0);
+            let item = mob.and_then(|(m, _)| {
                 if m.extra.using_off_hand {
                     sunrise_sim::mobs::finalize::item(m, sunrise_sim::mobs::finalize::OFFHAND)
                 } else {
                     sunrise_sim::mobs::finalize::item(m, sunrise_sim::mobs::finalize::MAINHAND)
                 }
             });
-            (item, mob.map(|m| m.core.position))
+            (item, mob.map(|(_, at)| at))
         };
         if let (Some(kinetic), Some(at)) = (item.as_deref().and_then(Kinetic::of), at)
             && self

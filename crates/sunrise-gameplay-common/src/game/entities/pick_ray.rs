@@ -1,6 +1,7 @@
 //! Shared raycast pick core and role-dispatched crosshair targeting wrappers.
 use super::{Hit, SideGame};
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_sim::store::key::EntityKey;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PickCandidate {
@@ -97,11 +98,14 @@ impl crate::game::CommonGame<'_> {
         lp: &crate::game::CommonTurn,
         id: u32,
     ) -> bool {
-        !lp.lv.entities.mobs.iter().any(|m| {
-            m.core.id == id
-                && m.species() == sunrise_sim::mobs::Species::SulfurCube
-                && sunrise_sim::mobs::sulfur_cube::has_body(m)
-        })
+        !mod_api::EntityId::new(id)
+            .and_then(|id| lp.lv.store.by_id(id))
+            .and_then(sunrise_sim::store::occupant::ServerOccupant::entity_key)
+            .and_then(|key| lp.lv.bodies.mobs.get(key))
+            .is_some_and(|m| {
+                m.species() == sunrise_sim::mobs::Species::SulfurCube
+                    && sunrise_sim::mobs::sulfur_cube::has_body(m)
+            })
     }
 }
 
@@ -156,7 +160,7 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn mob_hit(
         &self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         self.side_mob_hit(lp)
     }
 
@@ -167,15 +171,15 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// The frame under the crosshair within reach and its distance.
-    fn frame_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn frame_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(EntityKey, f64)> {
         self.side_frame_hit(lp)
     }
 
-    fn boat_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn boat_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(EntityKey, f64)> {
         self.side_boat_hit(lp)
     }
 
-    fn cart_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn cart_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(EntityKey, f64)> {
         self.side_cart_hit(lp)
     }
 
@@ -183,11 +187,11 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn armor_stand_hit(
         &self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
-    ) -> Option<(usize, f64, [f64; 3])> {
+    ) -> Option<(EntityKey, f64, [f64; 3])> {
         self.side_armor_stand_hit(lp)
     }
 
-    fn painting_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(usize, f64)> {
+    fn painting_hit(&self, lp: &mut crate::game::Turn<Self::TurnSide>) -> Option<(EntityKey, f64)> {
         self.side_painting_hit(lp)
     }
 

@@ -1,4 +1,5 @@
 use mod_api::__private::{HookPanicReport, take_hook_panics};
+use mod_api::EntityId;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -9,18 +10,22 @@ use sunrise_gameplay::game::creatures::mob_dispatch_panic_tests::Case;
 use sunrise_gameplay::game::creatures::mob_dispatch_panic_tests::LEVEL_VALUE;
 use sunrise_gameplay::game::creatures::mob_dispatch_panic_tests::PanicOnDespawn;
 use sunrise_gameplay::game::creatures::mob_dispatch_panic_tests::assert_resident_mobs;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_level::chunk::Chunk;
 use sunrise_mod_runtime::attachments::Holder;
-use sunrise_sim::join_seq::residency::{
-    Change, Journal, Kind, Owner,
-    table::{EntityLookup, EntityTable, SourceEntity},
-};
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::cold::ColdBase;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
 };
+
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
 
 #[test]
 #[ignore = "daily"]
@@ -101,16 +106,6 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                         "fixture zombie is not unloaded"
                     );
                 }
-                let journal = Journal::default();
-                let owner = Owner {
-                    dimension: lp.common.lv.dim().key(),
-                    kind: Kind::Mob,
-                };
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .bind_residency(&journal, owner, |mob| (mob.core.id, mob.core.join));
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 for id in [71, 72, 73, 74] {
                     let unloaded = id == 71 && case == Case::UnloadedRow;
@@ -124,7 +119,14 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                         pig.clone()
                     };
                     let x = if unloaded { 33.0 } else { f64::from(id - 70) };
-                    let mut mob = Mob::new(id, kind, Vec3::new(x, 80.0, 0.5), 0.0);
+                    let mut mob = Mob::new(kind, 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::new(x, 80.0, 0.5),
+                        DEFAULT_MAX_AIR,
+                    );
                     mob.no_ai = true;
                     if id == 71 && case == Case::PendingDeath {
                         // Alive at the initial death sweep; the actual base
@@ -138,21 +140,21 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                         mob.health = 0.0;
                         game.server.died.insert(id);
                     }
-                    lp.common.lv.entities.mobs.push(mob);
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 }
-                let joined: Vec<_> = lp
+                let joined: Vec<u32> = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
                     .iter()
-                    .map(|mob| (mob.core.id, mob.core.join))
+                    .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
                     .collect();
-                let (removed, expected) = joined.split_at(match case {
-                    Case::UnloadedRow => 1,
-                    Case::NormalRemoval => joined.len(),
-                    _ => 0,
-                });
+                let expected: &[u32] = match case {
+                    Case::UnloadedRow => &joined[1..],
+                    Case::NormalRemoval => &[],
+                    _ => &joined,
+                };
                 LEVEL_VALUE
                     .set(&mut lp.common.lv.world.attachments, Holder::Level, 42)
                     .unwrap();
@@ -167,9 +169,9 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                     .unwrap();
                 lp.common.lv.world.set(4, 80, 4, stone).unwrap();
                 assert_eq!(lp.common.lv.world.path_writes.as_ref().unwrap().len(), 1);
-                lp.common.lv.world.random =
+                *lp.common.lv.world.random.get_mut() =
                     sunrise_core::random::LevelRandom::for_level(LegacyRandom::new(0x5eed));
-                let expected_draw = lp.common.lv.world.random.clone().next_long();
+                let expected_draw = lp.common.lv.world.random.get().clone().next_long();
                 game.tick_creature_entities(lp).unwrap();
                 let first_pass_calls = calls.load(Ordering::SeqCst);
                 assert_eq!(first_pass_calls, at.unwrap_or(joined.len()));
@@ -208,14 +210,20 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                 );
                 if case != Case::PendingDeath {
                     assert_eq!(
-                        lp.common.lv.world.random.clone().next_long(),
+                        lp.common.lv.world.random.get().clone().next_long(),
                         expected_draw,
                         "lent world random was lost"
                     );
                 }
                 if case == Case::PendingDeath {
                     assert!(
-                        !lp.common.lv.entities.mobs[0].alive(),
+                        !lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get(entity_key(lp, 71).unwrap())
+                            .unwrap()
+                            .alive(),
                         "real burning death was not reached"
                     );
                     assert!(
@@ -223,49 +231,18 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                         "prior real tick was lost"
                     );
                 }
-                let mut events = Vec::new();
-                journal.drain_into(&mut events);
-                let (mut depth, mut lifts) = (0usize, 0usize);
-                for event in events {
-                    assert_eq!(event.owner, owner);
-                    match event.change {
-                        Change::Lifted => {
-                            depth += 1;
-                            lifts += 1;
-                        }
-                        Change::Restored => {
-                            depth = depth.checked_sub(1).expect("unmatched mob restore")
-                        }
-                        _ => {}
-                    }
-                    journal.push(event);
-                }
-                assert!(lifts > 0, "actual lifting boundary was not observed");
-                assert_eq!(depth, 0, "mob listener abandoned the real lifted pass");
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .map(|mob| (mob.core.id, mob.core.join))
+                        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
                         .collect::<Vec<_>>(),
                     expected,
                     "mob listener lost or reordered original rows"
                 );
-                let mut table = EntityTable::new(journal);
-                assert_resident_mobs(lp, &mut table, &owner, expected);
-                for &(id, _) in removed {
-                    let found = table.entity_lookup(&owner.dimension, id, |at| {
-                        let mob = &lp.common.lv.entities.mobs
-                            [lp.common.lv.entities.mobs.locate(at.join)?];
-                        Some(SourceEntity {
-                            id: mob.core.id,
-                            value: (mob.core.id, mob.core.join),
-                        })
-                    });
-                    assert!(matches!(found, EntityLookup::Missing));
-                }
+                assert_resident_mobs(lp, expected);
                 game.tick_creature_entities(lp).unwrap();
                 if at.is_some() {
                     assert_eq!(calls.load(Ordering::SeqCst), first_pass_calls);
@@ -274,15 +251,15 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                 assert_eq!(
                     lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
                         .iter()
-                        .map(|mob| (mob.core.id, mob.core.join))
+                        .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
                         .collect::<Vec<_>>(),
                     expected,
                     "failed listener answer leaked into the next despawn check"
                 );
-                assert_resident_mobs(lp, &mut table, &owner, expected);
+                assert_resident_mobs(lp, expected);
             });
         });
     });

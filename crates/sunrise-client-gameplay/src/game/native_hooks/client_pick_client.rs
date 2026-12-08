@@ -3,6 +3,7 @@ use super::*;
 use mod_api::CrosshairTarget;
 use sunrise_gameplay_common::game::view_vector;
 use sunrise_gameplay_common::game::{Dim, commands_common::Target};
+use sunrise_sim::store::{column::SlotColumn, key::EntityKey};
 
 #[derive(Default)]
 pub struct ClientPick {
@@ -142,6 +143,49 @@ impl mod_api::EntityClientAccess for ClientPickEntityAccess<'_, '_> {
     }
 }
 impl crate::game::ClientGame<'_> {
+    /// The body `id` in `column` (by wire id), with its replica key.
+    fn client_pick_body<'a, T>(
+        &self,
+        column: &'a SlotColumn<T>,
+        id: u32,
+    ) -> Option<(EntityKey, &'a T)> {
+        let key = self
+            .client
+            .replicas
+            .key_by_wire(mod_api::EntityId::new(id)?)?;
+        column.get(key).map(|body| (key, body))
+    }
+
+    fn client_pick_at<T>(&self, column: &SlotColumn<T>, id: u32) -> Option<[f64; 3]> {
+        let (key, _) = self.client_pick_body(column, id)?;
+        self.client_pick_point(key)
+    }
+
+    fn client_pick_turn<T>(&self, column: &SlotColumn<T>, id: u32) -> Option<[f32; 2]> {
+        let (key, _) = self.client_pick_body(column, id)?;
+        self.client_pick_angles(key)
+    }
+
+    fn client_pick_point(&self, key: EntityKey) -> Option<[f64; 3]> {
+        let p = self.client.replica_store.base(key)?.position();
+        Some([p.x, p.y, p.z])
+    }
+
+    fn client_pick_angles(&self, key: EntityKey) -> Option<[f32; 2]> {
+        let base = self.client.replica_store.base(key)?;
+        Some([base.yaw, base.pitch])
+    }
+
+    fn client_pick_centre(&self, key: EntityKey) -> Option<[f64; 3]> {
+        let bounds = self.client.replica_store.bounds(key)?;
+        let (lo, hi) = (bounds.min_position(), bounds.max_position());
+        Some([
+            (lo.x + hi.x) / 2.0,
+            (lo.y + hi.y) / 2.0,
+            (lo.z + hi.z) / 2.0,
+        ])
+    }
+
     /// The sole mod-output geometry boundary. Occlusion is intentionally not reapplied.
     pub(crate) fn accept_client_pick(
         &self,
@@ -184,17 +228,23 @@ impl crate::game::ClientGame<'_> {
         self.client.client_pick.result = result;
         self.client.client_pick.entity_metadata = match result {
             Some(CrosshairTarget::Entity { entity, .. }) => (
-                !self.client.interactions.contains_key(&(entity.id() as i32))
+                !self.client.interactions.contains_key(&entity.id().wire())
                     && sunrise_gameplay_common::game::pick_entity_common::has_pick_result(
                         self.native_client_entity_target(lp, entity),
                     ),
-                lp.common.lv.entities.dragon.as_ref().is_none_or(|d| {
-                    sunrise_gameplay_common::game::dragon_common::dragon_part_index(
-                        d.id,
-                        entity.id(),
-                    )
-                    .is_none()
-                }),
+                lp.common
+                    .lv
+                    .bodies
+                    .dragons
+                    .iter()
+                    .next()
+                    .is_none_or(|(_, d)| {
+                        sunrise_gameplay_common::game::dragon_common::dragon_part_index(
+                            d.id,
+                            entity.id().get(),
+                        )
+                        .is_none()
+                    }),
             ),
             _ => (false, false),
         };
@@ -205,29 +255,23 @@ impl crate::game::ClientGame<'_> {
         lp: &'a crate::game::ClientTurn,
         target: Target,
     ) -> Option<&'a str> {
+        let bodies = &lp.common.lv.bodies;
         Some(match target {
             Target::Player | Target::Guest(_) => {
                 sunrise_gameplay_common::game::native_living_body::PLAYER
             }
-            Target::Mob(id) => sunrise_gameplay_common::game::native_living_body::body_kind_name(
-                sunrise_sim::health::LivingBody::Mob(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)?,
-                ),
-            ),
+            Target::Mob(id) => {
+                let (key, mob) = self.client_pick_body(&bodies.mobs, id)?;
+                let base = self.client.replica_store.base(key)?;
+                sunrise_gameplay_common::game::native_living_body::body_kind_name(
+                    sunrise_sim::health::LivingBody::Mob(mob, base),
+                )
+            }
             Target::Item(_) => "minecraft:item",
             Target::Orb(_) => "minecraft:experience_orb",
-            Target::Projectile(id) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|p| p.core.id == id)?
+            Target::Projectile(id) => self
+                .client_pick_body(&bodies.projectiles, id)?
+                .1
                 .entity_type(),
             Target::Stand(_) => sunrise_gameplay_common::game::native_living_body::ARMOR_STAND,
             Target::General(id) => self
@@ -239,13 +283,9 @@ impl crate::game::ClientGame<'_> {
                 .get(&(id as i32))?
                 .kind(),
             Target::Frame(id) => {
-                if lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .any(|f| f.id == id && f.glow)
+                if self
+                    .client_pick_body(&bodies.item_frames, id)
+                    .is_some_and(|(_, f)| f.glow)
                 {
                     "minecraft:glow_item_frame"
                 } else {
@@ -253,23 +293,11 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             Target::Painting(_) => "minecraft:painting",
-            Target::Boat(id) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)?
+            Target::Boat(id) => self
+                .client_pick_body(&bodies.boats, id)?
+                .1
                 .entity_type_name(),
-            Target::Cart(id) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)?
-                .kind
-                .id(),
+            Target::Cart(id) => self.client_pick_body(&bodies.carts, id)?.1.kind.id(),
             Target::Other(id) => {
                 if self.client.interactions.contains_key(&(id as i32)) {
                     "minecraft:interaction"
@@ -303,14 +331,9 @@ impl crate::game::ClientGame<'_> {
         let keys = self.common.res.living_type_keys();
         match target {
             Target::Player | Target::Guest(_) => keys.player,
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .map(|m| m.kind.type_key),
+            Target::Mob(id) => self
+                .client_pick_body(&lp.common.lv.bodies.mobs, id)
+                .map(|(_, m)| m.kind.type_key),
             Target::Stand(_) => keys.armor_stand,
             Target::Dragon(_) | Target::DragonPart(_) => keys.ender_dragon,
             target => mod_api::__private::resolved_entity_type_key(
@@ -324,6 +347,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         target: Target,
     ) -> Option<[f64; 3]> {
+        let bodies = &lp.common.lv.bodies;
         match target {
             Target::Player => lp
                 .common
@@ -332,92 +356,19 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .map(|p| [p.position.x, p.position.y, p.position.z]),
             Target::Guest(_) => None,
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .map(|m| [m.core.position.x, m.core.position.y, m.core.position.z]),
-            Target::Item(id) => lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .find(|i| i.core.id == id)
-                .map(|i| [i.core.position.x, i.core.position.y, i.core.position.z]),
-            Target::Orb(id) => lp
-                .common
-                .lv
-                .entities
-                .orbs
-                .iter()
-                .find(|o| o.core.id == id)
-                .map(|o| [o.core.position.x, o.core.position.y, o.core.position.z]),
-            Target::Projectile(id) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|a| a.core.id == id)
-                .map(|a| [a.core.position.x, a.core.position.y, a.core.position.z]),
-            Target::Stand(id) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)
-                .map(|a| [a.core.position.x, a.core.position.y, a.core.position.z]),
-            Target::Frame(id) => lp
-                .common
-                .lv
-                .entities
-                .item_frames
-                .iter()
-                .find(|f| f.id == id)
-                .map(|f| {
-                    let (lo, hi) = f.bounds();
-                    [
-                        (lo[0] + hi[0]) / 2.0,
-                        (lo[1] + hi[1]) / 2.0,
-                        (lo[2] + hi[2]) / 2.0,
-                    ]
-                }),
-            Target::Painting(id) => lp
-                .common
-                .lv
-                .entities
-                .paintings
-                .iter()
-                .find(|p| p.id == id)
-                .map(|p| {
-                    let (lo, hi) = p.bounds();
-                    [
-                        (lo[0] + hi[0]) / 2.0,
-                        (lo[1] + hi[1]) / 2.0,
-                        (lo[2] + hi[2]) / 2.0,
-                    ]
-                }),
-            Target::Boat(id) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-                .map(|b| [b.core.position.x, b.core.position.y, b.core.position.z]),
-            Target::Cart(id) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)
-                .map(|c| [c.core.position.x, c.core.position.y, c.core.position.z]),
+            Target::Mob(id) => self.client_pick_at(&bodies.mobs, id),
+            Target::Item(id) => self.client_pick_at(&bodies.items, id),
+            Target::Orb(id) => self.client_pick_at(&bodies.orbs, id),
+            Target::Projectile(id) => self.client_pick_at(&bodies.projectiles, id),
+            Target::Stand(id) => self.client_pick_at(&bodies.armor_stands, id),
+            Target::Frame(id) => self
+                .client_pick_body(&bodies.item_frames, id)
+                .and_then(|(key, _)| self.client_pick_centre(key)),
+            Target::Painting(id) => self
+                .client_pick_body(&bodies.paintings, id)
+                .and_then(|(key, _)| self.client_pick_centre(key)),
+            Target::Boat(id) => self.client_pick_at(&bodies.boats, id),
+            Target::Cart(id) => self.client_pick_at(&bodies.carts, id),
             Target::Other(id) => self
                 .client
                 .interactions
@@ -430,75 +381,19 @@ impl crate::game::ClientGame<'_> {
                         .tracked(id as i32)
                         .map(|(_, p)| p)
                 }),
-            Target::Crystal(id) => lp
-                .common
-                .lv
-                .entities
-                .crystals
-                .iter()
-                .find(|c| c.id == id)
-                .map(|c| [c.position.x, c.position.y, c.position.z]),
-            Target::Dragon(id) => lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .filter(|d| d.id == id)
-                .map(|d| [d.position.x, d.position.y, d.position.z]),
-            Target::Cushion(id) => lp
-                .common
-                .lv
-                .entities
-                .cushions
-                .iter()
-                .find(|c| c.id == id)
-                .map(|c| [c.position.x, c.position.y, c.position.z]),
-            Target::DragonPart(id) => lp.common.lv.entities.dragon.as_ref().and_then(|d| {
+            Target::Crystal(id) => self.client_pick_at(&bodies.crystals, id),
+            Target::Dragon(id) => self.client_pick_at(&bodies.dragons, id),
+            Target::Cushion(id) => self.client_pick_at(&bodies.cushions, id),
+            Target::DragonPart(id) => bodies.dragons.iter().next().and_then(|(_, d)| {
                 let i = sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, id)?;
                 let p = d.parts[i].0;
                 Some([p.x, p.y, p.z])
             }),
-            Target::Tnt(id) => lp
-                .common
-                .lv
-                .entities
-                .tnts
-                .iter()
-                .find(|t| t.core.id == id)
-                .map(|t| [t.core.position.x, t.core.position.y, t.core.position.z]),
-            Target::Falling(id) => lp
-                .common
-                .lv
-                .entities
-                .falling
-                .iter()
-                .find(|f| f.core.id == id)
-                .map(|f| [f.core.position.x, f.core.position.y, f.core.position.z]),
-            Target::Rocket(id) => lp
-                .common
-                .lv
-                .entities
-                .rockets
-                .iter()
-                .find(|r| r.core.id == id)
-                .map(|r| [r.core.position.x, r.core.position.y, r.core.position.z]),
-            Target::Cloud(id) => lp
-                .common
-                .lv
-                .entities
-                .breath_clouds
-                .iter()
-                .find(|c| c.id == id)
-                .map(|c| c.at),
-            Target::Bolt(id) => lp
-                .common
-                .lv
-                .entities
-                .bolts
-                .iter()
-                .find(|b| b.id == id)
-                .map(|b| b.at),
+            Target::Tnt(id) => self.client_pick_at(&bodies.tnts, id),
+            Target::Falling(id) => self.client_pick_at(&bodies.falling, id),
+            Target::Rocket(id) => self.client_pick_at(&bodies.rockets, id),
+            Target::Cloud(id) => self.client_pick_at(&bodies.clouds, id),
+            Target::Bolt(id) => self.client_pick_at(&bodies.bolts, id),
             Target::Hook(id) => self
                 .client
                 .remote_hooks
@@ -512,31 +407,9 @@ impl crate::game::ClientGame<'_> {
                         .tracked(id as i32)
                         .map(|(_, p)| p)
                 }),
-            Target::Trident(id) => lp
-                .common
-                .lv
-                .entities
-                .tridents
-                .iter()
-                .find(|t| t.core.id == id)
-                .map(|t| [t.core.position.x, t.core.position.y, t.core.position.z]),
-            Target::Fangs(id) => lp
-                .common
-                .lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.id == id)
-                .map(|f| f.pos),
-            Target::Spawner(id) => lp
-                .common
-                .lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .find(|s| s.id == id)
-                .map(|s| s.position),
+            Target::Trident(id) => self.client_pick_at(&bodies.tridents, id),
+            Target::Fangs(id) => self.client_pick_at(&bodies.fangs, id),
+            Target::Spawner(id) => self.client_pick_at(&bodies.ominous_spawners, id),
             Target::Knot(id) => self
                 .client
                 .remote
@@ -556,6 +429,7 @@ impl crate::game::ClientGame<'_> {
 
     fn client_target_rotation(&self, lp: &crate::game::ClientTurn, target: Target) -> [f32; 2] {
         use sunrise_sim::entity_nbt::loaded_rotation;
+        let bodies = &lp.common.lv.bodies;
         let saved_rotation = |id| {
             lp.common
                 .lv
@@ -574,162 +448,57 @@ impl crate::game::ClientGame<'_> {
         match target {
             Target::Player => [lp.common.pl.yaw, lp.common.pl.pitch],
             Target::Guest(_) => [0.0; 2],
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, a.head_pitch]),
-            Target::Item(id) => lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| a.rotation),
-            Target::Orb(id) => lp
-                .common
-                .lv
-                .entities
-                .orbs
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| a.rotation),
-            Target::Projectile(id) => lp
-                .common
-                .lv
-                .entities
-                .projectiles
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Stand(id) => lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Frame(id) => lp
-                .common
-                .lv
-                .entities
-                .item_frames
-                .iter()
-                .find(|a| a.id == id)
-                .map_or([0.0; 2], sunrise_sim::entities::ItemFrame::entity_rotation),
-            Target::Painting(id) => lp
-                .common
-                .lv
-                .entities
-                .paintings
-                .iter()
-                .find(|a| a.id == id)
-                .map_or([0.0; 2], |a| {
+            Target::Mob(id) => self
+                .client_pick_body(&bodies.mobs, id)
+                .and_then(|(key, mob)| Some([self.client_pick_angles(key)?[0], mob.head_pitch]))
+                .unwrap_or([0.0; 2]),
+            Target::Item(id) => self.client_pick_turn(&bodies.items, id).unwrap_or([0.0; 2]),
+            Target::Orb(id) => self.client_pick_turn(&bodies.orbs, id).unwrap_or([0.0; 2]),
+            Target::Projectile(id) => self
+                .client_pick_turn(&bodies.projectiles, id)
+                .unwrap_or([0.0; 2]),
+            Target::Stand(id) => self
+                .client_pick_turn(&bodies.armor_stands, id)
+                .unwrap_or([0.0; 2]),
+            Target::Frame(id) => self
+                .client_pick_body(&bodies.item_frames, id)
+                .map_or([0.0; 2], |(_, a)| a.entity_rotation()),
+            Target::Painting(id) => self
+                .client_pick_body(&bodies.paintings, id)
+                .map_or([0.0; 2], |(_, a)| {
                     [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
                 }),
-            Target::Boat(id) => lp
-                .common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .find(|b| b.core.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Cart(id) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Fangs(id) => lp
-                .common
-                .lv
-                .entities
-                .fangs
-                .list
-                .iter()
-                .find(|f| f.id == id)
-                .map_or([0.0; 2], |f| [f.yaw, saved_rotation(id)[1]]),
-            Target::Crystal(id) => lp
-                .common
-                .lv
-                .entities
-                .crystals
-                .iter()
-                .find(|c| c.id == id)
-                .map_or([0.0; 2], |c| c.rotation),
+            Target::Boat(id) => self.client_pick_turn(&bodies.boats, id).unwrap_or([0.0; 2]),
+            Target::Cart(id) => self.client_pick_turn(&bodies.carts, id).unwrap_or([0.0; 2]),
+            Target::Fangs(id) => self
+                .client_pick_turn(&bodies.fangs, id)
+                .map_or([0.0; 2], |[yaw, _]| [yaw, saved_rotation(id)[1]]),
+            Target::Crystal(id) => self
+                .client_pick_body(&bodies.crystals, id)
+                .map_or([0.0; 2], |(_, c)| c.rotation),
             Target::Cloud(id) => saved_rotation(id),
-            Target::Bolt(id) => lp
-                .common
-                .lv
-                .entities
-                .bolts
-                .iter()
-                .find(|b| b.id == id)
-                .map_or([0.0; 2], |b| b.rotation),
-            Target::Dragon(id) => lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .filter(|a| a.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Tnt(id) => lp
-                .common
-                .lv
-                .entities
-                .tnts
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| a.rotation),
-            Target::Cushion(id) => lp
-                .common
-                .lv
-                .entities
-                .cushions
-                .iter()
-                .find(|a| a.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
-            Target::Falling(id) => lp
-                .common
-                .lv
-                .entities
-                .falling
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| a.rotation),
-            Target::Rocket(id) => lp
-                .common
-                .lv
-                .entities
-                .rockets
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| a.rotation),
-            Target::Trident(id) => lp
-                .common
-                .lv
-                .entities
-                .tridents
-                .iter()
-                .find(|a| a.core.id == id)
-                .map_or([0.0; 2], |a| [a.yaw, a.pitch]),
-            Target::Spawner(id) => lp
-                .common
-                .lv
-                .entities
-                .ominous_spawners
-                .iter()
-                .find(|a| a.id == id)
-                .and_then(|a| a.raw.as_deref())
+            Target::Bolt(id) => self.client_pick_turn(&bodies.bolts, id).unwrap_or([0.0; 2]),
+            Target::Dragon(id) => self
+                .client_pick_turn(&bodies.dragons, id)
+                .unwrap_or([0.0; 2]),
+            Target::Tnt(id) => self
+                .client_pick_body(&bodies.tnts, id)
+                .map_or([0.0; 2], |(_, a)| a.rotation),
+            Target::Cushion(id) => self
+                .client_pick_turn(&bodies.cushions, id)
+                .map_or([0.0; 2], |[yaw, _]| [yaw, saved_rotation(id)[1]]),
+            Target::Falling(id) => self
+                .client_pick_body(&bodies.falling, id)
+                .map_or([0.0; 2], |(_, a)| a.rotation),
+            Target::Rocket(id) => self
+                .client_pick_body(&bodies.rockets, id)
+                .map_or([0.0; 2], |(_, a)| a.rotation),
+            Target::Trident(id) => self
+                .client_pick_turn(&bodies.tridents, id)
+                .unwrap_or([0.0; 2]),
+            Target::Spawner(id) => self
+                .client_pick_body(&bodies.ominous_spawners, id)
+                .and_then(|(_, a)| a.raw.as_deref())
                 .map_or([0.0; 2], sunrise_sim::entity_nbt::rotation),
             Target::Hook(id) => tracked_rotation(id),
             Target::Other(id) => self
@@ -791,7 +560,7 @@ impl crate::game::ClientGame<'_> {
                     .remote
                     .as_ref()
                     .and_then(|r| {
-                        let id = i32::try_from(subject.id()).ok()?;
+                        let id = subject.id().wire();
                         r.entities.get(&id).map(|t| [t.yaw, t.pitch])
                     })
                     .unwrap_or([0.0, 0.0]);
@@ -802,7 +571,7 @@ impl crate::game::ClientGame<'_> {
                 )
             };
         let uuid = self.client.remote.as_ref().and_then(|r| {
-            let id = i32::try_from(subject.id()).ok()?;
+            let id = subject.id().wire();
             if r.logged_in && id == r.entity_id {
                 return Some(r.profile());
             }
@@ -816,7 +585,7 @@ impl crate::game::ClientGame<'_> {
                         .lv
                         .persist
                         .uuids
-                        .get(&subject.id())
+                        .get(&subject.id().get())
                         .copied()
                         .map(sunrise_sim::lan::playerdata::ints_uuid)
                 })
@@ -834,28 +603,16 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         id: i32,
     ) -> Option<String> {
-        let entity = EntityRef::new(
-            self.common.native_lifecycle.epoch()?,
-            u32::try_from(id).ok()?,
-        );
+        let entity = self.client_entity_ref_by_wire(u32::try_from(id).ok()?)?;
+        let bodies = &lp.common.lv.bodies;
         if let Some(target) = self.native_client_entity_target(lp, entity) {
             return match target {
-                Target::Mob(uid) => lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == uid)
-                    .map(|m| sunrise_command::args::normalize(&m.kind.id)),
-                Target::Boat(uid) => lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == uid)
-                    .map(|b| b.entity_type()),
+                Target::Mob(uid) => self
+                    .client_pick_body(&bodies.mobs, uid)
+                    .map(|(_, m)| sunrise_command::args::normalize(&m.kind.id)),
+                Target::Boat(uid) => self
+                    .client_pick_body(&bodies.boats, uid)
+                    .map(|(_, b)| b.entity_type()),
                 other => self.client_target_kind_name(lp, other).map(str::to_owned),
             };
         }
@@ -946,11 +703,9 @@ impl crate::game::ClientGame<'_> {
                     hit,
                 ),
             ) => self
-                .common
-                .native_lifecycle
-                .epoch()
-                .map(|epoch| CrosshairTarget::Entity {
-                    entity: EntityRef::new(epoch, hit.id),
+                .client_entity_ref_by_wire(hit.id)
+                .map(|entity| CrosshairTarget::Entity {
+                    entity,
                     point: hit.point,
                 }),
             Some(

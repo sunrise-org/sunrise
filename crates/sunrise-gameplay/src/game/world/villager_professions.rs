@@ -130,6 +130,7 @@ impl crate::game::ServerGame<'_> {
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn resolve_loaded_profession(
         &mut self,
+        base: &sunrise_sim::store::base::EntityBase,
         mob: &mut sunrise_sim::mobs::Mob,
     ) {
         self.stations().professions.resolve_loaded(mob);
@@ -138,7 +139,7 @@ impl crate::game::ServerGame<'_> {
         {
             log::warn!(
                 "Unknown villager profession {id} at {:?}; preserving its saved identity",
-                mob.core.position
+                base.position()
             );
         }
     }

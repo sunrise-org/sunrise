@@ -34,7 +34,7 @@ impl mod_api::Hooks for Tuner {
         e: &mut mod_api::PlayLevelSoundAtEntityEvent,
     ) -> Flow {
         assert!(matches!(host, HostSide::Client(_)));
-        assert_eq!(e.entity.id(), 7);
+        assert_eq!(e.entity.id().get(), 7);
         assert_eq!((e.original_volume, e.original_pitch), (2.0, 0.5));
         self.0.lock().unwrap().requests.push("entity");
         *e.source = SoundSource::Records;

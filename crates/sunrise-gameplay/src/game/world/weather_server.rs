@@ -70,7 +70,7 @@ impl crate::game::ServerGame<'_> {
 #[inline(always)]
 fn advance_level_weather(world: &mut World, parameters: &mut WeatherParams, advance: bool) {
     if advance {
-        parameters.tick_timers(&mut world.random);
+        parameters.tick_timers(world.random.get_mut());
     }
     world.weather.tick_levels(parameters);
 }
@@ -105,7 +105,7 @@ mod tests {
                         rain_level: (0.125, 0.25),
                         thunder_level: (0.25, 0.5),
                     };
-                    lp.common.lv.world.random =
+                    *lp.common.lv.world.random.get_mut() =
                         LevelRandom::for_level(LegacyRandom::from_state(0x12345));
 
                     let active_column = (100, 100);
@@ -120,7 +120,7 @@ mod tests {
                         rain_level: (0.25, 0.0),
                         thunder_level: (0.5, 1.0),
                     };
-                    parked.common.world.random =
+                    *parked.common.world.random.get_mut() =
                         LevelRandom::for_level(LegacyRandom::from_state(0x98765));
                     for (world, streamer, cached) in [
                         (&mut lp.common.lv.world, &lp.lv.streaming, active_column),
@@ -155,14 +155,14 @@ mod tests {
                     assert_eq!(active.thunder_level, (0.25, 0.5));
                     assert_eq!(parked_weather.rain_level, (0.0, 0.0));
                     assert_eq!(parked_weather.thunder_level, (1.0, 1.0));
-                    assert_eq!(parked.common.world.random.state(), 0xf133_facf_640c);
-                    assert_eq!(lp.common.lv.world.random.state(), 0x12345);
+                    assert_eq!(parked.common.world.random.get().state(), 0xf133_facf_640c);
+                    assert_eq!(lp.common.lv.world.random.get().state(), 0x12345);
 
                     game.tick_level_weather(lp, Dim::Nether);
                     let shared = game.common.level_data.weather;
                     assert_eq!((shared.thunder_time, shared.rain_time), (12_966, 133_755));
                     let active = lp.common.lv.world.weather;
-                    assert_eq!(lp.common.lv.world.random.state(), 0xadfc_5fc8_026c);
+                    assert_eq!(lp.common.lv.world.random.get().state(), 0xadfc_5fc8_026c);
                     assert_eq!(active.rain_level, (0.25, 0.24));
                     assert_eq!(active.thunder_level, (0.5, 0.51));
                     let parked = game
@@ -171,7 +171,7 @@ mod tests {
                         .0
                         .home_mut_of(Dim::Overworld.id())
                         .unwrap();
-                    assert_eq!(parked.common.world.random.state(), 0xf133_facf_640c);
+                    assert_eq!(parked.common.world.random.get().state(), 0xf133_facf_640c);
 
                     for (world, streamer, cached, uncached) in [
                         (
@@ -218,7 +218,7 @@ mod tests {
                         thundering: true,
                         ..WeatherParams::default()
                     };
-                    lp.common.lv.world.random =
+                    *lp.common.lv.world.random.get_mut() =
                         LevelRandom::for_level(LegacyRandom::from_state(0x12345));
                     let parked = game
                         .server
@@ -231,7 +231,7 @@ mod tests {
                         rain_level: (0.125, 0.25),
                         thunder_level: (0.25, 0.5),
                     };
-                    parked.common.world.random =
+                    *parked.common.world.random.get_mut() =
                         LevelRandom::for_level(LegacyRandom::from_state(0x98765));
                     assert!(game.server.levels.0.home_of(Dim::End.id()).is_none());
 
@@ -243,7 +243,7 @@ mod tests {
                             (0, 4, 0)
                         );
                         assert!(shared.thundering);
-                        assert_eq!(lp.common.lv.world.random.state(), 0x12345);
+                        assert_eq!(lp.common.lv.world.random.get().state(), 0x12345);
                     }
                     let parked = game
                         .server
@@ -254,7 +254,7 @@ mod tests {
                     let weather = parked.common.world.weather;
                     assert_eq!(weather.rain_level, (0.125, 0.25));
                     assert_eq!(weather.thunder_level, (0.25, 0.5));
-                    assert_eq!(parked.common.world.random.state(), 0x98765);
+                    assert_eq!(parked.common.world.random.get().state(), 0x98765);
 
                     parked.common.world.shape = LevelShape::OVERWORLD;
                     lp.common.lv.world.shape = LevelShape::NETHER;
@@ -272,8 +272,8 @@ mod tests {
                     assert_eq!(lp.common.lv.world.weather.thunder_level, (0.0, 0.0));
                     assert_eq!(parked.common.world.weather.rain_level, (0.25, 0.24));
                     assert_eq!(parked.common.world.weather.thunder_level, (0.5, 0.51));
-                    assert_eq!(lp.common.lv.world.random.state(), 0x12345);
-                    assert_eq!(parked.common.world.random.state(), 0x98765);
+                    assert_eq!(lp.common.lv.world.random.get().state(), 0x12345);
+                    assert_eq!(parked.common.world.random.get().state(), 0x98765);
                 })
                 .unwrap();
             })

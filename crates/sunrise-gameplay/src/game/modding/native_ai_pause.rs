@@ -11,6 +11,7 @@
 //! Server authority: each case the pause cannot apply to is told apart here,
 //! where the side, the epoch and the held-out list are known.
 use super::commands::Target;
+use super::native_mob_refs::{mob_body, mob_body_mut};
 use mod_api::{EntityRef, MobAiPauseRefusal, MobRef};
 
 impl crate::game::ServerGame<'_> {
@@ -24,13 +25,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)?;
+        let m = mob_body(lp, id).filter(|m| !m.removed)?;
         Some(m.ai.ai_paused)
     }
 
@@ -43,13 +38,8 @@ impl crate::game::ServerGame<'_> {
         paused: bool,
     ) -> Result<(), MobAiPauseRefusal> {
         let id = self.ai_pause_target(lp, mob.entity())?;
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && !m.removed)
+        let m = mob_body_mut(lp, id)
+            .filter(|m| !m.removed)
             .ok_or(MobAiPauseRefusal::Stale)?;
         m.ai.ai_paused = paused;
         if paused {
@@ -75,14 +65,14 @@ impl crate::game::ServerGame<'_> {
         if self.common.native_lifecycle.epoch() != Some(entity.epoch()) {
             return Err(MobAiPauseRefusal::Stale);
         }
-        if self.server.held_out.contains(&entity.id()) {
+        if self.server.held_out.contains(&entity.id().get()) {
             return Err(MobAiPauseRefusal::HeldOut);
         }
         match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => Ok(id),
             Some(Target::Dragon(_) | Target::DragonPart(_)) => Err(MobAiPauseRefusal::NoAiStep),
             Some(_) => Err(MobAiPauseRefusal::NotAMob),
-            None if self.level_dragon_part(lp, entity.id()).is_some() => {
+            None if self.level_dragon_part(lp, entity.id().get()).is_some() => {
                 Err(MobAiPauseRefusal::NoAiStep)
             }
             None => Err(MobAiPauseRefusal::Stale),

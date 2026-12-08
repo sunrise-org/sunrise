@@ -1,5 +1,19 @@
 use super::*;
+use crate::game::client_side::{replica_facts::EndpointFact, replicas::LivePose};
+use mod_api::{__private::entity_types as vt, EntityId};
 use sunrise_client::particles::TrackingBody;
+use sunrise_core::geometry::Aabb;
+use sunrise_sim::{
+    lan::track::settings::kind_by_name,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        classes_generated::kind_spec,
+        cold::ColdBase,
+        family::Family,
+        key::EntityKey,
+        riding_authority::Membership,
+    },
+};
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -52,15 +66,16 @@ impl crate::game::ClientGame<'_> {
         }
         let (kind, last_position) = remote.tracked(id)?;
         let eid = id as u32;
+        let key = self.client.replicas.key_by_wire_i32(id);
+        let view = self.client.replica_store.view();
         // The dragon's render and motion body is separate from its mob row.
         if kind != "minecraft:ender_dragon"
             && (kind == "minecraft:player" || self.common.res.mob_types().contains_key(kind))
-            && let Some(i) = self
-                .common
-                .mob_index
-                .find_ref(&lp.common.lv.entities.mobs, eid)
+            && let Some(key) = key
+            && let Some(mob) = lp.common.lv.bodies.mobs.get(key)
+            && let Some(base) = view.base(key)
         {
-            return Some(mob_tracking_body(&lp.common.lv.entities.mobs[i]));
+            return Some(mob_tracking_body(mob, base));
         }
         if let Some(entity) = self.client.interactions.get(&id) {
             let Vec3 { x, y, z } = entity.position;
@@ -79,27 +94,14 @@ impl crate::game::ClientGame<'_> {
             .entity_dimensions();
         let feet = match kind {
             "minecraft:ender_dragon" => {
-                let dragon = lp
-                    .common
-                    .lv
-                    .entities
-                    .dragon
-                    .as_ref()
-                    .filter(|dragon| dragon.id == eid)?;
-                let Vec3 { x, y, z } = dragon.position;
-                [x, y, z]
+                let key = key.filter(|&key| lp.common.lv.bodies.dragons.contains(key))?;
+                self.replica_position(key)?
             }
             "minecraft:armor_stand" => {
-                let stand = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|stand| stand.core.id == eid)?;
+                let key = key?;
+                let stand = lp.common.lv.bodies.armor_stands.get(key)?;
                 (width, height) = sunrise_gameplay_common::game::entity::armor_stand_size(stand);
-                let Vec3 { x, y, z } = stand.core.position;
-                [x, y, z]
+                self.replica_position(key)?
             }
             "minecraft:area_effect_cloud" => {
                 let cloud = self
@@ -112,14 +114,7 @@ impl crate::game::ClientGame<'_> {
             }
             "minecraft:splash_potion"
             | "minecraft:lingering_potion"
-            | "minecraft:experience_bottle" => {
-                let (_, _, _, position, _) = self
-                    .common
-                    .potions
-                    .thrown_tracked()
-                    .find(|(id, ..)| *id == eid)?;
-                [position.x, position.y, position.z]
-            }
+            | "minecraft:experience_bottle" => self.replica_position(key?)?,
             "minecraft:fishing_bobber" => {
                 let hook = self
                     .client
@@ -166,180 +161,32 @@ impl crate::game::ClientGame<'_> {
             return Some(display.position().to_array());
         }
         let eid = u32::try_from(id).ok()?;
-        if let Some(dragon) = lp.common.lv.entities.dragon.as_ref() {
-            if dragon.id == eid {
-                return Some([dragon.position.x, dragon.position.y, dragon.position.z]);
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id) {
+            let view = self.client.replica_store.view();
+            if let Some(base) = view.base(key) {
+                match kind_spec(base.kind).map(|spec| spec.family) {
+                    Some(Family::Other) => {}
+                    Some(Family::ItemFrame | Family::Painting) => {
+                        let Vec3 { x, y, z } = view.bounds(key)?.center();
+                        return Some([x, y, z]);
+                    }
+                    _ => {
+                        let Vec3 { x, y, z } = base.position();
+                        return Some([x, y, z]);
+                    }
+                }
             }
-            if let Some(part) =
-                sunrise_gameplay_common::game::dragon_common::dragon_part_index(dragon.id, eid)
+        }
+        for (dragon_key, dragon) in lp.common.lv.bodies.dragons.iter() {
+            if let Some(dragon_id) = self.client.replicas.wire_of_key(dragon_key)
+                && let Some(part) = sunrise_gameplay_common::game::dragon_common::dragon_part_index(
+                    dragon_id.get(),
+                    eid,
+                )
             {
                 let p = dragon.parts[part].0;
                 return Some([p.x, p.y, p.z]);
             }
-        }
-        if let Some(m) = self
-            .common
-            .mob_index
-            .get_ref(&lp.common.lv.entities.mobs, eid)
-        {
-            return Some([m.core.position.x, m.core.position.y, m.core.position.z]);
-        }
-        if let Some(b) = lp
-            .common
-            .lv
-            .entities
-            .boats
-            .iter()
-            .find(|b| b.core.id == eid)
-        {
-            return Some([b.core.position.x, b.core.position.y, b.core.position.z]);
-        }
-        if let Some(c) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == eid)
-        {
-            return Some([c.core.position.x, c.core.position.y, c.core.position.z]);
-        }
-        if let Some(d) = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .find(|d| d.core.id == eid)
-        {
-            return Some([d.core.position.x, d.core.position.y, d.core.position.z]);
-        }
-        if let Some(o) = lp.common.lv.entities.orbs.iter().find(|o| o.core.id == eid) {
-            return Some([o.core.position.x, o.core.position.y, o.core.position.z]);
-        }
-        if let Some(p) = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .find(|p| p.core.id == eid)
-        {
-            return Some([p.core.position.x, p.core.position.y, p.core.position.z]);
-        }
-        if let Some(t) = lp
-            .common
-            .lv
-            .entities
-            .tridents
-            .iter()
-            .find(|t| t.core.id == eid)
-        {
-            return Some([t.core.position.x, t.core.position.y, t.core.position.z]);
-        }
-        if let Some(r) = lp
-            .common
-            .lv
-            .entities
-            .rockets
-            .iter()
-            .find(|r| r.core.id == eid)
-        {
-            return Some([r.core.position.x, r.core.position.y, r.core.position.z]);
-        }
-        if let Some(a) = lp
-            .common
-            .lv
-            .entities
-            .armor_stands
-            .iter()
-            .find(|a| a.core.id == eid)
-        {
-            return Some([a.core.position.x, a.core.position.y, a.core.position.z]);
-        }
-        if let Some(c) = lp.common.lv.entities.cushions.iter().find(|c| c.id == eid) {
-            return Some([c.position.x, c.position.y, c.position.z]);
-        }
-        if let Some(f) = lp
-            .common
-            .lv
-            .entities
-            .item_frames
-            .iter()
-            .find(|f| f.id == eid)
-        {
-            let (lo, hi) = f.bounds();
-            return Some([
-                (lo[0] + hi[0]) / 2.0,
-                (lo[1] + hi[1]) / 2.0,
-                (lo[2] + hi[2]) / 2.0,
-            ]);
-        }
-        if let Some(p) = lp.common.lv.entities.paintings.iter().find(|p| p.id == eid) {
-            let (lo, hi) = p.bounds();
-            return Some([
-                (lo[0] + hi[0]) / 2.0,
-                (lo[1] + hi[1]) / 2.0,
-                (lo[2] + hi[2]) / 2.0,
-            ]);
-        }
-        if let Some(c) = lp.common.lv.entities.crystals.iter().find(|c| c.id == eid) {
-            return Some([c.position.x, c.position.y, c.position.z]);
-        }
-        if let Some(t) = lp.common.lv.entities.tnts.iter().find(|t| t.core.id == eid) {
-            return Some([t.core.position.x, t.core.position.y, t.core.position.z]);
-        }
-        if let Some(f) = lp
-            .common
-            .lv
-            .entities
-            .falling
-            .iter()
-            .find(|f| f.core.id == eid)
-        {
-            return Some([f.core.position.x, f.core.position.y, f.core.position.z]);
-        }
-        if let Some(c) = lp
-            .common
-            .lv
-            .entities
-            .breath_clouds
-            .iter()
-            .find(|c| c.id == eid)
-        {
-            return Some(c.at);
-        }
-        if let Some(b) = lp.common.lv.entities.bolts.iter().find(|b| b.id == eid) {
-            return Some(b.at);
-        }
-        if let Some(f) = lp
-            .common
-            .lv
-            .entities
-            .fangs
-            .list
-            .iter()
-            .find(|f| f.id == eid)
-        {
-            return Some(f.pos);
-        }
-        if let Some(s) = lp
-            .common
-            .lv
-            .entities
-            .ominous_spawners
-            .iter()
-            .find(|s| s.id == eid)
-        {
-            return Some(s.position);
-        }
-        if let Some((_, _, _, p, _)) = self
-            .common
-            .potions
-            .thrown_tracked()
-            .find(|(tid, ..)| *tid == eid)
-        {
-            return Some([p.x, p.y, p.z]);
         }
         if let Some(c) = self.client.remote_clouds.iter().find(|c| c.id == eid) {
             return Some(c.at);
@@ -372,6 +219,12 @@ impl crate::game::ClientGame<'_> {
         self.detach_remote_tracking_entity(lp, id);
         let [yaw, pitch, head] = rotation;
         let at = Vec3::new(position[0], position[1], position[2]);
+        let tracked_yaw = if yaw.is_finite() { yaw } else { 0.0 };
+        let tracked_pitch = if pitch.is_finite() {
+            (pitch % 360.0).clamp(-90.0, 90.0)
+        } else {
+            0.0
+        };
         let mob_type = if kind == "minecraft:player" {
             self.client
                 .remote
@@ -380,26 +233,18 @@ impl crate::game::ClientGame<'_> {
         } else {
             self.common.res.mob_types().get(kind).cloned()
         };
-        if kind == "minecraft:ender_dragon" {
-            self.spawn_remote_dragon(lp, id, position, yaw);
-        }
-        if kind == "minecraft:experience_orb" {
-            // Its value (ExperienceOrb.DATA_VALUE) follows in SetEntityData.
-            lp.common
-                .lv
-                .entities
-                .orbs
-                .retain(|o| o.core.id != id as u32);
-            lp.common
-                .lv
-                .entities
-                .orbs
-                .push(ExperienceOrb::new(id as u32, at, Vec3::ZERO, 1));
-        }
-        if let Some(t) = mob_type {
+        let replaced_item = self
+            .client
+            .remote
+            .as_ref()
+            .and_then(|r| r.entities.get(&id))
+            .is_some_and(|old| old.kind == "minecraft:item");
+        self.retire_replica(lp, id);
+        let mob = mob_type.map(|t| {
             // The window's copy of the server's mob: no mod part goals —
             // their `register_goals` ran on the authoritative side (#1077).
-            let mut mob = Mob::new_remote(id as u32, t, at, head);
+            let mut mob =
+                Mob::remote_with_random(t, head, sunrise_sim::mobs::entity_random(id as u32, at));
             super::super::remote_mob_data::client_defaults(&mut mob);
             if kind == "minecraft:player"
                 && let Some(r) = self.client.remote.as_ref()
@@ -408,49 +253,135 @@ impl crate::game::ClientGame<'_> {
             }
             (mob.yaw, mob.previous_yaw) = (yaw, yaw);
             (mob.head_pitch, mob.previous_head_pitch) = (pitch, pitch);
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .retain(|m| m.core.id != id as u32);
-            lp.common.lv.entities.mobs.push(mob);
-        }
-        if let Some(r) = self.client.remote.as_mut() {
-            // A new entity has a new interpolation handler (a mob's or an
-            // armor stand's), even under an id the server used before.
-            r.stepped.remove(&id);
-            r.synced_attributes.remove(&id);
-            if r.entities
-                .get(&id)
-                .is_some_and(|old| old.kind == "minecraft:item")
-            {
+            mob
+        });
+        let bounds = mob
+            .as_ref()
+            .map_or_else(|| self.spawn_bounds(kind, at), |mob| mob.bounds_at(at));
+        let uuid = lp
+            .common
+            .lv
+            .persist
+            .uuids
+            .get(&(id as u32))
+            .copied()
+            .unwrap_or_default();
+        let key = self.admit_replica(
+            id,
+            kind,
+            uuid,
+            bounds,
+            at,
+            [tracked_yaw, tracked_pitch, head],
+        );
+        if let Some(key) = key {
+            if kind == "minecraft:ender_dragon" {
+                self.spawn_remote_dragon(lp, id, position, yaw);
+            }
+            if kind == "minecraft:experience_orb" {
+                // Its value (ExperienceOrb.DATA_VALUE) follows in SetEntityData.
                 lp.common
                     .lv
-                    .entities
-                    .dropped
-                    .retain(|item| item.core.id != id as u32);
+                    .bodies
+                    .orbs
+                    .insert(key, ExperienceOrb::new(at, 1));
+            }
+            if let Some(mob) = mob {
+                lp.common.lv.bodies.mobs.insert(key, mob);
+            }
+        }
+        if let Some(r) = self.client.remote.as_mut() {
+            r.synced_attributes.remove(&id);
+            if replaced_item {
                 r.pending_items.remove(&id);
             }
             if kind == "minecraft:item" {
                 r.pending_items.insert(
                     id,
                     PendingItem {
-                        join: JoinSeq::next(),
                         position,
                         velocity: Vec3::ZERO,
                     },
                 );
             }
-            let tracked_yaw = if yaw.is_finite() { yaw } else { 0.0 };
-            let tracked_pitch = if pitch.is_finite() {
-                (pitch % 360.0).clamp(-90.0, 90.0)
-            } else {
-                0.0
-            };
             r.entities.insert(
                 id,
                 Tracked::new(kind.to_owned(), position, tracked_yaw, tracked_pitch),
             );
         }
+    }
+
+    /// The feet position of the replica under storage key `key`, as the store holds it.
+    fn replica_position(&self, key: EntityKey) -> Option<[f64; 3]> {
+        let Vec3 { x, y, z } = self.client.replica_store.view().base(key)?.position();
+        Some([x, y, z])
+    }
+
+    /// The box a replica has before its family sizes it: the kind's spawner dimensions around `at`.
+    fn spawn_bounds(&self, kind: &str, at: Vec3) -> Aabb {
+        let (width, height) = self
+            .common
+            .res
+            .rest()
+            .spawner_types
+            .get(kind)
+            .map_or((0.0, 0.0), |t| t.entity_dimensions());
+        let half = width / 2.0;
+        Aabb::new(
+            Vec3::new(at.x - half, at.y, at.z - half),
+            Vec3::new(at.x + half, at.y + height, at.z + half),
+        )
+    }
+
+    /// `ClientLevel.addEntity`: the replica takes its storage key, pose and endpoint facts under `wire`.
+    fn admit_replica(
+        &mut self,
+        wire: i32,
+        kind: &str,
+        uuid: [i32; 4],
+        bounds: Aabb,
+        at: Vec3,
+        [yaw, pitch, head]: [f32; 3],
+    ) -> Option<EntityKey> {
+        let id = EntityId::from_wire(wire)?;
+        let Some(kind_key) = kind_by_name(kind) else {
+            log::warn!("Sunrise: entity {wire} of unknown type {kind} has no replica");
+            return None;
+        };
+        let mut base = EntityBase::new(id, kind_key, uuid, at, DEFAULT_MAX_AIR);
+        base.yaw = yaw;
+        base.pitch = pitch;
+        let key = match self
+            .client
+            .replica_store
+            .edit()
+            .spawn(base, ColdBase::new(), bounds, true)
+        {
+            Ok(key) => key,
+            Err(clash) => {
+                log::warn!("Sunrise: entity {wire} has no replica: {clash:?}");
+                return None;
+            }
+        };
+        let (replica, _) = self
+            .client
+            .replicas
+            .attach(&mut self.client.replica_serials, id, key);
+        let mut pose = LivePose::new(at, yaw, pitch);
+        pose.head_yaw = head;
+        pose.old_head_yaw = head;
+        self.client.replicas.set_live_pose(key, pose);
+        let traits = kind_spec(kind_key).map(|spec| spec.traits);
+        self.client.endpoint_facts.insert(
+            replica,
+            key,
+            EndpointFact {
+                is_player: kind_key == vt::PLAYER,
+                is_mob: traits.is_some_and(|t| t.is_mob),
+                membership: Membership::Ticking,
+                ..EndpointFact::new(kind_key)
+            },
+        );
+        Some(key)
     }
 }

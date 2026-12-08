@@ -3,6 +3,7 @@
 //! part poses before the model is drawn.
 use super::{Mob, keyframes::AnimationState, living::wrap};
 use crate::fast_hash::{FxHashMap, FxHashSet};
+use crate::store::base::EntityBase;
 use mod_api::HumanoidPart;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_6, PI};
@@ -542,12 +543,13 @@ impl mod_api::HumanoidPose for Poses {
 /// Gameplay's callback at the humanoid mid-setupAnim seam.
 /// This library knows only animation inputs and poses, never Game or a Host.
 pub trait HumanoidSetup {
-    fn before_arm_pose(&self, mob: &Mob, state: &State<'_>, poses: &mut Poses);
+    fn before_arm_pose(&self, mob: &Mob, base: &EntityBase, state: &State<'_>, poses: &mut Poses);
 }
 
 #[derive(Clone, Copy)]
 pub struct Observation<'a> {
     source: &'a Mob,
+    base: &'a EntityBase,
     observer: &'a dyn HumanoidSetup,
 }
 
@@ -601,18 +603,28 @@ impl State<'static> {
     pub fn observed<'a>(
         self,
         source: &'a Mob,
+        base: &'a EntityBase,
         observer: Option<&'a dyn HumanoidSetup>,
     ) -> State<'a> {
         State {
-            observer: observer.map(|observer| Observation { source, observer }),
+            observer: observer.map(|observer| Observation {
+                source,
+                base,
+                observer,
+            }),
             ..self
         }
     }
     /// [`Self::observed`] by `data`'s observer, with `data` answering the frame's tag reads.
-    pub fn drawn_from<'a>(self, source: &'a Mob, data: &'a dyn AnimDataSource) -> State<'a> {
+    pub fn drawn_from<'a>(
+        self,
+        source: &'a Mob,
+        base: &'a EntityBase,
+        data: &'a dyn AnimDataSource,
+    ) -> State<'a> {
         State {
             data: Some(data),
-            ..self.observed(source, data.humanoid_setup())
+            ..self.observed(source, base, data.humanoid_setup())
         }
     }
 }
@@ -1004,7 +1016,7 @@ pub(super) fn humanoid(p: &mut Poses, s: &State, h: &Hum) {
         if let Some(observation) = s.observer {
             observation
                 .observer
-                .before_arm_pose(observation.source, s, p);
+                .before_arm_pose(observation.source, observation.base, s, p);
         }
     });
 }
@@ -1235,11 +1247,12 @@ fn swim(p: &mut Poses, pos: f32, h: &Hum) {
 #[sunrise_mod_api_macros::replaceable]
 pub fn setup(
     m: &Mob,
+    base: &EntityBase,
     s: &State,
     p: &mut Poses,
     w_anims: &HashMap<String, super::keyframes::Animation>,
 ) {
-    if super::body_anim::anim(m, s, p, w_anims) {
+    if super::body_anim::anim(m, base, s, p, w_anims) {
         return;
     }
     match m.kind.anim {
@@ -1255,7 +1268,7 @@ pub fn setup(
         Anim::Allay => super::allay::anim(m, s, p),
         Anim::Creaking => super::creaking::anim(m, s, p, w_anims),
         Anim::Squid | Anim::Fish | Anim::Pufferfish | Anim::Dolphin => {
-            super::aquatic::anim(m, s, p)
+            super::aquatic::anim(m, base, s, p)
         }
         Anim::Quadruped | Anim::PolarBear | Anim::Panda | Anim::Goat => quadruped(p, s),
         Anim::Sheep => {
@@ -1335,7 +1348,7 @@ pub fn setup(
             h.charge = (m.extra.ints[5] as f32, m.extra.using_item as f32);
             h.fall_flying = m.extra.fall_flying;
             if h.fall_flying {
-                let v = m.core.velocity;
+                let v = base.velocity;
                 h.fly_speed_scale =
                     (((v.x * v.x + v.y * v.y + v.z * v.z) as f32 / 0.2).powi(3)).max(1.0);
             }
@@ -1370,13 +1383,13 @@ pub fn setup(
                 p.visible("mushrooms", !m.extra.sheared);
             }
         }
-        Anim::Witch => super::witch::anim(m, s, p),
+        Anim::Witch => super::witch::anim(m, base, s, p),
         Anim::Villager => super::villager::anim(m, s, p),
         Anim::Wolf => super::tame::anim(m, s, p),
         Anim::IronGolem => super::golem::iron_anim(m, s, p),
         Anim::Illager => super::illager::anim(m, s, p),
         Anim::Piglin => super::piglin::piglin_anim(m, s, p),
-        Anim::Phantom => super::phantom::anim(m, s, p),
+        Anim::Phantom => super::phantom::anim(m, base, s, p),
         Anim::Guardian => super::guardian::anim(m, s, p),
         Anim::Vex => super::vex::anim(m, s, p),
         Anim::Wither => super::wither::anim(m, s, p),
@@ -1658,10 +1671,9 @@ mod flight_pose_tests {
         use super::super::enderman;
         use super::super::{Mob, Species};
         use std::sync::Arc;
-        use sunrise_core::geometry::Vec3;
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.species = Species::Enderman;
-        let mut seated = Mob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
+        let mut seated = Mob::new(Arc::new(kind), 0.0);
         seated.extra.passenger = true;
         let state = State {
             pos: 0.0,
@@ -1860,11 +1872,11 @@ mod flight_pose_tests {
     }
 
     /// A player: a humanoid model with a shield in its main hand.
-    fn player() -> Mob {
+    fn player() -> crate::mobs::TestMob {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let k = Arc::make_mut(&mut kind);
         k.anim = Anim::Humanoid { zombie_arms: false };
-        Mob::new(1, kind, Vec3::ZERO, 0.0)
+        crate::mobs::TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
 
     #[test]
@@ -1899,7 +1911,7 @@ mod flight_pose_tests {
         );
         m.extra.using_item = 20;
         m.extra.use_animation = UseAnimation::Block;
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         // HumanoidModel.setupAnim's BLOCK pose.
         assert!((p.get("right_arm")[3] + 0.942_477_9).abs() < 1e-6);
         assert!((p.get("right_arm")[4] + FRAC_PI_6).abs() < 1e-6);
@@ -1917,7 +1929,7 @@ mod flight_pose_tests {
                 .collect(),
             ..Default::default()
         };
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         assert!((p.get("right_arm")[3] + PI / 10.0).abs() < 1e-6);
     }
 
@@ -1952,7 +1964,7 @@ mod flight_pose_tests {
         // A content item's consumable names the animation, not its id.
         m.extra.use_animation = UseAnimation::Brush;
         let mut p = make();
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         // HumanoidModel.setupAnim's BRUSH pose.
         assert!((p.get("right_arm")[3] + PI / 5.0).abs() < 1e-6);
         assert_eq!(p.get("right_arm")[4], 0.0);
@@ -1964,7 +1976,7 @@ mod flight_pose_tests {
         );
         m.extra.using_item = 20;
         let mut p = make();
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         assert!((p.get("right_arm")[3] + PI / 10.0).abs() < 1e-6);
         assert_eq!(p.get("right_arm")[4], 0.0);
         // AvatarRenderer.getArmPose builds the pose per hand: brushing with the
@@ -1983,7 +1995,7 @@ mod flight_pose_tests {
         m.extra.using_off_hand = true;
         m.extra.use_animation = UseAnimation::Brush;
         let mut p = make();
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         assert!((p.get("left_arm")[3] + PI / 5.0).abs() < 1e-6);
         assert_eq!(p.get("left_arm")[4], 0.0);
         assert!((p.get("right_arm")[3] + PI / 10.0).abs() < 1e-6);
@@ -2018,12 +2030,12 @@ mod flight_pose_tests {
         );
         // A held item with no declaration keeps the ITEM pose.
         let mut p = make();
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         assert!((p.get("right_arm")[3] + PI / 10.0).abs() < 1e-6);
         // HumanoidModel.setupAnim's BRUSH pose, though nothing is being used.
         m.extra.held_arm_pose[0] = Some(ArmPose::Brush);
         let mut p = make();
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         assert!((p.get("right_arm")[3] + PI / 5.0).abs() < 1e-6);
         // The off hand's declaration poses the left arm, and the main hand keeps its own.
         m.extra.set_slot_id(
@@ -2032,7 +2044,7 @@ mod flight_pose_tests {
         );
         m.extra.held_arm_pose = [None, Some(ArmPose::Brush)];
         let mut p = make();
-        setup(&m, &state, &mut p, &HashMap::new());
+        setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
         assert!((p.get("left_arm")[3] + PI / 5.0).abs() < 1e-6);
         assert!((p.get("right_arm")[3] + PI / 10.0).abs() < 1e-6);
     }
@@ -2077,7 +2089,7 @@ mod flight_pose_tests {
                 ] {
                     p.map.insert(key(part), PoseEntry::new([0.0; 9]));
                 }
-                setup(&m, &state, &mut p, &HashMap::new());
+                setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
                 let arm = if left { "left_arm" } else { "right_arm" };
                 assert!((p.get(arm)[3] - expected).abs() < 1e-6, "{anim:?} {left}");
             }
@@ -2094,7 +2106,13 @@ mod flight_pose_tests {
         use std::cell::Cell;
         struct Observer(Cell<usize>);
         impl HumanoidSetup for Observer {
-            fn before_arm_pose(&self, mob: &Mob, state: &State<'_>, poses: &mut Poses) {
+            fn before_arm_pose(
+                &self,
+                mob: &Mob,
+                _: &EntityBase,
+                state: &State<'_>,
+                poses: &mut Poses,
+            ) {
                 self.0.set(self.0.get() + 1);
                 assert_eq!(state.partial, 0.5);
                 if mob.extra.using_item > 0 {
@@ -2137,11 +2155,11 @@ mod flight_pose_tests {
                     mob.extra.using_item = i32::from(using);
                     mob.extra.crouching = crouching;
                     let state = state(&mob, 0.5);
-                    let observed = state.observed(&mob, Some(&observer));
+                    let observed = state.observed(&mob.mob, &mob.base, Some(&observer));
                     for _ in 0..2 {
                         let before = observer.0.get();
                         let mut poses = make();
-                        setup(&mob, &observed, &mut poses, &HashMap::new());
+                        setup(&mob.mob, &mob.base, &observed, &mut poses, &HashMap::new());
                         assert_eq!(observer.0.get(), before + 1);
                         let arm = if left { "left_arm" } else { "right_arm" };
                         let input = if using { -20.0 * PI / 180.0 } else { 0.0 };
@@ -2157,7 +2175,7 @@ mod flight_pose_tests {
                         );
                         if !using {
                             let mut baseline = make();
-                            setup(&mob, &state, &mut baseline, &HashMap::new());
+                            setup(&mob.mob, &mob.base, &state, &mut baseline, &HashMap::new());
                             assert_eq!(poses.map.len(), baseline.map.len());
                             for (&part, entry) in &baseline.map {
                                 assert_eq!(poses.pose_by_key(part), Some(&entry.pose));
@@ -2175,9 +2193,9 @@ mod flight_pose_tests {
         ] {
             let mut mob = player();
             Arc::make_mut(&mut mob.kind).anim = animation;
-            let state = state(&mob, 0.5).observed(&mob, Some(&observer));
+            let state = state(&mob, 0.5).observed(&mob.mob, &mob.base, Some(&observer));
             let before = observer.0.get();
-            setup(&mob, &state, &mut make(), &HashMap::new());
+            setup(&mob.mob, &mob.base, &state, &mut make(), &HashMap::new());
             assert_eq!(observer.0.get(), before + 1, "{animation:?}");
         }
     }
@@ -2187,7 +2205,7 @@ mod flight_pose_tests {
         use std::cell::Cell;
         struct Listener(Cell<bool>);
         impl HumanoidSetup for Listener {
-            fn before_arm_pose(&self, _: &Mob, _: &State<'_>, poses: &mut Poses) {
+            fn before_arm_pose(&self, _: &Mob, _: &EntityBase, _: &State<'_>, poses: &mut Poses) {
                 self.0.set(true);
                 poses.xrot("head", f32::MAX);
             }
@@ -2197,13 +2215,13 @@ mod flight_pose_tests {
         mob.extra.swim.old = 1.0;
         mob.extra.swim.amount = 1.0;
         mob.extra.swim.visually = true;
-        let state = state(&mob, 0.5).observed(&mob, Some(&listener));
+        let state = state(&mob, 0.5).observed(&mob.mob, &mob.base, Some(&listener));
         let mut poses = Poses::default();
         poses.map.insert(
             key("head"),
             PoseEntry::new([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]),
         );
-        setup(&mob, &state, &mut poses, &HashMap::new());
+        setup(&mob.mob, &mob.base, &state, &mut poses, &HashMap::new());
         assert!(listener.0.get());
         assert!(poses.get("head")[3].is_finite());
     }
@@ -2247,7 +2265,7 @@ mod flight_pose_tests {
                 observer: None,
                 data: None,
             };
-            setup(&m, &state, &mut p, &HashMap::new());
+            setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
             for arm in ["right_arm", "left_arm"] {
                 assert!((p.get(arm)[3] + PI / 2.0).abs() < 1e-6);
             }

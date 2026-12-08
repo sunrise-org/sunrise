@@ -12,6 +12,7 @@ use sunrise_client::hud::{HudBatch, rgba};
 use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Mob, Species, llama, nautilus};
+use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 /// `AbstractChestedHorse.INV_CHEST_COUNT`.
 pub(in crate::game) const CHEST_SIZE: usize = 15;
@@ -50,21 +51,22 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn mount_active(&self) -> bool {
         self.client.screen == Screen::Inventory && self.client.mount_menu.open.is_some()
     }
-    pub(in crate::game::client_side) fn mount_mob_index(
+    pub(in crate::game::client_side) fn mount_mob_key(
         &self,
         lp: &crate::game::ClientTurn,
         id: u32,
-    ) -> Option<usize> {
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == id)
+    ) -> Option<EntityKey> {
+        let key = self.client.replicas.key_by_wire_i32(id as i32)?;
+        lp.common.lv.bodies.mobs.contains(key).then_some(key)
     }
     /// `AbstractHorse.openCustomInventoryScreen` for a tamed adult mount.
-    pub fn open_mount_menu(&mut self, lp: &mut crate::game::ClientTurn, index: usize) {
-        let m = &lp.common.lv.entities.mobs[index];
+    pub fn open_mount_menu(&mut self, lp: &mut crate::game::ClientTurn, key: EntityKey) {
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return;
+        };
+        let Some(wire) = self.client.replicas.wire_of_key(key) else {
+            return;
+        };
         let species = m.species();
         if !has_mount_menu(species) {
             return;
@@ -73,7 +75,7 @@ impl crate::game::ClientGame<'_> {
         items.resize(CHEST_SIZE, None);
         let show_armor = shows_body(species);
         self.client.mount_menu.open = Some(Open {
-            mob: m.core.id,
+            mob: wire.get(),
             species,
             columns: mount_columns(m),
             saddle: m.saddle_item(),
@@ -129,8 +131,9 @@ impl crate::game::ClientGame<'_> {
         lp.common
             .pl
             .riding
-            .and_then(|id| self.mount_mob_index(lp, id))
-            .is_some_and(|i| has_mount_menu(lp.common.lv.entities.mobs[i].species()))
+            .and_then(|id| self.mount_mob_key(lp, id))
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+            .is_some_and(|m| has_mount_menu(m.species()))
     }
     /// A server closed its window: the screen's copy goes.
     pub(in crate::game::client_side) fn mount_menu_reset(&mut self) {
@@ -142,13 +145,8 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
     ) -> Option<String> {
         let open = self.client.mount_menu.open.as_ref()?;
-        let m = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == open.mob)?;
+        let key = self.mount_mob_key(lp, open.mob)?;
+        let m = lp.common.lv.bodies.mobs.get(key)?;
         Some(m.kind.id.to_string())
     }
     /// The chest columns of the open mount menu (the server's window's).
@@ -170,11 +168,10 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let mob = open.mob;
-        let mount = self.mount_mob_index(lp, mob).map(|i| {
-            (
-                lp.common.lv.entities.mobs[i].alive(),
-                lp.common.lv.entities.mobs[i].bounds(),
-            )
+        let mount = self.mount_mob_key(lp, mob).and_then(|key| {
+            let base = *self.client.replica_store.view().base(key)?;
+            let m = lp.common.lv.bodies.mobs.get(key)?;
+            Some((m.alive(), m.bounds(&base)))
         });
         let valid = match mount {
             Some((true, bounds)) => {
@@ -457,14 +454,9 @@ impl crate::game::ClientGame<'_> {
             );
         }
         let grey = rgba(64, 64, 64, 255);
-        let title = match lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == open.mob)
-        {
+        let key = self.mount_mob_key(lp, open.mob);
+        let mob = key.and_then(|key| lp.common.lv.bodies.mobs.get(key));
+        let title = match mob {
             Some(m) => m.custom_name.clone().unwrap_or_else(|| {
                 let key = format!(
                     "entity.minecraft.{}",
@@ -478,18 +470,13 @@ impl crate::game::ClientGame<'_> {
         batch.text(atlas, &title, ox + 8.0, oy + 6.0, grey, false);
         let inventory = self.translate_with_fallback("container.inventory", "Inventory");
         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
-        if let Some(m) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == open.mob)
-        {
+        let base = key.and_then(|key| self.client.replica_store.base(key));
+        if let (Some(m), Some(base)) = (mob, base) {
             self.draw_mob_preview(
                 lp,
                 batch,
                 m,
+                base,
                 ox + 26.0,
                 oy + 18.0,
                 ox + 78.0,
@@ -507,6 +494,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         batch: &mut HudBatch,
         mob: &Mob,
+        base: &EntityBase,
         x0: f32,
         y0: f32,
         x1: f32,
@@ -517,8 +505,9 @@ impl crate::game::ClientGame<'_> {
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let x_angle = ((cx - self.client.cursor.0) / 40.0).atan();
         let y_angle = ((cy - self.client.cursor.1) / 40.0).atan();
+        let at = base.position();
         let mut m = mob.clone();
-        m.previous = m.core.position;
+        m.previous = at;
         m.body_yaw = 180.0 + x_angle * 20.0;
         m.previous_body_yaw = m.body_yaw;
         m.head_yaw = m.body_yaw + x_angle * 20.0;
@@ -527,7 +516,7 @@ impl crate::game::ClientGame<'_> {
         m.previous_head_pitch = m.head_pitch;
         m.hurt_time = 0;
         m.death_time = 0;
-        let camera = glam::DVec3::new(m.core.position.x, m.core.position.y, m.core.position.z);
+        let camera = glam::DVec3::new(at.x, at.y, at.z);
         let atlas = &self.client.gui.atlas;
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
         let mut verts = Vec::new();
@@ -535,6 +524,7 @@ impl crate::game::ClientGame<'_> {
         sunrise_client::mobs::cem_anim::in_gui(|| {
             sunrise_client::mobs::render::render_with(
                 &m,
+                base,
                 1.0,
                 camera,
                 &lookup,

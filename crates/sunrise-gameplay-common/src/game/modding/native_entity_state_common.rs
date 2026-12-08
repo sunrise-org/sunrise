@@ -5,6 +5,7 @@ use mod_api::{EntityReadError, EntityRef};
 use std::ops::ControlFlow;
 use sunrise_sim::mobs::{Mob, Species};
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::key::EntityKey;
 
 const WATER_ID: &str = "minecraft:water";
 const LAVA_ID: &str = "minecraft:lava";
@@ -26,6 +27,16 @@ pub enum Body<'a> {
 }
 
 pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    /// The store key of the entity a `Target` names by its wire id.
+    fn native_target_key(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        wire: u32,
+    ) -> Option<EntityKey> {
+        let entity = self.side_mint_entity(lp, wire)?;
+        self.side_entity_key(lp, entity)
+    }
+
     fn native_target_body<'__loan>(
         &'__loan self,
         lp: &'__loan crate::game::Turn<Self::TurnSide>,
@@ -45,10 +56,9 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Target::Mob(id) => Body::Mob(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?,
+                    .get(self.native_target_key(lp, id)?)?,
             ),
             t => Body::Other(t),
         })
@@ -68,10 +78,9 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         };
         lp.common
             .lv
-            .entities
+            .bodies
             .armor_stands
-            .iter()
-            .find(|s| s.core.id == id)
+            .get(self.native_target_key(lp, id)?)
     }
 
     /// `ArmorStand.getHeadPose` ... `getRightLegPose`, in `POSE_KEYS` order.
@@ -117,9 +126,15 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.fluids.was_touching_water),
             Body::Mob(m) => Some(m.fluids.in_water),
-            Body::Other(Target::General(id)) => {
-                Some(lp.common.lv.entities.general.row(id)?.fluids.in_water)
-            }
+            Body::Other(Target::General(id)) => Some(
+                lp.common
+                    .lv
+                    .bodies
+                    .general
+                    .get(self.native_target_key(lp, id)?)?
+                    .fluids
+                    .in_water,
+            ),
             Body::Other(_) => None,
         }
     }
@@ -158,9 +173,12 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 let fluids = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .general
-                    .row(id)
+                    .get(
+                        self.native_target_key(lp, id)
+                            .ok_or(EntityReadError::Unavailable)?,
+                    )
                     .ok_or(EntityReadError::Unavailable)?
                     .fluids;
                 (
@@ -187,7 +205,13 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 Body::Player(p) => eye_fluid(p.is_eye_in_fluid(WATER), p.is_eye_in_fluid(LAVA)),
                 Body::Mob(m) => eye_fluid(m.fluids.eye_in_water, m.fluids.eye_in_lava),
                 Body::Other(Target::General(id)) => {
-                    let fluids = lp.common.lv.entities.general.row(id)?.fluids;
+                    let fluids = lp
+                        .common
+                        .lv
+                        .bodies
+                        .general
+                        .get(self.native_target_key(lp, id)?)?
+                        .fluids;
                     eye_fluid(fluids.eye_in_water, fluids.eye_in_lava)
                 }
                 Body::Other(_) => return None,
@@ -205,9 +229,14 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Body::Player(p) if !self.is_logical_server() => Some(p.is_under_water()),
             Body::Player(p) => Some(p.fluids.was_eye_in_water && p.fluids.was_touching_water),
             Body::Mob(m) => Some(m.was_eye_in_water && m.fluids.in_water),
-            Body::Other(Target::General(id)) => {
-                Some(lp.common.lv.entities.general.row(id)?.under_water)
-            }
+            Body::Other(Target::General(id)) => Some(
+                lp.common
+                    .lv
+                    .bodies
+                    .general
+                    .get(self.native_target_key(lp, id)?)?
+                    .under_water,
+            ),
             Body::Other(_) => None,
         }
     }
@@ -329,58 +358,51 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Target::Mob(id) => {
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?
+                    .get(self.native_target_key(lp, id)?)?
                     .age as i32
             }
             Target::Stand(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|s| s.core.id == id)?
-                    .tick_count
+                self.side_entity_base(lp, self.native_target_key(lp, id)?)?
+                    .tick_count as i32
             }
             Target::Dragon(id) => {
                 lp.common
                     .lv
-                    .entities
-                    .dragon
-                    .as_ref()
-                    .filter(|d| d.id == id)?
+                    .bodies
+                    .dragons
+                    .get(self.native_target_key(lp, id)?)?
                     .ticks
             }
             Target::Item(id) => {
                 lp.common
                     .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|i| i.core.id == id)?
-                    .ticks as i32
+                    .bodies
+                    .items
+                    .get(self.native_target_key(lp, id)?)?
+                    .age
             }
             Target::Orb(id) => {
-                lp.common
-                    .lv
-                    .entities
-                    .orbs
-                    .iter()
-                    .find(|o| o.core.id == id)?
-                    .ticks as i32
+                self.side_entity_base(lp, self.native_target_key(lp, id)?)?
+                    .tick_count as i32
             }
             Target::Cart(id) => {
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .carts
-                    .iter()
-                    .find(|c| c.core.id == id)?
+                    .get(self.native_target_key(lp, id)?)?
                     .tick_count
             }
-            Target::General(id) => lp.common.lv.entities.general.row(id)?.tick_count,
+            Target::General(id) => {
+                lp.common
+                    .lv
+                    .bodies
+                    .general
+                    .get(self.native_target_key(lp, id)?)?
+                    .tick_count
+            }
             _ => return None,
         })
     }

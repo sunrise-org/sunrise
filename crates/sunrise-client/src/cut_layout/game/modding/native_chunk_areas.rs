@@ -89,7 +89,7 @@ mod tests {
                 .begin_open(Some(mod_api::Authority::IntegratedServer));
             let player = game.player(lp, 2).expect("the viewer is online");
             // Levels not loaded yet: an area loads them.
-            let epoch = player.entity().epoch();
+            let epoch = player.epoch();
             let nether = LevelRef::new(epoch, Dim::Nether.key());
             let end = LevelRef::new(epoch, Dim::End.key());
             let portal = area(nether, (40, 40), 1, Loaded);
@@ -145,7 +145,11 @@ mod tests {
 
                 assert_eq!(held(game, "portal"), portal_held);
 
-                let stranger = mod_api::__private::game::player_ref(player.entity(), 3);
+                let stranger = mod_api::__private::game::player_ref(
+                    player.epoch(),
+                    mod_api::PlayerRecord::new(3).unwrap(),
+                    3,
+                );
                 let elsewhere = LevelRef::new(
                     nether.epoch(),
                     mod_api::__private::dimension_key("test:elsewhere"),

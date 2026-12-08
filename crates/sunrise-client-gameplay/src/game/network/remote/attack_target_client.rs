@@ -43,30 +43,15 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         self.send(lp, S::Attack(play::Attack { id }));
-        if let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|mob| mob.core.id as i32 == id)
+        let key = self.client.replicas.key_by_wire_i32(id);
+        if let Some((key, mob)) =
+            key.and_then(|key| Some((key, lp.common.lv.bodies.mobs.get(key)?)))
         {
-            let kind = format!(
-                "minecraft:{}",
-                lp.common.lv.entities.mobs[index]
-                    .kind
-                    .id
-                    .trim_start_matches("minecraft:")
-            );
+            let kind = format!("minecraft:{}", mob.kind.id.trim_start_matches("minecraft:"));
             self.remote_sweep_event(lp, &kind, true);
-            self.remote_player_attack(lp, index);
-        } else if let Some(projectile) = lp
-            .common
-            .lv
-            .entities
-            .projectiles
-            .iter()
-            .find(|p| p.core.id as i32 == id)
+            self.remote_player_attack(lp, key);
+        } else if let Some(projectile) =
+            key.and_then(|key| lp.common.lv.bodies.projectiles.get(key))
         {
             if !self.projectile_redirectable(projectile) {
                 let bullet = matches!(

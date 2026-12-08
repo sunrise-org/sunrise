@@ -1,6 +1,7 @@
 use super::{stock_layer_mask::StockLayerMask, *};
 use sunrise_client::mobs::render;
 use sunrise_sim::mobs::anim;
+use sunrise_sim::store::base::EntityBase;
 
 impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> {
     fn mob_tables(&self) -> sunrise_client::mobs_render::ClientMobRender<'_> {
@@ -135,8 +136,14 @@ impl<'a, 'game> HiddenLayersData<'a, 'game> {
 }
 
 impl anim::HumanoidSetup for HiddenLayersData<'_, '_> {
-    fn before_arm_pose(&self, mob: &Mob, state: &anim::State<'_>, poses: &mut anim::Poses) {
-        anim::HumanoidSetup::before_arm_pose(&self.at(), mob, state, poses);
+    fn before_arm_pose(
+        &self,
+        mob: &Mob,
+        base: &EntityBase,
+        state: &anim::State<'_>,
+        poses: &mut anim::Poses,
+    ) {
+        anim::HumanoidSetup::before_arm_pose(&self.at(), mob, base, state, poses);
     }
 }
 
@@ -144,12 +151,13 @@ impl render::ModelPosed for HiddenLayersData<'_, '_> {
     fn posed(
         &self,
         mob: &Mob,
+        base: &EntityBase,
         partial: f32,
         camera: Option<glam::DVec3>,
         layer: &str,
         model: &mut dyn mod_api::FrameModelPoseEdit,
     ) {
-        render::ModelPosed::posed(&self.at(), mob, partial, camera, layer, model);
+        render::ModelPosed::posed(&self.at(), mob, base, partial, camera, layer, model);
     }
 }
 
@@ -158,7 +166,13 @@ impl render::ModelPosed for HiddenLayersData<'_, '_> {
 mod hidden_layers_variants_tests;
 
 impl anim::HumanoidSetup for crate::game::client_side::ClientAtRef<'_, '_> {
-    fn before_arm_pose(&self, mob: &Mob, state: &anim::State<'_>, poses: &mut anim::Poses) {
+    fn before_arm_pose(
+        &self,
+        mob: &Mob,
+        base: &EntityBase,
+        state: &anim::State<'_>,
+        poses: &mut anim::Poses,
+    ) {
         use sunrise_gameplay_common::game::api_values::TryIntoApi;
         let stacks = [false, true].map(|off| {
             render::held_item_stack(&mob.extra, off).and_then(|stack| stack.try_into_api().ok())
@@ -182,7 +196,7 @@ impl anim::HumanoidSetup for crate::game::client_side::ClientAtRef<'_, '_> {
         };
         self.g.setup_humanoid_parts(
             self.lp,
-            mob.core.id,
+            base.id.get(),
             &mob.kind.id,
             &humanoid,
             state.partial,

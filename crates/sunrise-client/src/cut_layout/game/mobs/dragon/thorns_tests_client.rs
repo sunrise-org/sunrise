@@ -1,15 +1,56 @@
 use crate::game::server_side::dragon::thorns_tests::thorny;
+use crate::game::server_side::dragon::{dragon_body, dragon_body_mut};
+use mod_api::EntityId;
 use sunrise_gameplay_common::game::dragon_common::Dragon;
 #[cfg(test)]
 use sunrise_gameplay_common::game::{
     Instant, Options, PathBuf, PlayerMotion, Progress, Vec3, World,
 };
 use sunrise_sim::mobs::{Damage, DamageKind, Mob, Who, finalize as f};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 use {crate::game::*, sunrise_gameplay_common::game::execution_role};
 use {
     sunrise_gameplay_common::game::dragon_common::FightWho,
     sunrise_gameplay_common::game::dragon_common::SPECIAL,
 };
+
+fn entity_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+pub(crate) fn mob(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+
+pub(crate) fn mob_mut(
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> &mut Mob {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
+pub(crate) fn mob_base(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> &EntityBase {
+    lp.common
+        .lv
+        .store
+        .base(entity_key(lp, id).unwrap())
+        .unwrap()
+}
 
 pub(crate) fn check_answer(
     g: &sunrise_gameplay::game::ServerGame<'_>,
@@ -17,20 +58,13 @@ pub(crate) fn check_answer(
     slot: usize,
     answers: bool,
 ) {
-    let health = lp.common.lv.entities.mobs[0].health;
+    let health = mob(lp, 41).health;
     assert_eq!(health < 100.0, answers, "attacker health: {health}");
     assert_eq!(
-        f::item_stack(&lp.common.lv.entities.mobs[1], slot)
-            .unwrap()
-            .damage,
+        f::item_stack(mob(lp, 42), slot).unwrap().damage,
         if answers { 2 } else { 0 }
     );
-    assert_eq!(
-        f::item_stack(&lp.common.lv.entities.mobs[0], f::MAINHAND)
-            .unwrap()
-            .damage,
-        0
-    );
+    assert_eq!(f::item_stack(mob(lp, 41), f::MAINHAND).unwrap().damage, 0);
     let sounds: Vec<_> = g
         .server
         .pending_sounds
@@ -40,10 +74,11 @@ pub(crate) fn check_answer(
     assert_eq!(sounds.len(), usize::from(answers));
     if answers {
         assert!((95.0..=99.0).contains(&health));
-        let source = lp.common.lv.entities.mobs[0].last_damage.unwrap().0;
+        let source = mob(lp, 41).last_damage.unwrap().0;
         assert_eq!(source.kind, DamageKind::Thorns);
         assert_eq!(source.attacker, Some(Who::Mob(42)));
-        assert_eq!(sounds[0].position, lp.common.lv.entities.mobs[0].center());
+        let center = mob(lp, 41).center(mob_base(lp, 41));
+        assert_eq!(sounds[0].position, [center.x, center.y, center.z]);
     }
 }
 
@@ -61,14 +96,14 @@ fn dragon_takes_player_thorns_through_its_body() {
                 lp.common.pl.armor[1] = Some(thorny());
                 let mut d = Dragon::new(Vec3::new(0.0, 70.0, 0.0), 0.0, 1);
                 d.id = SPECIAL;
-                lp.common.lv.entities.dragon.replace(d);
+                g.replace_resident_dragon(lp, d);
                 g.server.pending_sounds.clear();
                 if wing {
                     g.dragon_wing_knock_back(lp, Vec3::ZERO, false);
                 } else {
                     g.dragon_hurts_player(lp, "minecraft:mob_attack", 10.0);
                 }
-                let d = lp.common.lv.entities.dragon.as_ref().unwrap();
+                let d = dragon_body(lp).unwrap();
                 // DamageEntity rolls [1,5); the body's cut is damage/4 + min(damage,1).
                 assert_eq!(d.health, 198.019_12);
                 assert_eq!(
@@ -92,7 +127,7 @@ fn dragon_takes_player_thorns_through_its_body() {
                 );
             }
             // Head contacts run effects through a refused player hit; breath does not.
-            lp.common.lv.entities.dragon.as_mut().unwrap().invulnerable = 0;
+            dragon_body_mut(lp).unwrap().invulnerable = 0;
             lp.common.pl.player.as_mut().unwrap().health.advance_clock();
             let health = lp.common.pl.player.as_ref().unwrap().health.health();
             g.dragon_hurts_player(lp, "minecraft:mob_attack", 1.0);
@@ -103,12 +138,9 @@ fn dragon_takes_player_thorns_through_its_body() {
             // The refused head hit adds only Thorns wear to the wing's 3;
             // the refused breath hit adds neither ordinary armor wear nor Thorns.
             assert_eq!(lp.common.pl.armor[1].as_ref().unwrap().damage, 5);
-            let before = lp.common.lv.entities.dragon.as_ref().unwrap().health;
+            let before = dragon_body(lp).unwrap().health;
             g.dragon_hurts_player(lp, "minecraft:indirect_magic", 1.0);
-            assert_eq!(
-                lp.common.lv.entities.dragon.as_ref().unwrap().health,
-                before
-            );
+            assert_eq!(dragon_body(lp).unwrap().health, before);
             assert_eq!(lp.common.pl.armor[1].as_ref().unwrap().damage, 5);
 
             // Move past knockBack's two-tick recent-attacker exclusion, but stay
@@ -119,7 +151,7 @@ fn dragon_takes_player_thorns_through_its_body() {
             }
             // A refused wing still retaliates, but neither wears ordinary armor
             // nor retains its nonzero push or a new velocity-sync marker.
-            let d = lp.common.lv.entities.dragon.as_mut().unwrap();
+            let d = dragon_body_mut(lp).unwrap();
             d.invulnerable = 0;
             d.last_source = None;
             let before = d.health;
@@ -134,7 +166,7 @@ fn dragon_takes_player_thorns_through_its_body() {
             assert_eq!(p.velocity, velocity);
             assert!(!p.health.sync_velocity);
             assert_eq!(lp.common.pl.armor[1].as_ref().unwrap().damage, 7);
-            let d = lp.common.lv.entities.dragon.as_ref().unwrap();
+            let d = dragon_body(lp).unwrap();
             assert!(d.health < before);
             assert_eq!(
                 d.last_source,
@@ -159,17 +191,24 @@ pub(crate) fn pair(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     slot: usize,
 ) -> Damage {
-    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.bodies.mobs = Default::default();
     g.server.pending_sounds.clear();
     let kind = g.res.mob_types().get("minecraft:husk").unwrap().clone();
     for (id, x) in [(41, 10.5), (42, 0.5)] {
-        let mut m = Mob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
+        let mut m = Mob::new(kind.clone(), 0.0);
         m.health = 100.0;
-        lp.common.lv.entities.mobs.push(m);
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            kind.type_key,
+            [0, 0, 0, id as i32],
+            Vec3::new(x, 64.0, 0.5),
+            DEFAULT_MAX_AIR,
+        );
+        g.admit_new_mob(lp, base, ColdBase::new(), m);
     }
-    lp.common.lv.entities.mobs[0].random.set_seed(1);
-    f::set_item_stack(&mut lp.common.lv.entities.mobs[0], f::MAINHAND, thorny()); // Retaliation must not recurse.
-    f::set_item_stack(&mut lp.common.lv.entities.mobs[1], slot, thorny());
+    mob_mut(lp, 41).random.set_seed(1);
+    f::set_item_stack(mob_mut(lp, 41), f::MAINHAND, thorny()); // Retaliation must not recurse.
+    f::set_item_stack(mob_mut(lp, 42), slot, thorny());
     Damage::mob(41, [10.5, 64.0, 0.5])
 }
 

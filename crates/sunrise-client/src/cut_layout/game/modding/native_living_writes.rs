@@ -14,7 +14,7 @@ pub(crate) mod tests {
 
     use mod_api::Hand;
 
-    use mod_api::{EntityRef, Identifier, WorldEpoch};
+    use mod_api::{EntityId, EntityRef, Identifier, Incarnation, WorldEpoch};
 
     use sunrise_core::geometry::Vec3;
 
@@ -24,6 +24,28 @@ pub(crate) mod tests {
 
     use sunrise_sim::mobs::Mob;
 
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(EntityId::new(id)?)
+            .and_then(|occupant| occupant.entity_key())
+    }
+
+    fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
+        let key = entity_key(lp, id).unwrap();
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn a_mob_swings_while_its_hand_and_loot_flags_live_on_the_mob_handle() {
@@ -31,26 +53,27 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 for (id, kind) in [(12, "minecraft:zombie"), (13, "minecraft:cow")] {
                     let kind = game.res.mob_types().get(kind).unwrap().clone();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(id, kind, Vec3::ZERO, 0.0));
+                    let mob = Mob::new(kind, 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, id as i32],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 }
                 let zombie = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
 
                 assert!(game.living_swing(lp, zombie, Hand::Off, false));
-                assert!(lp.common.lv.entities.mobs[0].ai.swinging);
-                assert_eq!(
-                    lp.common.lv.entities.mobs[0].extra.swing_right_arm,
-                    Some(false)
-                );
+                assert!(mob_mut(lp, 12).ai.swinging);
+                assert_eq!(mob_mut(lp, 12).extra.swing_right_arm, Some(false));
                 // In the first half of a swing it doesn't restart, past it does.
-                lp.common.lv.entities.mobs[0].ai.swing_time = 1;
+                mob_mut(lp, 12).ai.swing_time = 1;
                 assert!(!game.living_swing(lp, zombie, Hand::Main, false));
-                lp.common.lv.entities.mobs[0].ai.swing_time = 3;
+                mob_mut(lp, 12).ai.swing_time = 3;
                 assert!(game.living_swing(lp, zombie, Hand::Main, false));
-                assert_eq!(lp.common.lv.entities.mobs[0].ai.swing_time, -1);
+                assert_eq!(mob_mut(lp, 12).ai.swing_time, -1);
 
                 // A mob keeps what is stuck in it, but no spin and, using nothing,
                 // no item use timer.
@@ -60,7 +83,7 @@ pub(crate) mod tests {
                 assert!(game.living_set_arrow_removal_ticks(lp, zombie, 4));
                 assert!(game.living_set_stinger_removal_ticks(lp, zombie, 5));
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].extra.stuck,
+                    mob_mut(lp, 12).extra.stuck,
                     Stuck {
                         arrows: 3,
                         stingers: 2,
@@ -74,7 +97,11 @@ pub(crate) mod tests {
                 assert!(!game.living_set_item_use_remaining(lp, zombie, 3));
                 assert!(!game.living_set_riptiding(lp, zombie, 20, 8.0, None));
 
-                let stale = EntityRef::new(WorldEpoch::new(zombie.entity().epoch().get() + 1), 12);
+                let stale = EntityRef::new(
+                    WorldEpoch::new(zombie.entity().epoch().get() + 1),
+                    EntityId::new(12).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 let stale = mod_api::LivingRef::new(stale);
                 assert!(!game.living_swing(lp, stale, Hand::Main, true));
                 assert_eq!(game.living_arrow_count(lp, stale), None);
@@ -109,17 +136,14 @@ pub(crate) mod tests {
                 game.tick_mobs(lp).unwrap();
                 assert_eq!(game.living_arrow_count(lp, zombie), Some(2));
                 // The next one waits `20 * (30 - 2)` ticks from the new count.
-                assert_eq!(
-                    lp.common.lv.entities.mobs[0].extra.stuck.remove_arrow_time,
-                    0
-                );
+                assert_eq!(mob_mut(lp, 12).extra.stuck.remove_arrow_time, 0);
                 game.tick_mobs(lp).unwrap();
                 assert_eq!(
-                    lp.common.lv.entities.mobs[0].extra.stuck.remove_arrow_time,
+                    mob_mut(lp, 12).extra.stuck.remove_arrow_time,
                     20 * (30 - 2) - 1
                 );
                 // The other zombie has none of it.
-                assert_eq!(lp.common.lv.entities.mobs[1].extra.stuck, Stuck::default());
+                assert_eq!(mob_mut(lp, 13).extra.stuck, Stuck::default());
             });
         });
     }
@@ -134,18 +158,16 @@ pub(crate) mod tests {
                 floor_and_zombies(game, lp);
                 let zombie = game.living(lp, game.entity(lp, 12).unwrap()).unwrap();
                 let spear = ItemStack::new("minecraft:iron_spear", 1);
-                lp.common.lv.entities.mobs[0]
-                    .extra
-                    .set_slot_stack(MAINHAND, Some(spear));
-                lp.common.lv.entities.mobs[0].ai.targets.clear();
-                lp.common.lv.entities.mobs[0].ai.goals.clear();
+                mob_mut(lp, 12).extra.set_slot_stack(MAINHAND, Some(spear));
+                mob_mut(lp, 12).ai.targets.clear();
+                mob_mut(lp, 12).ai.goals.clear();
                 assert!(game.living_start_using_item(lp, zombie, Hand::Main));
                 let own = game.living_item_use_remaining(lp, zombie).unwrap();
                 assert!(own > 10);
                 assert!(game.living_set_item_use_remaining(lp, zombie, own - 10));
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.using_item, 11);
+                assert_eq!(mob_mut(lp, 12).extra.using_item, 11);
                 game.tick_mobs(lp).unwrap();
-                assert_eq!(lp.common.lv.entities.mobs[0].extra.using_item, 12);
+                assert_eq!(mob_mut(lp, 12).extra.using_item, 12);
                 assert_eq!(game.living_item_use_remaining(lp, zombie), Some(own - 11));
             });
         });
@@ -531,21 +553,25 @@ pub(crate) mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(40, kind, Vec3::new(3.0, 64.0, 5.0), 0.0));
+                let mob = Mob::new(kind, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(40).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 40],
+                    Vec3::new(3.0, 64.0, 5.0),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 let zombie = game.living(lp, game.entity(lp, 40).unwrap()).unwrap();
                 // The hand in the swing packet the flush sends after each swing.
                 let mut sent = Vec::new();
                 for natural in [false, true] {
                     for hand in [Hand::Off, Hand::Main] {
-                        lp.common.lv.entities.mobs[0].ai.swinging = false;
-                        lp.common.lv.entities.mobs[0].ai.swing_time = 0;
+                        mob_mut(lp, 40).ai.swinging = false;
+                        mob_mut(lp, 40).ai.swing_time = 0;
                         if natural {
                             // A swing no hand was named for (a melee attack).
-                            lp.common.lv.entities.mobs[0].swing();
+                            mob_mut(lp, 40).swing();
                         } else {
                             assert!(game.living_swing(lp, zombie, hand, false));
                         }
@@ -560,7 +586,7 @@ pub(crate) mod tests {
                             }
                         }
                         // The swing runs on, so the next one is a new start.
-                        lp.common.lv.entities.mobs[0].ai.swing_time = 3;
+                        mob_mut(lp, 40).ai.swing_time = 3;
                         game.lan_flush_effects(lp);
                         if natural {
                             break;

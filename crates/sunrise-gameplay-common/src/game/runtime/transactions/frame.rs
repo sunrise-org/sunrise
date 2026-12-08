@@ -5,11 +5,10 @@ use mod_api::{PlayerRef, RecipeBookTypeKey};
 use std::cell::Cell;
 use std::sync::{Arc, atomic::AtomicBool};
 use sunrise_core::fast_hash::{FxBuild, FxHashMap, FxHashSet};
+use sunrise_core::random::LevelRandom;
 use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::{
-    join_seq::{JoinSeq, visibility::PassLease},
-    mobs::finalize::EffectModifierUndo,
-    recipe_book::BookFlags,
+    mobs::finalize::EffectModifierUndo, recipe_book::BookFlags, store::key::EntityKey,
 };
 
 /// What one frame kept of one level's storage, entities and streams, keyed inside by position or id.
@@ -33,7 +32,7 @@ pub struct LevelJournal {
     /// Each position's original connection cell before this frame first changed it.
     pub connection_groups: FxHashMap<Pos, ConnectionCell>,
     /// `World.random` before its first draw at this depth.
-    pub random: Option<LegacyRandom>,
+    pub random: Option<LevelRandom>,
     /// Composter-local random streams before this depth first evaluated their layers.
     pub composter_randoms: ComposterRandoms,
     /// Each quart cell before this frame first wrote it.
@@ -48,10 +47,10 @@ pub struct LevelJournal {
     pub modifier_changes: FxHashMap<u32, ModifierChanges>,
     /// Each chested mob's item list length before `entity_slots` first grew it.
     pub mob_lengths: FxHashMap<u32, usize>,
-    pub item_entities: FxHashMap<JoinSeq, KeptItemEntity>,
-    pub general_entities: FxHashMap<JoinSeq, KeptGeneralEntity>,
+    pub item_entities: FxHashMap<EntityKey, KeptItemEntity>,
+    pub general_entities: FxHashMap<EntityKey, KeptGeneralEntity>,
     /// The merge fields of resident experience orbs before the first award touched them.
-    pub orbs: FxHashMap<JoinSeq, (i32, u32, i32)>,
+    pub orbs: FxHashMap<EntityKey, (i32, u32, i32)>,
     /// Each entity's, chunk's and the level's attachment map before this frame first reached it.
     pub attachments: FxHashMap<Holder, KeptAttachments>,
     /// Each chunk's unsaved mark and save queue entry before an attachment map in it was reached.
@@ -61,7 +60,7 @@ pub struct LevelJournal {
     /// Light rechecks for journaled positions, published at commit and dropped on abort.
     pub light_pending: IndexSet<Pos, FxBuild>,
     /// Held while strict edits or saved pots may leave tentative values the save gate must refuse.
-    pub level_save_gate: Option<PassLease>,
+    pub level_save_gate: Option<SaveGateLease>,
     /// The entities added and removed in this level, and the announcements held for them.
     pub lifetimes: entities::EntityJournal,
 }
@@ -166,7 +165,8 @@ impl LevelJournal {
     }
 
     pub fn keep_bulk_block(&mut self, pos: Pos, state: u32) {
-        self.level_save_gate.get_or_insert_with(PassLease::enter);
+        self.level_save_gate
+            .get_or_insert_with(SaveGateLease::enter);
         self.blocks
             .entry(pos)
             .and_modify(|kept| kept.strict = true)
@@ -182,7 +182,7 @@ impl LevelJournal {
     }
 
     /// Keeps the first snapshot of the level's stream.
-    pub fn keep_level_random(&mut self, before: impl FnOnce() -> LegacyRandom) {
+    pub fn keep_level_random(&mut self, before: impl FnOnce() -> LevelRandom) {
         self.random.get_or_insert_with(before);
     }
 
@@ -292,14 +292,14 @@ impl LevelJournal {
         for (id, len) in child.mob_lengths.drain() {
             self.mob_lengths.entry(id).or_insert(len);
         }
-        for (join, kept) in child.item_entities.drain() {
-            self.item_entities.entry(join).or_default().merge(kept);
+        for (key, kept) in child.item_entities.drain() {
+            self.item_entities.entry(key).or_default().merge(kept);
         }
-        for (join, kept) in child.general_entities.drain() {
-            self.general_entities.entry(join).or_default().merge(kept);
+        for (key, kept) in child.general_entities.drain() {
+            self.general_entities.entry(key).or_default().merge(kept);
         }
-        for (join, fields) in child.orbs.drain() {
-            self.orbs.entry(join).or_insert(fields);
+        for (key, fields) in child.orbs.drain() {
+            self.orbs.entry(key).or_insert(fields);
         }
         for (holder, kept) in child.attachments.drain() {
             self.attachments.entry(holder).or_insert(kept);
@@ -478,7 +478,7 @@ pub struct Frame {
     /// The scoreboard before this frame first wrote it, whole.
     pub board: Option<sunrise_game_data::scoreboard::Scoreboard>,
     /// Held once this frame reaches an attachment map, until it closes.
-    pub save_gate: Option<PassLease>,
+    pub save_gate: Option<SaveGateLease>,
     /// New map data and its reserved IDs; neither enters the saved map table until root commit.
     pub new_maps: BTreeMap<i32, MapData>,
     /// What the root commit does, in order, each effect tagged with where it runs.
@@ -493,10 +493,8 @@ pub struct Frame {
     /// A scratch slot owned by this frame, and before-images of ancestor loans it wrote.
     pub owned_scratch: Option<u64>,
     pub scratch_kept: HashMap<u64, scratch::Scratch>,
-    /// Below the join number of every entity added in this frame.
-    pub lifetimes_mark: JoinSeq,
-    /// How many thrown potions there were as this frame opened.
-    pub potions_mark: usize,
+    /// The last entity id assigned as this frame opened: every entity added in it has a greater one.
+    pub lifetimes_mark: u32,
     /// Each attachment map that went with an entity to another level, by the id it arrived under.
     pub travelled: HashMap<u32, KeptAttachments>,
     /// The level and id each entity that left its level arrived under, by source id.

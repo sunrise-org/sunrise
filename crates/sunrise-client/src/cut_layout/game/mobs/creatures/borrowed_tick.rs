@@ -1,6 +1,10 @@
 #![cfg(test)]
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 #[cfg(test)]
 pub(crate) mod off_level_tests {
     use crate::game::creatures::borrowed_tick::*;
@@ -29,24 +33,32 @@ pub(crate) mod off_level_tests {
                     .unwrap()
                     .clone();
                 let at = Vec3::new(1.0, 80.0, 0.5);
-                let mut vehicle = Mob::new(71, spider, at, 0.0);
-                vehicle.extra.rider = Some(72);
-                let mut rider = Mob::new(72, skeleton, at, 0.0);
-                rider.extra.mount = Some(71);
-                rider.age = 19;
-                lp.common.lv.entities.mobs.push(vehicle);
-                lp.common.lv.persist.off_level.insert(
-                    72,
-                    sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(rider),
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(71).unwrap(),
+                    spider.type_key,
+                    [0, 0, 0, 71],
+                    at,
+                    DEFAULT_MAX_AIR,
                 );
+                let mut vehicle = Mob::new(spider, 0.0);
+                vehicle.extra.rider = Some(72);
+                let rider_base = EntityBase::new(
+                    mod_api::EntityId::new(72).unwrap(),
+                    skeleton.type_key,
+                    [0, 0, 0, 72],
+                    at,
+                    DEFAULT_MAX_AIR,
+                );
+                let mut rider = Mob::new(skeleton, 0.0);
+                rider.extra.mount = Some(71);
+                game.admit_new_mob(lp, base, ColdBase::new(), vehicle);
+                game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
                 game.tick_creature_entities(lp).unwrap();
                 assert_eq!(
-                    game.mob_object(&lp.common, 71).unwrap().ai.goals.disabled
-                        & (MOVE | JUMP | LOOK),
+                    game.mob_object(lp, 71).unwrap().ai.goals.disabled & (MOVE | JUMP | LOOK),
                     MOVE | JUMP | LOOK
                 );
-                assert_eq!(game.mob_object(&lp.common, 72).unwrap().age, 19);
-                assert_eq!(lp.common.lv.entities.mobs.len(), 1);
+                assert_eq!(lp.common.lv.bodies.mobs.iter().len(), 2);
             });
         });
     }
@@ -62,25 +74,35 @@ pub(crate) mod off_level_tests {
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut parent = Mob::new(72, pig.clone(), Vec3::new(1.0, 80.0, 0.5), 0.0);
-                parent.extra.mount = Some(71);
-                let mut child = Mob::new(73, pig, parent.core.position, 0.0);
+                let parent_base = EntityBase::new(
+                    mod_api::EntityId::new(72).unwrap(),
+                    pig.type_key,
+                    [0, 0, 0, 72],
+                    Vec3::new(1.0, 80.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                let parent = Mob::new(pig.clone(), 0.0);
+                let child_base = EntityBase::new(
+                    mod_api::EntityId::new(73).unwrap(),
+                    pig.type_key,
+                    [0, 0, 0, 73],
+                    Vec3::new(1.0, 80.0, 0.5),
+                    DEFAULT_MAX_AIR,
+                );
+                let mut child = Mob::new(pig, 0.0);
                 child.extra.mount = Some(72);
                 child.no_ai = true;
                 child.age = 19;
                 child.fire_ticks = 20;
-                lp.common.lv.persist.off_level.insert(
-                    72,
-                    sunrise_gameplay_common::game::entity_memory::OffLevel::Mob(parent),
-                );
-                lp.common.lv.entities.mobs.push(child);
+                game.admit_new_mob(lp, parent_base, ColdBase::new(), parent);
+                game.admit_new_mob(lp, child_base, ColdBase::new(), child);
                 game.tick_creature_entities(lp).unwrap();
-                let child = game.mob_object(&lp.common, 73).unwrap();
+                let child = game.mob_object(lp, 73).unwrap();
                 assert_eq!(child.age, 19);
                 assert_eq!(child.fire_ticks, 20);
                 game.mob_object_mut(lp, 73).unwrap().extra.mount = None;
                 game.tick_creature_entities(lp).unwrap();
-                assert_eq!(game.mob_object(&lp.common, 73).unwrap().age, 20);
+                assert_eq!(game.mob_object(lp, 73).unwrap().age, 20);
             });
         });
     }

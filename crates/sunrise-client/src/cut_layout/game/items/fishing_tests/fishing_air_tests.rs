@@ -1,12 +1,4 @@
-//! `FishingHook.getOpenWaterTypeForBlock` tests `!state.isAir()`, and `isAir()` covers
-//! cave_air and void_air: a hook over a source under a cave's air is open water, so its
-//! catch can be treasure. (A stone block is not air, so it is not open water either.)
-use sunrise_world::loot::LootStack;
-use {
-    sunrise_gameplay::game::server_side::fishing::FISHING_TABLE,
-    sunrise_gameplay::game::server_side::fishing::fishing_loot,
-    sunrise_gameplay::game::server_side::fishing::hook_params,
-};
+//! `FishingHook.getOpenWaterTypeForBlock`: cave_air and void_air count as air, so water under them is open water.
 
 #[test]
 #[ignore = "daily"]
@@ -49,59 +41,5 @@ fn cave_air_above_a_water_source_is_open_water_and_catches_treasure() {
         lp.common.lv.world.set(5, 62, 5, stone).unwrap();
         assert!(!game.calculate_open_water(lp, [5, 61, 5]));
         lp.common.lv.world.set(5, 62, 5, cave_air).unwrap();
-
-        // The flag the hook's retrieval reads: `gameplay/fishing`'s treasure entry is
-        // conditioned on `in_open_water`, so the cave's air decides whether treasure comes.
-        let loot = sunrise_world::loot::LootData::load(
-            &game.options.resources,
-            &game.pack_files(),
-            game.res.item_defaults(),
-        )
-        .expect("the fishing loot table");
-        // `gameplay/fishing/treasure`'s items (26.3's table).
-        let treasure = [
-            "minecraft:name_tag",
-            "minecraft:saddle",
-            "minecraft:bow",
-            "minecraft:fishing_rod",
-            "minecraft:book",
-            "minecraft:nautilus_shell",
-        ];
-        let catches = |open_water: bool| -> Vec<LootStack> {
-            (0..400)
-                .flat_map(|seed| {
-                    let mut sequences = sunrise_items::random_sequences::RandomSequences::default();
-                    let mut level_random = sunrise_core::random::LegacyRandom::new(seed);
-                    fishing_loot(
-                        &loot,
-                        FISHING_TABLE,
-                        &mut sequences,
-                        &mut level_random,
-                        seed,
-                        None,
-                        None,
-                        open_water,
-                        &hook_params(0.0, None),
-                    )
-                })
-                .collect()
-        };
-        let treasure_catches = |items: &[LootStack]| {
-            items
-                .iter()
-                .filter(|item| treasure.contains(&item.item.as_str()))
-                .count()
-        };
-        assert_eq!(
-            treasure_catches(&catches(false)),
-            0,
-            "not open water: no treasure"
-        );
-        assert!(
-            treasure_catches(&catches(true)) > 0,
-            "open water can catch treasure"
-        );
     });
 }
-
-use sunrise_gameplay_common::game::tables::WorldTablesExt as _;

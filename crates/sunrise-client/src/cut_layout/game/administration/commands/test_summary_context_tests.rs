@@ -51,14 +51,14 @@ fn added_issuer_actor_missing_guest_and_restoration_controls() {
     assert!(game.run_command(lp, "forceload add 0 0"));
     assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
     assert!(game.run_command(lp, "summon pig 2.5 200.0 2.5 {UUID:[I;0,0,0,99],NoAI:1b}"));
-    let actor = lp.common.lv
-        .entities
-        .mobs
-        .iter()
-        .find(|m| lp.common.lv.persist.uuid_of(m.core.id) == Some([0, 0, 0, 99]))
-        .unwrap()
-        .core
-        .id;
+    let actor_key = lp
+        .common
+        .lv
+        .store
+        .by_uuid(sunrise_sim::lan::playerdata::ints_uuid([0, 0, 0, 99]))
+        .and_then(|occupant| occupant.entity_key())
+        .unwrap();
+    let actor = lp.common.lv.store.base(actor_key).unwrap().id.get();
     for line in [
         "scoreboard objectives add context dummy",
         "scoreboard players set result context 99",

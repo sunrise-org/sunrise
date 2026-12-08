@@ -17,6 +17,7 @@ use std::{
 };
 use sunrise_core::vanilla_bytes::Writer;
 use sunrise_protocol::buf::Codec;
+use sunrise_world::loot::bind::{GenerationSources, LootGeneration};
 
 #[derive(Clone)]
 pub struct ServerAdvancements {
@@ -52,8 +53,13 @@ impl ServerAdvancements {
         resources: &Path,
         overlay: &sunrise_world::loot::PackOverlay,
         projections: BookProjections,
+        generation: std::sync::Arc<LootGeneration>,
+        sources: &dyn GenerationSources,
     ) -> Self {
-        Self::from_tree(Tree::shared(&resources.join("data"), overlay), projections)
+        Self::from_tree(
+            Tree::shared(&resources.join("data"), overlay, generation, sources),
+            projections,
+        )
     }
 
     pub(super) fn from_tree(tree: std::sync::Arc<Tree>, projections: BookProjections) -> Self {
@@ -943,6 +949,7 @@ impl ServerAdvancements {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::advancements::NoSources;
     use serde_json::Value;
     use std::path::PathBuf;
     use sunrise_protocol::{
@@ -950,6 +957,7 @@ mod tests {
         item::Stack,
         packets::recipes::{HolderSet, RecipeBookEntry, RecipeDisplay, SlotDisplay},
     };
+    use sunrise_world::loot::default_generation;
 
     /// The registries `book_entries` looks up, in the game's order
     /// (`RecipeBookCategories` and the two display registries).
@@ -1056,6 +1064,8 @@ mod tests {
             &sunrise_world::loot::PackOverlay::NONE,
             &defaults,
             &server_sources(root, &sunrise_world::loot::PackOverlay::NONE),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let entries = sync
@@ -1077,7 +1087,7 @@ mod tests {
         };
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../sunrise-client/tests/fixtures/advancement-icons/data");
-        let tree = Tree::load(&root);
+        let tree = Tree::load(&root, default_generation(), &NoSources);
         let mut sync = SyncData::empty();
         sync.advancements.kids = tree.children();
         sync.advancements.layout = tree.layout();
@@ -1324,8 +1334,15 @@ mod tests {
             None => sunrise_world::loot::PackOverlay::NONE,
         };
         let defaults = sunrise_world::item_defaults::read(&root).unwrap();
-        let sync =
-            SyncData::load(&root, &overlay, &defaults, &server_sources(&root, &overlay)).unwrap();
+        let sync = SyncData::load(
+            &root,
+            &overlay,
+            &defaults,
+            &server_sources(&root, &overlay),
+            default_generation(),
+            &NoSources,
+        )
+        .unwrap();
         // What the craft hands the book: find_with over the crafting
         // copy, the way award_crafted calls it.
         let items = crate::items::Items::catalog(&root, &overlay, &defaults).unwrap();
@@ -1573,6 +1590,8 @@ mod tests {
             &sunrise_world::loot::PackOverlay::NONE,
             &defaults,
             &server_sources(&root, &sunrise_world::loot::PackOverlay::NONE),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let item = |n: &str| sync.id("minecraft:item", n).unwrap();
@@ -1624,8 +1643,15 @@ mod tests {
         )];
         let overlay = sunrise_world::loot::PackOverlay::new(&packs);
         let defaults = sunrise_world::item_defaults::read(&root).unwrap();
-        let sync =
-            SyncData::load(&root, &overlay, &defaults, &server_sources(&root, &overlay)).unwrap();
+        let sync = SyncData::load(
+            &root,
+            &overlay,
+            &defaults,
+            &server_sources(&root, &overlay),
+            default_generation(),
+            &NoSources,
+        )
+        .unwrap();
         let item = |n: &str| sync.id("minecraft:item", n).unwrap();
         let mut r = Reader::new(&sync.recipes);
         for _ in 0..r.varint().unwrap() {
@@ -1718,7 +1744,15 @@ mod tests {
                 std::fs::write(path, file).unwrap();
             }
             let sources = server_sources(&root, &PackOverlay::NONE);
-            let sync = SyncData::load(&root, &PackOverlay::NONE, &defaults, &sources).unwrap();
+            let sync = SyncData::load(
+                &root,
+                &PackOverlay::NONE,
+                &defaults,
+                &sources,
+                default_generation(),
+                &NoSources,
+            )
+            .unwrap();
             let recipes =
                 Recipes::from_resolved(&root, &items, &PackOverlay::NONE, &sources).unwrap();
             let stations = StationRecipes::from_sources(&items, &sources);
@@ -1813,6 +1847,8 @@ mod tests {
             &sunrise_world::loot::PackOverlay::NONE,
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &server_sources(&root, &sunrise_world::loot::PackOverlay::NONE),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let packed = SyncData::load(
@@ -1820,6 +1856,8 @@ mod tests {
             &overlay,
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &server_sources(&root, &overlay),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let over = SyncData::load_over(
@@ -1829,6 +1867,8 @@ mod tests {
             &packed,
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &server_sources(&root, &overlay),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let full = SyncData::load_with_kept(
@@ -1838,6 +1878,8 @@ mod tests {
             Some(&packed),
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &server_sources(&root, &overlay),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         assert_ne!(full.recipes, vanilla.recipes, "the pack's recipe is sent");
@@ -1875,6 +1917,8 @@ mod tests {
             &sunrise_world::loot::PackOverlay::NONE,
             &defaults,
             &server_sources(&root, &sunrise_world::loot::PackOverlay::NONE),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         assert_eq!(
@@ -1970,8 +2014,15 @@ mod tests {
         )];
         let overlay = sunrise_world::loot::PackOverlay::new(&packs);
         let defaults = sunrise_world::item_defaults::read(&root).unwrap();
-        let sync =
-            SyncData::load(&root, &overlay, &defaults, &server_sources(&root, &overlay)).unwrap();
+        let sync = SyncData::load(
+            &root,
+            &overlay,
+            &defaults,
+            &server_sources(&root, &overlay),
+            default_generation(),
+            &NoSources,
+        )
+        .unwrap();
         let entries = sync.advancements.book_entries(
             "minecraft:copper_ingot_from_smelting_raw_copper",
             &sync,
@@ -2068,6 +2119,8 @@ mod tests {
             none,
             &sunrise_world::item_defaults::read(&root).unwrap(),
             &server_sources(&root, none),
+            default_generation(),
+            &NoSources,
         )
         .unwrap();
         let items = Items::catalog(

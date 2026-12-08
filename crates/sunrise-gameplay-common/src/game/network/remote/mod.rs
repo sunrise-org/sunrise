@@ -52,7 +52,6 @@ pub use sunrise_protocol::{
 pub use sunrise_sim::first_person_sim::Hand;
 #[allow(unused_imports)]
 pub use sunrise_sim::{
-    join_seq::JoinSeq,
     menu::Input,
     mobs::{Mob, MobType},
     motion::PlayerMotion,
@@ -77,7 +76,6 @@ pub mod commands;
 pub use chat::Decoration;
 pub mod client_level_tick;
 pub mod effect;
-pub mod entity_data_schema;
 pub mod entity_section_steps;
 pub mod inventory;
 pub mod item_use;
@@ -135,24 +133,6 @@ pub struct Lerp {
     pub steps: u32,
 }
 
-/// `SteppedInterpolationHandler.doInterpolate`'s `setPos` and `setRot` on a
-/// mob: its yaw kept continuous (the same turn as vanilla's, without the
-/// wrap that would spin it in the frame between ticks), its pitch clamped.
-pub fn place_interpolated(m: &mut Mob, at: PosRot) {
-    m.core.position = Vec3::new(at.position[0], at.position[1], at.position[2]);
-    m.yaw += wrap_degrees(at.yaw - m.yaw);
-    m.head_pitch = (at.pitch % 360.0).clamp(-90.0, 90.0);
-}
-
-/// Where a mob is, as its `SteppedInterpolationHandler` sees it.
-pub fn mob_pos_rot(m: &Mob) -> PosRot {
-    PosRot {
-        position: [m.core.position.x, m.core.position.y, m.core.position.z],
-        yaw: m.yaw,
-        pitch: m.head_pitch,
-    }
-}
-
 /// The open menu name of a server's horse inventory, then its chest's
 /// columns (the packet names no `MenuType`).
 pub const MOUNT_MENU: &str = "sunrise:mount";
@@ -193,42 +173,67 @@ impl crate::game::CommonGame<'_> {
     /// Their kind and place, for `status` (shared projectiles; client callers append `hooks_status`).
     pub fn projectiles_status(&self, lp: &crate::game::CommonTurn) -> Vec<serde_json::Value> {
         use serde_json::json;
+        let (store, bodies) = (&lp.lv.store, &lp.lv.bodies);
         let at = |p: sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
         let mut out = Vec::new();
-        for f in &lp.lv.entities.fangs.list {
+        for (key, f) in bodies.fangs.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
             out.push(
-                json!({"id": f.id, "kind": "minecraft:evoker_fangs", "position": f.pos,
-                "yaw": f.yaw, "started": f.started, "life": f.life}),
+                json!({"id": base.id.get(), "kind": "minecraft:evoker_fangs", "position": at(base.position()),
+                "yaw": base.yaw, "started": f.started, "life": f.life}),
             );
         }
-        for t in &lp.lv.entities.tnts {
-            out.push(json!({"id": t.core.id, "kind": "minecraft:tnt", "position": at(t.core.position), "fuse": t.fuse}));
+        for (key, t) in bodies.tnts.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:tnt", "position": at(base.position()), "fuse": t.fuse}));
         }
-        for f in &lp.lv.entities.falling {
-            out.push(json!({"id": f.core.id, "kind": "minecraft:falling_block", "position": at(f.core.position), "velocity": at(f.core.velocity), "state": f.state.0}));
+        for (key, f) in bodies.falling.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:falling_block", "position": at(base.position()), "velocity": at(base.velocity), "state": f.state.0}));
         }
-        for b in &lp.lv.entities.boats {
-            out.push(json!({"id": b.core.id, "kind": "minecraft:boat", "position": at(b.core.position), "velocity": at(b.core.velocity)}));
+        for (key, _) in bodies.boats.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:boat", "position": at(base.position()), "velocity": at(base.velocity)}));
         }
-        for c in &lp.lv.entities.carts {
-            out.push(json!({"id": c.core.id, "kind": "minecraft:minecart", "position": at(c.core.position), "velocity": at(c.core.velocity)}));
+        for (key, _) in bodies.carts.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:minecart", "position": at(base.position()), "velocity": at(base.velocity)}));
         }
-        for c in &lp.lv.entities.crystals {
-            out.push(json!({"id": c.id, "kind": "minecraft:end_crystal", "position": at(c.position), "show_bottom": c.show_bottom}));
+        for (key, c) in bodies.crystals.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:end_crystal", "position": at(base.position()), "show_bottom": c.show_bottom}));
         }
-        for t in &lp.lv.entities.tridents {
-            out.push(json!({"id": t.core.id, "kind": "minecraft:trident", "position": at(t.core.position), "velocity": at(t.core.velocity), "on_fire": t.fire_ticks > 0}));
+        for (key, t) in bodies.tridents.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:trident", "position": at(base.position()), "velocity": at(base.velocity), "on_fire": t.fire_ticks > 0}));
         }
-        for r in &lp.lv.entities.rockets {
-            out.push(json!({"id": r.core.id, "kind": "minecraft:firework_rocket", "position": at(r.core.position), "velocity": at(r.core.velocity)}));
+        for (key, _) in bodies.rockets.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:firework_rocket", "position": at(base.position()), "velocity": at(base.velocity)}));
         }
-        for p in &lp.lv.entities.projectiles {
-            out.push(json!({"id": p.core.id, "kind": format!("{:?}", p.kind).split([' ', '{']).next().unwrap_or(""), "position": at(p.core.position), "velocity": at(p.core.velocity),
+        for (key, p) in bodies.projectiles.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": format!("{:?}", p.kind).split([' ', '{']).next().unwrap_or(""), "position": at(base.position()), "velocity": at(base.velocity),
                 "player_owned": p.owner == Some(sunrise_sim::mobs::Who::Player),
                 "on_fire": p.arrow.as_ref().is_some_and(|a| a.on_fire())}));
-        }
-        for (kind, p, _) in self.potions.thrown_entities() {
-            out.push(json!({"kind": kind, "position": at(p)}));
         }
         for (id, p) in self.end.eye_positions() {
             out.push(json!({"id": id, "kind": "minecraft:eye_of_ender", "position": p}));
@@ -314,10 +319,10 @@ pub fn wrap_degrees(a: f32) -> f32 {
 /// `LivingEntity.tick`'s body target and `tickHeadTurn` for another player:
 /// the body turns toward where it walks (backwards when walking back), or to
 /// the look while the arm swings, and stays within 50 degrees of the look.
-pub fn remote_player_head_turn(m: &mut Mob) {
+pub fn remote_player_head_turn(m: &mut Mob, base: &sunrise_sim::store::base::EntityBase) {
     let (dx, dz) = (
-        m.core.position.x - m.previous.x,
-        m.core.position.z - m.previous.z,
+        base.position().x - m.previous.x,
+        base.position().z - m.previous.z,
     );
     let mut target = m.body_yaw;
     if (dx * dx + dz * dz) as f32 > 0.002_500_000_2 {
@@ -642,6 +647,7 @@ pub mod client_camera_tests;
 /// the tick), with the splash it draws, and the block it stands on.
 pub fn client_fluid_step(
     m: &mut sunrise_sim::mobs::Mob,
+    base: &sunrise_sim::store::base::EntityBase,
     fluids: Option<sunrise_sim::mobs::living::Fluids>,
     standing: Option<String>,
     own: Option<i32>,
@@ -656,8 +662,8 @@ pub fn client_fluid_step(
         // Entity.doWaterSplashEffect on the client copy. Particles
         // only: ClientLevel draws addParticle, and playSeededSound
         // drops Entity.playSound (the server broadcasts that).
-        if m.fluids.in_water && !was && !first && Some(m.core.id as i32) != own {
-            sunrise_sim::mobs::living::client_water_splash(m, fx);
+        if m.fluids.in_water && !was && !first && Some(base.id.wire()) != own {
+            sunrise_sim::mobs::living::client_water_splash(m, base, fx);
         }
         m.first_tick = false;
     }

@@ -32,7 +32,7 @@ impl ServerGame<'_> {
         if self.target_level(lp, target).key() != lp.common.lv.dim().key() {
             return Err(EntityReadError::Unavailable);
         }
-        let id = entity.id() as i32;
+        let id = entity.id().get() as i32;
         Ok(self
             .server
             .lan

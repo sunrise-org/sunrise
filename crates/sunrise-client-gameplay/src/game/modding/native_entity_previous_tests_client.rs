@@ -5,12 +5,13 @@
 use super::native_client_session::tests::logged_client;
 use super::native_entity_refs::tests::with_client_game;
 use crate::game::ClientGame;
+use mod_api::{EntityId, Incarnation};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::entity_data::Value as EntityDataValue;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 /// A client logged in to a server, with the column at (0, 0) loaded, that the server told of
 /// entity `id`, a `kind`, at (2.5, 64, 2.5).
@@ -52,17 +53,6 @@ fn client_with(
     server
 }
 
-/// The mob `id` of the game's list.
-fn mob(lp: &mut crate::game::ClientTurn, id: u32) -> &mut Mob {
-    lp.common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == id)
-        .expect("the mob")
-}
-
 /// A client's copy of a walking villager: the client's entity pass keeps where its tick began.
 #[test]
 #[ignore = "daily"]
@@ -73,10 +63,14 @@ fn a_walking_villagers_previous_tick_on_a_client() {
                 let _server = client_with(game, lp, 401, "minecraft:villager");
                 let entity = game.entity(lp, 401).expect("the tracked villager");
                 game.tick_remote_entities(lp, true);
-                let m = mob(lp, 401);
-                m.core.position = Vec3::new(3.0, 64.0, 2.25);
-                m.yaw = 45.0;
-                m.head_pitch = 20.0;
+                let key = game.client_entity_key(entity).expect("the villager's key");
+                {
+                    let mut edit = game.client.replica_store.edit();
+                    let _ = edit.set_position(ClientOccupant(key), Vec3::new(3.0, 64.0, 2.25));
+                    let (mut live, _) = edit.turn_view(key).expect("the villager's base");
+                    live.set_rotation(45.0, 20.0);
+                    edit.flush();
+                }
                 let host = &crate::game::client_side::ClientAtRef {
                     g: &*game,
                     lp: &*lp,
@@ -91,7 +85,11 @@ fn a_walking_villagers_previous_tick_on_a_client() {
                 };
                 assert_eq!(entity.previous_position(host), Some([3.0, 64.0, 2.25]));
                 assert_eq!(entity.previous_rotation(host), Some([45.0, 20.0]));
-                let other = mod_api::EntityRef::new(entity.epoch(), 9_999);
+                let other = mod_api::EntityRef::new(
+                    entity.epoch(),
+                    EntityId::new(9_999).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 assert_eq!(other.previous_position(host), None);
                 assert_eq!(other.previous_rotation(host), None);
             })
@@ -133,7 +131,11 @@ fn a_zombies_client_copy_dies_with_its_synced_health() {
                     lp: &*lp,
                 };
                 assert_eq!(zombie.is_alive(host), Some(false));
-                let other = mod_api::EntityRef::new(zombie.epoch(), 9_999);
+                let other = mod_api::EntityRef::new(
+                    zombie.epoch(),
+                    EntityId::new(9_999).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 assert_eq!(other.is_alive(host), None);
             })
         });

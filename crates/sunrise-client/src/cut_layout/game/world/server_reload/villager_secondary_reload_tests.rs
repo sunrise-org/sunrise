@@ -1,7 +1,8 @@
 use super::*;
-use mod_api::{DataPackFilesEvent, Registrar, RegistrationContext, ServerHost};
+use mod_api::{DataPackFilesEvent, EntityId, Registrar, RegistrationContext, ServerHost};
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::mobs::{self, Mob};
+use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 const TAG: &str = "sunrise:villager_secondary_poi/farmer";
 struct Tags(Arc<AtomicBool>);
@@ -30,16 +31,17 @@ impl Hooks for Missing {
 fn memory(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
-    mob: &mut Mob,
+    pair: &mut (EntityBase, Mob),
 ) -> Option<Vec<[i32; 3]>> {
     let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     let mut world = at.mob_world_base(&[]);
     world.mob_griefing = false;
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();
+    let (base, mob) = pair;
     for time in 0..100 {
         world.game_time = time;
-        mobs::villager_brain::tick(mob, &world, &mut level, &mut Vec::new());
+        mobs::villager_brain::tick(mob, base, &world, &mut level, &mut Vec::new());
     }
     mobs::villager::ext(mob)
         .unwrap()
@@ -52,7 +54,11 @@ fn memory(
 }
 
 fn fixture(
-    run: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>, &Arc<AtomicBool>, &mut Mob),
+    run: impl FnOnce(
+        &mut sunrise_gameplay::game::ServerGame<'_>,
+        &Arc<AtomicBool>,
+        &mut (EntityBase, Mob),
+    ),
 ) {
     let enabled = Arc::new(AtomicBool::new(true));
     mod_platform::testing::with_mods(
@@ -63,7 +69,7 @@ fn fixture(
         .into(),
         || {
             with_game(|game| {
-                let (scratch, root, mut mob) = game.with_turn(|game, lp| {
+                let (scratch, root, mut pair) = game.with_turn(|game, lp| {
                     let scratch = tempfile::tempdir().unwrap();
                     let root = scratch.path().to_owned();
                     game.load_world(lp, request(&root)).unwrap();
@@ -105,7 +111,7 @@ fn fixture(
                         .get("minecraft:villager")
                         .unwrap()
                         .clone();
-                    let mut mob = Mob::new(901, kind, Vec3::new(0.0, 64.0, 0.0), 0.0);
+                    let mut mob = Mob::new(kind, 0.0);
                     mobs::villager::set_profession(
                         &mut mob,
                         sunrise_sim::mobs::villager::profession_table(),
@@ -113,13 +119,21 @@ fn fixture(
                     );
                     // Keep the full brain from resetting an untraded farmer with no primary POI.
                     mob.extra.villager_level = 2;
+                    let base = EntityBase::new(
+                        EntityId::new(901).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, 901],
+                        Vec3::new(0.0, 64.0, 0.0),
+                        DEFAULT_MAX_AIR,
+                    );
+                    let mut pair = (base, mob);
                     assert_eq!(
-                        memory(game, lp, &mut mob),
+                        memory(game, lp, &mut pair),
                         Some(vec![[0, 63, 1], [1, 63, 0]])
                     );
-                    (scratch, root, mob)
+                    (scratch, root, pair)
                 });
-                run(game, &enabled, &mut mob);
+                run(game, &enabled, &mut pair);
                 let _ = std::fs::remove_dir_all(root);
                 drop(scratch);
             });

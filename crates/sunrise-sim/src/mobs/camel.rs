@@ -8,6 +8,7 @@ use super::{
         Tempt, goal_clone,
     },
 };
+use crate::store::base::EntityBase;
 use std::collections::HashMap;
 use sunrise_core::geometry::trig::Mth;
 use sunrise_core::geometry::{Aabb, Vec3};
@@ -36,7 +37,7 @@ pub fn register(m: &mut Mob) {
     // BabyFollowAdult and RandomStroll: neither gives a sitting camel a walk
     // target (the move control would stand it up for one).
     g.add(4, FollowWhenStanding(FollowParent::new(2.5)));
-    g.add(5, Stroll::new(2.0).gate(|m, _| !refuse_to_move(m)));
+    g.add(5, Stroll::new(2.0).gate(|m, _, _| !refuse_to_move(m)));
     g.add(5, RandomSitting);
     g.add(6, LookAtPlayer::new(6.0));
     g.add(7, RandomLookAround::default());
@@ -151,7 +152,7 @@ fn standing_dims(m: &Mob) -> (f32, f32) {
 }
 /// `Camel.canCamelChangePose`: the box of the other pose fits where the camel
 /// is (`wouldNotSuffocateAtTargetPose`: no block in the way).
-pub fn can_change_pose(m: &Mob, w: &MobWorld) -> bool {
+pub fn can_change_pose(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     let (width, height) = if sitting(m) {
         standing_dims(m)
     } else {
@@ -159,7 +160,7 @@ pub fn can_change_pose(m: &Mob, w: &MobWorld) -> bool {
         (width, height)
     };
     let half = f64::from(width) / 2.0;
-    let at = m.core.position;
+    let at = base.position();
     w.no_collision(Aabb::new(
         Vec3::new(at.x - half, at.y, at.z - half),
         Vec3::new(at.x + half, at.y + f64::from(height), at.z + half),
@@ -167,25 +168,30 @@ pub fn can_change_pose(m: &Mob, w: &MobWorld) -> bool {
 }
 /// `Camel.onElasticLeashPull`: a taut lead stands a sitting camel up, once it
 /// is not changing pose and has room to stand.
-pub fn on_elastic_leash_pull(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if sitting(m) && !in_transition(m) && can_change_pose(m, w) {
-        stand_up(m, events);
+pub fn on_elastic_leash_pull(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    if sitting(m) && !in_transition(m) && can_change_pose(m, base, w) {
+        stand_up(m, base, events);
     }
 }
 /// `Camel.CamelMoveControl.tick`: a walk target stands the camel up first
 /// (not on a lead, not while it is already changing pose, and only with room
 /// for the standing box), then the ordinary ground move control runs.
-pub fn move_control(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn move_control(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
     if m.ai.mov.operation == super::control::Operation::MoveTo
         && m.extra.leash.is_none()
         && sitting(m)
         && !in_transition(m)
-        && can_change_pose(m, w)
+        && can_change_pose(m, base, w)
     {
-        stand_up(m, events);
+        stand_up(m, base, events);
     }
     let attr_speed = m.movement_speed();
-    m.ground_move_tick(w, attr_speed);
+    m.ground_move_tick(base, w, attr_speed);
 }
 /// `Camel.getBodyAnchorAnimationYOffset` at the partial tick 0: how high the
 /// seat of the front (`front`) or back rider is on a camel of `height` at
@@ -303,16 +309,16 @@ pub fn refuse_to_move(m: &Mob) -> bool {
     sitting(m) || in_transition(m)
 }
 /// `Camel.sitDown`.
-fn sit_down(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn sit_down(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if !sitting(m) {
-        sound(m, voice(m, 0), events);
+        sound(base, voice(m, 0), events);
         m.extra.camel_sitting = true;
         m.extra.egg_time = m.age as i32;
     }
 }
-pub fn stand_up(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn stand_up(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if sitting(m) {
-        sound(m, voice(m, 1), events);
+        sound(base, voice(m, 1), events);
         m.extra.camel_sitting = false;
         m.extra.egg_time = m.age as i32;
     }
@@ -350,13 +356,9 @@ pub fn voice(m: &Mob, which: usize) -> &'static str {
         (_, true) => "entity.camel_husk.eat",
     }
 }
-fn sound(m: &Mob, name: &'static str, events: &mut Vec<MobEvent>) {
-    events.push(MobEvent::Sound(
-        name,
-        [m.core.position.x, m.core.position.y, m.core.position.z],
-        1.0,
-        1.0,
-    ));
+fn sound(base: &EntityBase, name: &'static str, events: &mut Vec<MobEvent>) {
+    let p = base.position();
+    events.push(MobEvent::Sound(name, [p.x, p.y, p.z], 1.0, 1.0));
 }
 /// `CamelAi.CamelPanic`: standing up at once to flee.
 #[derive(Clone, Debug)]
@@ -410,7 +412,7 @@ impl Goal for RandomSitting {
             && m.ground.on_ground
             && !super::equine::controlled(m)
             && !super::riders::mob_controlled(m, cx.w)
-            && can_change_pose(m, cx.w)
+            && can_change_pose(m, cx.base, cx.w)
             && m.random.next_int_bound(4).unwrap_or(1) == 0
     }
     #[inline]
@@ -420,23 +422,23 @@ impl Goal for RandomSitting {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if sitting(m) {
-            stand_up(m, cx.events);
+            stand_up(m, cx.base, cx.events);
         } else if !super::goals::should_panic(m) {
-            sit_down(m, cx.events);
+            sit_down(m, cx.base, cx.events);
             m.ai.nav.stop();
         }
     }
 }
 /// `Camel.tick`: the dash clock, water stands it up; keyframe states. The
 /// move that stops a sitting camel lives in `Mob::travel` (`Camel.travel`).
-pub fn ai_step(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn ai_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if m.extra.flag2 && m.extra.anim_ticks < 50 && (m.ground.on_ground || m.fluids.in_water) {
         m.extra.flag2 = false;
     }
     if m.extra.anim_ticks > 0 {
         m.extra.anim_ticks -= 1;
         if m.extra.anim_ticks == 0 {
-            sound(m, voice(m, 2), events);
+            sound(base, voice(m, 2), events);
         }
     }
     if sitting(m) && m.fluids.in_water {
@@ -499,7 +501,13 @@ fn animation_states(m: &mut Mob, pose_time: i64, sitting: bool) {
 /// jump is used up: it is, by a dash or when the camel cannot dash at all (cooling down,
 /// refusing to move: `onPlayerJump` would not have taken it); it waits while the camel is off
 /// the ground (`AbstractHorse.tickRidden` runs a pending jump when it lands).
-pub fn dash(m: &mut Mob, context: &LoopContext, amount: f32, events: &mut Vec<MobEvent>) -> bool {
+pub fn dash(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    context: &LoopContext,
+    amount: f32,
+    events: &mut Vec<MobEvent>,
+) -> bool {
     if m.extra.anim_ticks > 0 || refuse_to_move(m) {
         return true;
     }
@@ -510,13 +518,13 @@ pub fn dash(m: &mut Mob, context: &LoopContext, amount: f32, events: &mut Vec<Mo
     let (dx, dz) = (f64::from(-yaw.msin()), f64::from(yaw.mcos()));
     let speed = m.movement_speed();
     let a = f64::from(amount);
-    m.core.velocity.x += dx * 22.2222 * a * speed;
-    m.core.velocity.z += dz * 22.2222 * a * speed;
-    m.core.velocity.y += 1.4285 * a * 0.42;
+    base.velocity.x += dx * 22.2222 * a * speed;
+    base.velocity.z += dz * 22.2222 * a * speed;
+    base.velocity.y += 1.4285 * a * 0.42;
     m.extra.anim_ticks = DASH_COOLDOWN;
     m.extra.flag2 = true;
-    m.living_jumped(context);
-    sound(m, voice(m, 3), events);
+    m.living_jumped(base, context);
+    sound(base, voice(m, 3), events);
     true
 }
 /// `CamelModel.setupAnim`.
@@ -568,7 +576,7 @@ mod camel_pose_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mobs::{Anim, Brain, Flags, MobType, Species};
+    use crate::mobs::{Anim, Brain, Flags, MobType, Species, TestMob};
     use crate::mobs::{leash::Holder, world::with_test_world};
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
@@ -581,7 +589,7 @@ mod tests {
         assert!(
             with_test_world(&[], |_, types| {
                 let kind = std::sync::Arc::new(types.types["minecraft:camel_husk"].clone());
-                let m = Mob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                let m = Mob::new(kind, 0.0);
                 assert_eq!(passenger_attachment_at(&m, 0, 2, false)[2], 0.5);
                 assert!((passenger_attachment_at(&m, 1, 2, false)[2] + 0.7).abs() < 1e-6);
                 assert!((passenger_attachment_at(&m, 1, 2, true)[2] + 0.5).abs() < 1e-6);
@@ -608,13 +616,13 @@ mod tests {
                 with_test_world(&[], |_, types| {
                     let mob = |id: u32, name: &str| {
                         let kind = std::sync::Arc::new(types.types[name].clone());
-                        Mob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0)
+                        TestMob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0)
                     };
                     let mut m = mob(1, "minecraft:camel");
                     if let Some(name) = rider {
                         let mut r = mob(2, name);
-                        r.extra.mount = Some(m.core.id);
-                        m.extra.rider = Some(r.core.id);
+                        r.extra.mount = Some(m.base.id.get());
+                        m.extra.rider = Some(r.base.id.get());
                         seen.push(r.seen(None, &crate::items::Items::empty()));
                     }
                     if leashed {
@@ -635,11 +643,12 @@ mod tests {
                     let level = &mut test_level.level();
                     let mut events = Vec::new();
                     let mut cx = Cx {
+                        base: &mut m.base,
                         w,
                         level,
                         events: &mut events,
                     };
-                    started = (0..64).any(|_| RandomSitting.can_use(&mut m, &mut cx));
+                    started = (0..64).any(|_| RandomSitting.can_use(&mut m.mob, &mut cx));
                 }),
                 "vanilla data is missing"
             );
@@ -654,7 +663,7 @@ mod tests {
         assert_eq!(sits(None, true), Some(false), "a leashed camel");
     }
 
-    fn camel() -> Mob {
+    fn camel() -> TestMob {
         let kind = Arc::new(MobType {
             type_key: mod_api::__private::entity_types::CAMEL,
             id: "minecraft:camel".into(),
@@ -700,7 +709,7 @@ mod tests {
             tempt: Arc::default(),
             passenger_attachments: Vec::new(),
         });
-        Mob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0)
+        TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
     fn types(m: &Mob) -> HashMap<String, Arc<super::super::MobType>> {
         HashMap::from([(m.kind.id.clone(), m.kind.clone())])
@@ -724,12 +733,12 @@ mod tests {
         register(&mut m);
         m.age = 100;
         let mut events = Vec::new();
-        sit_down(&mut m, &mut events);
+        sit_down(&mut m.mob, &m.base, &mut events);
         assert!(sitting(&m) && refuse_to_move(&m));
         assert_eq!(pose_time(&m), 0);
         m.age += 40;
         assert!(sitting(&m) && refuse_to_move(&m));
-        stand_up(&mut m, &mut events);
+        stand_up(&mut m.mob, &m.base, &mut events);
         assert!(!sitting(&m) && refuse_to_move(&m));
         m.age += 52;
         assert!(!refuse_to_move(&m));
@@ -757,7 +766,9 @@ mod tests {
                 "{{id:\"minecraft:camel\",Pos:[0.0d,0.0d,0.0d],LastPoseTick:{tick}L}}"
             ))
             .unwrap();
-            let mut m = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+            let mut m = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None)
+                .unwrap()
+                .1;
             finish_load(&mut m, now);
             m
         };
@@ -775,7 +786,9 @@ mod tests {
         // No tag: standing.
         let (tag, _) =
             sunrise_core::nbt::parse_snbt("{id:\"minecraft:camel\",Pos:[0.0d,0.0d,0.0d]}").unwrap();
-        let mut m = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+        let mut m = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None)
+            .unwrap()
+            .1;
         finish_load(&mut m, 5000);
         assert!(!refuse_to_move(&m));
     }
@@ -793,7 +806,9 @@ mod tests {
                 "{{id:\"minecraft:camel\",Pos:[0.0d,0.0d,0.0d],LastPoseTick:{tick}L}}"
             ))
             .unwrap();
-            let mut m = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+            let mut m = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None)
+                .unwrap()
+                .1;
             finish_load(&mut m, 5000);
             for now in [5000, 5007, 6000] {
                 assert_eq!(synced_pose_tick(&m, now), tick, "{tick} at {now}");
@@ -815,7 +830,7 @@ mod tests {
         let ran = with_test_world(&[], |_, types| {
             let kind = Arc::new(types.types["minecraft:camel"].clone());
             let make = |id: u32, x: f64| {
-                let mut m = Mob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
+                let mut m = TestMob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
                 register(&mut m);
                 m.extra.in_love = 600;
                 m.ground.on_ground = true;
@@ -832,25 +847,26 @@ mod tests {
         let mut fixture = crate::health::TestLevel::new(0);
         let ran = with_test_world(&[partner], |w, _| {
             let mut cx = Cx {
+                base: &mut a.base,
                 w,
                 level: &mut fixture.level(),
                 events: &mut events,
             };
             let mut breed = Breed::new(1.0);
             assert!(
-                breed.can_use(&mut a, &mut cx),
+                breed.can_use(&mut a.mob, &mut cx),
                 "two healthy camels should breed"
             );
-            let max = a.attrs.max_health;
-            a.health = max - 1.0;
+            let max = a.mob.attrs.max_health;
+            a.mob.health = max - 1.0;
             assert!(
-                !breed.can_use(&mut a, &mut cx),
+                !breed.can_use(&mut a.mob, &mut cx),
                 "a wounded camel should not breed"
             );
-            a.health = max;
-            a.extra.rider = Some(3);
+            a.mob.health = max;
+            a.mob.extra.rider = Some(3);
             assert!(
-                !breed.can_use(&mut a, &mut cx),
+                !breed.can_use(&mut a.mob, &mut cx),
                 "a ridden camel should not breed"
             );
         });
@@ -889,7 +905,7 @@ mod tests {
             |w, types| {
                 let kind = std::sync::Arc::new(types.types["minecraft:camel"].clone());
                 let sitting_camel = |id: u32, x: f64| {
-                    let mut m = Mob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
+                    let mut m = TestMob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
                     register(&mut m);
                     m.extra.camel_sitting = true;
                     // 20 seconds in the pose (`getPoseTime() >= 20 * 20`).
@@ -903,21 +919,30 @@ mod tests {
                 let mut open = sitting_camel(2, 5.5);
                 let mut events = Vec::new();
                 let mut fixture = crate::health::TestLevel::new(0);
+                let mut goal = RandomSitting;
+                // The random gate fires within a few asks when it is reached.
+                {
+                    let mut cx = Cx {
+                        base: &mut blocked.base,
+                        w,
+                        level: &mut fixture.level(),
+                        events: &mut events,
+                    };
+                    for _ in 0..200 {
+                        assert!(
+                            !goal.can_use(&mut blocked.mob, &mut cx),
+                            "a sitting camel stood up into the ceiling"
+                        );
+                    }
+                }
                 let mut cx = Cx {
+                    base: &mut open.base,
                     w,
                     level: &mut fixture.level(),
                     events: &mut events,
                 };
-                let mut goal = RandomSitting;
-                // The random gate fires within a few asks when it is reached.
-                for _ in 0..200 {
-                    assert!(
-                        !goal.can_use(&mut blocked, &mut cx),
-                        "a sitting camel stood up into the ceiling"
-                    );
-                }
                 assert!(
-                    (0..200).any(|_| goal.can_use(&mut open, &mut cx)),
+                    (0..200).any(|_| goal.can_use(&mut open.mob, &mut cx)),
                     "with room to stand the goal should fire"
                 );
             },

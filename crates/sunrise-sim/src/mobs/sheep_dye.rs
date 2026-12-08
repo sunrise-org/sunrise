@@ -53,12 +53,11 @@ pub fn interact(mob: &mut Mob, stack: &mut ItemStack, client: bool) -> bool {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use sunrise_core::geometry::Vec3;
 
     fn sheep() -> Mob {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         Arc::make_mut(&mut kind).species = Species::Sheep;
-        Mob::new(37, kind, Vec3::ZERO, 0.0)
+        Mob::new(kind, 0.0)
     }
 
     #[test]

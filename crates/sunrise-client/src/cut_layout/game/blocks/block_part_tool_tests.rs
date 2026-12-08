@@ -133,7 +133,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
             Transformers::build([("minecraft:axe", &rotated_axe)], registry).unwrap();
         game.common.res.set_transformers(Arc::new(transformers));
         let birch_pos = [2, 64, 0];
-        let mut expected = lp.common.lv.world.random.clone();
+        let mut expected = lp.common.lv.world.random.get().clone();
         expected.next_int_bound(6).unwrap();
         let acted = game.as_player(lp, 12, |game, lp| {
             game.use_block_transformer(lp, &axe, &hit_on(birch_pos))
@@ -154,7 +154,7 @@ fn a_block_part_allows_replaces_or_denies_a_tool_action_and_a_preview_changes_no
             "birch_log rotated veto: part heard real action"
         );
         assert_eq!(
-            lp.common.lv.world.random.state(),
+            lp.common.lv.world.random.get().state(),
             expected.state(),
             "level random must advance by exactly the rotation draw when the part vetoes the action"
         );

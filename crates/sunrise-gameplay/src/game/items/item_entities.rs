@@ -1,731 +1,761 @@
-//! Dropped items and experience orbs: their tick (`tick_items`, `tick_dropped_items`,
-//! `tick_experience`), the stacks a destroyed container lets fall, and spawning and merging orbs.
+//! Dropped items and experience orbs: their turns (`tick_item_body`, `tick_orb_body`, `tick_experience`), the stacks a destroyed container lets fall, and spawning and merging orbs.
 use super::*;
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use sunrise_gameplay_common::game::collision_source::Mover;
 use sunrise_gameplay_common::game::creatures;
-use sunrise_sim::{entities::ItemCells, join_seq::JoinList};
+use sunrise_sim::store::{
+    base::{EntityBase, RemovalReason},
+    cold::ColdBase,
+    family::Family,
+    key::EntityKey,
+    occupant::ServerOccupant,
+    query::{FamilyTest, QueryControl, QueryHit, QueryRoute},
+};
 
-/// The lifted list's removal mask, pending departures and merge grid, indexed by its current
-/// row order. `cells` is refilled lazily (reusing map and bucket capacities) only when a merge
-/// pass actually queries it, so `give_items_back` compacts `items` before any callback runs
-/// without rebuilding `ItemCells` per expiry.
-#[derive(Default)]
-pub(in crate::game::server_side) struct ItemPass {
-    removed: Vec<bool>,
-    pub(in crate::game::server_side) cells: ItemCells,
-    cells_dirty: bool,
-    any_removed: bool,
-    pending_left: Vec<u32>,
+/// The base row fields a dropped body's turn reads and writes back once.
+struct BodyState {
+    pos: Vec3,
+    vel: Vec3,
+    fall: f64,
+    fire: i32,
+    ticks: u32,
+    on_ground: bool,
 }
 
-/// Reusable scratch buffers for [`crate::game::ServerGame::tick_dropped_items`].
-#[derive(Default)]
-pub(in crate::game) struct ItemPassScratch {
-    pub(in crate::game::server_side) pass: ItemPass,
-    nearby: Vec<sunrise_core::geometry::Aabb>,
-    bubble_tops: Vec<sunrise_core::position::BlockPos>,
-    destroyed: Vec<(ItemStack, Vec3)>,
-}
-
-impl ItemPassScratch {
-    /// Run `body` with cleared scratch taken from `owner`, always clearing and restoring it.
-    fn run_guarded<Owner, R>(
-        owner: &mut Owner,
-        take_slot: fn(&mut Owner) -> &mut Self,
-        body: impl FnOnce(&mut Owner, &mut Self) -> R,
-    ) -> R {
-        let mut scratch = std::mem::take(take_slot(owner));
-        scratch.clear();
-        let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(owner, &mut scratch)));
-        scratch.clear();
-        *take_slot(owner) = scratch;
-        match result {
-            Ok(out) => out,
-            Err(payload) => std::panic::resume_unwind(payload),
-        }
-    }
-    fn reset(&mut self, item_count: usize) {
-        self.pass.removed.clear();
-        self.pass.removed.resize(item_count, false);
-        self.pass.cells_dirty = true;
-        self.pass.any_removed = false;
-        self.pass.pending_left.clear();
-        self.nearby.clear();
-        self.bubble_tops.clear();
-        self.destroyed.clear();
-    }
-    fn clear(&mut self) {
-        self.pass.removed.clear();
-        self.pass.cells_dirty = true;
-        self.pass.any_removed = false;
-        self.pass.pending_left.clear();
-        self.nearby.clear();
-        self.bubble_tops.clear();
-        self.destroyed.clear();
-    }
-}
-
-impl ItemPass {
-    fn mark_removed(&mut self, index: usize, id: u32, at: Vec3, record_leave: bool) {
-        if self.removed[index] {
-            return;
-        }
-        self.removed[index] = true;
-        self.any_removed = true;
-        if !self.cells_dirty {
-            self.cells.remove(index, at);
-        }
-        if record_leave {
-            self.pending_left.push(id);
+impl BodyState {
+    fn of(base: &EntityBase) -> Self {
+        Self {
+            pos: base.position(),
+            vel: base.velocity,
+            fall: base.fall_distance,
+            fire: base.fire_ticks,
+            ticks: base.tick_count,
+            on_ground: false,
         }
     }
 }
 
-/// The items `give_items_back` takes again, where the item the loop was at now is (none once it
-/// is gone), and the index the loop goes on from.
-pub(in crate::game) struct GivenBack {
-    pub(in crate::game) items: JoinList<ItemEntity>,
-    pub(in crate::game) at: Option<usize>,
-    pub(in crate::game) next: usize,
+fn entity_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    match lp.common.lv.store.by_id(mod_api::EntityId::new(id)?)? {
+        ServerOccupant::Entity(key) => Some(key),
+        ServerOccupant::Player(_) => None,
+    }
+}
+
+fn body_live(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> bool {
+    lp.common
+        .lv
+        .store
+        .base(key)
+        .is_some_and(|base| !base.is_removed())
+}
+
+fn orbs_in(lp: &crate::game::server_side::ServerTurn, area: Aabb) -> Vec<EntityKey> {
+    let mut keys = Vec::new();
+    lp.common.lv.store.visit(
+        area,
+        QueryRoute::Typed {
+            test: &FamilyTest(Family::Orb),
+            max: 0,
+        },
+        |hit| {
+            if let QueryHit::Occupant(ServerOccupant::Entity(key)) = hit {
+                keys.push(key);
+            }
+            QueryControl::Continue
+        },
+    );
+    keys
+}
+
+fn mergeable(item: &ItemEntity, age: i32, max_stack: u32) -> bool {
+    item.stack.count > 0
+        && &*item.stack.item != "minecraft:air"
+        && item.pickup_delay != ItemEntity::INFINITE_PICKUP_DELAY
+        && age != ItemEntity::INFINITE_LIFETIME
+        && age < ItemEntity::LIFETIME
+        && item.stack.count < max_stack
 }
 
 impl crate::game::ServerGame<'_> {
-    pub fn tick_items(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let mut round = self.item_update_round(lp);
-        self.tick_dropped_items(lp, &mut round);
-        sunrise_threads::work::clear_work();
-        self.drain_entity_inside(lp);
-    }
-    /// An item that joined during this tick's entity pass: it first ticks on
-    /// the next one.
+    /// An item that joined during this tick's entity pass: it first ticks on the next one.
     pub fn joined_during_entity_pass(&self, id: u32) -> bool {
         id > self.server.ticked_entities_through || self.server.contact_drops.contains(&id)
     }
-    pub fn tick_dropped_items(
+
+    /// `ItemEntity.tick` after `baseTick`: the move and its block contacts, `mergeWithNeighbours`, then expiry.
+    pub fn tick_item_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        round: &mut native_ticks::TickRound,
-    ) {
-        ItemPassScratch::run_guarded(
-            self,
-            |game| &mut game.server.item_pass_scratch,
-            |game, scratch| game.tick_dropped_items_with_scratch(lp, round, scratch),
-        );
-    }
-    fn tick_dropped_items_with_scratch(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        round: &mut native_ticks::TickRound,
-        scratch: &mut ItemPassScratch,
-    ) {
-        // Item update hooks can discard a drop before the pass starts.
-        self.native_item_removals_flush(lp, |_| {});
-        let mut items = lp.common.lv.entities.dropped.lift();
-        // ServerLevel.tick: only entities in entity-ticking chunks tick.
-        let ticking = self.entity_ticking_area(lp);
-        scratch.reset(items.len());
-        let ItemPassScratch {
-            pass,
-            nearby,
-            bubble_tops,
-            destroyed,
-        } = scratch;
-        // A LAN or server guest only shows the host's items.
+        key: EntityKey,
+    ) -> std::io::Result<()> {
         let merging = self.common.is_logical_server();
-        // `Entity.checkBelowWorld`: below `Level.getMinY() - 64`.
-        let void = f64::from(lp.common.lv.world.shape.min_y - 64);
-        let mut obstacles =
-            sunrise_sim::entities::ObstacleGrid::new(self.entity_collisions(lp, Mover::Passive));
-        let mut moves = ahead::Moves::work_out(lp, self, &items, &obstacles, round, |item| {
-            item.stack.count > 0
-                && &*item.stack.item != "minecraft:air"
-                && !self.joined_during_entity_pass(item.core.id)
-                && ticking(
-                    item.core.position.x.floor() as i32,
-                    item.core.position.z.floor() as i32,
-                )
-        });
-        let item_type = sunrise_threads::work::entity_id(native_ticks::ITEM);
-        // When entity tick hooks are subscribed, each item hears its Pre right before its own
-        // tick (followed by `on_entity_item_update`) and its Post right after it, with the list
-        // given back for the call.
-        let told = round.told_listening();
-        let tell_pre = round.pre();
-        let tell_post = round.post();
+        let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
+            return Ok(());
+        };
+        let id = base.id.get();
+        if !lp.common.lv.bodies.items.contains(key)
+            || (merging && self.joined_during_entity_pass(id))
+        {
+            return Ok(());
+        }
         let update_hook =
             merging && mod_api::__private::has_part_hook(mod_api::HookId::OnEntityItemUpdate);
-        let leave_hook = merging && mod_api::__private::listened(mod_api::HookId::EntityLeaveLevel);
-        let mut next = 0;
-        'items: while next < items.len() {
-            let mut i = next;
-            next += 1;
-            sunrise_threads::work::set_entity(item_type);
-            if pass.removed[i] {
-                continue;
-            }
-            // `addFreshEntity` during the entity pass: the item ticks from the
-            // next tick on (`EntityTickList`).
-            if merging && self.joined_during_entity_pass(items[i].core.id) {
-                continue;
-            }
-            if !ticking(
-                items[i].core.position.x.floor() as i32,
-                items[i].core.position.z.floor() as i32,
-            ) {
-                continue;
-            }
-            if tell_pre
-                || (told
-                    && update_hook
-                    && mod_api::__private::item_listens(
-                        mod_api::HookId::OnEntityItemUpdate,
-                        &items[i].stack.item,
-                    ))
-            {
-                let (id, join) = (items[i].core.id, items[i].core.join);
-                let given = self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
-                    if lp
-                        .common
-                        .lv
-                        .entities
-                        .dropped
-                        .locate(join)
-                        .is_some_and(|k| lp.common.lv.entities.dropped[k].core.id == id)
-                        && (!tell_pre
-                            || game.native_tick_pre_one(lp, round, id, native_ticks::ITEM))
-                    {
-                        if tell_pre {
-                            game.native_item_removals_flush(lp, |_| {});
-                        }
-                        if update_hook
-                            && let Some(k) = lp
-                                .common
-                                .lv
-                                .entities
-                                .dropped
-                                .locate(join)
-                                .filter(|&k| lp.common.lv.entities.dropped[k].core.id == id)
-                        {
-                            if game.item_update_halts(lp, k) {
-                                round.halt(id);
-                            }
-                            if tell_post {
-                                game.native_item_removals_flush(lp, |_| {});
-                                if !lp
-                                    .common
-                                    .lv
-                                    .entities
-                                    .dropped
-                                    .locate(join)
-                                    .is_some_and(|k| lp.common.lv.entities.dropped[k].core.id == id)
-                                {
-                                    game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
-                                }
-                            }
-                        }
-                    }
-                });
-                (items, next) = (given.items, given.next);
-                let Some(at) = given.at else {
-                    continue;
-                };
-                i = at;
-            }
-            if round.canceled(items[i].core.id) {
-                continue;
-            }
-            let mut expiry_discarded = false;
-            let mut env_destroyed = None;
-            'tick: {
-                if round.halted(items[i].core.id) {
-                    break 'tick;
-                }
-                crate::game::record_turn!(
-                    lp.common.lv.dim(),
-                    items[i].core.id,
-                    "minecraft:item",
-                    None
-                );
-                // `ItemEntity.tick`: after `onEntityItemUpdate`, an empty stack discards itself.
-                if items[i].stack.count == 0 || &*items[i].stack.item == "minecraft:air" {
-                    let (id, at) = (items[i].core.id, items[i].core.position);
-                    pass.mark_removed(i, id, at, merging && !lp.common.lv.persist.live.is_empty());
-                    break 'tick;
-                }
-                self.tick_saved_invulnerable_time(lp, items[i].core.id);
-                let (no_physics, alive, discarded, entered) = items
-                    .with_one_and_rest(i, |item, before, after| {
-                        let sources = |id| {
-                            before
-                                .iter()
-                                .chain(after)
-                                .zip(pass.removed[..i].iter().chain(&pass.removed[i + 1..]))
-                                .find(|(p, removed)| p.core.id == id && !**removed && p.health > 0)
-                                .map(|(p, _)| {
-                                    (
-                                        sunrise_gameplay_common::game::commands_common::Target::Item(
-                                            id,
-                                        ),
-                                        p.core.position.components(),
-                                    )
-                                })
-                        };
-                        let revision = lp.common.lv.world.revision;
-                        let mut at_turn = |item: &mut ItemEntity| {
-                            // `getEntityCollisions(entity, bounds.expandTowards(movement))`: the boxes around
-                            // where the item can reach this tick.
-                            obstacles.near(ahead::reach(item), nearby);
-                            // ItemEntity.tick's noPhysics (servers only): out of a block, a solid entity
-                            // or the border, placed or closed on it, towards the closest open side (#1252).
-                            let no_physics = merging
-                                && item.inside_block(
-                                    &lp.common.lv.world,
-                                    self.common.collision,
-                                    nearby,
-                                    Some(lp.common.lv.border.geometry()),
-                                );
-                            // `moveTowardsClosestSpace` draws the speed from the item's own random.
-                            let escape_speed =
-                                no_physics.then(|| item.random.next_float() * 0.2 + 0.1);
-                            let mut entered = Vec::new();
-                            let (alive, discarded) = self.tick_item_with_block_contacts(lp,
-                                item,
-                                escape_speed,
-                                nearby,
-                                false,
-                                Some(&sources),
-                                &mut |splash| entered.push(splash),
-                            );
-                            (no_physics, alive, discarded, entered)
-                        };
-                        match moves.take(i, item, revision, &mut at_turn) {
-                            Some(moved) => moved,
-                            None => at_turn(item),
-                        }
-                    })
-                    .expect("the item tick has a current row");
-                let item = &mut items[i];
-                // Entity.doWaterSplashEffect: the server plays the sound (broadcast
-                // to clients). Its addParticle is empty.
-                for splash in entered {
-                    if let sunrise_sim::entities::ItemSplash::Sound { at, volume, pitch } = splash {
-                        self.server_play_sound(
-                            "minecraft:entity.generic.splash",
-                            at,
-                            volume,
-                            pitch,
-                        );
-                    }
-                }
-                if discarded {
-                    if merging
-                        && item.health <= 0
-                        && mod_api::__private::item_listens(
-                            mod_api::HookId::ItemDestroyed,
-                            &item.stack.item,
-                        )
-                    {
-                        let damage_type = self
-                            .server
-                            .item_destroyed_damage
-                            .take_if(|(destroyed_id, _)| *destroyed_id == item.core.id)
-                            .map(|(_, ty)| ty)
-                            .unwrap_or_else(|| "minecraft:generic".to_owned());
-                        if !pass.cells_dirty {
-                            pass.cells.moved(i, item.previous, item.core.position);
-                        }
-                        env_destroyed = Some((item.core.id, item.core.position, damage_type));
-                    } else {
-                        self.server
-                            .item_destroyed_damage
-                            .take_if(|(destroyed_id, _)| *destroyed_id == item.core.id);
-                        let (id, at) = (item.core.id, item.previous);
-                        pass.mark_removed(
-                            i,
-                            id,
-                            at,
-                            merging && !lp.common.lv.persist.live.is_empty(),
-                        );
-                    }
-                    break 'tick;
-                }
-                if merging && !no_physics {
-                    self.item_landing_event(
-                        lp,
-                        item.core.id,
-                        item.previous,
-                        item.core.position,
-                        item.ground.on_ground,
-                    );
-                    self.entity_powder_snow_particles(
-                        lp,
-                        item.previous,
-                        item.core.position,
-                        item.bounds(),
-                        item.core.velocity,
-                        false,
-                    );
-                }
-                if !pass.cells_dirty {
-                    pass.cells.moved(i, item.previous, item.core.position);
-                }
-                // Entity.handleOnAboveBubbleColumn: the server sends the particles of
-                // the surface of a bubble column the item is at the top of.
-                if merging {
-                    bubble_tops.extend(sunrise_sim::motion::bubble_column_surfaces(
-                        &lp.common.lv.world,
-                        self.common.pack.assets.registry,
-                        self.common.res.facts(),
-                        self.common.collision,
-                        item.bounds(),
-                    ));
-                }
-                // ItemEntity.tick: merge every 2 ticks while moving between
-                // blocks, every 40 otherwise, before the lifetime check.
-                let block = |v: Vec3| (v.x.floor(), v.y.floor(), v.z.floor());
-                let rate = if block(item.previous) == block(item.core.position) {
-                    40
-                } else {
-                    2
-                };
-                if merging
-                    && (alive || item.age <= ItemEntity::LIFETIME && item.core.position.y >= void)
-                    && item.ticks.is_multiple_of(rate)
-                {
-                    if pass.cells_dirty {
-                        pass.cells.rebuild_live(&items, &pass.removed);
-                        pass.cells_dirty = false;
-                    }
-                    let max_stack = |stack: &ItemStack| self.stack_max_size(stack).max(1);
-                    let record_leave = merging && !lp.common.lv.persist.live.is_empty();
-                    let (removed, cells, any_removed, pending_left) = (
-                        &mut pass.removed,
-                        &mut pass.cells,
-                        &mut pass.any_removed,
-                        &mut pass.pending_left,
-                    );
-                    // A merge may take this item or a neighbour out of the pass.
-                    sunrise_sim::entities::merge_with_neighbours_recording(
-                        &mut items,
-                        removed,
-                        cells,
-                        i,
-                        true,
-                        &max_stack,
-                        &mut |emptied_id| {
-                            crate::game::record_departure!(
-                                lp.common.lv.dim(),
-                                emptied_id,
-                                "minecraft:item",
-                                Some("discarded")
-                            );
-                            *any_removed = true;
-                            if record_leave {
-                                pending_left.push(emptied_id);
-                            }
-                        },
-                    );
-                }
-                let mut alive =
-                    alive || (items[i].age < items[i].lifespan && items[i].core.position.y >= void);
-                if merging
-                    && !pass.removed[i]
-                    && items[i].age >= items[i].lifespan
-                    && items[i].core.position.y >= void
-                {
-                    // NeoForge `ItemEntity.tick` evaluates the left-hand `this.lifespan`
-                    // before calling `EventHooks.onItemExpire(this)`.
-                    let lifespan = items[i].lifespan;
-                    let mut extra_life = 0;
-                    if mod_api::__private::listened(mod_api::HookId::ItemExpire) {
-                        let (id, join) = (items[i].core.id, items[i].core.join);
-                        let given =
-                            self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
-                                if let Some(epoch) = game.common.native_lifecycle.epoch()
-                                    && lp.common.lv.entities.dropped.locate(join).is_some_and(|k| {
-                                        lp.common.lv.entities.dropped[k].core.id == id
-                                    })
-                                {
-                                    let item = mod_api::ItemEntityRef::new(
-                                        mod_api::EntityRef::new(epoch, id),
-                                    );
-                                    game.native_item_expire(lp, item, &mut extra_life);
-                                }
-                                if tell_post {
-                                    game.native_item_removals_flush(lp, |_| {});
-                                    if !lp.common.lv.entities.dropped.locate(join).is_some_and(
-                                        |k| lp.common.lv.entities.dropped[k].core.id == id,
-                                    ) {
-                                        game.native_tick_post_one(
-                                            lp,
-                                            round,
-                                            id,
-                                            native_ticks::ITEM,
-                                        );
-                                    }
-                                }
-                            });
-                        (items, next) = (given.items, given.next);
-                        let Some(at) = given.at else {
-                            continue 'items;
-                        };
-                        i = at;
-                    }
-                    let item = &mut items[i];
-                    // NeoForge `ItemEntity.tick`: Java int addition, then clamp to
-                    // `0..=Short.MAX_VALUE - 1`, without rewinding `age`.
-                    item.lifespan = lifespan
-                        .wrapping_add(extra_life)
-                        .clamp(0, ItemEntity::MAX_LIFESPAN);
-                    alive = item.age < item.lifespan
-                        && item.core.position.y >= void
-                        && item.stack.count > 0;
-                    expiry_discarded = !alive;
-                }
-                if !alive || pass.removed[i] {
-                    let (id, at) = (items[i].core.id, items[i].core.position);
-                    #[cfg(feature = "state-digest")]
-                    if !pass.removed[i] {
-                        crate::game::record_departure!(
-                            lp.common.lv.dim(),
-                            id,
-                            "minecraft:item",
-                            Some("discarded")
-                        );
-                    }
-                    pass.mark_removed(i, id, at, merging && !lp.common.lv.persist.live.is_empty());
-                    break 'tick;
-                }
-                let item = &mut items[i];
-                let from = item.previous;
-                let to = item.core.position;
-                if round.sections() {
-                    let live = self.entity_section_step_visible(
-                        lp,
-                        item.core.id,
-                        [from.x, from.y, from.z],
-                        [to.x, to.y, to.z],
-                    );
-                    if !live {
-                        let id = item.core.id;
-                        crate::game::record_departure!(
-                            lp.common.lv.dim(),
-                            id,
-                            "minecraft:item",
-                            Some("discarded")
-                        );
-                        pass.mark_removed(
-                            i,
-                            id,
-                            to,
-                            merging && !lp.common.lv.persist.live.is_empty(),
-                        );
-                        break 'tick;
-                    }
-                } else {
-                    self.common.entity_section_entered(
-                        item.core.id,
-                        [from.x, from.y, from.z],
-                        [to.x, to.y, to.z],
-                    );
-                }
-            }
-            if let Some((id, at, damage_type)) = env_destroyed {
-                let mut drops = Vec::new();
-                let given = self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
-                    drops = if let Some(k) =
-                        native_ticks::place(&lp.common.lv.entities.dropped, i, |item| {
-                            item.core.id == id
-                        }) {
-                        game.destroy_item_entity_drops(lp, k, &damage_type)
-                    } else {
-                        Vec::new()
-                    };
-                    if tell_post
-                        && !lp
-                            .common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .any(|item| item.core.id == id)
-                    {
-                        game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
-                    }
-                });
-                (items, next) = (given.items, given.next);
-                for stack in drops {
-                    destroyed.push((stack, at));
-                }
-                if let Some(at_idx) = given.at {
-                    i = at_idx;
-                    let (id, at) = (items[i].core.id, items[i].core.position);
-                    pass.mark_removed(i, id, at, merging && !lp.common.lv.persist.live.is_empty());
-                } else {
-                    continue;
-                }
-            }
-            // `Entity.discard` calls `ServerLevel.EntityCallbacks.onTrackingEnd` within
-            // this turn. Restore surviving drops for the leave hook even without a Post.
-            if tell_post
-                || (expiry_discarded && leave_hook && !lp.common.lv.persist.live.is_empty())
-            {
-                let id = items[i].core.id;
-                let given = self.give_items_back(lp, items, pass, i, round, |game, lp, round| {
-                    if tell_post {
-                        game.native_tick_post_one(lp, round, id, native_ticks::ITEM);
-                    }
-                });
-                (items, next) = (given.items, given.next);
-            }
+        if update_hook && self.item_update_halts(lp, key) {
+            return Ok(());
         }
-        for pos in bubble_tops.drain(..) {
-            self.bubble_column_particles(lp, pos);
-        }
-        if pass.any_removed {
-            let mut k = 0;
-            items.retain(|_| {
-                let keep = !pass.removed[k];
-                k += 1;
-                keep
-            });
-        }
-        if !pass.pending_left.is_empty() {
-            items = self.hand_back_dropped(lp, items, |game, lp| {
-                for id in pass.pending_left.drain(..) {
-                    game.native_entity_left(lp, id);
-                }
-                game.native_item_removals_flush(lp, |_| {});
-            });
-        }
-        let Some(p) = lp.common.pl.player.as_ref() else {
-            self.common.put_back_dropped(&mut lp.common, items);
-            self.spawn_destroyed_contents_drain(lp, destroyed);
-            return;
+        let Some(item) = lp
+            .common
+            .lv
+            .bodies
+            .items
+            .get(key)
+            .filter(|_| body_live(lp, key))
+        else {
+            return Ok(());
         };
-        if p.health.dead_or_dying() || self.common.spectator(&lp.common) {
-            self.common.put_back_dropped(&mut lp.common, items);
-            self.spawn_destroyed_contents_drain(lp, destroyed);
-            return;
+        if item.stack.count == 0 || &*item.stack.item == "minecraft:air" {
+            self.discard_item_body(lp, key, "discarded");
+            return Ok(());
         }
-        let w = f64::from(p.dimensions.width) / 2.0;
-        let (min, max) = (
-            [
-                p.position.x - w - 1.0,
-                p.position.y - 0.5,
-                p.position.z - w - 1.0,
-            ],
-            [
-                p.position.x + w + 1.0,
-                p.position.y + f64::from(p.dimensions.height) + 0.5,
-                p.position.z + w + 1.0,
-            ],
+        self.tick_saved_invulnerable_time(lp, id);
+        let void = f64::from(lp.common.lv.world.shape.min_y - 64);
+        let Some(mut item) = lp.common.lv.bodies.items.remove(key) else {
+            return Ok(());
+        };
+        let mut state = BodyState::of(
+            lp.common
+                .lv
+                .store
+                .base(key)
+                .expect("a live item has a base"),
         );
-        let feet = [p.position.x, p.position.y, p.position.z];
-        let own = self.common.level.ensure_player_uuid();
-        self.native_player_pickups(lp, &mut items, (min, max), feet, own);
-        self.common.put_back_dropped(&mut lp.common, items);
-        self.spawn_destroyed_contents_drain(lp, destroyed);
-    }
-    #[inline(always)]
-    fn hand_back_dropped(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        items: JoinList<ItemEntity>,
-        work: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
-    ) -> JoinList<ItemEntity> {
-        self.common.put_back_dropped(&mut lp.common, items);
-        work(self, lp);
-        lp.common.lv.entities.dropped.lift()
-    }
-
-    #[inline(always)]
-    fn with_lifted_orbs<R>(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        order: sunrise_sim::join_seq::RestoreOrder,
-        work: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            &mut JoinList<ExperienceOrb>,
-        ) -> R,
-    ) -> R {
-        let mut orbs = lp.common.lv.entities.orbs.lift();
-        let result = work(self, lp, &mut orbs);
-        lp.common.lv.entities.orbs.restore(orbs, order);
-        result
-    }
-
-    /// Gives the lifted items back to the level for a hook that reads them live (a named item's
-    /// own Pre or Post, at item `i`), then takes them again. The items gone this pass so far
-    /// leave the list first, so the hook sees the level as it stands. When none left, none
-    /// joined during the pass and the hook wrote no item (the list's write stamp didn't move),
-    /// the list comes back as it went and `pass.removed` stays as it is; otherwise it is reset
-    /// and `pass.cells` marked dirty for the list taken back. The loop goes on right after
-    /// item `i`, or, when it is gone, after where it stood in the list's join order.
-    pub(in crate::game::server_side) fn give_items_back(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        mut items: JoinList<ItemEntity>,
-        pass: &mut ItemPass,
-        i: usize,
-        round: &mut native_ticks::TickRound,
-        call: impl FnOnce(
-            &mut Self,
-            &mut crate::game::server_side::ServerTurn,
-            &mut native_ticks::TickRound,
-        ),
-    ) -> GivenBack {
-        #[cfg(test)]
-        GIVE_ITEMS_BACK_CALLS.set(GIVE_ITEMS_BACK_CALLS.get() + 1);
-        let (id, join) = (items[i].core.id, items[i].core.join);
-        let same_rows = lp.common.lv.entities.dropped.is_empty();
-        let compacted = pass.any_removed;
-        if compacted {
-            let mut k = 0;
-            items.retain(|_| {
-                let keep = !pass.removed[k];
-                k += 1;
-                keep
-            });
-            pass.any_removed = false;
-            pass.cells_dirty = true;
-        }
-        let mut left = std::mem::take(&mut pass.pending_left);
-        self.common.put_back_dropped(&mut lp.common, items);
-        let restored = lp.common.lv.entities.dropped.stamp();
-        if !left.is_empty() {
-            for &left_id in &left {
-                self.native_entity_left(lp, left_id);
+        let reach = item
+            .bounds_at(state.pos)
+            .expand_towards(state.vel)
+            .inflate(Vec3::new(1.0, 1.0, 1.0));
+        let mut nearby = Vec::new();
+        let mut obstacles =
+            sunrise_sim::entities::ObstacleGrid::new(self.entity_collisions(lp, Mover::Passive));
+        obstacles.near(reach, &mut nearby);
+        let no_physics = merging
+            && item.inside_block(
+                id,
+                state.pos,
+                &lp.common.lv.world,
+                self.common.collision,
+                &nearby,
+                Some(lp.common.lv.border.geometry()),
+            );
+        let escape_speed = no_physics.then(|| {
+            lp.common
+                .lv
+                .store
+                .random_mut(key)
+                .map_or(0.0, |random| random.next_float())
+                * 0.2
+                + 0.1
+        });
+        let mut entered = Vec::new();
+        let (alive, discarded) = self.tick_item_with_block_contacts(
+            lp,
+            &mut item,
+            id,
+            (
+                &mut state.pos,
+                &mut state.vel,
+                &mut state.fall,
+                &mut state.fire,
+                &mut state.ticks,
+            ),
+            escape_speed,
+            &nearby,
+            false,
+            &mut |splash| entered.push(splash),
+        );
+        state.on_ground = item.ground.on_ground;
+        let (previous, health, age, bounds) = (
+            item.previous,
+            item.health,
+            item.age,
+            item.bounds_at(state.pos),
+        );
+        let stack_item = item.stack.item.clone();
+        lp.common.lv.bodies.items.insert(key, item);
+        self.commit_body_state(lp, key, &state);
+        for splash in entered {
+            if let sunrise_sim::entities::ItemSplash::Sound { at, volume, pitch } = splash {
+                self.server_play_sound("minecraft:entity.generic.splash", at, volume, pitch);
             }
-            self.native_item_removals_flush(lp, |_| {});
-            left.clear();
         }
-        pass.pending_left = left;
-        call(self, lp, round);
-        self.native_item_removals_flush(lp, |_| {});
-        let unchanged =
-            same_rows && !compacted && lp.common.lv.entities.dropped.stamp() == restored;
-        let items = lp.common.lv.entities.dropped.lift();
-        if unchanged {
-            return GivenBack {
-                items,
-                at: Some(i),
-                next: i + 1,
-            };
+        if discarded {
+            let destroyed = merging
+                && health <= 0
+                && mod_api::__private::item_listens(mod_api::HookId::ItemDestroyed, &stack_item);
+            let damage_type = self
+                .server
+                .item_destroyed_damage
+                .take_if(|(destroyed_id, _)| *destroyed_id == id)
+                .map(|(_, ty)| ty);
+            if destroyed {
+                let damage_type = damage_type.unwrap_or_else(|| "minecraft:generic".to_owned());
+                let drops = self.destroy_item_entity_drops(lp, key, &damage_type);
+                self.discard_item_body(lp, key, "discarded");
+                self.spawn_destroyed_contents(
+                    lp,
+                    drops.into_iter().map(|stack| (stack, state.pos)).collect(),
+                );
+            } else {
+                self.discard_item_body(lp, key, "discarded");
+            }
+            return Ok(());
         }
-        pass.removed.clear();
-        pass.removed.resize(items.len(), false);
-        pass.cells_dirty = true;
-        let at = items.locate(join).filter(|&k| items[k].core.id == id);
-        let next = match at {
-            Some(at) => at + 1,
-            None => items.partition_point(|item| item.core.join <= join),
+        if merging && !no_physics {
+            self.item_landing_event(lp, id, previous, state.pos, state.on_ground);
+            self.entity_powder_snow_particles(lp, previous, state.pos, bounds, state.vel, false);
+        }
+        if merging {
+            let tops: Vec<_> = sunrise_sim::motion::bubble_column_surfaces(
+                &lp.common.lv.world,
+                self.common.pack.assets.registry,
+                self.common.res.facts(),
+                self.common.collision,
+                bounds,
+            )
+            .into_iter()
+            .collect();
+            for top in tops {
+                self.bubble_column_particles(lp, top);
+            }
+        }
+        let cell = |v: Vec3| (v.x.floor(), v.y.floor(), v.z.floor());
+        let rate = if cell(previous) == cell(state.pos) {
+            40
+        } else {
+            2
         };
-        GivenBack { items, at, next }
+        if merging
+            && (alive || age <= ItemEntity::LIFETIME && state.pos.y >= void)
+            && state.ticks.is_multiple_of(rate)
+        {
+            self.merge_item_neighbours(lp, key);
+        }
+        let mut alive = alive
+            || lp
+                .common
+                .lv
+                .bodies
+                .items
+                .get(key)
+                .is_some_and(|item| item.age < item.lifespan && state.pos.y >= void);
+        let expiring = merging
+            && body_live(lp, key)
+            && lp
+                .common
+                .lv
+                .bodies
+                .items
+                .get(key)
+                .is_some_and(|item| item.age >= item.lifespan)
+            && state.pos.y >= void;
+        if expiring {
+            let lifespan = lp.common.lv.bodies.items.get(key).map_or(0, |i| i.lifespan);
+            let mut extra_life = 0;
+            if mod_api::__private::listened(mod_api::HookId::ItemExpire)
+                && let Some(epoch) = self.common.native_lifecycle.epoch()
+            {
+                let item = mod_api::ItemEntityRef::new(mod_api::EntityRef::new(
+                    epoch,
+                    mod_api::EntityId::new(id).expect("a live item has a wire id"),
+                    mod_api::Incarnation::ENTITY,
+                ));
+                self.native_item_expire(lp, item, &mut extra_life);
+            }
+            if !body_live(lp, key) {
+                return Ok(());
+            }
+            let Some(item) = lp.common.lv.bodies.items.get_mut(key) else {
+                return Ok(());
+            };
+            item.lifespan = lifespan
+                .wrapping_add(extra_life)
+                .clamp(0, ItemEntity::MAX_LIFESPAN);
+            alive = item.age < item.lifespan && state.pos.y >= void && item.stack.count > 0;
+        }
+        if !alive || !body_live(lp, key) {
+            self.discard_item_body(lp, key, "discarded");
+            return Ok(());
+        }
+        let Some(now) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+            return Ok(());
+        };
+        let live = self.entity_section_step_visible(
+            lp,
+            id,
+            [previous.x, previous.y, previous.z],
+            [now.x, now.y, now.z],
+        );
+        if !live {
+            self.discard_item_body(lp, key, "discarded");
+        }
+        Ok(())
     }
+
+    /// Writes a turn's position, velocity, fall, fire and ground flag back through the store; `baseTick` owns the tick count.
+    fn commit_body_state(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        state: &BodyState,
+    ) {
+        let mut edit = self.edit_server(lp);
+        let _ = edit.set_position(ServerOccupant::Entity(key), state.pos);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_velocity(state.vel);
+            actor.set_fall_distance(state.fall);
+            actor.set_fire_ticks(state.fire);
+            actor.set_on_ground(state.on_ground);
+        }
+    }
+
+    /// `ItemEntity.mergeWithNeighbours` for the item `key`, which has just ticked: neighbours come from the section query.
+    fn merge_item_neighbours(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let (Some(base), Some(me)) = (
+            lp.common.lv.store.base(key),
+            lp.common.lv.bodies.items.get(key),
+        ) else {
+            return;
+        };
+        let pos = base.position();
+        let ticked_age = |item: &ItemEntity, is_me: bool| {
+            if is_me && item.age != i16::MIN as i32 {
+                item.age.wrapping_sub(1)
+            } else {
+                item.age
+            }
+        };
+        if !mergeable(
+            me,
+            ticked_age(me, true),
+            self.stack_max_size(&me.stack).max(1),
+        ) {
+            return;
+        }
+        let area = me.bounds_at(pos).inflate(Vec3::new(0.5, 0.0, 0.5));
+        let mut near = Vec::new();
+        lp.common.lv.store.visit(
+            area,
+            QueryRoute::Typed {
+                test: &FamilyTest(Family::Item),
+                max: 0,
+            },
+            |hit| {
+                if let QueryHit::Occupant(ServerOccupant::Entity(other)) = hit
+                    && other != key
+                {
+                    near.push(other);
+                }
+                QueryControl::Continue
+            },
+        );
+        for other in near {
+            if !body_live(lp, key) {
+                break;
+            }
+            if !body_live(lp, other) {
+                continue;
+            }
+            let Some(other_pos) = lp.common.lv.store.base(other).map(|b| b.position()) else {
+                continue;
+            };
+            let Some((this, that)) = lp.common.lv.bodies.items.get_pair_mut(key, other) else {
+                continue;
+            };
+            let (this_max, that_max) = (
+                self.stack_max_size(&this.stack).max(1),
+                self.stack_max_size(&that.stack).max(1),
+            );
+            if !that.bounds_at(other_pos).intersects(area) || !mergeable(that, that.age, that_max) {
+                continue;
+            }
+            if this.target != that.target
+                || this.stack.count + that.stack.count > that_max
+                || !this.stack.same_item_same_components(&that.stack)
+            {
+                continue;
+            }
+            let this_is_to = that.stack.count >= this.stack.count;
+            let (to, from, to_max) = if this_is_to {
+                (this, that, this_max)
+            } else {
+                (that, this, that_max)
+            };
+            let room = i64::from(to_max.min(64)) - i64::from(to.stack.count);
+            let moved = room.min(i64::from(from.stack.count));
+            let (delay, from_age, to_age) = (
+                from.pickup_delay,
+                ticked_age(from, !this_is_to),
+                ticked_age(to, this_is_to),
+            );
+            to.stack.count = (i64::from(to.stack.count) + moved) as u32;
+            from.stack.count = (i64::from(from.stack.count) - moved) as u32;
+            to.pickup_delay = to.pickup_delay.max(delay);
+            to.age = to_age.min(from_age).wrapping_add(i32::from(this_is_to));
+            if from.stack.count == 0 {
+                let emptied = if this_is_to { other } else { key };
+                self.discard_item_body(lp, emptied, "discarded");
+            }
+        }
+    }
+
+    /// `Entity.discard` of the dropped item `key`: out of the store and its column, mods told.
+    #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
+    pub(in crate::game) fn discard_item_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        reason: &'static str,
+    ) -> Option<ItemEntity> {
+        let id = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .filter(|b| !b.is_removed())?
+            .id
+            .get();
+        self.edit_server(lp).remove(key, RemovalReason::Discarded);
+        let item = lp.common.lv.bodies.items.remove(key)?;
+        crate::game::record_departure!(lp.common.lv.dim(), id, "minecraft:item", Some(reason));
+        self.native_entity_left(lp, id);
+        Some(item)
+    }
+
+    /// `Entity.discard` of the experience orb `key`: out of the store and its column, mods told.
+    #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
+    pub(in crate::game) fn discard_orb_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        reason: &'static str,
+    ) -> Option<ExperienceOrb> {
+        let id = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .filter(|b| !b.is_removed())?
+            .id
+            .get();
+        self.edit_server(lp).remove(key, RemovalReason::Discarded);
+        let orb = lp.common.lv.bodies.orbs.remove(key)?;
+        crate::game::record_departure!(
+            lp.common.lv.dim(),
+            id,
+            "minecraft:experience_orb",
+            Some(reason)
+        );
+        self.native_entity_left(lp, id);
+        Some(orb)
+    }
+
+    /// A hopper takes the dropped item `key` out of the level.
+    pub(in crate::game) fn remove_item_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        self.discard_item_body(lp, key, "discarded");
+    }
+
+    /// `ExperienceOrb.tick` after `baseTick`: the merge scan, the pull towards a player, the move and its landing.
+    pub fn tick_orb_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> std::io::Result<()> {
+        if !body_live(lp, key) || !lp.common.lv.bodies.orbs.contains(key) {
+            return Ok(());
+        }
+        let server = self.common.is_logical_server();
+        if server {
+            self.merge_orb(lp, key);
+            if !body_live(lp, key) {
+                return Ok(());
+            }
+        }
+        let followed = self.orb_followed(lp);
+        let target = self.orb_target(lp, key, &followed);
+        let (Some(base), Some(orb)) = (
+            lp.common.lv.store.base(key).filter(|b| !b.is_removed()),
+            lp.common.lv.bodies.orbs.get(key),
+        ) else {
+            return Ok(());
+        };
+        let id = base.id.get();
+        let mut state = BodyState::of(base);
+        let reach = orb
+            .bounds_at(state.pos)
+            .expand_towards(state.vel)
+            .inflate(Vec3::new(1.0, 1.0, 1.0));
+        let mut nearby = Vec::new();
+        let mut obstacles =
+            sunrise_sim::entities::ObstacleGrid::new(self.entity_collisions(lp, Mover::Passive));
+        obstacles.near(reach, &mut nearby);
+        let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lava", false);
+        let tick = {
+            let side = server_game_side!(lp; self);
+            let motion = sunrise_sim::motion::BodyMotion {
+                world: &lp.common.lv.world,
+                collision: self.common.collision,
+                facts: self.common.res.facts(),
+                blocks: Some(&self.common.res.motion().blocks),
+                context: &self.common.loop_context,
+                side: Some(&side),
+            };
+            let store = &mut lp.common.lv.store;
+            let mut next_float = || store.random_mut(key).map_or(0.0, |r| r.next_float());
+            let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) else {
+                return Ok(());
+            };
+            // baseTick already counted this tick and the orb's move counts it once more.
+            let mut orb_ticks = state.ticks.saturating_sub(1);
+            let mut orb_base = sunrise_sim::entities::OrbBase {
+                id,
+                pos: &mut state.pos,
+                vel: &mut state.vel,
+                fall_distance: &mut state.fall,
+                fire_ticks: &mut state.fire,
+                tick_count: &mut orb_ticks,
+            };
+            let tick = orb.move_before_fall(
+                motion,
+                &mut orb_base,
+                target,
+                server,
+                &mut next_float,
+                Some(lp.common.lv.border.geometry()),
+                &self.common.res.motion().fluids,
+                &nearby,
+            );
+            state.on_ground = orb.ground.on_ground;
+            tick
+        };
+        self.commit_body_state(lp, key, &state);
+        if server {
+            self.orb_fall(lp, key, tick.step, tick.movement.effect);
+        }
+        let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
+            return Ok(());
+        };
+        state = BodyState {
+            on_ground: state.on_ground,
+            ..BodyState::of(base)
+        };
+        let Some(response) = lp.common.lv.bodies.orbs.get(key).map(|orb| {
+            orb.move_restitution(
+                self.common.body_motion(&lp.common, &game_side!(lp; self)),
+                id,
+                state.vel,
+                state.fall,
+                tick,
+            )
+        }) else {
+            return Ok(());
+        };
+        let entity = (id, "minecraft:experience_orb");
+        let mut velocity = self.finish_body_restitution(lp, entity, state.pos, response);
+        let Some((footprint, ground)) = lp
+            .common
+            .lv
+            .bodies
+            .orbs
+            .get(key)
+            .filter(|_| body_live(lp, key))
+            .map(|orb| ((state.pos, orb.bounds_at(state.pos)), orb.ground))
+        else {
+            return Ok(());
+        };
+        self.common
+            .body_motion(&lp.common, &game_side!(lp; self))
+            .apply_block_speed(state.pos, &mut velocity);
+        if !tick.burnt_out {
+            let writes = self.body_step_on(lp, entity, footprint, &ground, &mut velocity);
+            for write in writes {
+                match write {
+                    mod_api::EntityWrite::Hurt {
+                        damage_type,
+                        amount,
+                    } => {
+                        let Some(name) =
+                            mod_api::__private::parts_installation::damage_type_name(damage_type)
+                        else {
+                            continue;
+                        };
+                        let Some(kind) = self.common.health_resources.damage.id(name) else {
+                            continue;
+                        };
+                        let source = sunrise_sim::health::HurtSource {
+                            damage_type: name,
+                            causing: 0,
+                            direct: 0,
+                            position: None,
+                            direct_type: None,
+                        };
+                        let vanilla =
+                            self.resident_item_or_orb_immune(lp, id, entity.1, kind, false);
+                        let invulnerable =
+                            self.native_nonliving_invulnerable(lp, id, entity.1, source, vanilla);
+                        let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) else {
+                            return Ok(());
+                        };
+                        if !invulnerable && orb.hurt(amount) {
+                            self.discard_orb_body(lp, key, "killed");
+                            return Ok(());
+                        }
+                    }
+                    mod_api::EntityWrite::Push([x, y, z]) => {
+                        velocity = velocity.add_vector(Vec3::new(x, y, z))
+                    }
+                    mod_api::EntityWrite::SetMovement([x, y, z]) => velocity = Vec3::new(x, y, z),
+                    mod_api::EntityWrite::ResetFallDistance => state.fall = 0.0,
+                    mod_api::EntityWrite::SetFireTicks(ticks) => state.fire = ticks,
+                    _ => {}
+                }
+            }
+        }
+        state.vel = velocity;
+        let registry = self.common.pack.assets.registry;
+        let game_time = self.common.level_data.game_time;
+        let tags = server_world_items!(self);
+        let block_registries = &self.common.pack.block_registries;
+        let hooks = &self.common.damage_hooks;
+        let side = server_game_side!(lp; self);
+        let pending_sounds = &mut self.server.pending_sounds;
+        let capture_active = self.server.audio_capture_active;
+        let store = &mut lp.common.lv.store;
+        let mut next_float = || store.random_mut(key).map_or(0.0, |r| r.next_float());
+        let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) else {
+            return Ok(());
+        };
+        // baseTick already counted this tick and the orb's move counts it once more.
+        let mut orb_ticks = state.ticks.saturating_sub(1);
+        let mut orb_base = sunrise_sim::entities::OrbBase {
+            id,
+            pos: &mut state.pos,
+            vel: &mut state.vel,
+            fall_distance: &mut state.fall,
+            fire_ticks: &mut state.fire,
+            tick_count: &mut orb_ticks,
+        };
+        let stays = orb.finish_tick(
+            &mut orb_base,
+            &mut &mut lp.common.lv.world,
+            (
+                self.common.collision,
+                self.common.res.facts(),
+                &self.common.loop_context,
+                &side,
+            ),
+            &self.common.res.motion().fluids,
+            tick,
+            server,
+            sunrise_sim::entities::OrbLavaEffects {
+                next_float: &mut next_float,
+                on_sound: &mut |pos, pitch| {
+                    if capture_active {
+                        pending_sounds.push(sunrise_game_data::sound_source::ServerSound::new(
+                            "minecraft:entity.generic.burn",
+                            pos,
+                            0.4,
+                            pitch,
+                        ));
+                    }
+                },
+                invulnerable: &mut |world| {
+                    let source = sunrise_sim::health::HurtSource {
+                        damage_type: "minecraft:lava",
+                        causing: 0,
+                        direct: 0,
+                        position: None,
+                        direct_type: None,
+                    };
+                    sunrise_sim::health::DamageLevel::of(
+                        world,
+                        game_time,
+                        registry,
+                        Some(tags),
+                        Some(block_registries),
+                        hooks,
+                    )
+                    .no_push()
+                    .invulnerability_check(
+                        sunrise_sim::health::Hurting::Entity(
+                            id as i32,
+                            "minecraft:experience_orb",
+                            source,
+                        ),
+                        vanilla,
+                    )
+                },
+            },
+        );
+        state.on_ground = orb.ground.on_ground;
+        let (previous, bounds) = (orb.previous, orb.bounds_at(state.pos));
+        self.commit_body_state(lp, key, &state);
+        self.entity_powder_snow_particles(lp, previous, state.pos, bounds, state.vel, false);
+        self.entity_section_step(
+            lp,
+            id,
+            [previous.x, previous.y, previous.z],
+            [state.pos.x, state.pos.y, state.pos.z],
+        );
+        if !stays {
+            self.discard_orb_body(lp, key, "discarded");
+        }
+        Ok(())
+    }
+
+    /// The authoritative impact of an orb's move, before the captured state's restitution.
+    pub(in crate::game) fn orb_fall(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        step: sunrise_sim::entities::OrbMove,
+        effect: sunrise_sim::motion::BodyContact,
+    ) {
+        let (Some(base), Some(orb)) = (
+            lp.common.lv.store.base(key),
+            lp.common.lv.bodies.orbs.get(key),
+        ) else {
+            return;
+        };
+        let (id, position, bounds) = (
+            base.id.get(),
+            base.position(),
+            orb.bounds_at(base.position()),
+        );
+        let on_ground = orb.ground.on_ground;
+        let mut fall =
+            self.common
+                .vehicle_fall_reset(&lp.common, base.fall_distance, step.from, step.moved);
+        if !step.in_water && step.moved.y < 0.0 {
+            fall -= f64::from(step.moved.y as f32);
+        }
+        let landed = if on_ground { 0.0 } else { fall };
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_fall_distance(landed);
+        }
+        if on_ground && fall > 0.0 {
+            self.nonliving_fall_on(lp, id, position, effect);
+            self.post_landing_event(lp, position, bounds, false);
+        }
+    }
+
     /// `ItemUtils.onContainerDestroyed`: spilled stacks use their own constructor
     /// motion (0.2 up and ±0.1 sideways), leaving the level random untouched.
     pub fn spawn_destroyed_contents(
@@ -735,6 +765,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.spawn_destroyed_contents_drain(lp, &mut destroyed);
     }
+
     fn spawn_destroyed_contents_drain(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -744,6 +775,7 @@ impl crate::game::ServerGame<'_> {
             self.spawn_item_own(lp, stack, [at.x, at.y, at.z], 0);
         }
     }
+
     /// `ExperienceOrb.award`: orbs of the largest sizes; each draws the id
     /// `tryMergeToExisting` compares from the level random, then moves with
     /// its own random.
@@ -755,6 +787,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.spawn_orbs_toward(lp, at, [0.0; 3], value);
     }
+
     /// `ExperienceOrb.awardWithDirection`: `award` whose fresh orbs start
     /// `roughly` that way (`new ExperienceOrb(level, pos, roughly, value)`).
     pub(in crate::game::server_side) fn spawn_orbs_toward(
@@ -767,12 +800,20 @@ impl crate::game::ServerGame<'_> {
         while value > 0 {
             let v = ExperienceOrb::split(value);
             value -= v;
-            let merge_id = lp.common.lv.world.random.next_int_bound(40).unwrap_or(0);
+            let merge_id = lp
+                .common
+                .lv
+                .world
+                .random
+                .get_mut()
+                .next_int_bound(40)
+                .unwrap_or(0);
             if !self.merge_new_orb(lp, at, v, merge_id) {
                 self.add_orb_toward(lp, at, roughly, v);
             }
         }
     }
+
     /// `ExperienceOrb.tryMergeToExisting`: an orb of the same value within a
     /// 1 block box of `at`, whose id is a multiple of 40 from `merge_id`, takes
     /// the new one as one more in its count (and restarts its age); otherwise
@@ -788,6 +829,7 @@ impl crate::game::ServerGame<'_> {
             self.add_orb(lp, at, value);
         }
     }
+
     /// `tryMergeToExisting`: true when an orb took the new one.
     pub(in crate::game::server_side) fn merge_new_orb(
         &mut self,
@@ -800,52 +842,57 @@ impl crate::game::ServerGame<'_> {
         let half = Vec3::new(0.5, 0.5, 0.5);
         let area = Aabb::new(centre.subtract(half), centre.add_vector(half));
         // A server's orbs are its own; a LAN or server guest only shows them.
-        if self.common.is_logical_server() {
-            for i in 0..lp.common.lv.entities.orbs.len() {
-                let o = &lp.common.lv.entities.orbs[i];
-                if !o.bounds().intersects(area) {
-                    continue;
-                }
-                let vanilla = o.can_merge(merge_id as u32, value as i32);
-                let (join, id, count, age) = (o.core.join, o.core.id, o.count, o.age);
-                let orb_value = o.value;
-                self.journal_orb_merge(lp, join, (orb_value, count, age));
-                if !self.orb_merges(lp, id, orb_value, count, 0, value as i32, 1, vanilla) {
-                    self.restore_orb(lp, join, orb_value, count, age);
-                    continue;
-                }
-                let Some(i) = lp.common.lv.entities.orbs.locate(join) else {
-                    continue;
-                };
-                let o = &mut lp.common.lv.entities.orbs[i];
-                // A mod's write in the merge hook is the merged orb; else one more in its count.
-                if (o.value, o.count) == (orb_value, count) {
-                    if count >= sunrise_sim::orb_limits::MAX_COUNT {
-                        continue;
-                    }
-                    o.count += 1;
-                }
-                o.age = 0;
-                return true;
+        if !self.common.is_logical_server() {
+            return false;
+        }
+        for key in orbs_in(lp, area) {
+            let (Some(base), Some(o)) = (
+                lp.common.lv.store.base(key).filter(|b| !b.is_removed()),
+                lp.common.lv.bodies.orbs.get(key),
+            ) else {
+                continue;
+            };
+            if !o.bounds_at(base.position()).intersects(area) {
+                continue;
             }
+            let id = base.id.get();
+            let vanilla = o.can_merge(id, merge_id as u32, value as i32);
+            let (count, age, orb_value) = (o.count, o.age, o.value);
+            self.journal_orb_merge(lp, key, (orb_value, count, age));
+            if !self.orb_merges(lp, id, orb_value, count, 0, value as i32, 1, vanilla) {
+                self.restore_orb(lp, key, orb_value, count, age);
+                continue;
+            }
+            let Some(o) = lp.common.lv.bodies.orbs.get_mut(key) else {
+                continue;
+            };
+            // A mod's write in the merge hook is the merged orb; else one more in its count.
+            if (o.value, o.count) == (orb_value, count) {
+                if count >= sunrise_sim::orb_limits::MAX_COUNT {
+                    continue;
+                }
+                o.count += 1;
+            }
+            o.age = 0;
+            return true;
         }
         false
     }
-    /// Puts back what a merge hook may have written to the orb `join`: a refused merge
-    /// leaves both orbs as they were.
+
+    /// Puts back what a merge hook may have written to orb `key` when the merge is refused.
     pub(in crate::game::server_side) fn restore_orb(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        join: sunrise_sim::join_seq::JoinSeq,
+        key: EntityKey,
         value: i32,
         count: u32,
         age: i32,
     ) {
-        if let Some(i) = lp.common.lv.entities.orbs.locate(join) {
-            let orb = &mut lp.common.lv.entities.orbs[i];
+        if let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) {
             (orb.value, orb.count, orb.age) = (value, count, age);
         }
     }
+
     /// Whether orb `into` takes orb `from` (0: a spawning orb of `from_value`),
     /// given vanilla's `canMerge` answer: the mods may flip it, then cancel the merge.
     #[allow(clippy::too_many_arguments)]
@@ -890,89 +937,98 @@ impl crate::game::ServerGame<'_> {
         );
         !canceled
     }
-    /// `ExperienceOrb.tick`'s scan before movement, once every twenty ticks.
-    /// Hooks can change the resident list, so retain join identities, not indices.
-    pub fn merge_orb(&mut self, lp: &mut crate::game::server_side::ServerTurn, i: usize) {
-        if !lp.common.lv.entities.orbs[i].ticks.is_multiple_of(20) {
+
+    /// `ExperienceOrb.tick`'s merge scan, once every twenty ticks, re-resolving orbs by key.
+    pub fn merge_orb(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: EntityKey) {
+        let grow = Vec3::new(0.5, 0.5, 0.5);
+        let (Some(base), Some(orb)) = (
+            lp.common.lv.store.base(key).filter(|b| !b.is_removed()),
+            lp.common.lv.bodies.orbs.get(key),
+        ) else {
+            return;
+        };
+        if base.tick_count % 20 != 1 {
             return;
         }
-        let into_join = lp.common.lv.entities.orbs[i].core.join;
-        let area = lp.common.lv.entities.orbs[i]
-            .bounds()
-            .inflate(Vec3::new(0.5, 0.5, 0.5));
-        let candidates: Vec<_> = lp
-            .common
-            .lv
-            .entities
-            .orbs
-            .iter()
-            .filter(|o| o.core.join != into_join && o.bounds().intersects(area))
-            .map(|o| o.core.join)
+        let area = orb.bounds_at(base.position()).inflate(grow);
+        let candidates: Vec<EntityKey> = orbs_in(lp, area)
+            .into_iter()
+            .filter(|&from| from != key)
             .collect();
-        for from_join in candidates {
-            let Some(i) = lp.common.lv.entities.orbs.locate(into_join) else {
+        for from in candidates {
+            if !body_live(lp, key) {
                 return;
-            };
-            let Some(j) = lp.common.lv.entities.orbs.locate(from_join) else {
-                continue;
-            };
-            let (a, b) = (
-                &lp.common.lv.entities.orbs[i],
-                &lp.common.lv.entities.orbs[j],
-            );
-            let (into, into_value, into_count, into_age) = (a.core.id, a.value, a.count, a.age);
-            let (from, from_value, from_count) = (b.core.id, b.value, b.count);
-            let vanilla = b.can_merge(a.core.id, a.value);
-            if !self.orb_merges(
-                lp, into, into_value, into_count, from, from_value, from_count, vanilla,
-            ) {
-                self.restore_orb(lp, into_join, into_value, into_count, into_age);
+            }
+            if !body_live(lp, from) {
                 continue;
             }
-            let Some(i) = lp.common.lv.entities.orbs.locate(into_join) else {
-                return;
+            let store = &lp.common.lv.store;
+            let (Some(into_base), Some(from_base), Some(a), Some(b)) = (
+                store.base(key),
+                store.base(from),
+                lp.common.lv.bodies.orbs.get(key),
+                lp.common.lv.bodies.orbs.get(from),
+            ) else {
+                continue;
             };
-            let written = (
-                lp.common.lv.entities.orbs[i].value,
-                lp.common.lv.entities.orbs[i].count,
-            ) != (into_value, into_count);
-            let fresh = lp.common.lv.entities.orbs.locate(from_join).filter(|&j| {
-                let (a, b) = (
-                    &lp.common.lv.entities.orbs[i],
-                    &lp.common.lv.entities.orbs[j],
-                );
-                (b.value, b.count) == (from_value, from_count)
-                    && b.bounds()
-                        .intersects(a.bounds().inflate(Vec3::new(0.5, 0.5, 0.5)))
-            });
+            let (into, into_value, into_count, into_age) =
+                (into_base.id.get(), a.value, a.count, a.age);
+            let (from_id, from_value, from_count) = (from_base.id.get(), b.value, b.count);
+            let vanilla = b.can_merge(from_id, into, a.value);
+            if !self.orb_merges(
+                lp, into, into_value, into_count, from_id, from_value, from_count, vanilla,
+            ) {
+                self.restore_orb(lp, key, into_value, into_count, into_age);
+                continue;
+            }
+            if !body_live(lp, key) {
+                return;
+            }
+            let written = lp
+                .common
+                .lv
+                .bodies
+                .orbs
+                .get(key)
+                .is_some_and(|a| (a.value, a.count) != (into_value, into_count));
+            let store = &lp.common.lv.store;
+            let fresh = match (
+                store.base(key),
+                store.base(from).filter(|b| !b.is_removed()),
+                lp.common.lv.bodies.orbs.get(key),
+                lp.common.lv.bodies.orbs.get(from),
+            ) {
+                (Some(ab), Some(bb), Some(a), Some(b))
+                    if (b.value, b.count) == (from_value, from_count)
+                        && b.bounds_at(bb.position())
+                            .intersects(a.bounds_at(ab.position()).inflate(grow)) =>
+                {
+                    Some(b.age)
+                }
+                _ => None,
+            };
             // A mod's write in the merge hook is the merged orb; else `into` adds the
             // source's count. A stale source, or a count past what a save holds, refuses
             // the merge and puts a written `into` back.
             let count = if written {
-                Some(lp.common.lv.entities.orbs[i].count)
+                lp.common.lv.bodies.orbs.get(key).map(|a| a.count)
             } else {
                 into_count
                     .checked_add(from_count)
                     .filter(|&c| c <= sunrise_sim::orb_limits::MAX_COUNT)
             };
-            let (Some(j), Some(count)) = (fresh, count) else {
-                self.restore_orb(lp, into_join, into_value, into_count, into_age);
+            let (Some(age), Some(count)) = (fresh, count) else {
+                self.restore_orb(lp, key, into_value, into_count, into_age);
                 continue;
             };
-            #[cfg(feature = "state-digest")]
-            let orb_id = lp.common.lv.entities.orbs[j].core.id;
-            let age = lp.common.lv.entities.orbs[j].age;
-            lp.common.lv.entities.orbs[i].count = count;
-            lp.common.lv.entities.orbs[i].age = lp.common.lv.entities.orbs[i].age.min(age);
-            lp.common.lv.entities.orbs.remove(j);
-            crate::game::record_departure!(
-                lp.common.lv.dim(),
-                orb_id,
-                "minecraft:experience_orb",
-                Some("discarded")
-            );
+            if let Some(a) = lp.common.lv.bodies.orbs.get_mut(key) {
+                a.count = count;
+                a.age = a.age.min(age);
+            }
+            self.discard_orb_body(lp, from, "discarded");
         }
     }
+
     /// `Entity.unstuckIfPossible`, which `ExperienceOrb`'s constructor runs on an
     /// orb whose box is in a block: the free spot nearest its box's centre. An
     /// orb in open air keeps its position.
@@ -989,6 +1045,7 @@ impl crate::game::ServerGame<'_> {
         })
         .map_or(at, |p| [p.x, p.y, p.z])
     }
+
     /// `new ExperienceOrb(level, pos, Vec3.ZERO, value)`: yaw and motion from
     /// the orb's own random.
     pub fn add_orb(
@@ -999,6 +1056,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.add_orb_toward(lp, at, [0.0; 3], value);
     }
+
     /// `new ExperienceOrb(level, pos, roughly, value)`: a random motion that
     /// points against `roughly` is turned round, and the orb starts half its
     /// size (0.25) along `roughly`, unstuck if it collides there.
@@ -1031,35 +1089,35 @@ impl crate::game::ServerGame<'_> {
             velocity = Vec3::new(-velocity.x, -velocity.y, -velocity.z);
         }
         advance_entity_id_counter(&mut self.server.next_entity);
-        lp.common.lv.entities.orbs.push(ExperienceOrb {
-            size_answer: None,
-            attachment_lifetime: Default::default(),
-            fall_distance: 0.0,
-            rotation: [0.0, 0.0],
-            core: sunrise_sim::entity_core::EntityCore::new(
-                mod_api::__private::entity_types::EXPERIENCE_ORB,
-                self.server.next_entity,
-                p,
-                velocity,
-            ),
-            no_gravity: false,
-            previous: p,
-            // `getExperienceValue` sizes: 1 to 2477.
-            value: value as i32,
-            age: 0,
-            ground: Default::default(),
-            count: 1,
-            ticks: 0,
-            health: 5,
-            air: 300,
-            following: None,
-            fire_ticks: 0,
-        });
+        let id = self.server.next_entity;
+        let Some(entity_id) = mod_api::EntityId::new(id) else {
+            return;
+        };
+        let uuid = sunrise_sim::save::insecure_uuid(&mut random_source::entity());
+        let mut base = EntityBase::new(
+            entity_id,
+            mod_api::__private::entity_types::EXPERIENCE_ORB,
+            uuid,
+            p,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        base.velocity = velocity;
+        // `getExperienceValue` sizes: 1 to 2477.
+        let orb = ExperienceOrb::new(p, value as i32);
+        let bounds = orb.bounds_at(p);
+        let mut edit = self.edit_server(lp);
+        let Ok(key) = edit.spawn(base, ColdBase::new(), bounds, true) else {
+            return;
+        };
+        if edit.commit().is_none() {
+            return;
+        }
+        lp.common.lv.bodies.orbs.insert(key, orb);
         // ServerLevel.addFreshEntity.
         self.native_joins_flush(lp, false, 0);
     }
-    /// The orbs' tick, but for the movement: that is `run_ordered_ticks`'s,
-    /// in join order with the other kinds.
+
+    /// The host player's orb pickup, `Player.aiStep`'s touch: the orbs' own turns run in the entity walk.
     pub fn tick_experience(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         if lp.pl.xp_delay > 0 {
             lp.pl.xp_delay -= 1;
@@ -1074,7 +1132,7 @@ impl crate::game::ServerGame<'_> {
         // Player.aiStep: standing, the pickup area is the player's box
         // inflated by (1, 0.5, 1); riding, the union with the vehicle's box
         // inflated by (1, 0, 1).
-        let bounds = player.map(|p| {
+        let area = player.map(|p| {
             let w = f64::from(p.dimensions.width) / 2.0;
             let own = Aabb::new(
                 Vec3::new(p.position.x - w, p.position.y, p.position.z - w),
@@ -1084,67 +1142,40 @@ impl crate::game::ServerGame<'_> {
                     p.position.z + w,
                 ),
             );
-            let area = match self.riding_box(lp) {
+            match self.riding_box(lp) {
                 Some(vehicle) => own.union_bounds(vehicle).inflate(Vec3::new(1.0, 0.0, 1.0)),
                 None => own.inflate(Vec3::new(1.0, 0.5, 1.0)),
-            };
-            (
-                [
-                    area.min_position().x,
-                    area.min_position().y,
-                    area.min_position().z,
-                ],
-                [
-                    area.max_position().x,
-                    area.max_position().y,
-                    area.max_position().z,
-                ],
-            )
+            }
         });
-        // The batch is lifted while it is searched, as the pass's other kinds are; the orb is
-        // taken from the restored list, where a `pickup_xp` listener reaches it.
-        let touched = self.with_lifted_orbs(
-            lp,
-            sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst,
-            |game, lp, orbs| {
-                let _ = &game;
-                #[cfg(any(test, feature = "test-support"))]
-                crate::game::server_side::entity_server::taken_pass_tests::after_take(game, lp);
-                // ExperienceOrb.playerTouch takes nothing while takeXpDelay runs, and sets it to 2 when
-                // it takes one: at most one orb a tick.
-                bounds
-                    .filter(|_| lp.pl.xp_delay == 0)
-                    .and_then(|(min, max)| {
-                        orbs.iter()
-                            .find(|o| {
-                                o.core.position.x + 0.25 > min[0]
-                                    && o.core.position.x - 0.25 < max[0]
-                                    && o.core.position.y + 0.5 > min[1]
-                                    && o.core.position.y < max[1]
-                                    && o.core.position.z + 0.25 > min[2]
-                                    && o.core.position.z - 0.25 < max[2]
-                            })
-                            .map(|o| o.core.join)
-                    })
-            },
-        );
-        if let Some(index) = touched.and_then(|join| lp.common.lv.entities.orbs.locate(join)) {
-            self.host_take_orb(lp, index);
+        // ExperienceOrb.playerTouch takes nothing while takeXpDelay runs: one orb a tick.
+        let touched = area.filter(|_| lp.pl.xp_delay == 0).and_then(|area| {
+            let (min, max) = (area.min_position(), area.max_position());
+            orbs_in(lp, area).into_iter().find(|&key| {
+                lp.common.lv.store.base(key).is_some_and(|base| {
+                    let at = base.position();
+                    at.x + 0.25 > min.x
+                        && at.x - 0.25 < max.x
+                        && at.y + 0.5 > min.y
+                        && at.y < max.y
+                        && at.z + 0.25 > min.z
+                        && at.z - 0.25 < max.z
+                })
+            })
+        });
+        if let Some(key) = touched {
+            self.host_take_orb(lp, key);
         }
     }
 
-    /// `ExperienceOrb.playerTouch` for the host's own player, whose `takeXpDelay` is 0, and the
-    /// resident orb at `index`: `pickup_xp` (NeoForge's `PlayerXpEvent.PickupXp`), then
-    /// `takeXpDelay = 2`, the take animation and sound, Mending with the orb's signed value and
-    /// the rest as points, then one off the orb's count, discarding it at 0. False when a mod
-    /// vetoed the pickup or removed the orb.
+    /// `ExperienceOrb.playerTouch` for the host's player and orb `key`; false when a mod vetoed or removed it.
     pub(in crate::game) fn host_take_orb(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        index: usize,
+        key: EntityKey,
     ) -> bool {
-        let join = lp.common.lv.entities.orbs[index].core.join;
-        let orb_id = lp.common.lv.entities.orbs[index].core.id;
+        let Some(orb_id) = lp.common.lv.store.base(key).map(|base| base.id.get()) else {
+            return false;
+        };
         // On a server only (the guests' pass asks the same), and only when a mod hears it.
         let server = self.common.is_logical_server()
             || self.server.serving.is_some()
@@ -1153,7 +1184,11 @@ impl crate::game::ServerGame<'_> {
             && mod_api::__private::listened(mod_api::HookId::PickupXp)
             && let Some(epoch) = self.common.native_lifecycle.epoch()
         {
-            let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(epoch, orb_id));
+            let orb = mod_api::ExperienceOrbRef::new(mod_api::EntityRef::new(
+                epoch,
+                mod_api::EntityId::new(orb_id).expect("a live orb has a wire id"),
+                mod_api::Incarnation::ENTITY,
+            ));
             let mut canceled = false;
             let player = self.native_acting_id(lp);
             let dimension = lp.common.lv.dim().id();
@@ -1165,6 +1200,7 @@ impl crate::game::ServerGame<'_> {
         // A callback may have committed a discard: the row stays until removals flush.
         let live = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             !game.server.held_out.contains(&orb_id)
+                && body_live(lp, key)
                 && game.resident_source_target_visible(
                     lp,
                     lp.common.lv.dim().key(),
@@ -1174,16 +1210,20 @@ impl crate::game::ServerGame<'_> {
         if !live(self, lp) {
             return false;
         }
-        let Some(index) = lp.common.lv.entities.orbs.locate(join) else {
+        let Some(o) = lp.common.lv.bodies.orbs.get(key).cloned() else {
             return false;
         };
         lp.pl.xp_delay = 2;
-        let o = lp.common.lv.entities.orbs[index].clone();
         // ClientPacketListener.handleTakeItemEntity: every orb taken sounds at the orb, whether
         // Mending took its points or not.
         let mut r = random_source::create();
         let pitch = (r.next_float() - r.next_float()) * 0.35 + 0.9;
-        let at = [o.core.position.x, o.core.position.y, o.core.position.z];
+        let at = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map_or([0.0; 3], |base| base.position().components());
         self.server_play_sound("minecraft:entity.experience_orb.pickup", at, 0.1, pitch);
         let value = o.value;
         // ExperienceOrb.playerTouch repairs with the signed value, whatever it is.
@@ -1195,12 +1235,12 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // A merged orb gives its value once per count and goes at zero.
-        if let Some(index) = lp.common.lv.entities.orbs.locate(join) {
-            if lp.common.lv.entities.orbs[index].count <= 1 {
-                self.remove_orb(lp, index);
-            } else {
-                lp.common.lv.entities.orbs[index].count -= 1;
+        match lp.common.lv.bodies.orbs.get_mut(key) {
+            Some(orb) if orb.count > 1 => orb.count -= 1,
+            Some(_) => {
+                self.remove_orb(lp, key);
             }
+            None => {}
         }
         true
     }
@@ -1214,13 +1254,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> bool {
-        let Some(index) = lp
-            .common
-            .lv
-            .entities
-            .orbs
-            .iter()
-            .position(|o| o.core.id == id)
+        let Some(orb) = entity_key(lp, id).filter(|&key| lp.common.lv.bodies.orbs.contains(key))
         else {
             return false;
         };
@@ -1246,12 +1280,12 @@ impl crate::game::ServerGame<'_> {
                 guest.uuid,
                 guest.name.clone(),
             );
-            return self.guest_take_orb(lp, conn, collector, position, uuid, &name, index);
+            return self.guest_take_orb(lp, conn, collector, position, uuid, &name, orb);
         }
         if lp.common.pl.player.is_none() {
             return false;
         }
-        self.host_take_orb(lp, index)
+        self.host_take_orb(lp, orb)
     }
 
     /// `ServerLevel.addFreshEntity` of the item `id` that `push_item_entity`
@@ -1283,14 +1317,8 @@ impl crate::game::ServerGame<'_> {
         position: [f64; 3],
         in_removal: bool,
     ) -> bool {
-        let Some((item, count)) = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .rev()
-            .find(|d| d.core.id == id)
+        let Some((item, count)) = entity_key(lp, id)
+            .and_then(|key| lp.common.lv.bodies.items.get(key))
             .map(|d| (d.stack.item.clone(), d.stack.count as i32))
         else {
             return false;
@@ -1352,53 +1380,39 @@ impl crate::game::ServerGame<'_> {
         });
     }
 
-    /// Item entity `i` leaves the level (`Entity.discard`); mods hear it.
+    /// Item entity `key` leaves the level (`Entity.discard`); mods hear it.
     pub fn remove_dropped(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
-    ) -> ItemEntity {
-        let e = lp.common.lv.entities.dropped.remove(i);
-        crate::game::record_departure!(
-            lp.common.lv.dim(),
-            e.core.id,
-            "minecraft:item",
-            Some("discarded")
-        );
-        self.native_entity_left(lp, e.core.id);
-        e
+        key: EntityKey,
+    ) -> Option<ItemEntity> {
+        self.discard_item_body(lp, key, "discarded")
     }
 
-    /// Experience orb `i` leaves the level (`Entity.discard`); mods hear it.
+    /// Experience orb `key` leaves the level (`Entity.discard`); mods hear it.
     pub(in crate::game) fn remove_orb(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        i: usize,
-    ) -> ExperienceOrb {
-        let o = lp.common.lv.entities.orbs.remove(i);
-        crate::game::record_departure!(
-            lp.common.lv.dim(),
-            o.core.id,
-            "minecraft:experience_orb",
-            Some("discarded")
-        );
-        self.native_entity_left(lp, o.core.id);
-        o
+        key: EntityKey,
+    ) -> Option<ExperienceOrb> {
+        self.discard_orb_body(lp, key, "discarded")
     }
 
     /// The item entity `spawn_item` just added, unless a native mod kept it
     /// out of the level (`native_entity_join_level`).
+    pub(in crate::game) fn just_spawned_item_key(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> Option<EntityKey> {
+        entity_key(lp, self.server.next_entity)
+    }
+
     pub(in crate::game) fn just_spawned_item<'a>(
         &mut self,
         lp: &'a mut crate::game::server_side::ServerTurn,
     ) -> Option<&'a mut ItemEntity> {
-        let id = self.server.next_entity;
-        lp.common
-            .lv
-            .entities
-            .dropped
-            .last_mut()
-            .filter(|d| d.core.id == id)
+        let key = self.just_spawned_item_key(lp)?;
+        lp.common.lv.bodies.items.get_mut(key)
     }
 
     /// `new ItemEntity(level, x, y, z, stack, dx, dy, dz)`.
@@ -1461,7 +1475,7 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS);
         if let Some(at) = sunrise_gameplay_common::game::spill_common::admitted_pop_position(
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
             pos,
             block_drops,
         ) {
@@ -1481,7 +1495,7 @@ impl crate::game::ServerGame<'_> {
         let count = stack.count;
         let at = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
         for piece in sunrise_world::level::removal::drop_item_stack_at(
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
             at,
             count,
         ) {
@@ -1507,7 +1521,7 @@ impl crate::game::ServerGame<'_> {
         stack: ItemStack,
     ) {
         let (p, v) = sunrise_gameplay_common::game::spill_common::pop_position_from_face(
-            &mut lp.common.lv.world.random,
+            lp.common.lv.world.random.get_mut(),
             pos,
             face,
         );
@@ -1598,16 +1612,9 @@ impl crate::game::ServerGame<'_> {
         } else {
             self.toss_item(lp, thrown, at, v, uuid)?
         };
-        let item = lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter_mut()
-            .rev()
-            .find(|d| d.core.id == id)?;
+        let item = entity_key(lp, id).and_then(|key| lp.common.lv.bodies.items.get_mut(key))?;
         item.thrower = uuid;
-        Some(item.core.id)
+        Some(id)
     }
 
     /// `LivingEntity.createItemStackToDrop` draws the spread from the player's own random.
@@ -1660,7 +1667,7 @@ impl crate::game::ServerGame<'_> {
             let xp = sunrise_level::containers::create_experience(
                 count,
                 experience,
-                &mut lp.common.lv.world.random,
+                lp.common.lv.world.random.get_mut(),
             );
             self.spawn_orbs(lp, at, xp);
         }
@@ -1681,603 +1688,3 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
-
-#[cfg(test)]
-thread_local! {
-    static GIVE_ITEMS_BACK_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn item_pass_scratch_clears_state_while_retaining_capacities() {
-        struct ScratchOwner {
-            scratch: ItemPassScratch,
-        }
-        let assert_clean_with_caps =
-            |scratch: &ItemPassScratch, caps: (usize, usize, usize, usize, usize)| {
-                assert!(scratch.pass.removed.is_empty());
-                assert!(scratch.pass.cells_dirty);
-                assert!(!scratch.pass.any_removed);
-                assert!(scratch.pass.pending_left.is_empty());
-                assert!(scratch.nearby.is_empty());
-                assert!(scratch.bubble_tops.is_empty());
-                assert!(scratch.destroyed.is_empty());
-                assert_eq!(
-                    (
-                        scratch.pass.removed.capacity(),
-                        scratch.pass.pending_left.capacity(),
-                        scratch.nearby.capacity(),
-                        scratch.bubble_tops.capacity(),
-                        scratch.destroyed.capacity(),
-                    ),
-                    caps
-                );
-            };
-        let dirty = |scratch: &mut ItemPassScratch| {
-            scratch.reset(16);
-            scratch.pass.any_removed = true;
-            scratch.pass.cells_dirty = false;
-            scratch.pass.pending_left.extend([1, 2, 3, 4]);
-            scratch.nearby.push(sunrise_core::geometry::Aabb::new(
-                Vec3::ZERO,
-                Vec3::new(1.0, 1.0, 1.0),
-            ));
-            scratch
-                .bubble_tops
-                .push(sunrise_core::position::BlockPos::new(0, 64, 0));
-            scratch
-                .destroyed
-                .push((ItemStack::new("minecraft:stone", 1), Vec3::ZERO));
-        };
-
-        let mut owner = ScratchOwner {
-            scratch: ItemPassScratch::default(),
-        };
-        // Normal return through the production unwind wrapper warms capacities and clears state.
-        let caps = ItemPassScratch::run_guarded(
-            &mut owner,
-            |o| &mut o.scratch,
-            |_o, scratch| {
-                dirty(scratch);
-                (
-                    scratch.pass.removed.capacity(),
-                    scratch.pass.pending_left.capacity(),
-                    scratch.nearby.capacity(),
-                    scratch.bubble_tops.capacity(),
-                    scratch.destroyed.capacity(),
-                )
-            },
-        );
-        assert!(caps.0 > 0 && caps.1 > 0 && caps.2 > 0 && caps.3 > 0 && caps.4 > 0);
-        assert_clean_with_caps(&owner.scratch, caps);
-
-        // Early return on an empty dropped list preserves capacities and leaves scratch clean.
-        let early = ItemPassScratch::run_guarded(
-            &mut owner,
-            |o| &mut o.scratch,
-            |_o, scratch| {
-                scratch.reset(0);
-                if scratch.pass.removed.is_empty() {
-                    return 0usize;
-                }
-                scratch.pass.removed.len()
-            },
-        );
-        assert_eq!(early, 0);
-        assert_clean_with_caps(&owner.scratch, caps);
-
-        // Panic/unwind clears dirty state, restores scratch to owner, and resumes the panic.
-        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            ItemPassScratch::run_guarded(
-                &mut owner,
-                |o| &mut o.scratch,
-                |_o, scratch| {
-                    dirty(scratch);
-                    panic!("intentional item pass unwind");
-                },
-            );
-        }));
-        assert!(unwound.is_err());
-        assert_clean_with_caps(&owner.scratch, caps);
-
-        // Steady-state post-unwind reuse allocates nothing under the live allocator.
-        let stack = ItemStack::new("minecraft:stone", 1);
-        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
-            ItemPassScratch::run_guarded(
-                &mut owner,
-                |o| &mut o.scratch,
-                |_o, scratch| {
-                    scratch.reset(16);
-                    scratch.pass.any_removed = true;
-                    scratch.pass.cells_dirty = false;
-                    scratch.pass.pending_left.extend([1, 2, 3, 4]);
-                    scratch.nearby.push(sunrise_core::geometry::Aabb::new(
-                        Vec3::ZERO,
-                        Vec3::new(1.0, 1.0, 1.0),
-                    ));
-                    scratch
-                        .bubble_tops
-                        .push(sunrise_core::position::BlockPos::new(0, 64, 0));
-                    scratch.destroyed.push((stack, Vec3::ZERO));
-                },
-            );
-        });
-        assert_eq!(allocs, 0);
-        assert_clean_with_caps(&owner.scratch, caps);
-    }
-
-    #[test]
-    #[ignore = "daily"]
-    fn item_update_hook_skips_pre_give_items_back_for_unhooked_items() {
-        use crate::game::native_entity_refs::tests::{
-            fixture_root, prepare_entity_ticking_neighborhood, run_fresh_cases, with_game_at,
-        };
-        use std::sync::{
-            Arc, Mutex,
-            atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
-        };
-
-        if run_fresh_cases(
-            "game::server_side::item_entities::tests::item_update_hook_skips_pre_give_items_back_for_unhooked_items",
-            "SUNRISE_ITEM_UPDATE_HOT_PATH_CHILD",
-            &["all"],
-        ) {
-            return;
-        }
-
-        const CUSTOM_ITEM: &str = "example:orb";
-
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        enum Phase {
-            Pre,
-            Update,
-            Post,
-        }
-
-        type EventLog = Arc<Mutex<Vec<(Phase, String, u32)>>>;
-
-        fn read_item_id(host: &mut dyn mod_api::ServerHost, entity_id: u32) -> String {
-            let entity = host.entity(entity_id).expect("resident dropped item");
-            let item = host.item_entity(entity).expect("dropped item handle");
-            let key = item
-                .with_stack(host, |stack| stack.item())
-                .expect("dropped item stack");
-            mod_api::__private::item_key_id(key)
-                .expect("resolved item key")
-                .to_owned()
-        }
-
-        struct CustomItemUpdate {
-            calls: Arc<AtomicUsize>,
-            record_log: Arc<AtomicBool>,
-            log: EventLog,
-        }
-        #[mod_api::sunrise_part]
-        impl mod_api::ItemPart for CustomItemUpdate {
-            fn on_entity_item_update(
-                &self,
-                event: &mut mod_api::OnEntityItemUpdateEvent<'_>,
-            ) -> mod_api::Flow {
-                self.calls.fetch_add(1, Ordering::Relaxed);
-                if self.record_log.load(Ordering::Relaxed) {
-                    let (entity_id, item_id) = event
-                        .subject
-                        .with_view(|view| {
-                            let entity_id = view.entity().id();
-                            let key = view
-                                .with_stack(|stack| stack.item())
-                                .expect("dropped item stack");
-                            let item_id = mod_api::__private::item_key_id(key)
-                                .expect("resolved item key")
-                                .to_owned();
-                            (entity_id, item_id)
-                        })
-                        .expect("live resident item entity");
-                    self.log
-                        .lock()
-                        .unwrap()
-                        .push((Phase::Update, item_id, entity_id));
-                }
-                mod_api::Flow::Continue
-            }
-        }
-
-        struct PostOnlyMod(Arc<AtomicUsize>);
-        #[mod_api::__subscriptions]
-        impl mod_api::Hooks for PostOnlyMod {
-            fn items(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
-                event
-                    .register(mod_api::Item::new(CUSTOM_ITEM, "minecraft:emerald"))
-                    .unwrap();
-            }
-            fn entity_tick_post(
-                &self,
-                _: mod_api::HostSide<'_>,
-                _: &mut mod_api::EntityTickPostEvent<'_>,
-            ) {
-                self.0.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-
-        struct PostAndUpdateMod {
-            post: Arc<AtomicUsize>,
-            update: Arc<AtomicUsize>,
-            record_log: Arc<AtomicBool>,
-            log: EventLog,
-        }
-        #[mod_api::__subscriptions]
-        impl mod_api::Hooks for PostAndUpdateMod {
-            fn items(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
-                event
-                    .register(mod_api::Item::new(CUSTOM_ITEM, "minecraft:emerald"))
-                    .unwrap();
-            }
-            fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
-                let orb = r.item_key(CUSTOM_ITEM);
-                r.item_part(
-                    orb,
-                    CustomItemUpdate {
-                        calls: self.update.clone(),
-                        record_log: self.record_log.clone(),
-                        log: self.log.clone(),
-                    },
-                );
-            }
-            fn entity_tick_post(
-                &self,
-                side: mod_api::HostSide<'_>,
-                event: &mut mod_api::EntityTickPostEvent<'_>,
-            ) {
-                self.post.fetch_add(1, Ordering::Relaxed);
-                if self.record_log.load(Ordering::Relaxed)
-                    && let mod_api::HostSide::Server(host) = side
-                {
-                    let item_id = read_item_id(host, event.entity);
-                    self.log
-                        .lock()
-                        .unwrap()
-                        .push((Phase::Post, item_id, event.entity));
-                }
-            }
-        }
-
-        struct PrePostAndUpdateMod {
-            pre: Arc<AtomicUsize>,
-            post: Arc<AtomicUsize>,
-            update: Arc<AtomicUsize>,
-            replace_target: Arc<AtomicU32>,
-            record_log: Arc<AtomicBool>,
-            log: EventLog,
-        }
-        #[mod_api::__subscriptions]
-        impl mod_api::Hooks for PrePostAndUpdateMod {
-            fn items(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
-                event
-                    .register(mod_api::Item::new(CUSTOM_ITEM, "minecraft:emerald"))
-                    .unwrap();
-            }
-            fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
-                let orb = r.item_key(CUSTOM_ITEM);
-                r.item_part(
-                    orb,
-                    CustomItemUpdate {
-                        calls: self.update.clone(),
-                        record_log: self.record_log.clone(),
-                        log: self.log.clone(),
-                    },
-                );
-            }
-            fn entity_tick_pre(
-                &self,
-                side: mod_api::HostSide<'_>,
-                event: &mut mod_api::EntityTickPreEvent<'_>,
-            ) -> mod_api::Flow {
-                self.pre.fetch_add(1, Ordering::Relaxed);
-                if let mod_api::HostSide::Server(host) = side {
-                    if self.record_log.load(Ordering::Relaxed) {
-                        let item_id = read_item_id(host, event.entity);
-                        self.log
-                            .lock()
-                            .unwrap()
-                            .push((Phase::Pre, item_id, event.entity));
-                    }
-                    if event.entity == self.replace_target.load(Ordering::Relaxed) {
-                        let entity = host.entity(event.entity).expect("resident dropped item");
-                        let item = host.item_entity(entity).expect("dropped item handle");
-                        let orb_key = mod_api::__private::item_key(CUSTOM_ITEM)
-                            .expect("resolved custom item key");
-                        assert_eq!(
-                            item.set_stack(host, Some(mod_api::ItemStack::of(orb_key))),
-                            Ok(true)
-                        );
-                    }
-                }
-                mod_api::Flow::Continue
-            }
-            fn entity_tick_post(
-                &self,
-                side: mod_api::HostSide<'_>,
-                event: &mut mod_api::EntityTickPostEvent<'_>,
-            ) {
-                self.post.fetch_add(1, Ordering::Relaxed);
-                if self.record_log.load(Ordering::Relaxed)
-                    && let mod_api::HostSide::Server(host) = side
-                {
-                    let item_id = read_item_id(host, event.entity);
-                    self.log
-                        .lock()
-                        .unwrap()
-                        .push((Phase::Post, item_id, event.entity));
-                }
-            }
-        }
-
-        let seed_floor_and_items = |game: &mut crate::game::ServerGame<'_>,
-                                    lp: &mut crate::game::server_side::ServerTurn,
-                                    stones: usize,
-                                    with_custom: bool|
-         -> Vec<(String, u32)> {
-            let stone = game
-                .common
-                .pack
-                .assets
-                .registry
-                .default_state("minecraft:stone")
-                .unwrap();
-            for x in 0..16 {
-                for z in 0..16 {
-                    lp.common.lv.world.set(x, 63, z, stone).unwrap();
-                }
-            }
-            lp.common.lv.entities.dropped.clear();
-            let mut spawned = Vec::with_capacity(stones + usize::from(with_custom));
-            let split = stones / 2;
-            for n in 0..stones {
-                if with_custom && n == split {
-                    game.spawn_item(
-                        lp,
-                        ItemStack::new(CUSTOM_ITEM, 1),
-                        [14.5, 64.0, 14.5],
-                        [0.0; 3],
-                        20,
-                    );
-                    let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
-                    spawned.push((CUSTOM_ITEM.to_owned(), id));
-                }
-                let x = f64::from((n % 4) as i32 * 3) + 1.5;
-                let z = f64::from((n / 4) as i32 * 3) + 1.5;
-                game.spawn_item(
-                    lp,
-                    ItemStack::new("minecraft:stone", 1),
-                    [x, 64.0, z],
-                    [0.0; 3],
-                    20,
-                );
-                let id = lp.common.lv.entities.dropped.last().unwrap().core.id;
-                spawned.push(("minecraft:stone".to_owned(), id));
-            }
-            game.server.ticked_entities_through = game.server.next_entity;
-            spawned
-        };
-
-        let with_custom_resident_game =
-            |prepared: &std::path::Path, test: &mut dyn FnMut(&mut crate::game::ServerGame<'_>)| {
-                with_game_at(prepared.to_path_buf(), |game| {
-                    game.with_turn(|game, lp| {
-                        prepare_entity_ticking_neighborhood(
-                            game,
-                            lp,
-                            sunrise_core::position::ChunkPos::new(0, 0),
-                        );
-                    });
-                    test(game);
-                });
-            };
-
-        // Baseline: Post-only mod on stones-only and mixed custom-item scenes.
-        let post_only_calls = Arc::new(AtomicUsize::new(0));
-        let post_only_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-            "example",
-            Box::new(PostOnlyMod(post_only_calls.clone())),
-        )]
-        .into();
-        let (content, baseline_stones, baseline_mixed) =
-            mod_platform::testing::with_mods(post_only_mods.clone(), || {
-                sunrise_gameplay_common::game::api_values::install_parts(&post_only_mods).unwrap();
-                let content = sunrise_gameplay_common::game::mods::content_root(
-                    &fixture_root(),
-                    &Default::default(),
-                )
-                .unwrap();
-                let mut stones = (0, 0);
-                let mut mixed = (0, 0);
-                with_custom_resident_game(content.prepared(), &mut |game| {
-                    game.with_turn(|game, lp| {
-                        assert!(game.res.items().items.contains_key(CUSTOM_ITEM));
-                        seed_floor_and_items(game, lp, 16, false);
-                        game.tick_items(lp);
-                        game.tick_items(lp);
-                        post_only_calls.store(0, Ordering::Relaxed);
-                        GIVE_ITEMS_BACK_CALLS.set(0);
-                        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
-                            game.tick_items(lp);
-                        });
-                        assert_eq!(post_only_calls.load(Ordering::Relaxed), 16);
-                        stones = (GIVE_ITEMS_BACK_CALLS.get(), allocs);
-
-                        seed_floor_and_items(game, lp, 16, true);
-                        game.tick_items(lp);
-                        game.tick_items(lp);
-                        post_only_calls.store(0, Ordering::Relaxed);
-                        GIVE_ITEMS_BACK_CALLS.set(0);
-                        let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
-                            game.tick_items(lp);
-                        });
-                        assert_eq!(post_only_calls.load(Ordering::Relaxed), 17);
-                        mixed = (GIVE_ITEMS_BACK_CALLS.get(), allocs);
-                    });
-                });
-                (content, stones, mixed)
-            });
-        assert_eq!(baseline_stones.0, 16);
-        assert_eq!(baseline_mixed.0, 17);
-
-        // Post + OnEntityItemUpdate for example:orb: vanilla drops skip Pre hand-back with ordered callbacks and steady-state alloc parity.
-        let post_calls = Arc::new(AtomicUsize::new(0));
-        let update_calls = Arc::new(AtomicUsize::new(0));
-        let record_log = Arc::new(AtomicBool::new(false));
-        let event_log: EventLog = Arc::new(Mutex::new(Vec::new()));
-        let hooked_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-            "example",
-            Box::new(PostAndUpdateMod {
-                post: post_calls.clone(),
-                update: update_calls.clone(),
-                record_log: record_log.clone(),
-                log: event_log.clone(),
-            }),
-        )]
-        .into();
-        mod_platform::testing::with_mods(hooked_mods.clone(), || {
-            sunrise_gameplay_common::game::api_values::install_parts(&hooked_mods).unwrap();
-            with_custom_resident_game(content.prepared(), &mut |game| {
-                game.with_turn(|game, lp| {
-                    record_log.store(false, Ordering::Relaxed);
-                    seed_floor_and_items(game, lp, 16, false);
-                    game.tick_items(lp);
-                    game.tick_items(lp);
-                    post_calls.store(0, Ordering::Relaxed);
-                    update_calls.store(0, Ordering::Relaxed);
-                    GIVE_ITEMS_BACK_CALLS.set(0);
-                    let ((), allocs) = sunrise_threads::allocation_count::measure(|| {
-                        game.tick_items(lp);
-                    });
-                    assert_eq!(update_calls.load(Ordering::Relaxed), 0);
-                    assert_eq!(post_calls.load(Ordering::Relaxed), 16);
-                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), baseline_stones.0);
-                    assert!(
-                        allocs <= baseline_stones.1,
-                        "expected no extra allocations on skipped vanilla items: {allocs} > {}",
-                        baseline_stones.1
-                    );
-
-                    // Mixed fixture: only example:orb receives Update in exact subject order while stones skip update hand-back.
-                    let spawned = seed_floor_and_items(game, lp, 16, true);
-                    game.tick_items(lp);
-                    event_log.lock().unwrap().clear();
-                    record_log.store(true, Ordering::Relaxed);
-                    post_calls.store(0, Ordering::Relaxed);
-                    update_calls.store(0, Ordering::Relaxed);
-                    GIVE_ITEMS_BACK_CALLS.set(0);
-                    game.tick_items(lp);
-                    let mut expected_mixed = Vec::with_capacity(18);
-                    for (item_id, entity_id) in &spawned {
-                        if item_id == CUSTOM_ITEM {
-                            expected_mixed.push((Phase::Update, item_id.clone(), *entity_id));
-                        }
-                        expected_mixed.push((Phase::Post, item_id.clone(), *entity_id));
-                    }
-                    assert_eq!(*event_log.lock().unwrap(), expected_mixed);
-                    assert_eq!(update_calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(post_calls.load(Ordering::Relaxed), 17);
-                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 18);
-
-                    // Mixed-scene steady-state hand-back and allocation check without callback logging noise.
-                    record_log.store(false, Ordering::Relaxed);
-                    game.tick_items(lp);
-                    post_calls.store(0, Ordering::Relaxed);
-                    update_calls.store(0, Ordering::Relaxed);
-                    GIVE_ITEMS_BACK_CALLS.set(0);
-                    let ((), mixed_allocs) = sunrise_threads::allocation_count::measure(|| {
-                        game.tick_items(lp);
-                    });
-                    assert_eq!(update_calls.load(Ordering::Relaxed), 1);
-                    assert_eq!(post_calls.load(Ordering::Relaxed), 17);
-                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 18);
-                    assert!(
-                        mixed_allocs <= baseline_mixed.1,
-                        "expected no extra steady-state allocations in mixed scene: {mixed_allocs} > {}",
-                        baseline_mixed.1
-                    );
-                });
-            });
-        });
-
-        // Pre callback replacing a vanilla stone stack with example:orb still triggers OnEntityItemUpdate for that drop.
-        let pre_calls = Arc::new(AtomicUsize::new(0));
-        let post_calls = Arc::new(AtomicUsize::new(0));
-        let update_calls = Arc::new(AtomicUsize::new(0));
-        let replace_target = Arc::new(AtomicU32::new(0));
-        let record_log = Arc::new(AtomicBool::new(false));
-        let event_log: EventLog = Arc::new(Mutex::new(Vec::new()));
-        let pre_mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-            "example",
-            Box::new(PrePostAndUpdateMod {
-                pre: pre_calls.clone(),
-                post: post_calls.clone(),
-                update: update_calls.clone(),
-                replace_target: replace_target.clone(),
-                record_log: record_log.clone(),
-                log: event_log.clone(),
-            }),
-        )]
-        .into();
-        mod_platform::testing::with_mods(pre_mods.clone(), || {
-            sunrise_gameplay_common::game::api_values::install_parts(&pre_mods).unwrap();
-            with_custom_resident_game(content.prepared(), &mut |game| {
-                game.with_turn(|game, lp| {
-                    let spawned = seed_floor_and_items(game, lp, 2, true);
-                    let stone_before = spawned[0].1;
-                    let custom_orb = spawned[1].1;
-                    let stone_replaced = spawned[2].1;
-                    assert_eq!(spawned[0].0, "minecraft:stone");
-                    assert_eq!(spawned[1].0, CUSTOM_ITEM);
-                    assert_eq!(spawned[2].0, "minecraft:stone");
-
-                    record_log.store(false, Ordering::Relaxed);
-                    replace_target.store(0, Ordering::Relaxed);
-                    game.tick_items(lp);
-
-                    event_log.lock().unwrap().clear();
-                    replace_target.store(stone_replaced, Ordering::Relaxed);
-                    record_log.store(true, Ordering::Relaxed);
-                    pre_calls.store(0, Ordering::Relaxed);
-                    post_calls.store(0, Ordering::Relaxed);
-                    update_calls.store(0, Ordering::Relaxed);
-                    GIVE_ITEMS_BACK_CALLS.set(0);
-                    game.tick_items(lp);
-
-                    let expected_pre = vec![
-                        (Phase::Pre, "minecraft:stone".to_owned(), stone_before),
-                        (Phase::Post, "minecraft:stone".to_owned(), stone_before),
-                        (Phase::Pre, CUSTOM_ITEM.to_owned(), custom_orb),
-                        (Phase::Update, CUSTOM_ITEM.to_owned(), custom_orb),
-                        (Phase::Post, CUSTOM_ITEM.to_owned(), custom_orb),
-                        (Phase::Pre, "minecraft:stone".to_owned(), stone_replaced),
-                        (Phase::Update, CUSTOM_ITEM.to_owned(), stone_replaced),
-                        (Phase::Post, CUSTOM_ITEM.to_owned(), stone_replaced),
-                    ];
-                    assert_eq!(*event_log.lock().unwrap(), expected_pre);
-                    assert_eq!(pre_calls.load(Ordering::Relaxed), 3);
-                    assert_eq!(update_calls.load(Ordering::Relaxed), 2);
-                    assert_eq!(post_calls.load(Ordering::Relaxed), 3);
-                    assert_eq!(GIVE_ITEMS_BACK_CALLS.get(), 6);
-                    assert_eq!(
-                        &*lp.common
-                            .lv
-                            .entities
-                            .dropped
-                            .iter()
-                            .find(|d| d.core.id == stone_replaced)
-                            .unwrap()
-                            .stack
-                            .item,
-                        CUSTOM_ITEM
-                    );
-                });
-            });
-        });
-    }
-}

@@ -1,6 +1,7 @@
 //! `can_entity_destroy` asked by the dragon's `checkWalls` and the wither's block break: a
 //! block part decides what the entity may destroy, after the griefing gate and before
 //! `living_destroy_block`.
+use crate::game::server_side::dragon::{discard_dragon, dragon_body};
 use mod_api::{
     BlockPart, CanEntityDestroyEvent, Flow, Hooks, Host, LivingDestroyBlockEvent, Registrar,
     ServerHost,
@@ -66,7 +67,7 @@ fn block_parts_answer_what_the_dragon_and_the_wither_may_destroy() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                lp.common.lv.entities.dragon.discard();
+                discard_dragon(game, lp);
                 game.native_joins_skip(lp);
                 let id = game
                     .spawn_mob_spawned(
@@ -105,10 +106,7 @@ fn block_parts_answer_what_the_dragon_and_the_wither_may_destroy() {
                         .flat_map(|x| (60..82).flat_map(move |y| (0..16).map(move |z| (x, y, z))))
                         .filter(|&(x, y, z)| lp.common.lv.world.block(x, y, z) == state)
                         .count();
-                    (
-                        16 * 22 * 16 - left,
-                        lp.common.lv.entities.dragon.as_ref().unwrap().in_wall,
-                    )
+                    (16 * 22 * 16 - left, dragon_body(lp).unwrap().in_wall)
                 };
                 let griefing = |game: &mut sunrise_gameplay::game::ServerGame<'_>, on: bool| {
                     assert!(game.ui.rules.set(

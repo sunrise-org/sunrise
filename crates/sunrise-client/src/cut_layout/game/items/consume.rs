@@ -135,7 +135,9 @@ pub(crate) mod teleport_hook_tests {
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub(crate) mod fox_consumption_hook_tests {
     use super::*;
-    use mod_api::{Flow, Hand, Hooks, ItemConsumptionTeleportEvent, ModEntry, ServerHost};
+    use mod_api::{
+        EntityId, Flow, Hand, Hooks, ItemConsumptionTeleportEvent, ModEntry, ServerHost,
+    };
     use std::sync::{
         Arc, Mutex,
         atomic::{AtomicU8, Ordering},
@@ -144,6 +146,22 @@ pub(crate) mod fox_consumption_hook_tests {
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_gameplay_common::game::api_values::test_snapshot;
     use sunrise_sim::mobs::{Mob, fox};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(EntityId::new(id)?)
+            .and_then(|occupant| occupant.entity_key())
+    }
 
     struct Probe {
         mode: Arc<AtomicU8>,
@@ -160,7 +178,7 @@ pub(crate) mod fox_consumption_hook_tests {
             self.heard
                 .lock()
                 .unwrap()
-                .push((event.consumer.entity().id(), event.consumed.clone()));
+                .push((event.consumer.entity().id().get(), event.consumed.clone()));
             assert_eq!(event.consumer.entity().position(host), Some(event.from));
             match self.mode.load(Ordering::SeqCst) {
                 0 => Flow::Cancel,
@@ -195,7 +213,7 @@ pub(crate) mod fox_consumption_hook_tests {
                     Flow::Continue
                 }
                 5 => {
-                    match event.consumer.entity().id() {
+                    match event.consumer.entity().id().get() {
                         200 => {
                             assert_eq!(
                                 event.from,
@@ -227,7 +245,7 @@ pub(crate) mod fox_consumption_hook_tests {
                                 .summon(host, "minecraft:cow", [2.5, 64.0, 2.5], Default::default())
                                 .unwrap()
                                 .unwrap();
-                            self.spawned.lock().unwrap().push(spawned.id());
+                            self.spawned.lock().unwrap().push(spawned.id().get());
                             *event.target = [4.5, 70.0, 4.5];
                             Flow::Continue
                         }
@@ -298,7 +316,14 @@ pub(crate) mod fox_consumption_hook_tests {
                         mode.store(action, Ordering::SeqCst);
                         let id = 60 + u32::from(action);
                         let from = Vec3::new(8.5, 64.0, 8.5);
-                        let mut actor = Mob::new(id, ty.clone(), from, 0.0);
+                        let mut actor = Mob::new(ty.clone(), 0.0);
+                        let base = EntityBase::new(
+                            EntityId::new(id).unwrap(),
+                            actor.kind.type_key,
+                            [0, 0, 0, id as i32],
+                            from,
+                            DEFAULT_MAX_AIR,
+                        );
                         actor.ground.on_ground = true;
                         actor.fall_distance = 9.0;
                         actor.extra.ints[1] = 600;
@@ -311,6 +336,7 @@ pub(crate) mod fox_consumption_hook_tests {
                         let mut events = Vec::new();
                         let decision = fox::ai_step_until_consumption(
                             &mut actor,
+                            &base,
                             &sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*game,
                                 lp: &*lp,
@@ -335,38 +361,36 @@ pub(crate) mod fox_consumption_hook_tests {
                         for _ in 0..3 {
                             expected_random.next_double();
                         }
-                        lp.common.lv.entities.mobs.push(actor);
+                        game.admit_new_mob(lp, base, ColdBase::new(), actor);
                         let applied = game.apply_fox_consumption(lp, &decision);
                         assert_eq!(applied, action <= 1);
                         assert_eq!(
                             heard.lock().unwrap().last(),
                             Some(&(id, test_snapshot(&stack)))
                         );
-                        let actor = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == id && !m.removed);
+                        let key = entity_key(lp, id);
+                        let position = key
+                            .and_then(|key| lp.common.lv.store.base(key))
+                            .map(|base| base.position());
+                        let actor = key.and_then(|key| lp.common.lv.bodies.mobs.get_mut(key));
                         match action {
                             0 => {
                                 let m = actor.unwrap();
-                                assert_eq!(m.core.position, from);
+                                assert_eq!(position, Some(from));
                                 assert_eq!(m.extra.main_hand_stack().unwrap().count, 6);
                                 assert_eq!(m.extra.ints[1], 0);
                                 assert_eq!(m.random.next_long(), expected_random.next_long());
                             }
                             1 => {
                                 let m = actor.unwrap();
-                                assert_eq!(m.core.position, Vec3::new(4.5, 64.0, 4.5));
+                                assert_eq!(position, Some(Vec3::new(4.5, 64.0, 4.5)));
                                 assert_eq!(m.extra.main_hand_stack().unwrap().count, 6);
                                 assert_eq!(m.fall_distance, 0.0);
                                 assert_eq!(m.random.next_long(), expected_random.next_long());
                             }
                             2 => {
                                 let m = actor.unwrap();
-                                assert_eq!(m.core.position, from);
+                                assert_eq!(position, Some(from));
                                 assert_eq!(
                                     &*m.extra.main_hand_stack().unwrap().item,
                                     "minecraft:stone"
@@ -375,7 +399,7 @@ pub(crate) mod fox_consumption_hook_tests {
                             }
                             3 => {
                                 let m = actor.unwrap();
-                                assert_eq!(m.core.position, Vec3::new(3.5, 64.0, 3.5));
+                                assert_eq!(position, Some(Vec3::new(3.5, 64.0, 3.5)));
                                 assert_eq!(m.extra.main_hand_stack(), Some(&stack));
                                 assert_eq!(m.random.next_long(), expected_random.next_long());
                             }
@@ -437,7 +461,14 @@ pub(crate) mod fox_consumption_hook_tests {
                     game.server.next_entity = 300;
                     let ty = game.res.mob_types().get("minecraft:fox").unwrap().clone();
                     for (id, x) in [(200, 8.5), (201, 11.5), (202, 13.5), (204, 6.5)] {
-                        let mut actor = Mob::new(id, ty.clone(), Vec3::new(x, 64.0, 8.5), 0.0);
+                        let mut actor = Mob::new(ty.clone(), 0.0);
+                        let mut base = EntityBase::new(
+                            EntityId::new(id).unwrap(),
+                            actor.kind.type_key,
+                            [0, 0, 0, id as i32],
+                            Vec3::new(x, 64.0, 8.5),
+                            DEFAULT_MAX_AIR,
+                        );
                         actor.persistent = true;
                         actor.ground.on_ground = true;
                         actor.extra.ints[1] = 600;
@@ -445,9 +476,9 @@ pub(crate) mod fox_consumption_hook_tests {
                             .extra
                             .set_main_hand_stack(Some(ItemStack::new("minecraft:chorus_fruit", 7)));
                         if id == 200 {
-                            actor.core.velocity = Vec3::new(0.2, 0.0, 0.0);
+                            base.velocity = Vec3::new(0.2, 0.0, 0.0);
                         }
-                        lp.common.lv.entities.mobs.push(actor);
+                        game.admit_new_mob(lp, base, ColdBase::new(), actor);
                     }
                     game.tick_creature_entities(lp).unwrap();
                     let heard = heard.lock().unwrap();
@@ -456,14 +487,8 @@ pub(crate) mod fox_consumption_hook_tests {
                         [200, 204]
                     );
                     assert!(heard.iter().all(|(_, stack)| stack.count() == 7));
-                    let first = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 200)
-                        .unwrap();
+                    let first_key = entity_key(lp, 200).unwrap();
+                    let first = lp.common.lv.bodies.mobs.get(first_key).unwrap();
                     assert_eq!(first.age, 1, "base tick must not repeat after the callback");
                     assert_eq!(
                         first.previous,
@@ -472,44 +497,26 @@ pub(crate) mod fox_consumption_hook_tests {
                     );
                     assert_eq!(first.extra.main_hand_stack().unwrap().count, 6);
                     assert!(
-                        first.core.position.x < 6.0,
+                        lp.common.lv.store.base(first_key).unwrap().position().x < 6.0,
                         "movement resumes at the redirected landing"
                     );
-                    let next = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 201)
-                        .unwrap();
+                    let next_key = entity_key(lp, 201).unwrap();
+                    let next = lp.common.lv.bodies.mobs.get(next_key).unwrap();
                     assert_eq!(next.age, 1);
                     assert_eq!(
                         &*next.extra.main_hand_stack().unwrap().item,
                         "minecraft:stone"
                     );
                     assert_eq!(next.previous, Vec3::new(12.5, 64.0, 8.5));
-                    assert!(!lp.common.lv.entities.mobs.iter().any(|m| m.core.id == 202));
-                    let last = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 204)
-                        .unwrap();
+                    assert!(entity_key(lp, 202).is_none());
+                    let last_key = entity_key(lp, 204).unwrap();
+                    let last = lp.common.lv.bodies.mobs.get(last_key).unwrap();
                     assert_eq!(last.age, 1);
                     assert_eq!(last.extra.main_hand_stack().unwrap().count, 6);
                     let spawned = spawned.lock().unwrap();
                     assert_eq!(spawned.len(), 1);
-                    let cow = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == spawned[0])
-                        .unwrap();
+                    let cow_key = entity_key(lp, spawned[0]).unwrap();
+                    let cow = lp.common.lv.bodies.mobs.get(cow_key).unwrap();
                     assert_eq!(
                         cow.age, 0,
                         "a listener's new entity waits until the next batch"

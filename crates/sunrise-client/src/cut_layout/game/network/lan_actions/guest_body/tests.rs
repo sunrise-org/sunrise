@@ -464,7 +464,7 @@ impl mod_api::Hooks for Breather {
             }
         }
         let player = host.players().acting_player().unwrap();
-        assert_eq!(event.entity.entity(), player.entity());
+        assert_eq!(event.entity.entity(), player.body(host).unwrap().entity());
         let head = mod_api::ItemPlace::PlayerSlot {
             player: 123,
             slot: 103,

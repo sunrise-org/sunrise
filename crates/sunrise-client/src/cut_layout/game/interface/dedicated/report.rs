@@ -79,9 +79,16 @@ mod tests {
             game.options.player_name = Some("SteveSecret".into());
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
             let at = sunrise_core::geometry::Vec3::new(0.5, 4.0, 0.5);
-            let mut cow = sunrise_sim::mobs::Mob::new(1, kind, at, 0.0);
+            let mut cow = sunrise_sim::mobs::Mob::new(kind, 0.0);
             cow.custom_name = Some("Zorblax".into());
-            lp.common.lv.entities.mobs.push(cow);
+            let base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(1).unwrap(),
+                cow.kind.type_key,
+                [0, 0, 0, 1],
+                at,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), cow);
             let sign = SignData {
                 front: SignText {
                     lines: [

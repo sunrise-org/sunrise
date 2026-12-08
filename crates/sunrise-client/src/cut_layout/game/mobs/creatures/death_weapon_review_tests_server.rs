@@ -1,7 +1,87 @@
 use super::tests::WeaponProbe;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::TryIntoApi;
-use sunrise_items::items::ItemStack;
+use sunrise_items::items::{ItemStack, Items};
+use sunrise_world::loot::{bind::GenerationSources, bind::LootRegistry, kinds::RegistryKind};
+use sunrise_world::rows::{RegistryRows, RowRegistry};
+
+struct LootSources {
+    rows: [HashMap<String, u32>; 4],
+    block_tags: HashSet<String>,
+}
+
+impl LootSources {
+    fn of(items: &Items) -> Self {
+        let ordered = |ids: Vec<&str>| {
+            ids.into_iter()
+                .enumerate()
+                .map(|(row, id)| (id.to_owned(), row as u32))
+                .collect::<HashMap<_, _>>()
+        };
+        let mut blocks: Vec<&str> = items.block_items.keys().map(String::as_str).collect();
+        blocks.sort_unstable();
+        let mut damage: Vec<&str> = items
+            .damage_type_tag_order
+            .values()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        damage.sort_unstable();
+        damage.dedup();
+        let entities = items.entity_type_tags.registry_source();
+        let rows = [
+            ordered(entities.ids.iter().map(Identifier::as_str).collect()),
+            ordered(damage),
+            ordered(blocks),
+            ordered(items.registry_order.iter().map(|id| &**id).collect()),
+        ];
+        Self {
+            rows,
+            block_tags: items.block_tags.keys().cloned().collect(),
+        }
+    }
+}
+
+impl RegistryRows for LootSources {
+    fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32> {
+        self.rows
+            .get(usize::from(registry.0))?
+            .get(id.as_str())
+            .copied()
+    }
+
+    fn has_tag(&self, _registry: RowRegistry, _tag: &Identifier, _row: u32) -> bool {
+        false
+    }
+}
+
+impl GenerationSources for LootSources {
+    fn rows(&self) -> &dyn RegistryRows {
+        self
+    }
+
+    fn has_entry(&self, _registry: RegistryKind, _id: &Identifier) -> bool {
+        true
+    }
+
+    fn has_tag(&self, _registry: RegistryKind, _tag: &Identifier) -> bool {
+        true
+    }
+
+    fn has_row_tag(&self, registry: RowRegistry, tag: &Identifier) -> bool {
+        registry == RowRegistry::BLOCK && self.block_tags.contains(tag.as_str())
+    }
+
+    fn has_param_set(&self, _id: &Identifier) -> bool {
+        false
+    }
+
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        None
+    }
+}
 
 pub(crate) fn fixture_with_source(
     expected: Option<ItemStack>,
@@ -21,10 +101,13 @@ pub(crate) fn fixture_with_source(
             ));
             game.build_registries();
             game.server.next_entity = 1000;
+            let sources = LootSources::of(game.res.items());
             let loot = sunrise_world::loot::LootData::load(
                 &game.options.resources,
                 &Default::default(),
                 game.res.item_defaults(),
+                |_| {},
+                &sources,
             )
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));

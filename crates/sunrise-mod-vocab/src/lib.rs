@@ -24,8 +24,3 @@ mod generated {
 include!(concat!(env!("OUT_DIR"), "/mod_api_exports_root.rs"));
 
 pub use entity::id::{EntityId, Incarnation, PlayerRecord, ReplicaSerial, ZeroId};
-
-/// W1-staged exact K12 handle declarations pending the W3 public handle cut.
-pub mod entity_handles {
-    pub use crate::entity::handles::{EntityRef, PlayerBodyRef, PlayerRef};
-}

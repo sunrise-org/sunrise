@@ -44,7 +44,7 @@ pub(crate) mod tests {
                 *game.held_mut(&mut lp.common) = Some(crossbow.clone());
                 game.shoot_crossbow(lp);
                 assert_eq!(game.held(&lp.common), Some(&crossbow));
-                assert!(lp.common.lv.entities.projectiles.is_empty());
+                assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), 0);
             });
         });
     }
@@ -70,11 +70,22 @@ pub(crate) mod tests {
                 }
                 crossbow.data_mut().charged = vec![ItemStack::new(ARROW, 1); shots];
                 *game.held_mut(&mut lp.common) = Some(crossbow);
-                let before = lp.common.lv.entities.projectiles.len();
-                game.shoot_crossbow(lp);
-                lp.common.lv.entities.projectiles[before..]
+                let before: Vec<sunrise_sim::store::key::EntityKey> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
                     .iter()
-                    .map(|p| p.arrow.as_ref().expect("an arrow").fire_ticks)
+                    .map(|(key, _)| key)
+                    .collect();
+                game.shoot_crossbow(lp);
+                lp.common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .iter()
+                    .filter(|(key, _)| !before.contains(key))
+                    .map(|(_, p)| p.arrow.as_ref().expect("an arrow").fire_ticks)
                     .collect()
             };
             assert_eq!(shoot(&[], 1), vec![0]);

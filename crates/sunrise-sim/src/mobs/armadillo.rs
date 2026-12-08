@@ -12,6 +12,7 @@ use super::{
         goal_clone,
     },
 };
+use crate::store::base::EntityBase;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 pub const IDLE: u8 = 0;
@@ -126,16 +127,16 @@ impl BabyFollowAdult {
     fn nearest_adult(m: &mut Mob, cx: &mut Cx) -> Option<u32> {
         let species = m.species();
         let area = m
-            .bounds()
+            .bounds(cx.base)
             .inflate(Vec3::new(FOLLOW_RANGE, FOLLOW_RANGE, FOLLOW_RANGE));
         let ids: Vec<(u32, f64)> =
             cx.w.others_near(area)
                 .filter(|s| s.alive && !s.baby && s.species == species && s.bounds.intersects(area))
-                .map(|s| (s.id, m.distance_sqr(s.position)))
+                .map(|s| (s.id, m.distance_sqr(cx.base, s.position)))
                 .collect();
         let mut best: Option<(u32, f64)> = None;
         for (id, d) in ids {
-            if best.is_none_or(|b| d < b.1) && m.sees(cx.w, Who::Mob(id)) {
+            if best.is_none_or(|b| d < b.1) && m.sees(cx.base, cx.w, Who::Mob(id)) {
                 best = Some((id, d));
             }
         }
@@ -145,7 +146,7 @@ impl BabyFollowAdult {
         let s = cx.w.seen(self.adult?)?;
         Some((
             [s.position.x, s.position.y, s.position.z],
-            m.distance_sqr(s.position),
+            m.distance_sqr(cx.base, s.position),
         ))
     }
 }
@@ -176,7 +177,7 @@ impl Goal for BabyFollowAdult {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some((at, _)) = self.target(m, cx) {
-            m.nav_move_to_entity(cx.w, at, FOLLOW_MIN as i32 - 1, FOLLOW_SPEED);
+            m.nav_move_to_entity(cx.base, cx.w, at, FOLLOW_MIN as i32 - 1, FOLLOW_SPEED);
         }
     }
     #[inline]
@@ -258,39 +259,41 @@ fn can_stay_rolled_up(m: &Mob) -> bool {
         && m.extra.rider.is_none()
 }
 /// `Entity.playSound(sound)`.
-fn play(m: &Mob, events: &mut Vec<MobEvent>, sound: &'static str) {
+fn play(m: &Mob, base: &EntityBase, events: &mut Vec<MobEvent>, sound: &'static str) {
     if !m.silent {
-        let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+        let p = base.position();
+        let at = [p.x, p.y, p.z];
         events.push(MobEvent::Sound(sound, at, 1.0, 1.0));
     }
 }
 /// `Entity.gameEvent(GameEvent.ENTITY_ACTION)` at the armadillo, silent or not.
-fn entity_action(m: &Mob, events: &mut Vec<MobEvent>) {
+fn entity_action(base: &EntityBase, events: &mut Vec<MobEvent>) {
+    let p = base.position();
     events.push(MobEvent::GameEvent {
         event: "minecraft:entity_action",
-        at: [m.core.position.x, m.core.position.y, m.core.position.z],
-        source: m.core.id,
+        at: [p.x, p.y, p.z],
+        source: base.id.get(),
         state: sunrise_world::registry::BlockStateId(0),
     });
 }
 /// `Armadillo.rollUp`.
-fn roll_up(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn roll_up(m: &mut Mob, base: &mut EntityBase, events: &mut Vec<MobEvent>) {
     if !scared(m) {
-        super::creaking::stop_in_place(m);
+        super::creaking::stop_in_place(m, base);
         m.extra.in_love = 0;
-        entity_action(m, events);
+        entity_action(base, events);
         if !m.silent {
-            m.voice("entity.armadillo.roll", events);
+            m.voice(base, "entity.armadillo.roll", events);
         }
         set_state(m, ROLLING);
     }
 }
 /// `Armadillo.rollOut`.
-fn roll_out(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn roll_out(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if scared(m) {
-        entity_action(m, events);
+        entity_action(base, events);
         if !m.silent {
-            m.voice("entity.armadillo.unroll_finish", events);
+            m.voice(base, "entity.armadillo.unroll_finish", events);
         }
         set_state(m, IDLE);
     }
@@ -307,7 +310,7 @@ pub fn reduce_damage(m: &Mob, amount: f32) -> f32 {
 }
 /// `Armadillo.actuallyHurt`: a hit by a living thing curls it up (and keeps
 /// the danger in mind for 80 ticks), a hit by fire and the like unrolls it.
-pub fn after_hurt(m: &mut Mob, source: &Damage) {
+pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage) {
     if m.no_ai || m.health <= 0.0 {
         return;
     }
@@ -315,10 +318,10 @@ pub fn after_hurt(m: &mut Mob, source: &Damage) {
     if source.attacker.is_some() {
         m.extra.armadillo.danger = 80;
         if can_stay_rolled_up(m) {
-            roll_up(m, &mut events);
+            roll_up(m, base, &mut events);
         }
     } else if environmental(source.kind) {
-        roll_out(m, &mut events);
+        roll_out(m, base, &mut events);
     }
     m.outbox.append(&mut events);
 }
@@ -376,8 +379,8 @@ fn undead(s: Species) -> bool {
 /// `Armadillo.isScaredBy` for the nearby living entities: within 7 blocks
 /// sideways and 2 up and down, an undead mob, the last attacker, or a
 /// player who sprints or rides.
-fn scared_by_someone(m: &Mob, w: &MobWorld) -> bool {
-    let area = m.bounds().inflate(Vec3::new(7.0, 2.0, 7.0));
+fn scared_by_someone(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+    let area = m.bounds(base).inflate(Vec3::new(7.0, 2.0, 7.0));
     let attacker =
         m.ai.last_hurt_by
             .filter(|_| m.age as i32 - m.ai.last_hurt_by_time <= 100);
@@ -390,7 +393,7 @@ fn scared_by_someone(m: &Mob, w: &MobWorld) -> bool {
         return true;
     }
     w.others_near(area).any(|s| {
-        s.id != m.core.id
+        s.id != base.id.get()
             && s.alive
             && s.bounds.intersects(area)
             && (undead(s.species) || attacker == Some(Who::Mob(s.id)))
@@ -411,13 +414,13 @@ pub fn server_ai_step(m: &mut Mob, cx: &mut Cx) {
         a.sensor = 5;
         if !can_stay_rolled_up(m) {
             m.extra.armadillo.danger = 0;
-        } else if scared_by_someone(m, cx.w) {
+        } else if scared_by_someone(m, cx.base, cx.w) {
             m.extra.armadillo.danger = 80;
         }
     }
     // ARMADILLO_ROLLING_OUT: no danger left in mind.
     if m.extra.armadillo.danger == 0 && scared(m) {
-        roll_out(m, events);
+        roll_out(m, cx.base, events);
     }
     if m.extra.armadillo.panic_activity
         && !m.extra.armadillo.ball_up
@@ -426,10 +429,10 @@ pub fn server_ai_step(m: &mut Mob, cx: &mut Cx) {
     {
         // ArmadilloBallUp.start.
         m.extra.armadillo.ball_up = true;
-        roll_up(m, events);
+        roll_up(m, cx.base, events);
     }
     if m.extra.armadillo.ball_up {
-        ball_up_tick(m, events);
+        ball_up_tick(m, cx.base, events);
     }
     let a = &mut m.extra.armadillo;
     a.panic_activity = a.danger > 0 && !m.ai.panicking;
@@ -438,12 +441,12 @@ fn liquid(m: &Mob) -> bool {
     m.fluids.in_water || m.fluids.in_lava
 }
 /// `ArmadilloBallUp.tickOrStop`.
-fn ball_up_tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn ball_up_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if !scared(m) {
         // canStillUse is false: stop.
         m.extra.armadillo.ball_up = false;
         if !can_stay_rolled_up(m) {
-            roll_out(m, events);
+            roll_out(m, base, events);
         }
         return;
     }
@@ -454,7 +457,7 @@ fn ball_up_tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
     if a.state == ROLLING && a.in_state_ticks > animation_duration(ROLLING) {
         set_state(m, SCARED);
         if m.ground.on_ground {
-            play(m, events, "entity.armadillo.land");
+            play(m, base, events, "entity.armadillo.land");
         }
         return;
     }
@@ -467,11 +470,11 @@ fn ball_up_tick(m: &mut Mob, events: &mut Vec<MobEvent>) {
     let state = m.extra.armadillo.state;
     if state == SCARED {
         if m.extra.armadillo.next_peek == 0 && m.ground.on_ground && around {
-            peek(m, events);
+            peek(m, base, events);
             m.extra.armadillo.next_peek = next_peek_timer(m);
         }
         if danger < animation_duration(UNROLLING) {
-            play(m, events, "entity.armadillo.unroll_start");
+            play(m, base, events, "entity.armadillo.unroll_start");
             set_state(m, UNROLLING);
         }
     } else if state == UNROLLING && danger > animation_duration(UNROLLING) {
@@ -484,11 +487,12 @@ fn next_peek_timer(m: &mut Mob) -> i32 {
 }
 /// `level.broadcastEntityEvent(body, 64)`; the sound is the client's
 /// `playLocalSound`, which the server plays for everyone here.
-fn peek(m: &mut Mob, events: &mut Vec<MobEvent>) {
+fn peek(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     entity_event(m, 64);
-    let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+    let p = base.position();
+    let at = [p.x, p.y, p.z];
     events.push(MobEvent::EntityEvent {
-        mob: m.core.id,
+        mob: base.id.get(),
         event: 64,
         at,
     });
@@ -572,7 +576,7 @@ impl Goal for ArmadilloPanic {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        roll_out(m, cx.events);
+        roll_out(m, cx.base, cx.events);
         self.0.start(m, cx);
     }
     #[inline]
@@ -678,16 +682,17 @@ impl Goal for Rolled {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mobs::TestMob;
     use crate::mobs::sensor_scan_tests::kind;
     use std::sync::Arc;
 
     /// An armadillo on the ground.
-    fn armadillo() -> Mob {
+    fn armadillo() -> TestMob {
         let mut kind = kind();
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:armadillo".into();
         k.species = Species::Armadillo;
-        let mut m = Mob::new(1, kind, Vec3::ZERO, 0.0);
+        let mut m = TestMob::new(1, kind, Vec3::ZERO, 0.0);
         m.ground.on_ground = true;
         m
     }
@@ -710,7 +715,7 @@ mod tests {
         // keeps the danger in mind for 80 ticks, so the model shows the
         // shell instead of the armadillo (#2759).
         let mut m = armadillo();
-        after_hurt(&mut m, &Damage::player([0.0, 0.0, 0.0]));
+        after_hurt(&mut m.mob, &mut m.base, &Damage::player([0.0, 0.0, 0.0]));
         assert_eq!(state(&m), ROLLING);
         // Armadillo.rollUp: the roll sound.
         assert!(
@@ -721,7 +726,7 @@ mod tests {
         );
         // ArmadilloState.shouldHideInShell: the shell shows after five ticks.
         for _ in 0..6 {
-            tick(&mut m);
+            tick(&mut m.mob);
         }
         assert!(hiding_in_shell(&m), "the model shows the shell");
     }
@@ -739,46 +744,47 @@ mod tests {
         let mut m = armadillo();
         m.silent = true;
         let mut events = Vec::new();
-        roll_up(&mut m, &mut events);
+        roll_up(&mut m.mob, &mut m.base, &mut events);
         assert_eq!(state(&m), ROLLING);
         assert!(action(&events), "rolling up posts entity_action");
         let mut events = Vec::new();
-        roll_out(&mut m, &mut events);
+        roll_out(&mut m.mob, &m.base, &mut events);
         assert_eq!(state(&m), IDLE);
         assert!(action(&events), "rolling out posts entity_action");
         // Neither posts anything when it doesn't change state.
         let mut events = Vec::new();
-        roll_out(&mut m, &mut events);
+        roll_out(&mut m.mob, &m.base, &mut events);
         assert!(!action(&events));
     }
 
     /// Runs the goals of `m` for `ticks` ticks; the events.
-    fn run_goals(m: &mut Mob, w: &MobWorld, ticks: u32) -> Vec<MobEvent> {
+    fn run_goals(t: &mut TestMob, w: &MobWorld, ticks: u32) -> Vec<MobEvent> {
         let mut events = Vec::new();
-        let mut goals = std::mem::take(&mut m.ai.goals);
+        let mut goals = std::mem::take(&mut t.mob.ai.goals);
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
         let mut cx = Cx {
+            base: &mut t.base,
             w,
             level,
             events: &mut events,
         };
         for _ in 0..ticks {
-            goals.tick(m, &mut cx);
+            goals.tick(&mut t.mob, &mut cx);
         }
-        m.ai.goals = goals;
+        t.mob.ai.goals = goals;
         events
     }
     /// Real armadillos from the vanilla data, with their goals, at these
     /// spots; `None` without the data.
-    fn real<const N: usize>(at: [[f64; 3]; N]) -> Option<[Mob; N]> {
+    fn real<const N: usize>(at: [[f64; 3]; N]) -> Option<[TestMob; N]> {
         let mut out = None;
         crate::mobs::world::with_test_world(&[], |_, types| {
             let kind = Arc::new(types.types["minecraft:armadillo"].clone());
             let mut id = 0;
             out = Some(at.map(|[x, y, z]| {
                 id += 1;
-                let mut m = Mob::new(id, kind.clone(), Vec3::new(x, y, z), 0.0);
+                let mut m = TestMob::new(id, kind.clone(), Vec3::new(x, y, z), 0.0);
                 m.ground.on_ground = true;
                 m
             }));
@@ -913,15 +919,22 @@ mod tests {
             let mut events = Vec::new();
             let mut test_level = crate::health::TestLevel::new(0);
             let level = &mut test_level.level();
-            let mut cx = Cx {
+            let mut tempt = ArmadilloTempt(Tempt::new(1.25, baby.kind.food.clone(), false));
+            let mut baby_cx = Cx {
+                base: &mut baby.base,
+                w,
+                level: &mut *level,
+                events: &mut events,
+            };
+            tempt.tick(&mut baby.mob, &mut baby_cx);
+            assert_eq!(tempt.0.stop_distance, 1.0);
+            let mut adult_cx = Cx {
+                base: &mut adult.base,
                 w,
                 level,
                 events: &mut events,
             };
-            let mut tempt = ArmadilloTempt(Tempt::new(1.25, baby.kind.food.clone(), false));
-            tempt.tick(&mut baby, &mut cx);
-            assert_eq!(tempt.0.stop_distance, 1.0);
-            tempt.tick(&mut adult, &mut cx);
+            tempt.tick(&mut adult.mob, &mut adult_cx);
             assert_eq!(tempt.0.stop_distance, 2.0);
         });
     }
@@ -966,7 +979,8 @@ mod tests {
         let types = [("minecraft:armadillo".into(), armadillo().kind.clone())].into();
         // A ball takes half of the damage past the first point, and hides in
         // its shell once the roll is five ticks in.
-        let mut ball = mob_from_nbt(&armadillo_tag(Some("rolling")), &types, 1, None).unwrap();
+        let (ball_base, mut ball) =
+            mob_from_nbt(&armadillo_tag(Some("rolling")), &types, 1, None).unwrap();
         assert_eq!(state(&ball), ROLLING, "the loaded state");
         assert_eq!(reduce_damage(&ball, 10.0), 4.5, "a rolling armadillo");
         ball.extra.armadillo.in_state_ticks = 6;
@@ -975,14 +989,14 @@ mod tests {
         // compound came in with (`store`, not `storeNullable`).
         let saved = mob_to_nbt(
             &ball,
-            [0; 4],
+            &ball_base,
             Some(&armadillo_tag(Some("idle"))),
             None,
             |_| None,
             &Default::default(),
         );
         assert_eq!(saved.get("state"), Some(&Tag::String("rolling".into())));
-        let back = mob_from_nbt(&saved, &types, 2, None).unwrap();
+        let (_, back) = mob_from_nbt(&saved, &types, 2, None).unwrap();
         assert_eq!(state(&back), ROLLING, "the reloaded state");
         assert_eq!(reduce_damage(&back, 10.0), 4.5);
         // `switchToState` restarts the time in the state
@@ -991,7 +1005,7 @@ mod tests {
         assert!(!hiding_in_shell(&back), "a reload restarts the roll");
         // No state, or a name that is no state: `orElse(IDLE)`, full damage.
         for absent in [None, Some("sneaking")] {
-            let idle = mob_from_nbt(&armadillo_tag(absent), &types, 3, None).unwrap();
+            let (_, idle) = mob_from_nbt(&armadillo_tag(absent), &types, 3, None).unwrap();
             assert_eq!(state(&idle), IDLE, "{absent:?}");
             assert_eq!(reduce_damage(&idle, 10.0), 10.0, "{absent:?}");
         }
@@ -1045,10 +1059,7 @@ mod armadillo_scute_time_tests {
     use crate::mobs::{Mob, MobType};
     use std::{collections::HashMap, sync::Arc};
     use sunrise_core::nbt::Tag;
-    use sunrise_core::{
-        geometry::Vec3,
-        random::{LegacyRandom, RandomSource},
-    };
+    use sunrise_core::random::{LegacyRandom, RandomSource};
 
     /// #15784: `Armadillo`'s constructor draws `scuteTime` from its own random, and
     /// `readAdditionalSaveData` replaces it only with a saved `scute_time`. A load without the
@@ -1068,7 +1079,7 @@ mod armadillo_scute_time_tests {
         let types: HashMap<String, Arc<MobType>> =
             [("minecraft:armadillo".to_string(), armadillo.clone())].into();
         let random = || LegacyRandom::new(15_784);
-        let built = Mob::with_random(1, armadillo, Vec3::ZERO, 0.0, random());
+        let built = Mob::with_random(armadillo, 0.0, random());
         assert!(
             (6000..12000).contains(&built.extra.egg_time),
             "the constructor's pickNextScuteDropTime: {}",
@@ -1085,7 +1096,8 @@ mod armadillo_scute_time_tests {
             if let (Some(t), Tag::Compound(map)) = (saved, &mut tag) {
                 map.insert("scute_time".into(), Tag::Int(t));
             }
-            let mut loaded = mob_from_nbt_with_random(&tag, &types, 1, None, random()).unwrap();
+            let (_, mut loaded) =
+                mob_from_nbt_with_random(&tag, &types, 1, None, random()).unwrap();
             assert_eq!(loaded.extra.egg_time, expected, "saved {saved:?}");
             // The random is where the constructor left it: the load drew nothing more.
             let mut after = built.random.clone();

@@ -1,6 +1,7 @@
 use mod_api::{AttachmentAccess, AttachmentHolder, Host, PlayerRef, ServerHost};
 use std::sync::{Arc, Mutex};
 use sunrise_core::nbt::{Compound, Tag};
+use sunrise_gameplay_common::game::SideGame as _;
 use sunrise_items::items::ItemStack;
 use sunrise_mod_runtime::attachments::{
     AttachmentCodec, AttachmentError, AttachmentType, Holder, index::AttachmentIndex,
@@ -126,7 +127,8 @@ fn abort_restores_fake_players_with_the_same_uuid_in_different_levels() {
             assert_eq!(result, Err(()));
             let guests = &game.server.lan.as_ref().unwrap().hub.guests;
             for (player, count) in [(outside, 3), (inside, 5)] {
-                let guest = &guests[guests.identity_index(99, player.entity().id()).unwrap()];
+                let id = player.body(&game.at_ref(lp)).unwrap().id().get();
+                let guest = &guests[guests.identity_index(99, id).unwrap()];
                 let record = game.server.players.get(guest.player).unwrap();
                 assert_player_storage(
                     record.server.data.persistent.as_ref(),

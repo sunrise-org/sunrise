@@ -546,7 +546,7 @@ pub mod tests {
     #[test]
     #[ignore = "daily"]
     fn the_local_players_permission_level_follows_the_servers_events() {
-        use mod_api::{EntityRef, WorldEpoch};
+        use mod_api::{PlayerRecord, WorldEpoch};
         use sunrise_protocol::packets::play::{self, Clientbound as C};
         with_client_game(|game| {
             game.with_here(|game, lp| {
@@ -566,8 +566,9 @@ pub mod tests {
                 game.handle_packet(lp, C::EntityEvent(play::EntityEvent { id: 8, event: 28 }))
                     .unwrap();
                 assert_eq!(player.permission_level(&game.at_ref(lp)), Some(0));
-                let epoch: WorldEpoch = player.entity().epoch();
-                let other = mod_api::__private::game::player_ref(EntityRef::new(epoch, 99), 5);
+                let epoch: WorldEpoch = player.epoch();
+                let other =
+                    mod_api::__private::game::player_ref(epoch, PlayerRecord::new(99).unwrap(), 5);
                 assert_eq!(other.permission_level(&game.at_ref(lp)), None);
             });
         });
@@ -1371,11 +1372,11 @@ pub mod tests {
                 );
                 assert_eq!(player.ambient_mood(&game.at_ref(lp)), Some(0.0));
                 let fields = mod_api::__private::game::player_ref;
-                let epoch = player.entity().epoch();
+                let epoch = player.epoch();
                 for other in [
-                    fields(mod_api::EntityRef::new(epoch, 7), 43),
-                    fields(mod_api::EntityRef::new(epoch, 8), 42),
-                    fields(mod_api::EntityRef::new(epoch, 99), 999),
+                    fields(epoch, mod_api::PlayerRecord::new(7).unwrap(), 43),
+                    fields(epoch, mod_api::PlayerRecord::new(8).unwrap(), 42),
+                    fields(epoch, mod_api::PlayerRecord::new(99).unwrap(), 999),
                 ] {
                     assert_eq!(other.block_breaking(&game.at_ref(lp)), None);
                     assert_eq!(other.ambient_mood(&game.at_ref(lp)), None);

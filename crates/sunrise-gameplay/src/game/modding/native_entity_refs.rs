@@ -11,57 +11,35 @@
 use sunrise_gameplay_common::game::GameGameExt3;
 #[path = "native_entity_refs/death_loot.rs"]
 pub(in crate::game) mod death_loot;
-#[path = "native_entity_refs/dragon_query.rs"]
-pub(in crate::game) mod dragon_query;
 #[path = "native_entity_refs/save_lending.rs"]
 pub(in crate::game) mod save_lending;
 #[allow(unused_imports)]
-use super::{commands::Target, entity::Entity, pick_entity_common::aabb_extents};
+use super::commands::Target;
 #[allow(unused_imports)]
 use core::ops::ControlFlow;
 #[allow(unused_imports)]
 use mod_api::{
     BlockFace, BlockShapeKind, BlockUpdateFlags, ClipBlock, ClipFluid, ClipHit, DimensionKey,
-    EntityRayHit, EntityRef, LevelReadError, LevelRef, LevelWriteError, NeighbourUpdate,
+    EntityId, EntityRayHit, EntityRef, Incarnation, LevelReadError, LevelRef, LevelWriteError,
+    NeighbourUpdate,
 };
 #[allow(unused_imports)]
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_gameplay_common::game::commands_common::target_id;
+use sunrise_gameplay_common::game::side_ops::world::{ServerResident, SideOps as _};
 #[allow(unused_imports)]
 use sunrise_gameplay_common::game::transactions::After;
 #[allow(unused_imports)]
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::{CellAppearance, CellEdit};
-#[allow(unused_imports)]
-use sunrise_sim::join_seq::{
-    JoinList, JoinSeq, Joined,
-    residency::table::{EntityLookup, Location, SectionSearch},
+use sunrise_sim::store::{
+    occupant::ServerOccupant,
+    query::{QueryControl, QueryHit, QueryRoute},
 };
 #[allow(unused_imports)]
 use sunrise_world::registry::BlockStateId;
 
-pub(in crate::game) fn entity_section_accessible(
-    chunks: &sunrise_level::chunk_map::ChunkMap,
-    [x, _, z]: [f64; 3],
-) -> bool {
-    x.is_finite()
-        && z.is_finite()
-        && chunks.contains_key(&(
-            sunrise_core::mth::floor(x) >> 4,
-            sunrise_core::mth::floor(z) >> 4,
-        ))
-}
-
-pub(in crate::game::server_side) fn list_query_body<T: Entity + Joined, const DIRECT: bool>(
-    list: &JoinList<T, DIRECT>,
-    join: JoinSeq,
-) -> Option<Aabb> {
-    let entity = list.get(list.locate(join)?)?;
-    (!entity.is_removed()).then(|| entity.bounds())
-}
-
 impl crate::game::ServerGame<'_> {
-    /// `ServerLevel.getEntity(UUID)` for [`LevelRef::entity_by_uuid`]: the level's UUID index,
+    /// `ServerLevel.getEntity(UUID)` for [`LevelRef::entity_by_uuid`]: the level store's UUID index,
     /// in place or parked, then the same resolution and visibility as any handle of that level.
     pub fn level_entity_by_uuid(
         &self,
@@ -71,56 +49,32 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityRef> {
         self.native_level_world(lp, level)?;
         let dimension = level.dimension();
-        let uuid = sunrise_sim::lan::playerdata::uuid_ints(uuid.0);
-        let mut after = None;
-        loop {
-            let id = self
-                .common
-                .resident_entities
-                .table
-                .borrow_mut()
-                .level_uuid_candidate(dimension, uuid, after)?;
-            let entity = EntityRef::new(level.epoch(), id.get());
-            // The level in place asks that the entity's section is accessible, as `entity` does;
-            // a parked level's sections are not read here.
-            if let Ok((target, _)) = self.resolve_server_entity_in(lp, entity, dimension)
-                && self.resident_source_target_visible(lp, dimension, target)
-                && (dimension != lp.common.lv.dim().key()
-                    || self.entity_target_accessible(lp, target))
-            {
-                return Some(entity);
-            }
-            // A queued departure can overlap a replacement with the same UUID.
-            after = Some(id);
-        }
+        let store = &self.handle_parts(lp, level).ok()?.common.store;
+        let key = store.by_uuid(uuid.0)?.entity_key()?;
+        let id = store.base(key).filter(|base| !base.is_removed())?.id;
+        let entity = EntityRef::new(level.epoch(), id, Incarnation::ENTITY);
+        // The level in place requires an accessible section, as `entity` does; a parked level's sections are not read.
+        let (target, _) = self.resolve_server_entity_in(lp, entity, dimension).ok()?;
+        (self.resident_source_target_visible(lp, dimension, target)
+            && (dimension != lp.common.lv.dim().key() || self.entity_target_accessible(lp, target)))
+        .then_some(entity)
     }
+    /// The live entities and dragon parts of the level in place, in store order.
     pub(in crate::game::server_side) fn level_entity_candidates<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> impl Iterator<Item = EntityRef> + 'a {
-        let mut after = None;
-        std::iter::from_fn(move || {
-            // Copy the key and release the residency borrow before resolution or a visitor.
-            let key = self
-                .common
-                .resident_entities
-                .table
-                .borrow_mut()
-                .level_entity_candidate_after(level.dimension(), after)?;
-            after = Some(key);
-            Some(key.1.get())
-        })
-        .filter(move |id| {
-            !lp.common
-                .lv
-                .persist
-                .removals
-                .iter()
-                .chain(lp.common.lv.persist.destroying_vehicles.iter())
-                .any(|target| target_id(*target) == Some(*id))
-        })
-        .map(move |id| EntityRef::new(level.epoch(), id))
+        let store = &lp.common.lv.store;
+        let bases = store.iter_live_bases().map(|(_, base)| base.id);
+        let parts = store
+            .dragon_parts()
+            .iter()
+            .filter(|part| store.base(part.dragon).is_some_and(|b| !b.is_removed()))
+            .map(|part| part.part_id);
+        bases
+            .chain(parts)
+            .map(move |id| EntityRef::new(level.epoch(), id, Incarnation::ENTITY))
     }
 
     /// Visit lookup members of the active server level, without spatial filtering.
@@ -179,46 +133,31 @@ impl crate::game::ServerGame<'_> {
         if self.common.native_lifecycle.epoch() != Some(entity.epoch()) {
             return EntityResidency::Gone;
         }
-        match self.server_resident_entity(lp, entity.id()) {
-            EntityLookup::Found { location, .. } => {
-                if location.owner.dimension == lp.common.lv.dim().key() {
-                    EntityResidency::InPlace
-                } else {
-                    EntityResidency::OtherLevel
-                }
-            }
-            EntityLookup::Taken => EntityResidency::Busy,
-            EntityLookup::Missing => EntityResidency::Gone,
+        let Some(resident) = self.server_resident_of(lp, entity) else {
+            return EntityResidency::Gone;
+        };
+        if self.server.held_out.contains(&entity.id().get()) {
+            EntityResidency::Busy
+        } else if resident.dim.key() == lp.common.lv.dim().key() {
+            EntityResidency::InPlace
+        } else {
+            EntityResidency::OtherLevel
         }
     }
 
-    pub(in crate::game) fn entity_position_accessible(
+    /// Where the exact handle `entity` is resident on the server: players are server-wide, any other occupant must be an entity handle.
+    fn server_resident_of(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        pos: [f64; 3],
-    ) -> bool {
-        entity_section_accessible(&lp.common.lv.world.chunks, pos)
-    }
-
-    /// Whether `target` is discoverable through `LevelEntityGetter`
-    /// (`PersistentEntitySectionManager.visibleEntityStorage` /
-    /// `EntitySectionStorage.getEntities`): players are always ticking
-    /// (`Player.isAlwaysTicking`), while other entities require an accessible
-    /// section.
-    pub(in crate::game) fn entity_target_accessible(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        target: Target,
-    ) -> bool {
-        match target {
-            Target::Player | Target::Guest(_) => true,
-            Target::DragonPart(_) => lp.common.lv.entities.dragon.as_ref().is_some_and(|d| {
-                self.entity_position_accessible(lp, [d.position.x, d.position.y, d.position.z])
-            }),
-            _ => self
-                .target_position(lp, target)
-                .is_some_and(|pos| self.entity_position_accessible(lp, pos)),
-        }
+        entity: EntityRef,
+    ) -> Option<ServerResident> {
+        let resident = crate::game::server_side::ServerState::side_server_resident_entity(
+            lp,
+            self,
+            entity.id().get(),
+        )?;
+        let is_entity = matches!(resident.occupant, ServerOccupant::Entity(_));
+        (!is_entity || entity.incarnation() == Incarnation::ENTITY).then_some(resident)
     }
 
     /// Visit intersecting, readable entities in `ServerLevel.getEntities` query order.
@@ -242,41 +181,30 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(min[0], min[1], min[2]),
             Vec3::new(max[0], max[1], max[2]),
         );
-        let search = SectionSearch::new(bounds);
-        self.file_server_section_members(lp, level);
-        let mut after = None;
-        loop {
-            let candidate = self
-                .common
-                .resident_entities
-                .table
-                .borrow()
-                .level_section_candidate_after(level.dimension(), search, after);
-            let Some(key) = candidate else { break };
-            after = Some(key);
-            let (_, (_, id)) = key;
-            let entity = EntityRef::new(level.epoch(), id.get());
-            if let Some((target, Some(at))) = self.native_entity_target_with_location(lp, entity)
-                && self.entity_target_accessible(lp, target)
-                && self
-                    .query_body(lp, target, at.join, true)
-                    .is_some_and(|body| bounds.intersects(body))
-                && visit(entity).is_break()
-            {
-                return Ok(ControlFlow::Break(()));
-            }
-        }
-        Ok(self.visit_dragon_query_parts(lp, bounds, &mut |id| {
-            let entity = EntityRef::new(level.epoch(), id);
+        let store = &lp.common.lv.store;
+        let mut flow = ControlFlow::Continue(());
+        store.visit(bounds, QueryRoute::Untyped { except: None }, |hit| {
+            let id = match hit {
+                QueryHit::Occupant(occupant) => {
+                    match occupant.entity_key().and_then(|key| store.base(key)) {
+                        Some(base) => base.id,
+                        None => return QueryControl::Continue,
+                    }
+                }
+                QueryHit::Part { part_id, .. } => part_id,
+            };
+            let entity = EntityRef::new(level.epoch(), id, Incarnation::ENTITY);
             if self
                 .native_entity_target(lp, entity)
                 .is_some_and(|target| self.entity_target_accessible(lp, target))
+                && visit(entity).is_break()
             {
-                visit(entity)
-            } else {
-                ControlFlow::Continue(())
+                flow = ControlFlow::Break(());
+                return QueryControl::Stop;
             }
-        }))
+            QueryControl::Continue
+        });
+        Ok(flow)
     }
 
     /// [`LevelRef::visit_entities_in_parked`]: `server_level_visit_entities_in` with `level` in
@@ -321,130 +249,20 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Target> {
         if !self.common.is_logical_server()
             || self.common.native_lifecycle.epoch() != Some(entity.epoch())
-            || self.server.held_out.contains(&entity.id())
+            || self.server.held_out.contains(&entity.id().get())
         {
             return None;
         }
-        let EntityLookup::Found { location, value } = self.server_resident_entity(lp, entity.id())
-        else {
-            return None;
-        };
+        let resident = self.server_resident_of(lp, entity)?;
+        let value = resident.target;
         (!matches!(
             value,
             Target::Player | Target::Guest(_) | Target::DragonPart(_)
-        ) && location.owner.dimension != lp.common.lv.dim().key()
-            && self.resident_source_target_visible(lp, location.owner.dimension, value))
+        ) && resident.dim.key() != lp.common.lv.dim().key()
+            && self.resident_source_target_visible(lp, resident.dim.key(), value))
         .then_some(value)
     }
 
-    /// File the rows admitted since the last query. One walk over the families files every
-    /// member they hold at its position; only the rows no family walk reaches resolve one by one.
-    pub(in crate::game::server_side) fn file_server_section_members(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        level: LevelRef,
-    ) {
-        let table = &self.common.resident_entities.table;
-        if !table
-            .borrow_mut()
-            .has_unfiled_section_members(level.dimension())
-        {
-            return;
-        }
-        {
-            let mut table = table.borrow_mut();
-            crate::game::server_side::pick_entity_server::visit_server_section_members(
-                lp,
-                self,
-                &mut |_, _, id, position| {
-                    if let Some(id) = std::num::NonZeroU32::new(id) {
-                        table.file_section_member(id, position);
-                    }
-                },
-            );
-        }
-        let mut after = None;
-        loop {
-            let next = table
-                .borrow_mut()
-                .unfiled_section_candidate_after(level.dimension(), after);
-            let Some(id) = next else { break };
-            after = Some(id);
-            let entity = EntityRef::new(level.epoch(), id.get());
-            if let Some(target) = self.native_entity_target(lp, entity)
-                && let Some(position) = self.target_position(lp, target)
-            {
-                table.borrow_mut().file_section_member(id, position);
-            }
-        }
-    }
-
-    pub(in crate::game::server_side) fn query_body(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        target: Target,
-        join: JoinSeq,
-        server: bool,
-    ) -> Option<Aabb> {
-        match target {
-            Target::Player if self.common.mode_id(&lp.common) != 3 => {
-                let guest = self.native_target_guest(lp, target)?;
-                if !guest.participates_in_player_simulation() || !guest.placed {
-                    return None;
-                }
-                lp.common.pl.player.as_ref().map(|p| p.bounds())
-            }
-            Target::Guest(conn) => self
-                .command_guest_read(lp, conn)
-                .filter(|guest| {
-                    guest.participates_in_player_simulation() && guest.placed && !guest.spectator()
-                })
-                .map(|guest| guest.bounds()),
-            Target::Other(_) if server => lp
-                .lv
-                .others
-                .0
-                .get(lp.lv.others.0.locate(join)?)?
-                .display_marker_or_interaction_bounds(),
-            Target::Hook(id) if server => self
-                .fishing_hooks_here(lp)
-                .find_map(|(hook, _)| (hook.id() == id).then(|| hook.bounds())),
-            Target::Dragon(_) => lp
-                .common
-                .lv
-                .entities
-                .dragon
-                .as_ref()
-                .map(|d| d.body_bounds()),
-            Target::Frame(_) => lp
-                .common
-                .lv
-                .entities
-                .item_frames
-                .get(lp.common.lv.entities.item_frames.locate(join)?)
-                .map(|f| aabb_extents(f.bounds())),
-            Target::Painting(_) => lp
-                .common
-                .lv
-                .entities
-                .paintings
-                .get(lp.common.lv.entities.paintings.locate(join)?)
-                .map(|p| aabb_extents(p.bounds())),
-            Target::Mob(_) => list_query_body(&lp.common.lv.entities.mobs, join),
-            Target::Item(_) => list_query_body(&lp.common.lv.entities.dropped, join),
-            Target::Orb(_) => list_query_body(&lp.common.lv.entities.orbs, join),
-            Target::Boat(_) => list_query_body(&lp.common.lv.entities.boats, join),
-            Target::Cart(_) => list_query_body(&lp.common.lv.entities.carts, join),
-            Target::Stand(_) => list_query_body(&lp.common.lv.entities.armor_stands, join),
-            Target::Tnt(_) => list_query_body(&lp.common.lv.entities.tnts, join),
-            Target::Falling(_) => list_query_body(&lp.common.lv.entities.falling, join),
-            Target::Projectile(_) => list_query_body(&lp.common.lv.entities.projectiles, join),
-            Target::Rocket(_) => list_query_body(&lp.common.lv.entities.rockets, join),
-            Target::Trident(_) => list_query_body(&lp.common.lv.entities.tridents, join),
-            Target::General(_) => list_query_body(&lp.common.lv.entities.general.rows, join),
-            _ => None,
-        }
-    }
     /// Every geometric hit, stably sorted nearest first. None for a refused walk.
     pub(in crate::game) fn level_ray_trace_entities(
         &self,
@@ -523,13 +341,10 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let this = match entity {
-            Some(entity) => {
-                let target = self.native_entity_target(lp, entity)?;
-                Some(self.target_loot_entity(lp, target))
-            }
+            Some(entity) => Some(self.native_entity_target(lp, entity)?),
             None => None,
         };
-        self.roll_table_at(lp, table, Some(origin), tool, this.as_ref())
+        self.roll_table_at(lp, table, Some(origin), tool, this)
     }
     /// Set a block through Level.setBlock. Typed errors distinguish stale/unavailable
     /// levels; Ok(false) preserves vanilla's position/no-change refusal.
@@ -1052,7 +867,7 @@ impl crate::game::ServerGame<'_> {
             Some(target) => self.native_entity_kind_key(lp, target),
             None => {
                 if self.common.native_lifecycle.epoch() == Some(entity.epoch())
-                    && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id())
+                    && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id().get())
                 {
                     return Some(mob.kind.type_key);
                 }
@@ -1070,25 +885,24 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<u128> {
         if self.common.native_lifecycle.epoch() == Some(entity.epoch())
-            && self.mob_in_other_level(lp, entity.id()).is_some()
+            && self.mob_in_other_level(lp, entity.id().get()).is_some()
         {
-            return self
-                .common
-                .resident_entities
-                .table
-                .borrow_mut()
-                .resident_uuid(entity.id())
-                .map(uuid_from_words);
+            let resident = self.server_resident_of(lp, entity)?;
+            let (common, _) = self
+                .server
+                .levels
+                .0
+                .parked_level_by_instance(resident.level)?;
+            let base = common.store.base(resident.occupant.entity_key()?)?;
+            return Some(uuid_from_words(base.uuid));
         }
         let words = match self.native_entity_target(lp, entity)? {
             Target::Player => {
-                let dimension = self.current_player_resident_location(lp)?.owner.dimension;
-                return self
-                    .known_resident_entity_uuid_at(lp, dimension, entity.id())
-                    .map(uuid_from_words);
+                let key = self.server_acting_body(lp)?.key;
+                return Some(self.server.players.header(key)?.identity.uuid);
             }
             Target::Guest(conn) => return self.command_guest(conn).map(|g| g.uuid),
-            _ => self.uuid_for(lp, entity.id()),
+            _ => self.uuid_for(lp, entity.id().get()),
         };
         Some(uuid_from_words(words))
     }
@@ -1101,7 +915,7 @@ impl crate::game::ServerGame<'_> {
         let key = match self.native_entity_target(lp, entity) {
             Some(t) => self.target_level(lp, t).key(),
             None if self.common.native_lifecycle.epoch() == Some(entity.epoch()) => {
-                self.mob_in_other_level(lp, entity.id())?.0.key()
+                self.mob_in_other_level(lp, entity.id().get())?.0.key()
             }
             None => return None,
         };
@@ -1122,7 +936,11 @@ pub(in crate::game) mod ray_tests {
     use sunrise_gameplay_common::game::native_entity_refs_common::clip_entity_ray;
 
     fn entity(id: u32) -> EntityRef {
-        EntityRef::new(mod_api::WorldEpoch::new(1), id)
+        EntityRef::new(
+            mod_api::WorldEpoch::new(1),
+            EntityId::new(id).expect("non-zero entity id"),
+            Incarnation::ENTITY,
+        )
     }
 
     /// A unit box with its lowest corner at `x` on the x axis, around the ray along x.

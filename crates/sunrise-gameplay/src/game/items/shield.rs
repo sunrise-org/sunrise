@@ -145,7 +145,7 @@ impl ServerGame<'_> {
         if outcome.sound
             && let Some(sound) = &component.block_sound
         {
-            let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.4;
+            let pitch = 0.8 + lp.common.lv.world.random.get_mut().next_float() * 0.4;
             if let Some(at) = at {
                 self.server_play_sound(sound, at, 1.0, pitch);
             }
@@ -208,10 +208,15 @@ impl ServerGame<'_> {
             return;
         };
         let fully = outcome.fully_blocked;
-        let Some(m) = lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id) else {
+        let lv = &lp.common.lv;
+        let Some((key, m, base)) = mod_api::EntityId::new(id)
+            .and_then(|e| lv.store.by_id(e)?.entity_key())
+            .and_then(|key| Some((key, lv.bodies.mobs.get(key)?, lv.store.base(key)?)))
+        else {
             return;
         };
-        let (mx, mz) = (m.core.position.x, m.core.position.z);
+        let feet = base.position();
+        let (mx, mz) = (feet.x, feet.z);
         // LivingEntity.getSecondsToDisableBlocking: the held weapon's value;
         // Warden overrides it with a flat 5 seconds.
         let disable = if m.species() == sunrise_sim::mobs::Species::Warden {
@@ -227,14 +232,13 @@ impl ServerGame<'_> {
         if m.species() == sunrise_sim::mobs::Species::Ravager {
             let mut events = Vec::new();
             let roaring = m.extra.anim_ticks != 0;
-            let stunned = lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter_mut()
-                .find(|m| m.core.id == id)
-                .is_some_and(|m| sunrise_sim::mobs::ravager::blocked(m, &mut events));
+            let stunned = match (
+                lp.common.lv.bodies.mobs.get_mut(key),
+                lp.common.lv.store.base(key),
+            ) {
+                (Some(m), Some(base)) => sunrise_sim::mobs::ravager::blocked(m, base, &mut events),
+                _ => false,
+            };
             if !roaring && let Some(p) = lp.common.pl.player.as_mut() {
                 let (xd, zd) = (p.position.x - mx, p.position.z - mz);
                 let push = if stunned {
@@ -336,7 +340,7 @@ impl ServerGame<'_> {
             }
             self.stop_active_item_use(lp);
             if let Some(sound) = &component.disabled_sound {
-                let pitch = 0.8 + lp.common.lv.world.random.next_float() * 0.4;
+                let pitch = 0.8 + lp.common.lv.world.random.get_mut().next_float() * 0.4;
                 if let Some(at) = at {
                     self.server_play_sound(sound, at, 0.8, pitch);
                 }

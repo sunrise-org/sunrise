@@ -569,10 +569,14 @@ impl crate::game::ClientGame<'_> {
             v["distance"] = json!(dist(eye, hit.point));
             v
         });
-        let entity = self.mob_hit(lp).map(|(i, d, _)| {
-            let m = &lp.common.lv.entities.mobs[i];
-            json!({ "id": m.core.id, "type": m.kind.id, "health": m.health, "distance": d,
-                    "pos": [m.core.position.x, m.core.position.y, m.core.position.z] })
+        let entity = self.mob_hit(lp).and_then(|(k, d, _)| {
+            let m = lp.common.lv.bodies.mobs.get(k)?;
+            let base = self.client.replica_store.base(k)?;
+            let p = base.position();
+            Some(
+                json!({ "id": base.id.get(), "type": m.kind.id, "health": m.health, "distance": d,
+                    "pos": [p.x, p.y, p.z] }),
+            )
         });
         let kind = match (&block, &entity) {
             (Some(b), Some(e)) if e["distance"].as_f64() <= b["distance"].as_f64() => "entity",
@@ -581,6 +585,22 @@ impl crate::game::ClientGame<'_> {
             _ => "none",
         };
         json!({ "kind": kind, "block": block, "entity": entity })
+    }
+
+    /// The centre of the mob replica with wire id `id`, `None` when there is none.
+    fn replica_mob_center(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<[f64; 3]> {
+        let key = self
+            .client
+            .replicas
+            .key_by_wire(mod_api::EntityId::new(id)?)?;
+        let c = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)?
+            .center(self.client.replica_store.base(key)?);
+        Some([c.x, c.y, c.z])
     }
 
     pub(in crate::game::client_side) fn state_value(
@@ -830,8 +850,16 @@ impl crate::game::ClientGame<'_> {
         };
         // CAN_BE_PICKED's isPickable (`!isRemoved`): a dead-but-tracked mob
         // — a fake player the server keeps at health 0 — is still here.
-        for m in lp.common.lv.entities.mobs.iter().filter(|m| !m.removed) {
-            let mut v = json!({ "id": m.core.id, "kind": "mob", "health": m.health, "baby": m.is_baby(), "hurt_time": m.hurt_time });
+        for (k, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = self
+                .client
+                .replica_store
+                .base(k)
+                .filter(|b| !b.is_removed())
+            else {
+                continue;
+            };
+            let mut v = json!({ "id": base.id.get(), "kind": "mob", "health": m.health, "baby": m.is_baby(), "hurt_time": m.hurt_time });
             // VillagerData as this game knows it: on a client, what the
             // server's synched data says.
             if matches!(m.species(), Species::Villager | Species::ZombieVillager) {
@@ -841,32 +869,29 @@ impl crate::game::ClientGame<'_> {
                     "level": m.extra.villager_level,
                 });
             }
-            push(
-                [m.core.position.x, m.core.position.y, m.core.position.z],
-                m.kind.id.as_ref(),
-                v,
-            );
+            let p = base.position();
+            push([p.x, p.y, p.z], m.kind.id.as_ref(), v);
         }
-        for item in &lp.common.lv.entities.dropped {
+        for (k, item) in lp.common.lv.bodies.items.iter() {
+            let Some(base) = self.client.replica_store.base(k) else {
+                continue;
+            };
+            let p = base.position();
             push(
-                [
-                    item.core.position.x,
-                    item.core.position.y,
-                    item.core.position.z,
-                ],
+                [p.x, p.y, p.z],
                 "minecraft:item",
-                json!({ "id": item.core.id, "kind": "item", "item": self.stack_value(&item.stack) }),
+                json!({ "id": base.id.get(), "kind": "item", "item": self.stack_value(&item.stack) }),
             );
         }
-        for orb in &lp.common.lv.entities.orbs {
+        for (k, orb) in lp.common.lv.bodies.orbs.iter() {
+            let Some(base) = self.client.replica_store.base(k) else {
+                continue;
+            };
+            let (p, v) = (base.position(), base.velocity);
             push(
-                [
-                    orb.core.position.x,
-                    orb.core.position.y,
-                    orb.core.position.z,
-                ],
+                [p.x, p.y, p.z],
                 "minecraft:experience_orb",
-                json!({ "kind": "orb", "value": orb.value, "velocity": [orb.core.velocity.x, orb.core.velocity.y, orb.core.velocity.z] }),
+                json!({ "kind": "orb", "value": orb.value, "velocity": [v.x, v.y, v.z] }),
             );
         }
         list.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -878,9 +903,9 @@ impl crate::game::ClientGame<'_> {
             "radius": radius,
             "type": want,
             "tracked": {
-                "mobs": lp.common.lv.entities.mobs.iter().filter(|m| !m.removed).count(),
-                "items": lp.common.lv.entities.dropped.len(),
-                "orbs": lp.common.lv.entities.orbs.len(),
+                "mobs": lp.common.lv.bodies.mobs.iter().filter(|(k, _)| self.client.replica_store.base(*k).is_some_and(|b| !b.is_removed())).count(),
+                "items": lp.common.lv.bodies.items.len(),
+                "orbs": lp.common.lv.bodies.orbs.len(),
             },
             "loaded_chunks": lp.common.lv.world.chunks.len(),
         })
@@ -1499,15 +1524,9 @@ impl crate::game::ClientGame<'_> {
                     }
                     Some("entity") => {
                         let id: u32 = a.get(1, "ID")?.parse()?;
-                        let m = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == id)
+                        let c = self
+                            .replica_mob_center(lp, id)
                             .ok_or_else(|| format!("no entity {id}"))?;
-                        let c = m.center();
                         self.face_point(lp, c)?;
                         // The crosshair target is picked once per tick and per frame
                         // (client_pick.rs): with no motion to feed, the reply waits for the
@@ -1544,15 +1563,9 @@ impl crate::game::ClientGame<'_> {
                 self.require_playing_screen(lp)?;
                 let id = a.pos.first().map(|i| i.parse::<u32>()).transpose()?;
                 if let Some(id) = id {
-                    let m = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == id)
+                    let c = self
+                        .replica_mob_center(lp, id)
                         .ok_or_else(|| format!("no entity {id}"))?;
-                    let c = m.center();
                     self.face_point(lp, c)?;
                     // The stored pick is still the old view's until the next tick picks.
                     return self.start_task(
@@ -1567,11 +1580,9 @@ impl crate::game::ClientGame<'_> {
                         5.0,
                     );
                 }
-                let target = self.mob_hit(lp).map(|(i, _, _)| {
-                    (
-                        lp.common.lv.entities.mobs[i].core.id,
-                        lp.common.lv.entities.mobs[i].health,
-                    )
+                let target = self.mob_hit(lp).and_then(|(k, _, _)| {
+                    let base = self.client.replica_store.base(k)?;
+                    Some((base.id.get(), lp.common.lv.bodies.mobs.get(k)?.health))
                 });
                 self.agent_mouse(lp, MouseButton::Left, true)?;
                 self.agent_mouse(lp, MouseButton::Left, false)?;
@@ -1603,10 +1614,10 @@ impl crate::game::ClientGame<'_> {
                     items_before: lp
                         .common
                         .lv
-                        .entities
-                        .dropped
+                        .bodies
+                        .items
                         .iter()
-                        .map(|i| i.core.id)
+                        .filter_map(|(k, _)| self.client.replica_store.base(k).map(|b| b.id.get()))
                         .collect(),
                     inventory: self.inventory_counts(lp),
                     started_tick: self.common.ticks,
@@ -2178,7 +2189,7 @@ impl crate::game::ClientGame<'_> {
         }
         let picked = self
             .mob_hit(lp)
-            .map(|(i, _, _)| lp.common.lv.entities.mobs[i].core.id);
+            .and_then(|(k, _, _)| self.client.replica_store.base(k).map(|b| b.id.get()));
         let Some(Task {
             kind: TaskKind::Attack { id, aimed, .. },
             ..
@@ -2458,15 +2469,16 @@ impl crate::game::ClientGame<'_> {
                     }
                     let ahead = self.remote_attack_clicks_queued();
                     *aimed = Some(AttackAim::Clicked { ahead });
-                    let target = self
-                        .mob_hit(lp)
-                        .map(|(i, _, _)| &lp.common.lv.entities.mobs[i]);
-                    if target.map(|m| m.core.id) != *id {
+                    let target = self.mob_hit(lp).and_then(|(k, _, _)| {
+                        let base = self.client.replica_store.base(k)?;
+                        Some((base.id.get(), lp.common.lv.bodies.mobs.get(k)?.health))
+                    });
+                    if target.map(|t| t.0) != *id {
                         return Some(
                             json!({ "error": "that entity is out of reach or hidden; get closer" }),
                         );
                     }
-                    *health = target.map(|m| m.health);
+                    *health = target.map(|t| t.1);
                     if let Err(e) = self
                         .require_playing_screen(lp)
                         .and_then(|()| self.agent_mouse(lp, MouseButton::Left, true))
@@ -2496,8 +2508,13 @@ impl crate::game::ClientGame<'_> {
                 if matches!(*aimed, Some(AttackAim::Clicked { .. } | AttackAim::Dropped)) {
                     return Some(json!({ "error": "the attack click was not taken" }));
                 }
-                let now =
-                    id.and_then(|id| lp.common.lv.entities.mobs.iter().find(|m| m.core.id == id));
+                let now = id.and_then(|id| {
+                    let key = self
+                        .client
+                        .replicas
+                        .key_by_wire(mod_api::EntityId::new(id)?)?;
+                    lp.common.lv.bodies.mobs.get(key)
+                });
                 Some(json!({
                     "ok": true,
                     "target": id,
@@ -2679,30 +2696,25 @@ impl crate::game::ClientGame<'_> {
         }
         // New item entities near the block are its drops.
         let centre = b.pos.map(|v| f64::from(v) + 0.5);
-        for item in &lp.common.lv.entities.dropped {
-            if !b.items_before.contains(&item.core.id)
-                && dist(
-                    centre,
-                    [
-                        item.core.position.x,
-                        item.core.position.y,
-                        item.core.position.z,
-                    ],
-                ) < 3.0
-            {
-                b.drops.insert(item.core.id, item.stack.clone());
+        for (k, item) in lp.common.lv.bodies.items.iter() {
+            let Some(base) = self.client.replica_store.base(k) else {
+                continue;
+            };
+            let (id, p) = (base.id.get(), base.position());
+            if !b.items_before.contains(&id) && dist(centre, [p.x, p.y, p.z]) < 3.0 {
+                b.drops.insert(id, item.stack.clone());
             }
         }
         let remaining = b
             .drops
             .keys()
             .filter(|id| {
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .any(|i| i.core.id == **id)
+                lp.common.lv.bodies.items.iter().any(|(k, _)| {
+                    self.client
+                        .replica_store
+                        .base(k)
+                        .is_some_and(|base| base.id.get() == **id)
+                })
             })
             .count();
         let until = b.collect_until.unwrap_or(0);
@@ -2721,10 +2733,18 @@ impl crate::game::ClientGame<'_> {
             "picked_up": delta(&b.inventory, &self.inventory_counts(lp)),
             "held": self.held(&lp.common).map(|s| self.stack_value(s)),
             "items_left_on_ground": remaining,
-            "on_ground": lp.common.lv.entities.dropped.iter().filter(|i| b.drops.contains_key(&i.core.id)).map(|i| json!({
-                "id": i.core.id, "item": &*i.stack.item, "count": i.stack.count,
-                "pos": [i.core.position.x, i.core.position.y, i.core.position.z],
-            })).collect::<Vec<_>>(),
+            "on_ground": lp.common.lv.bodies.items.iter().filter_map(|(k, i)| {
+                let base = self.client.replica_store.base(k)?;
+                let id = base.id.get();
+                if !b.drops.contains_key(&id) {
+                    return None;
+                }
+                let p = base.position();
+                Some(json!({
+                    "id": id, "item": &*i.stack.item, "count": i.stack.count,
+                    "pos": [p.x, p.y, p.z],
+                }))
+            }).collect::<Vec<_>>(),
         }))
     }
 }

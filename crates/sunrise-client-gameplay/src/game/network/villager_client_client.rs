@@ -2,6 +2,7 @@ use std::sync::Arc;
 use sunrise_protocol::{entity_data::Value, registry::Builtin};
 use sunrise_sim::mobs::villager::ResolvedProfessions;
 use sunrise_sim::mobs::{Mob, Species};
+use sunrise_sim::store::base::EntityBase;
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn client_professions(
@@ -45,12 +46,13 @@ impl crate::game::ClientGame<'_> {
 /// Apply the ordinary metadata, then resolve profession slots in the owning load.
 pub(in crate::game) fn receive(
     m: &mut Mob,
+    base: &EntityBase,
     values: &[(u8, i32, Value)],
     builtin: &Builtin,
     entity: i32,
     table: &ResolvedProfessions,
 ) -> Option<[f64; 3]> {
-    let sound = super::remote_mob_data::apply(m, values, builtin, entity);
+    let sound = super::remote_mob_data::apply(m, base, values, builtin, entity);
     let index = match m.species() {
         Species::Villager => 19,
         Species::ZombieVillager => 20,

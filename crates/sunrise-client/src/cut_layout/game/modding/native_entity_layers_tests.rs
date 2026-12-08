@@ -403,26 +403,57 @@ fn mob(game: &sunrise_client_gameplay::game::ClientGame<'_>, kind: &str, slim: b
     } else {
         game.res.mob_types().get(kind).unwrap().clone()
     };
-    let at = sunrise_core::geometry::Vec3::new(FEET[0], FEET[1], FEET[2]);
-    let mut mob = Mob::new(90, kind, at, 0.0);
+    let mut mob = Mob::new(kind, 0.0);
     mob.slim = slim;
     mob
+}
+
+/// The wire id the scene's entity is drawn under.
+const WIRE: u32 = 90;
+
+/// The pose of `mob` standing at [`FEET`].
+fn pose_of(mob: &Mob) -> sunrise_client_gameplay::game::client_side::replicas::OwnedPose {
+    let at = sunrise_core::geometry::Vec3::new(FEET[0], FEET[1], FEET[2]);
+    sunrise_client_gameplay::game::client_side::replicas::OwnedPose {
+        pos: at,
+        old_pos: at,
+        yaw: 0.0,
+        old_yaw: 0.0,
+        pitch: 0.0,
+        old_pitch: 0.0,
+        head_yaw: 0.0,
+        old_head_yaw: 0.0,
+        eye_height: mob.eye_height() as f32,
+        kind: mob.kind.type_key,
+    }
 }
 
 /// The mods' layers one frame draws over a mob of `kind` (a player of the slim model when
 /// `slim`).
 fn layer_frame(
-    game: &sunrise_client_gameplay::game::ClientGame<'_>,
-    lp: &sunrise_client_gameplay::game::ClientTurn,
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
     kind: &str,
     slim: bool,
 ) -> Vec<Vertex> {
+    game.spawn_entity(lp, WIRE as i32, kind, FEET, [0.0; 3]);
     let mut out = Vec::new();
     let mob = mob(game, kind, slim);
     let layers = game.mod_layers(&mob);
     let ctx = StockLayerContext::none(1.0, CAMERA, LIGHT);
     game.mod_layer_geometry(
-        lp, &mob, None, None, layers, &ctx, 1.0, CAMERA, LIGHT, &mut out,
+        lp,
+        &mob,
+        WIRE,
+        &pose_of(&mob),
+        None,
+        None,
+        layers,
+        &ctx,
+        1.0,
+        CAMERA,
+        LIGHT,
+        &mut out,
     );
     out
 }
@@ -614,9 +645,10 @@ fn this_windows_player_is_told_its_own_entity_id() {
                 }
                 let own = u32::try_from(game.own_entity_id(lp)).unwrap();
                 assert_eq!(own, 4321);
-                // Drawn from a model made for the frame, with id 0, as `tick_player_model` makes it.
-                let mut model = mob(game, "minecraft:player", false);
-                model.core.id = 0;
+                game.spawn_entity(lp, own as i32, "minecraft:player", FEET, [0.0; 3]);
+                game.spawn_entity(lp, WIRE as i32, "minecraft:player", FEET, [0.0; 3]);
+                // Drawn from a model made for the frame, with wire id 0, as `tick_player_model` makes it.
+                let model = mob(game, "minecraft:player", false);
                 let who = sunrise_client_gameplay::game::native_mob_draw::PlayerRender {
                     name: "own",
                     local: true,
@@ -627,6 +659,8 @@ fn this_windows_player_is_told_its_own_entity_id() {
                 game.mod_layer_geometry(
                     lp,
                     &model,
+                    0,
+                    &pose_of(&model),
                     Some(who),
                     None,
                     layers,
@@ -647,6 +681,8 @@ fn this_windows_player_is_told_its_own_entity_id() {
                 game.mod_layer_geometry(
                     lp,
                     &other,
+                    WIRE,
+                    &pose_of(&other),
                     Some(who),
                     None,
                     layers,
@@ -656,7 +692,7 @@ fn this_windows_player_is_told_its_own_entity_id() {
                     LIGHT,
                     &mut out,
                 );
-                assert_eq!(scene.wide.id.load(Ordering::Relaxed), 90);
+                assert_eq!(scene.wide.id.load(Ordering::Relaxed), WIRE);
             });
         },
     );
@@ -795,13 +831,26 @@ fn vertex_keys(verts: &[Vertex]) -> Vec<VertexKey> {
         .collect()
 }
 
+/// A mob of `kind` to draw as the replica `wire`.
+struct Placed {
+    wire: u32,
+    kind: &'static str,
+    mob: Mob,
+}
+
 fn draw_single_mob(
     game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
     lp: &mut sunrise_client_gameplay::game::ClientTurn,
-    mob: Mob,
+    placed: Placed,
 ) -> Vec<Vertex> {
-    lp.common.lv.entities.mobs.clear();
-    lp.common.lv.entities.mobs.push(mob);
+    lp.common.lv.bodies.mobs = Default::default();
+    game.spawn_entity(lp, placed.wire as i32, placed.kind, FEET, [0.0; 3]);
+    let key = game
+        .client
+        .replicas
+        .key_by_wire_i32(placed.wire as i32)
+        .unwrap();
+    lp.common.lv.bodies.mobs.insert(key, placed.mob);
     game.prepare_entity_culling(lp);
     let mut out = Vec::new();
     game.mob_geometry(lp, CAMERA, 1.0, &mut out);
@@ -830,10 +879,9 @@ fn wide_player(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
     id: u32,
     chestplate: bool,
-) -> Mob {
+) -> Placed {
     let kind = game.client_res().player_type().clone().unwrap();
-    let at = sunrise_core::geometry::Vec3::new(FEET[0], FEET[1], FEET[2]);
-    let mut m = Mob::new(id, kind, at, 0.0);
+    let mut m = Mob::new(kind, 0.0);
     m.slim = false;
     if chestplate {
         m.extra.set_slot_stack(
@@ -844,7 +892,11 @@ fn wide_player(
             )),
         );
     }
-    m
+    Placed {
+        wire: id,
+        kind: "minecraft:player",
+        mob: m,
+    }
 }
 
 #[test]
@@ -858,7 +910,11 @@ fn hiding_snow_golem_head_removes_the_carved_pumpkin_and_lists_it() {
                                   sheared: bool| {
                     let mut m = mob(game, "minecraft:snow_golem", false);
                     m.extra.sheared = sheared;
-                    m
+                    Placed {
+                        wire: WIRE,
+                        kind: "minecraft:snow_golem",
+                        mob: m,
+                    }
                 };
                 let with_pumpkin = draw_single_mob(game, lp, snow_golem(game, false));
                 let sheared_only = draw_single_mob(game, lp, snow_golem(game, true));

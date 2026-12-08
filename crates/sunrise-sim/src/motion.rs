@@ -1278,7 +1278,7 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
             let decayed = self.player.crystal_sound_intensity * 0.997_f64.powf(elapsed) as f32;
             let intensity = 1.0_f32.min(decayed + 0.07);
             self.player.crystal_sound_intensity = intensity;
-            let pitch = 0.5 + intensity * self.scene.random.next_float() * 1.2;
+            let pitch = 0.5 + intensity * self.scene.random.get_mut().next_float() * 1.2;
             let volume = 0.1 + intensity * 1.2;
             self.player
                 .events
@@ -1305,7 +1305,7 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
                 as f32
                 * 0.35,
         );
-        let random = &mut self.scene.random;
+        let random = self.scene.random.get_mut();
         let pitch = 1.0 + (random.next_float() - random.next_float()) * 0.4;
         self.player.events.push(MotionEvent::Swim { volume, pitch });
         Ok(())
@@ -1957,7 +1957,9 @@ impl mod_api::InsideEntityAccess for PlayerInsideAccess<'_, '_, '_, '_> {
                 self.m.player.ticks_frozen = 0;
             }
             mod_api::InsideEffect::FireIgnite => {
-                self.m.player.fire_ignite_contact(&mut self.m.scene.random);
+                self.m
+                    .player
+                    .fire_ignite_contact(self.m.scene.random.get_mut());
             }
             mod_api::InsideEffect::LavaIgnite => {
                 if !self.m.player.mod_fire_immune
@@ -3127,7 +3129,7 @@ mod tests {
         let mut player = PlayerMotion::new(resources, at);
         let mut found = 0;
         for seed in 0..64 {
-            scene.random.set_seed(seed);
+            scene.random.get_mut().set_seed(seed);
             player.events.clear();
             MotionWorld {
                 side: crate::motion::dry_side(),
@@ -3166,7 +3168,7 @@ mod tests {
             assert_eq!(velocity.y, f64::from(0.05_f32));
         }
         player.events.clear();
-        scene.random.set_seed(1);
+        scene.random.get_mut().set_seed(1);
         MotionWorld {
             side: crate::motion::dry_side(),
             tag_items: None,
@@ -5114,13 +5116,16 @@ mod tests {
         w.player.air = 123;
         w.player.client_side = true;
         w.player.respiration = 3;
-        let mut untouched_random = w.scene.random.clone();
+        let mut untouched_random = w.scene.random.get().clone();
         for _ in 0..10 {
             w.fluid_base_tick().unwrap();
             w.tick_environment_damage().unwrap();
         }
         assert_eq!(w.player.air, 123);
-        assert_eq!(w.scene.random.next_double(), untouched_random.next_double());
+        assert_eq!(
+            w.scene.random.get_mut().next_double(),
+            untouched_random.next_double()
+        );
         w.player.client_side = false;
         w.player.respiration = 0;
         for _ in 0..10 {

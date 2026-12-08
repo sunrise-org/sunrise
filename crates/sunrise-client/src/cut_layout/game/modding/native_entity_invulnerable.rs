@@ -24,7 +24,15 @@ mod tests {
                         .pl
                         .player
                         .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
-                    let local = game.local_player().unwrap().entity();
+                    let local = game
+                        .local_player()
+                        .unwrap()
+                        .body(&sunrise_client_gameplay::game::client_side::ClientAtRef {
+                            g: &*game,
+                            lp: &*lp,
+                        })
+                        .unwrap()
+                        .entity();
                     let health = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
                                   lp: &mut sunrise_client_gameplay::game::ClientTurn,
                                   health: f32| {
@@ -119,7 +127,11 @@ mod tests {
                     } as &dyn mod_api::ClientHost;
                     assert_eq!(zombie.damage_cooldown_time(host), Some(20));
 
-                    let untracked = EntityRef::new(local.epoch(), 99);
+                    let untracked = EntityRef::new(
+                        local.epoch(),
+                        EntityId::new(99).unwrap(),
+                        Incarnation::ENTITY,
+                    );
                     assert_eq!(untracked.damage_cooldown_time(host), None);
                     assert_eq!(untracked.invulnerable_time(host), None);
                 });
@@ -127,13 +139,69 @@ mod tests {
         });
     }
 
-    use mod_api::{EntityRef, WorldEpoch};
+    use mod_api::{EntityId, EntityRef, Incarnation, WorldEpoch};
+    use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay::game::ServerGame;
+    use sunrise_gameplay::game::server_side::ServerTurn;
     use sunrise_gameplay_common::game::GameGameExt1;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt6;
 
-    use sunrise_sim::mobs::Mob;
+    use sunrise_sim::mobs::{Mob, MobType};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
+
+    fn admit_mob(
+        game: &mut ServerGame<'_>,
+        lp: &mut ServerTurn,
+        id: u32,
+        kind: Arc<MobType>,
+        at: Vec3,
+    ) -> EntityKey {
+        let mob = Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob)
+    }
+
+    fn admit_stand(game: &mut ServerGame<'_>, lp: &mut ServerTurn, id: u32, at: Vec3) -> EntityKey {
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            mod_api::__private::entity_types::ARMOR_STAND,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        let stand = sunrise_sim::entities::ArmorStand::new(at, 0.0);
+        game.admit_new_armor_stand(lp, base, ColdBase::new(), stand)
+    }
+
+    fn mob_of(lp: &ServerTurn, id: u32) -> &Mob {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(entity_key(lp, id).unwrap())
+            .unwrap()
+    }
+
+    fn mob_of_mut(lp: &mut ServerTurn, id: u32) -> &mut Mob {
+        let key = entity_key(lp, id).unwrap();
+        lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+    }
 
     #[cfg(feature = "client")]
     #[test]
@@ -206,16 +274,8 @@ mod tests {
                 );
 
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300001, pig.clone(), Vec3::ZERO, 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300002, pig, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 300001, pig.clone(), Vec3::ZERO);
+                admit_mob(game, lp, 300002, pig, Vec3::ZERO);
                 let victim = game.entity(lp, 300001).unwrap();
                 let control = game.entity(lp, 300002).unwrap();
                 assert_eq!(
@@ -228,7 +288,7 @@ mod tests {
                     ),
                     Some(true)
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 8.0);
+                assert_eq!(mob_of(lp, 300001).health, 8.0);
                 assert_eq!(
                     control.hurt(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -239,7 +299,7 @@ mod tests {
                     ),
                     Some(true)
                 );
-                assert_eq!(lp.common.lv.entities.mobs[1].health, 8.0);
+                assert_eq!(mob_of(lp, 300002).health, 8.0);
 
                 // A stronger hit lands even inside the first hit's cooldown.
                 assert_eq!(
@@ -252,7 +312,8 @@ mod tests {
                     ),
                     Some(true)
                 );
-                let dead = lp.common.lv.entities.mobs.remove(0);
+                let dead_key = entity_key(lp, 300001).unwrap();
+                let dead = lp.common.lv.bodies.mobs.remove(dead_key).unwrap();
                 assert_eq!(dead.health, 0.0);
                 assert_eq!(
                     game.mob_death_message(lp, &dead, None).component()["translate"],
@@ -268,11 +329,7 @@ mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 300001, pig, Vec3::ZERO);
                 let victim = game.entity(lp, 300001).unwrap();
                 assert_eq!(
                     victim.hurt(
@@ -284,7 +341,7 @@ mod tests {
                     ),
                     Some(false)
                 );
-                assert_eq!(lp.common.lv.entities.mobs[0].health, 10.0);
+                assert_eq!(mob_of(lp, 300001).health, 10.0);
             });
         });
     }
@@ -295,11 +352,7 @@ mod tests {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let blaze = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300001, blaze, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 300001, blaze, Vec3::ZERO);
                 let victim = game.entity(lp, 300001).unwrap();
                 assert_eq!(
                     victim.invulnerable_to_damage(
@@ -342,11 +395,7 @@ mod tests {
                 game.with_turn(|game, lp| {
                     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     for id in 300001..=300003 {
-                        lp.common
-                            .lv
-                            .entities
-                            .mobs
-                            .push(Mob::new(id, pig.clone(), Vec3::ZERO, 0.0));
+                        admit_mob(game, lp, id, pig.clone(), Vec3::ZERO);
                     }
                     let victim = game.entity(lp, 300001).unwrap();
                     let direct = game.entity(lp, 300002).unwrap();
@@ -423,11 +472,7 @@ mod tests {
             with_resident_game(|game| {
                 game.with_turn(|game, lp| {
                     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                    admit_mob(game, lp, 300001, pig, Vec3::ZERO);
                     let victim = game.entity(lp, 300001).unwrap();
                     assert_eq!(
                         victim.hurt(
@@ -439,7 +484,8 @@ mod tests {
                         ),
                         Some(true)
                     );
-                    let dead = lp.common.lv.entities.mobs.remove(0);
+                    let dead_key = entity_key(lp, 300001).unwrap();
+                    let dead = lp.common.lv.bodies.mobs.remove(dead_key).unwrap();
                     assert_eq!(dead.health, 0.0);
                     assert_eq!(
                         game.mob_death_message(lp, &dead, None).component()["translate"],
@@ -467,11 +513,7 @@ mod tests {
             with_resident_game(|game| {
                 game.with_turn(|game, lp| {
                     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                    admit_mob(game, lp, 300001, pig, Vec3::ZERO);
                     let victim = game.entity(lp, 300001).unwrap();
                     // An accepted hit: taken, the health drops, the damage hooks
                     // the engine's own path fires are the ones that fire.
@@ -486,7 +528,8 @@ mod tests {
                         Some(true)
                     );
                     assert_eq!(
-                        lp.common.lv.entities.mobs[0].health, 5.0,
+                        mob_of(lp, 300001).health,
+                        5.0,
                         "the pig took it (10 max health, no armor)"
                     );
                     // The cooldown: a weaker hit inside the window is refused
@@ -501,7 +544,7 @@ mod tests {
                         ),
                         Some(false)
                     );
-                    assert_eq!(lp.common.lv.entities.mobs[0].health, 5.0, "the window held");
+                    assert_eq!(mob_of(lp, 300001).health, 5.0, "the window held");
                     // The flag refuses all but what bypasses it, and the query
                     // answers the same decision the hit ran.
                     assert!(game.entity_set_invulnerable(lp, victim, true));
@@ -541,7 +584,7 @@ mod tests {
                         Some(true),
                         "and so does the hit"
                     );
-                    assert!(lp.common.lv.entities.mobs[0].health <= 0.0);
+                    assert!(mob_of(lp, 300001).health <= 0.0);
                     // The piercing query follows the flag.
                     assert_eq!(
                         victim.invulnerable_to_piercing_weapon(
@@ -550,7 +593,11 @@ mod tests {
                         Some(true)
                     );
                     // A stale handle reads None and hurts nothing.
-                    let stale = EntityRef::new(WorldEpoch::new(victim.epoch().get() + 1), 300001);
+                    let stale = EntityRef::new(
+                        WorldEpoch::new(victim.epoch().get() + 1),
+                        EntityId::new(300001).unwrap(),
+                        Incarnation::ENTITY,
+                    );
                     assert_eq!(
                         stale.hurt(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -602,16 +649,8 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300001, zombie.clone(), Vec3::ZERO, 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300002, zombie, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 300001, zombie.clone(), Vec3::ZERO);
+                admit_mob(game, lp, 300002, zombie, Vec3::ZERO);
                 let a = game.entity(lp, 300001).unwrap();
                 let b = game.entity(lp, 300002).unwrap();
                 // No team on either side: damage is allowed, and a mob without
@@ -629,7 +668,11 @@ mod tests {
                     ),
                     Some(false)
                 );
-                let stale = EntityRef::new(WorldEpoch::new(a.epoch().get() + 1), 300001);
+                let stale = EntityRef::new(
+                    WorldEpoch::new(a.epoch().get() + 1),
+                    EntityId::new(300001).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 assert_eq!(
                     stale.entities_team_damage_allowed(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
@@ -652,26 +695,26 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 12, zombie, Vec3::ZERO);
                 let mob = game.entity(lp, 12).unwrap();
                 assert_eq!(game.entity_permanently_invulnerable(lp, mob), Some(false));
                 assert!(game.entity_set_invulnerable(lp, mob, true));
                 assert_eq!(game.entity_permanently_invulnerable(lp, mob), Some(true));
-                assert!(lp.common.lv.entities.mobs[0].invulnerable_flag);
+                assert!(mob_of(lp, 12).invulnerable_flag);
                 assert_eq!(game.entity_damage_cooldown_time(lp, mob), Some(0));
                 assert!(game.entity_set_damage_cooldown_time(lp, mob, 20));
-                assert_eq!(lp.common.lv.entities.mobs[0].invulnerable, 20);
+                assert_eq!(mob_of(lp, 12).invulnerable, 20);
                 assert_eq!(game.entity_damage_cooldown_time(lp, mob), Some(20));
-                let stale = EntityRef::new(WorldEpoch::new(mob.epoch().get() + 1), 12);
+                let stale = EntityRef::new(
+                    WorldEpoch::new(mob.epoch().get() + 1),
+                    EntityId::new(12).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 assert_eq!(game.entity_permanently_invulnerable(lp, stale), None);
                 assert!(!game.entity_set_invulnerable(lp, stale, false));
                 assert_eq!(game.entity_damage_cooldown_time(lp, stale), None);
                 assert!(!game.entity_set_damage_cooldown_time(lp, stale, 0));
-                assert!(lp.common.lv.entities.mobs[0].invulnerable_flag);
+                assert!(mob_of(lp, 12).invulnerable_flag);
             });
         });
     }
@@ -692,11 +735,7 @@ mod tests {
                     game, lp, 20, 123,
                 );
                 let player = game.entity(lp, 20).unwrap();
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .push(sunrise_sim::entities::ArmorStand::new(14, Vec3::ZERO, 0.0));
+                admit_stand(game, lp, 14, Vec3::ZERO);
                 let stand = game.entity(lp, 14).unwrap();
 
                 // A player's flag, on their body, refusing their damage — and
@@ -782,18 +821,8 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    12,
-                    zombie.clone(),
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    13,
-                    zombie,
-                    Vec3::new(5.5, 64.0, 0.5),
-                    0.0,
-                ));
+                admit_mob(game, lp, 12, zombie.clone(), Vec3::new(0.5, 64.0, 0.5));
+                admit_mob(game, lp, 13, zombie, Vec3::new(5.5, 64.0, 0.5));
                 floor(game, lp);
                 let mob = game.entity(lp, 12).unwrap();
                 let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
@@ -811,7 +840,9 @@ mod tests {
                 game.tick_mobs(lp).unwrap();
                 assert_eq!(game.entity_damage_cooldown_time(lp, mob), Some(14));
                 assert_eq!(game.entity_invulnerable_time(lp, mob), Some(4));
-                lp.common.lv.entities.mobs.clear();
+                sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(
+                    game, lp,
+                );
 
                 // The player's two, on the same clock.
                 lp.common
@@ -830,27 +861,25 @@ mod tests {
 
                 // A mob's flag and timer survive a save and a load, as vanilla
                 // writes them (`Invulnerable`, `invulnerable_time`).
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    30,
-                    game.res
-                        .mob_types()
-                        .get("minecraft:zombie")
-                        .unwrap()
-                        .clone(),
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs[0].invulnerable_flag = true;
-                lp.common.lv.entities.mobs[0].invulnerable_time = 9;
+                let zombie = game
+                    .res
+                    .mob_types()
+                    .get("minecraft:zombie")
+                    .unwrap()
+                    .clone();
+                admit_mob(game, lp, 30, zombie, Vec3::new(0.5, 64.0, 0.5));
+                mob_of_mut(lp, 30).invulnerable_flag = true;
+                mob_of_mut(lp, 30).invulnerable_time = 9;
+                let zombie_key = entity_key(lp, 30).unwrap();
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
-                    &lp.common.lv.entities.mobs[0],
-                    [0; 4],
+                    mob_of(lp, 30),
+                    lp.common.lv.store.base(zombie_key).unwrap(),
                     None,
                     None,
                     |_| None,
                     &Default::default(),
                 );
-                let back =
+                let (_, back) =
                     sunrise_sim::entity_nbt::mob_from_nbt(&tag, game.res.mob_types(), 30, None)
                         .unwrap();
                 assert!(back.invulnerable_flag);
@@ -1029,14 +1058,9 @@ mod tests {
     #[ignore = "daily"]
     fn a_non_mobs_saved_window_counts_down_and_refuses() {
         use sunrise_core::geometry::Vec3;
-        use sunrise_sim::entities::ArmorStand;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                    14,
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                ));
+                admit_stand(game, lp, 14, Vec3::new(0.5, 64.0, 0.5));
                 let stand = game.entity(lp, 14).unwrap();
                 assert!(game.entity_set_invulnerable_time(lp, stand, 20));
                 // Entity.baseTick, over the saved tag.
@@ -1076,21 +1100,19 @@ mod tests {
                     extra: None,
                 };
                 game.spawn_item(lp, stack(), [0.5, 64.0, 0.5], [0.0; 3], 10);
+                let near_id = game.server.next_entity;
                 // The far item's column is resident but outside every ticket.
                 lp.common.lv.world.chunks.insert(
                     (6250, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(6250, 0)),
                 );
                 game.spawn_item(lp, stack(), [100000.5, 64.0, 0.5], [0.0; 3], 10);
-                let near = game
-                    .entity(lp, lp.common.lv.entities.dropped[0].core.id)
-                    .unwrap();
-                let far = game
-                    .entity(lp, lp.common.lv.entities.dropped[1].core.id)
-                    .unwrap();
+                let far_id = game.server.next_entity;
+                let near = game.entity(lp, near_id).unwrap();
+                let far = game.entity(lp, far_id).unwrap();
                 assert!(game.entity_set_invulnerable_time(lp, near, 5));
                 assert!(game.entity_set_invulnerable_time(lp, far, 5));
-                game.tick_items(lp);
+                game.tick_entities_walk(lp, true).unwrap();
                 assert_eq!(game.entity_invulnerable_time(lp, near), Some(4));
                 assert_eq!(
                     game.entity_invulnerable_time(lp, far),
@@ -1106,16 +1128,11 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn the_piercing_query_follows_the_flag_or_the_window_of_every_kind() {
-        use sunrise_sim::entities::ArmorStand;
         use sunrise_sim::motion::PlayerMotion;
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(300001, pig, Vec3::ZERO, 0.0));
+                admit_mob(game, lp, 300001, pig, Vec3::ZERO);
                 let mob = game.entity(lp, 300001).unwrap();
                 assert_eq!(
                     mob.invulnerable_to_piercing_weapon(
@@ -1148,11 +1165,7 @@ mod tests {
                     Some(true)
                 );
                 // A saved kind's window, over its tags.
-                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                    14,
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                ));
+                admit_stand(game, lp, 14, Vec3::new(0.5, 64.0, 0.5));
                 let stand = game.entity(lp, 14).unwrap();
                 assert!(game.entity_set_invulnerable_time(lp, stand, 5));
                 assert_eq!(
@@ -1181,12 +1194,7 @@ mod tests {
                     .get("minecraft:zombie")
                     .unwrap()
                     .clone();
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    300001,
-                    zombie,
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                ));
+                admit_mob(game, lp, 300001, zombie, Vec3::new(0.5, 64.0, 0.5));
                 lp.common
                     .pl
                     .player
@@ -1195,23 +1203,24 @@ mod tests {
                     game, lp, 20, 123,
                 );
                 let player = game.entity(lp, 20).unwrap();
+                let zombie_key = entity_key(lp, 300001).unwrap();
+                let valid_target = |game: &ServerGame<'_>, lp: &ServerTurn| {
+                    game.native_mob_valid_target(
+                        lp,
+                        mob_of(lp, 300001),
+                        lp.common.lv.store.base(zombie_key).unwrap(),
+                        Target::Player,
+                    )
+                };
                 // Survival and alive: a zombie takes the player as a target.
-                assert!(game.native_mob_valid_target(
-                    lp,
-                    &lp.common.lv.entities.mobs[0],
-                    Target::Player
-                ));
+                assert!(valid_target(game, lp));
                 // The flag alone, with every ability untouched, refuses it.
                 assert!(game.entity_set_invulnerable(lp, player, true));
                 assert!(
                     !lp.common.pl.player.as_ref().unwrap().invulnerable,
                     "the abilities stay untouched"
                 );
-                assert!(!game.native_mob_valid_target(
-                    lp,
-                    &lp.common.lv.entities.mobs[0],
-                    Target::Player
-                ));
+                assert!(!valid_target(game, lp));
                 assert!(
                     game.player_view(lp).unwrap().invulnerable,
                     "the goal view agrees"
@@ -1219,17 +1228,9 @@ mod tests {
                 // The window refuses it too, until it closes.
                 assert!(game.entity_set_invulnerable(lp, player, false));
                 assert!(game.entity_set_invulnerable_time(lp, player, 2));
-                assert!(!game.native_mob_valid_target(
-                    lp,
-                    &lp.common.lv.entities.mobs[0],
-                    Target::Player
-                ));
+                assert!(!valid_target(game, lp));
                 assert!(game.entity_set_invulnerable_time(lp, player, 0));
-                assert!(game.native_mob_valid_target(
-                    lp,
-                    &lp.common.lv.entities.mobs[0],
-                    Target::Player
-                ));
+                assert!(valid_target(game, lp));
             });
         });
     }
@@ -1240,32 +1241,27 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_saved_stand_refuses_the_punch_that_would_break_it() {
-        use sunrise_sim::entities::ArmorStand;
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                lp.common.lv.entities.armor_stands.push(ArmorStand::new(
-                    14,
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                ));
+                let key = admit_stand(game, lp, 14, Vec3::new(0.5, 64.0, 0.5));
                 let stand = game.entity(lp, 14).unwrap();
                 // The window refuses even the first hit's wobble.
                 assert!(game.entity_set_invulnerable_time(lp, stand, 5));
-                assert!(!game.punch_armor_stand(lp, 0));
-                assert_eq!(lp.common.lv.entities.armor_stands.len(), 1);
+                assert!(!game.punch_armor_stand(lp, key));
+                assert_eq!(lp.common.lv.bodies.armor_stands.iter().len(), 1);
                 // The flag holds the breaking second hit back in survival.
                 assert!(game.entity_set_invulnerable(lp, stand, true));
-                assert!(!game.punch_armor_stand(lp, 0));
-                assert!(!game.punch_armor_stand(lp, 0));
+                assert!(!game.punch_armor_stand(lp, key));
+                assert!(!game.punch_armor_stand(lp, key));
                 assert_eq!(
-                    lp.common.lv.entities.armor_stands.len(),
+                    lp.common.lv.bodies.armor_stands.iter().len(),
                     1,
                     "still standing"
                 );
                 // A creative player's hit passes the flag.
                 lp.common.pl.creative = true;
-                assert!(game.punch_armor_stand(lp, 0));
-                assert_eq!(lp.common.lv.entities.armor_stands.len(), 0);
+                assert!(game.punch_armor_stand(lp, key));
+                assert_eq!(lp.common.lv.bodies.armor_stands.iter().len(), 0);
             });
         });
     }
@@ -1343,7 +1339,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
                 dragon.id = 15;
-                lp.common.lv.entities.dragon.replace(dragon);
+                game.admit_dragon(lp, dragon, None).unwrap();
                 let entity = game.entity(lp, 15).unwrap();
                 assert!(game.entity_set_invulnerable(lp, entity, true));
 
@@ -1353,7 +1349,14 @@ mod tests {
                     Some(sunrise_gameplay_common::game::commands_common::Target::Player),
                     None,
                 );
-                let before = lp.common.lv.entities.dragon.as_ref().unwrap().health;
+                let before = lp
+                    .common
+                    .lv
+                    .bodies
+                    .dragons
+                    .get(entity_key(lp, 15).unwrap())
+                    .unwrap()
+                    .health;
                 // A survival player's blow: refused.
                 lp.common.pl.creative = false;
                 assert!(!game.command_damage_dragon(
@@ -1365,7 +1368,13 @@ mod tests {
                     source,
                 ));
                 assert_eq!(
-                    lp.common.lv.entities.dragon.as_ref().unwrap().health,
+                    lp.common
+                        .lv
+                        .bodies
+                        .dragons
+                        .get(entity_key(lp, 15).unwrap())
+                        .unwrap()
+                        .health,
                     before
                 );
                 // A creative player's blow passes the flag (`isCreativePlayer`).
@@ -1378,7 +1387,16 @@ mod tests {
                     DamageKind::Generic,
                     source,
                 ));
-                assert!(lp.common.lv.entities.dragon.as_ref().unwrap().health < before);
+                assert!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .dragons
+                        .get(entity_key(lp, 15).unwrap())
+                        .unwrap()
+                        .health
+                        < before
+                );
                 // And the void needs no creative help (`#bypasses_invulnerability`).
                 lp.common.pl.creative = false;
                 assert!(game.command_damage_dragon(

@@ -1,27 +1,27 @@
 //! `Game` as the `MobLevel` mob families run on: each service forwards to the game's own method.
 
 use sunrise_gameplay::mob_level::{MobLevel, MobParts};
-use sunrise_sim::entities::ItemEntity;
+use sunrise_sim::{entities::ItemEntity, store::key::EntityKey};
 
 impl crate::game::ServerGame<'_> {
     /// Notify tracking clients of a server-side mob item pickup without client particle bookkeeping.
     pub fn server_mob_take_item(
         &self,
         lp: &crate::game::server_side::ServerTurn,
+        item_key: EntityKey,
         item: &ItemEntity,
         collector: u32,
     ) {
+        let Some(base) = lp.common.lv.store.base(item_key) else {
+            return;
+        };
         if let Some(host) = &self.server.lan {
             host.hub.take_item(
                 lp.lv.hub_level(),
-                item.core.id as i32,
+                base.id.get() as i32,
                 collector as i32,
                 item.stack.count as i32,
-                [
-                    item.core.position.x,
-                    item.core.position.y,
-                    item.core.position.z,
-                ],
+                base.position().components(),
                 &crate::game::server_side::players::ServerPlayersRef::new(
                     &self.server.players,
                     &lp.common.pl,
@@ -35,8 +35,9 @@ impl crate::game::ServerGame<'_> {
 impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn parts(&mut self) -> MobParts<'_> {
         MobParts {
-            mobs: &mut self.lp.common.lv.entities.mobs,
-            dropped: &mut self.lp.common.lv.entities.dropped,
+            store: &self.lp.common.lv.store,
+            mobs: &mut self.lp.common.lv.bodies.mobs,
+            dropped: &mut self.lp.common.lv.bodies.items,
             next_entity: self.g.server.next_entity,
             ticked: &self.g.common.creatures.ticked,
             items: server_world_items!(self.g),
@@ -78,14 +79,14 @@ impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn play_sound(&mut self, event: &str, at: [f64; 3], volume: f32, pitch: f32) {
         self.g.server_play_sound(event, at, volume, pitch);
     }
-    fn on_item_pickup(&mut self, mob_index: usize, item: &ItemEntity) {
+    fn on_item_pickup(&mut self, mob: EntityKey, item: &ItemEntity) {
+        self.g.mob_item_pickup_trigger(&mut *self.lp, mob, item);
+    }
+    fn take(&mut self, collector: u32, item_key: EntityKey, item: &ItemEntity) {
         self.g
-            .mob_item_pickup_trigger(&mut *self.lp, mob_index, item);
+            .server_mob_take_item(&*self.lp, item_key, item, collector);
     }
-    fn take(&mut self, collector: u32, item: ItemEntity) {
-        self.g.server_mob_take_item(&*self.lp, &item, collector);
-    }
-    fn discard_item(&mut self, index: usize) -> ItemEntity {
-        self.g.remove_dropped(&mut *self.lp, index)
+    fn discard_item(&mut self, key: EntityKey) {
+        self.g.remove_dropped(&mut *self.lp, key);
     }
 }

@@ -1,4 +1,4 @@
-//! Common player identity and local-body residency wrappers dispatching via `side_ops::player`.
+//! Common player identity wrappers dispatching via `side_ops::player`.
 use mod_api::PlayerRef;
 
 pub trait PlayerIdentityGameExt1<'__sg>: crate::game::SideGame<'__sg> {
@@ -25,11 +25,6 @@ pub trait PlayerIdentityGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Logged-in window player handle (`None` on server roles).
     fn local_player(&self) -> Option<PlayerRef> {
         self.side_local_player()
-    }
-
-    /// Binds local player residency (and client pick-section / payload transport when on client).
-    fn bind_local_player_residency(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        self.side_bind_local_player_residency(lp);
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> PlayerIdentityGameExt1<'__sg> for G {}

@@ -4,7 +4,6 @@ pub(crate) mod tests {
 
     use sunrise_client_gameplay::game::remote::general::tests::row_ids;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
-    use sunrise_gameplay_common::game::passengers_common::PassengersCommonGameExt1;
 
     use sunrise_client_gameplay::game::remote::general::tests::rows;
 
@@ -48,8 +47,8 @@ pub(crate) mod tests {
             ) -> Option<[f64; 3]> {
                 assert!(event.passenger.kind(host).is_some());
                 self.0.asked.lock().unwrap().push((
-                    event.vehicle.id(),
-                    event.passenger.id(),
+                    event.vehicle.id().get(),
+                    event.passenger.id().get(),
                     event.vehicle.position(host).unwrap(),
                 ));
                 *self.0.answer.lock().unwrap()
@@ -123,7 +122,7 @@ pub(crate) mod tests {
                         .unwrap();
                         let row = game.entity(lp, 12).unwrap();
 
-                        game.position_riders(lp);
+                        game.client_position_riders(lp);
                         assert_eq!(
                             row.position(
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -136,7 +135,7 @@ pub(crate) mod tests {
 
                         *lever.answer.lock().unwrap() = Some([10.0, 80.0, -3.0]);
                         lever.asked.lock().unwrap().clear();
-                        game.position_riders(lp);
+                        game.client_position_riders(lp);
                         assert_eq!(
                             row.position(
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -149,7 +148,7 @@ pub(crate) mod tests {
                         assert_eq!(*lever.asked.lock().unwrap(), [(9, 12, [2.5, 70.0, 0.5])]);
 
                         *lever.answer.lock().unwrap() = Some([f64::NAN, 80.0, -3.0]);
-                        game.position_riders(lp);
+                        game.client_position_riders(lp);
                         assert_eq!(
                             row.position(
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -199,7 +198,7 @@ pub(crate) mod tests {
                         }
                         *lever.answer.lock().unwrap() = None;
                         lever.asked.lock().unwrap().clear();
-                        game.position_riders(lp);
+                        game.client_position_riders(lp);
                         let mob = game
                             .entity(lp, 21)
                             .unwrap()
@@ -244,7 +243,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn riding_reads_follow_the_server_passenger_lists() {
-        use mod_api::{ClientHost, EntityReadError, EntityRef, WorldEpoch};
+        use mod_api::{ClientHost, EntityId, EntityReadError, EntityRef, Incarnation, WorldEpoch};
         use std::ops::ControlFlow;
         use sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases;
         use sunrise_gameplay_common::game::test_fixtures::collect_entity_visit;
@@ -337,10 +336,15 @@ pub(crate) mod tests {
                         let row = game.entity(lp, 12).unwrap();
                         let cloud = game.entity(lp, 4).unwrap();
                         let me = game.entity(lp, 7).unwrap();
-                        let unknown = EntityRef::new(vehicle.epoch(), 99);
+                        let unknown = EntityRef::new(
+                            vehicle.epoch(),
+                            EntityId::new(99).unwrap(),
+                            Incarnation::ENTITY,
+                        );
                         let stale = EntityRef::new(
                             WorldEpoch::new(vehicle.epoch().get().wrapping_add(1)),
                             vehicle.id(),
+                            Incarnation::ENTITY,
                         );
                         game.handle_packet(lp, set(9, vec![99])).unwrap();
                         let host: &dyn ClientHost =
@@ -357,7 +361,7 @@ pub(crate) mod tests {
 
                         game.handle_packet(lp, set(9, vec![12, 99, 7])).unwrap();
                         game.handle_packet(lp, set(12, vec![4])).unwrap();
-                        game.position_riders(lp);
+                        game.client_position_riders(lp);
                         assert_eq!(
                             row.position(
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -515,7 +519,7 @@ pub(crate) mod tests {
                         );
                         let ghast = game.entity(lp, 20).unwrap();
                         game.handle_packet(lp, set(20, vec![7, 12])).unwrap();
-                        game.position_riders(lp);
+                        game.client_position_riders(lp);
                         assert_eq!(
                             row.position(
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -553,7 +557,6 @@ pub(crate) mod tests {
                             }),
                         )
                         .unwrap();
-                        assert_eq!(game.client.remote.as_ref().unwrap().ghast_dismount, None);
                         game.handle_packet(lp, position(2)).unwrap();
                         assert_eq!(game.entity(lp, 7), Some(me));
                         assert_eq!(
@@ -566,12 +569,10 @@ pub(crate) mod tests {
                             Some([2.5, 70.0, 0.5])
                         );
                         assert_eq!(
-                            lp.common
-                                .lv
-                                .entities
-                                .mobs
-                                .iter()
-                                .find(|mob| mob.core.id == 20)
+                            game.client
+                                .replicas
+                                .key_by_wire_i32(20)
+                                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                                 .unwrap()
                                 .extra
                                 .counter,
@@ -720,7 +721,7 @@ pub(crate) mod tests {
                         assert_eq!(xs, [1.5, 2.5, 3.5]);
                         assert_eq!(rows(game)[&5].previous[0], 2.5);
                         // A client holds rows only here: none is a resident row, ticked by mod code.
-                        assert!(lp.common.lv.entities.general.rows.is_empty());
+                        assert_eq!(lp.common.lv.bodies.general.iter().len(), 0);
                         let holder = Holder::Entity(5);
                         game.client
                             .remote

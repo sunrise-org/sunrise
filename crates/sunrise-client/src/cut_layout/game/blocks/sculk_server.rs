@@ -3,11 +3,43 @@ use sunrise_core::geometry::Vec3;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::Species;
+use sunrise_sim::store::key::EntityKey;
+
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
 
     use super::*;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
     use sunrise_level::sculk::Context;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
+
+    fn admit_mob(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        mob: Mob,
+        at: Vec3,
+    ) {
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, id as i32],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    }
 
     /// The wardens that hear an event are those in the list when it is
     /// posted, however the list changed since the last one.
@@ -46,13 +78,16 @@ pub(crate) mod tests {
                             warden.vibration = Default::default();
                             heard
                         };
+                        let store = &lp.common.lv.store;
                         let mut ids: Vec<u32> = lp
                             .common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
                             .iter_mut()
-                            .filter_map(|m| heard(m).map(|_| m.core.id))
+                            .filter_map(|(key, m)| {
+                                heard(m).map(|_| store.base(key).unwrap().id.get())
+                            })
                             .collect();
                         ids.sort_unstable();
                         ids
@@ -60,44 +95,27 @@ pub(crate) mod tests {
                 assert_eq!(post(game, lp), [0u32; 0], "nobody to hear it");
                 assert_eq!(post(game, lp), [0u32; 0]);
 
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(1, zombie.clone(), at(1.0), 0.0));
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(2, warden.clone(), at(2.0), 0.0));
+                admit_mob(game, lp, 1, Mob::new(zombie.clone(), 0.0), at(1.0));
+                admit_mob(game, lp, 2, Mob::new(warden.clone(), 0.0), at(2.0));
                 assert_eq!(post(game, lp), [2], "one that joined since");
                 assert_eq!(post(game, lp), [2], "and again with nothing changed");
 
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .insert(0, Mob::new(3, warden.clone(), at(3.0), 0.0));
+                admit_mob(game, lp, 3, Mob::new(warden.clone(), 0.0), at(3.0));
                 assert_eq!(post(game, lp), [2, 3], "the slots moved");
 
-                let level = lp.common.lv.entities.mobs.lift();
-                assert_eq!(post(game, lp), [0u32; 0], "another level's list");
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .restore(level, sunrise_sim::join_seq::RestoreOrder::SurvivorsFirst);
-                assert_eq!(post(game, lp), [2, 3], "this level's again");
-
-                lp.common.lv.entities.mobs.retain(|m| m.core.id != 3);
+                let third = game.entity(lp, 3).unwrap();
+                assert!(game.entity_remove(lp, third, mod_api::RemovalReason::Discarded));
+                game.native_removals_flush(lp);
                 assert_eq!(post(game, lp), [2], "one that left");
 
                 // A write that keeps every slot and makes the zombie's a listener.
-                lp.common.lv.entities.mobs[0] = Mob::new(1, warden, at(1.0), 0.0);
+                let first = entity_key(lp, 1).unwrap();
+                *lp.common.lv.bodies.mobs.get_mut(first).unwrap() = Mob::new(warden, 0.0);
                 assert_eq!(post(game, lp), [1, 2], "one replaced in its slot");
 
-                lp.common.lv.entities.mobs[0].removed = true;
-                lp.common.lv.entities.mobs[0].health = 0.0;
+                let dead = lp.common.lv.bodies.mobs.get_mut(first).unwrap();
+                dead.removed = true;
+                dead.health = 0.0;
                 assert_eq!(post(game, lp), [2], "the dead hear nothing");
             });
         });
@@ -192,13 +210,15 @@ pub(crate) mod command_damage_listener_tests {
                 "summon pig 4.5 200 4.5 {{UUID:[I;113,0,0,{}],Health:10f,NoAI:1b,NoGravity:1b,Invulnerable:{}b,Motion:[0d,0d,0d]}}",
                 index + 1, if accepted {0} else {1},
             )));
-            let id = lp.common.lv
-                .entities
+            let id = lp
+                .common
+                .lv
+                .bodies
                 .mobs
-                .last()
-                .expect("actual summon must create pig")
-                .core
-                .id;
+                .iter()
+                .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
+                .max()
+                .expect("actual summon must create pig");
             assert_eq!(game.uuid_for(lp, id), [113, 0, 0, index as i32 + 1]);
             assert!(game.run_command(lp, "setblock 7 200 4 sculk_sensor strict"));
             assert!(game.run_command(lp, "setblock 39 200 4 sculk_sensor strict"));
@@ -210,26 +230,20 @@ pub(crate) mod command_damage_listener_tests {
             assert!(selected(game, lp, origin).is_none());
             assert!(selected(game, lp, destination).is_none());
             let before = game.level_data.game_time;
-            let mob = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap();
+            let key = entity_key(lp, id).unwrap();
+            let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(mob.species(), Species::Pig);
             assert_eq!(mob.health, 10.0);
             assert!(mob.no_ai && mob.no_gravity);
-            assert_eq!(mob.core.position, Vec3::new(4.5, 200.0, 4.5));
+            assert_eq!(
+                lp.common.lv.store.base(key).unwrap().position(),
+                Vec3::new(4.5, 200.0, 4.5)
+            );
             assert_eq!(
                 game.run_command(lp, &format!("damage {uuid} 2 minecraft:cactus")),
                 accepted
             );
-            let mob = lp.common.lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .unwrap();
+            let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(mob.health, if accepted { 8.0 } else { 10.0 });
             if accepted {
                 let (event, tick) =
@@ -252,14 +266,7 @@ pub(crate) mod command_damage_listener_tests {
             assert!(game.run_command(lp, &format!("tp {uuid} 36.5 200 4.5")));
             assert_eq!(game.level_data.game_time, before);
             assert_eq!(
-                lp.common.lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)
-                    .unwrap()
-                    .core
-                    .position,
+                lp.common.lv.store.base(key).unwrap().position(),
                 Vec3::new(36.5, 200.0, 4.5)
             );
             assert!(selected(game, lp, destination).is_none());

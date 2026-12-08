@@ -19,6 +19,17 @@ fn live_glow_frame_adoption_keeps_type_without_saved_id() {
     frame_adoption(true);
 }
 
+fn frame_key(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<sunrise_sim::store::key::EntityKey> {
+    lp.common
+        .lv
+        .store
+        .by_id(mod_api::EntityId::new(id)?)?
+        .entity_key()
+}
+
 fn frame_adoption(glow_first: bool) {
     let root = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
     let settings = Settings::default();
@@ -86,13 +97,13 @@ fn frame_adoption(glow_first: bool) {
             ]);
             game.load_item_frame(lp, tag, Some([317, 1, 0, n]));
         }
-        let mut ids: Vec<_> = lp
+        let mut ids: Vec<u32> = lp
             .common
             .lv
-            .entities
+            .bodies
             .item_frames
             .iter()
-            .map(|f| f.id)
+            .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
             .collect();
         if glow_first {
             ids.reverse();
@@ -101,10 +112,9 @@ fn frame_adoption(glow_first: bool) {
             let frame = lp
                 .common
                 .lv
-                .entities
+                .bodies
                 .item_frames
-                .iter()
-                .find(|f| f.id == id)
+                .get(frame_key(lp, id).unwrap())
                 .unwrap()
                 .clone();
             assert_eq!(frame.item.as_ref().unwrap().count, 1);
@@ -126,10 +136,9 @@ fn frame_adoption(glow_first: bool) {
                 let frame = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .item_frames
-                    .iter()
-                    .find(|f| f.id == id)
+                    .get(frame_key(lp, id).unwrap())
                     .unwrap()
                     .clone();
                 let mut tag = sunrise_sim::entity_nbt::item_frame_to_nbt(
@@ -168,10 +177,9 @@ fn frame_adoption(glow_first: bool) {
                 let adopted = lp
                     .common
                     .lv
-                    .entities
+                    .bodies
                     .item_frames
-                    .iter()
-                    .find(|f| f.id == id)
+                    .get(frame_key(lp, id).unwrap())
                     .unwrap();
                 assert_eq!(
                     adopted.kind(),
@@ -200,14 +208,8 @@ fn frame_adoption(glow_first: bool) {
                 let other = ids.iter().copied().find(|&other| other != id).unwrap();
                 assert!(map.frames.iter().any(|f| f.entity_id == other as i32));
                 // Re-establish the actual production map association for the next independent write.
-                let frame = lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter_mut()
-                    .find(|f| f.id == id)
-                    .unwrap();
+                let key = frame_key(lp, id).unwrap();
+                let frame = lp.common.lv.bodies.item_frames.get_mut(key).unwrap();
                 frame.item = Some(stack.clone());
                 let f = Framed {
                     pos: frame.pos,

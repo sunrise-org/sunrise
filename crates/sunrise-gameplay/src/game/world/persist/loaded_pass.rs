@@ -41,7 +41,7 @@ impl crate::game::ServerGame<'_> {
         mut tree: StagedEntityTree,
         origin: FreshTree,
     ) {
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
+        let _save_lease = sunrise_gameplay_common::game::transactions::SaveGateLease::enter();
         let mut waiting = std::mem::take(&mut lp.common.lv.world.loaded_entities);
         mark_fresh(&mut tree.0);
         let command = origin == FreshTree::Command;
@@ -49,7 +49,6 @@ impl crate::game::ServerGame<'_> {
             lp,
             key,
             tree,
-            None,
             sunrise_level::world::EntityLoadReason::Ordinary,
             command,
         );
@@ -62,7 +61,7 @@ impl crate::game::ServerGame<'_> {
 
     /// Spawn the entities of chunks that finished loading.
     pub fn spawn_loaded_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let _save_lease = sunrise_sim::join_seq::visibility::PassLease::enter();
+        let _save_lease = sunrise_gameplay_common::game::transactions::SaveGateLease::enter();
         let loaded = std::mem::take(&mut lp.common.lv.world.loaded_entities);
         for (key, tags) in loaded {
             let owns_disk_section = lp.common.lv.persist.hidden_entity_sections.contains(&key);
@@ -78,7 +77,7 @@ impl crate::game::ServerGame<'_> {
                     skipped += 1;
                     continue;
                 }
-                self.spawn_loaded_entity_reason(lp, key, tag, None, reason);
+                self.spawn_loaded_entity_reason(lp, key, tag, reason);
             }
             if skipped == 0 || skipped < count {
                 self.native_entities_load(
@@ -91,21 +90,18 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Install one fixture record or explicitly owned live transfer through the same
-    /// metadata and join boundary. The transfer token belongs only to this call.
+    /// Install one fixture record through the same metadata and join boundary.
     #[cfg(any(test, feature = "test-support"))]
     pub fn spawn_loaded_entity(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         tag: Tag,
-        transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
     ) {
         self.spawn_loaded_entity_reason(
             lp,
             key,
             tag,
-            transferred,
             sunrise_level::world::EntityLoadReason::Ordinary,
         );
     }
@@ -115,11 +111,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         tag: Tag,
-        transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
         reason: sunrise_level::world::EntityLoadReason,
     ) {
         if let Some(tree) = self.stage_entity_tree(tag) {
-            self.publish_entity_tree(lp, key, tree, transferred, reason, true);
+            self.publish_entity_tree(lp, key, tree, reason, true);
         }
     }
 
@@ -128,7 +123,6 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
         StagedEntityTree(mut tag): StagedEntityTree,
-        transferred: Option<crate::game::entity_initialization::TransferredEntityState>,
         reason: sunrise_level::world::EntityLoadReason,
         // A fresh bolt is a command's: `lightning_strike` with cause `command`.
         command: bool,
@@ -152,8 +146,7 @@ impl crate::game::ServerGame<'_> {
         self.native_joins_flush(lp, false, 0);
         let kind = entity_nbt::kind(&tag).unwrap_or_default();
         let is_mob = self.common.res.mob_types().contains_key(kind.as_str());
-        if transferred.is_none()
-            && from_disk
+        if from_disk
             && is_mob
             && entity_nbt::position(&tag).is_none()
             && !lp.common.lv.world.chunks.contains_key(&(0, 0))
@@ -163,10 +156,8 @@ impl crate::game::ServerGame<'_> {
             // an entity no resident chunk can save (or overwriting origin).
             // Admission is irreversible: a duplicate is rejected now,
             // not retried after its current owner has left the level.
-            let duplicate = entity_nbt::uuid(&tag).is_some_and(|uuid| {
-                self.restored_vehicle(lp, uuid).is_some()
-                    || self.target_with_uuid(lp, uuid).is_some()
-            });
+            let duplicate = entity_nbt::uuid(&tag)
+                .is_some_and(|uuid| self.target_with_uuid(lp, uuid).is_some());
             if !duplicate {
                 lp.common
                     .lv
@@ -182,10 +173,6 @@ impl crate::game::ServerGame<'_> {
             drop_unleashable_leash(&mut tag, &kind, is_mob);
         }
         let uuid = entity_nbt::uuid(&tag);
-        // This shortcut deduplicates disk copies, never explicit runtime ownership.
-        if transferred.is_none() && uuid.is_some_and(|u| self.restored_vehicle(lp, u).is_some()) {
-            return;
-        }
         if matches!(
             kind.as_str(),
             "minecraft:experience_orb"
@@ -217,30 +204,23 @@ impl crate::game::ServerGame<'_> {
         }
         // Kinds outside `entity_lists!` first, then the listed kinds
         // (`Entity::load_nbt`), then whatever else is a compound.
-        let transferring = transferred.is_some();
-        let unloaded = if kind == "minecraft:lightning_bolt" && !is_mob && !transferring {
-            let _ = self.load_bolt(lp, tag, None, !from_disk && command);
+        let unloaded = if kind == "minecraft:lightning_bolt" && !is_mob {
+            let _ = self.load_bolt(lp, tag, !from_disk && command);
             Ok(())
-        } else if kind == "minecraft:ender_dragon" && !is_mob && !transferring {
-            self.load_dragon_transferred(lp, tag, uuid, None, from_disk);
+        } else if kind == "minecraft:ender_dragon" && !is_mob {
+            self.load_dragon_from_disk(lp, tag, uuid, from_disk);
             Ok(())
         } else if kind == "minecraft:tnt"
             && !is_mob
             && reason == sunrise_level::world::EntityLoadReason::TeleportedTnt
         {
-            self.load_tnt_with_portal(lp, tag, uuid, transferred, true);
+            self.load_tnt_with_portal(lp, tag, uuid, true);
             Ok(())
-        } else if let Some(state) = transferred {
-            self.load_listed_transferred(lp, &kind, uuid, player_uuid, tag, state)
         } else {
             self.load_unlisted(lp, key, &kind, uuid, tag)
                 .or_else(|tag| self.load_listed(lp, &kind, uuid, player_uuid, tag))
         };
         if let Err(tag) = unloaded {
-            if transferring {
-                log::warn!("refusing unsupported transferred entity kind {kind}");
-                return;
-            }
             if !kind.is_empty() && entity_nbt::position(&tag).is_some() {
                 // A record no listed family claimed: the missing-mod gate
                 // decides whether the unknown-kind path may keep it.

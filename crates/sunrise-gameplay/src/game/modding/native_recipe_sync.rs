@@ -48,20 +48,18 @@ impl ServerGame<'_> {
     }
 
     fn ask_recipe_for_conn(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
-        let (Some(epoch), Some(host)) = (
-            self.common.native_lifecycle.epoch(),
-            self.server.lan.as_ref(),
-        ) else {
-            return;
-        };
-        let Some(g) = host.hub.guest(conn) else {
+        let Some(g) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+        else {
             return;
         };
         let sunrise = g.brand == "sunrise";
-        let player = mod_api::__private::game::player_ref(
-            mod_api::EntityRef::new(epoch, g.entity_id as u32),
-            g.uuid,
-        );
+        let Some(player) = self.server_player_ref(lp, g.player) else {
+            return;
+        };
         let requested = self.ask_for(lp, player);
         let types = sunrise_sim::crafting::mod_kinds::sync_recipe_types(&requested);
         // Use the published generation: a failed reload must not leak candidate files.

@@ -10,6 +10,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use sunrise_core::{geometry::Vec3, position::ChunkPos, random::RandomSource};
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::{mobs::Who, motion::PlayerMotion};
 use {
@@ -175,12 +176,47 @@ fn dropped(
 ) -> u32 {
     lp.common
         .lv
-        .entities
-        .dropped
+        .bodies
+        .items
         .iter()
-        .filter(|e| &*e.stack.item == item)
-        .map(|e| e.stack.count)
+        .filter(|(_, e)| &*e.stack.item == item)
+        .map(|(_, e)| e.stack.count)
         .sum()
+}
+
+/// Every dropped stack as (item, count, position).
+fn drops(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> Vec<(String, u32, Vec3)> {
+    lp.common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .map(|(key, e)| {
+            let at = lp.common.lv.store.base(key).unwrap().position();
+            (e.stack.item.to_string(), e.stack.count, at)
+        })
+        .collect()
+}
+
+/// Discards every dropped item.
+fn discard_items(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let ids: Vec<u32> = lp
+        .common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .filter_map(|(key, _)| lp.common.lv.store.base(key))
+        .filter(|base| !base.is_removed())
+        .map(|base| base.id.get())
+        .collect();
+    for id in ids {
+        let entity = game.entity(lp, id).unwrap();
+        assert!(game.entity_discard(lp, entity));
+    }
 }
 
 /// The 1000 cells of a 10-block cube in chunk (0, 0).
@@ -197,7 +233,7 @@ fn a_thousand_stone_blocks_turn_to_air_with_drops_decayed_by_the_rule() {
         game.with_turn(|game, lp| {
             for decay in [true, false] {
                 assert!(game.run_command(lp, "fill 0 70 0 9 79 9 minecraft:stone"));
-                lp.common.lv.entities.dropped.clear();
+                discard_items(game, lp);
                 assert!(game.ui.rules.set(
                     "block_explosion_drop_decay",
                     sunrise_game_data::gamerules::Value::Bool(decay),
@@ -274,7 +310,7 @@ fn a_detonate_listener_edits_reorders_and_adds_positions() {
             watch.edit.store(true, Ordering::Relaxed);
             // Java Random seed 7 on the 3-entry list [[3,80,3], [2,80,1], [3,80,3]]:
             // nextInt(3) is 1 and nextInt(2) is 1, leaving [3, 80, 3] first after shuffle.
-            lp.common.lv.world.random.set_seed(7);
+            lp.common.lv.world.random.get_mut().set_seed(7);
             let positions = [[1, 80, 1], [2, 80, 1]];
             destroy(
                 game,
@@ -299,14 +335,7 @@ fn a_detonate_listener_edits_reorders_and_adds_positions() {
                 "never loaded"
             );
             // Reordered [3, 80, 3] first -> merged cobblestone drop pops from [3, 3], not [2, 1].
-            let drops: Vec<_> = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .map(|e| (e.stack.item.to_string(), e.stack.count, e.core.position))
-                .collect();
+            let drops = drops(lp);
             assert_eq!(drops.len(), 1, "{drops:?}");
             let (item, count, at) = &drops[0];
             assert_eq!((item.as_str(), *count), ("minecraft:cobblestone", 2));
@@ -317,7 +346,7 @@ fn a_detonate_listener_edits_reorders_and_adds_positions() {
             // listener-added duplicate stays in the list and gets a second ignition roll (ignites).
             set(game, lp, [3, 79, 3], "stone");
             watch.edit.store(false, Ordering::Relaxed);
-            lp.common.lv.world.random.set_seed(2);
+            lp.common.lv.world.random.get_mut().set_seed(2);
             destroy(
                 game,
                 lp,
@@ -334,7 +363,7 @@ fn a_detonate_listener_edits_reorders_and_adds_positions() {
                 "caller duplicate normalized before hook"
             );
             watch.edit.store(true, Ordering::Relaxed);
-            lp.common.lv.world.random.set_seed(2);
+            lp.common.lv.world.random.get_mut().set_seed(2);
             destroy(
                 game,
                 lp,
@@ -371,8 +400,14 @@ fn tnt_primes_owned_by_the_causing_entity() {
             assert!(blast.source.is_some());
             destroy(game, lp, &[[5, 80, 5]], blast, Ok(1));
             assert_eq!(name(game, lp, [5, 80, 5]), "minecraft:air");
-            let owners: Vec<Option<Who>> =
-                lp.common.lv.entities.tnts.iter().map(|t| t.owner).collect();
+            let owners: Vec<Option<Who>> = lp
+                .common
+                .lv
+                .bodies
+                .tnts
+                .iter()
+                .map(|(_, t)| t.owner)
+                .collect();
             assert_eq!(owners, [Some(Who::Player)]);
         });
     });
@@ -392,7 +427,7 @@ fn drops_of_one_item_merge_at_the_first_blocks_position() {
                 set(game, lp, p, "cobblestone");
             }
             // Java Random seed 7: nextInt(2) is 1, so the first cell stays first.
-            lp.common.lv.world.random.set_seed(7);
+            lp.common.lv.world.random.get_mut().set_seed(7);
             destroy(
                 game,
                 lp,
@@ -402,15 +437,11 @@ fn drops_of_one_item_merge_at_the_first_blocks_position() {
             );
             // The merged stack still uses Block.popResource: three nextDouble offsets
             // after the shuffle, but its constructor motion uses its own random.
-            assert_eq!(lp.common.lv.world.random.next_int(), -1_105_573_998);
-            let drops: Vec<_> = lp
-                .common
-                .lv
-                .entities
-                .dropped
-                .iter()
-                .map(|e| (e.stack.item.to_string(), e.stack.count, e.core.position))
-                .collect();
+            assert_eq!(
+                lp.common.lv.world.random.get_mut().next_int(),
+                -1_105_573_998
+            );
+            let drops = drops(lp);
             assert_eq!(drops.len(), 1, "{drops:?}");
             let (item, count, at) = &drops[0];
             assert_eq!((item.as_str(), *count), ("minecraft:cobblestone", 2));
@@ -426,8 +457,8 @@ fn drops_of_one_item_merge_at_the_first_blocks_position() {
             for p in positions {
                 set(game, lp, p, "cobblestone");
             }
-            lp.common.lv.world.random.set_seed(7);
-            let before = lp.common.lv.entities.dropped.len();
+            lp.common.lv.world.random.get_mut().set_seed(7);
+            let before = lp.common.lv.bodies.items.iter().len();
             destroy(
                 game,
                 lp,
@@ -436,12 +467,12 @@ fn drops_of_one_item_merge_at_the_first_blocks_position() {
                 Ok(2),
             );
             assert_eq!(
-                lp.common.lv.entities.dropped.len(),
+                lp.common.lv.bodies.items.iter().len(),
                 before,
                 "no new item entity"
             );
             assert_eq!(
-                lp.common.lv.world.random.next_int(),
+                lp.common.lv.world.random.get_mut().next_int(),
                 -1_105_573_998,
                 "offsets still drawn"
             );

@@ -9,6 +9,11 @@ use sunrise_level::{chunk::Chunk, containers::BlockEntity};
 use sunrise_sim::{
     lan::{PlayerBodies as _, menu::Slots},
     mobs::Mob,
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        occupant::ServerOccupant,
+    },
 };
 
 /// A listener's calls, in order: the phase and the entities told.
@@ -212,11 +217,18 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                 let [rider, other] = far_chests(game, lp, &cancel);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let at = guest_position(game, 0);
-                let mut pig = Mob::new(90, kind, Vec3::new(at[0] + 1.0, at[1], at[2]), 0.0);
+                let mut pig = Mob::new(kind, 0.0);
                 pig.no_ai = true;
                 pig.no_gravity = true;
                 pig.ground.on_ground = true;
-                lp.common.lv.entities.mobs.push(pig);
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(90).unwrap(),
+                    pig.kind.type_key,
+                    [0, 0, 0, 90],
+                    Vec3::new(at[0] + 1.0, at[1], at[2]),
+                    DEFAULT_MAX_AIR,
+                );
+                let pig_key = game.admit_new_mob(lp, base, ColdBase::new(), pig);
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 *game.server.players.body_parts(key).unwrap().vehicle = Some(90);
                 game.as_player(lp, 12, |_, lp| {
@@ -255,7 +267,21 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
 
                 *cancel.lock().unwrap() = None;
                 heard.lock().unwrap().clear();
-                lp.common.lv.entities.mobs[0].core.position.x += 1.0;
+                let here = lp.common.lv.store.base(pig_key).unwrap().position();
+                let moved = Vec3::new(here.x + 1.0, here.y, here.z);
+                let pin = game
+                    .server
+                    .levels
+                    .0
+                    .pin_lifetime(lp.common.lv.store.lifetime())
+                    .unwrap();
+                let mut edit = lp
+                    .common
+                    .lv
+                    .store
+                    .edit_server(game.server.levels.0.directory_mut(), pin);
+                edit.set_position(ServerOccupant::Entity(pig_key), moved);
+                edit.commit();
                 game.tick_guests(lp);
                 assert_eq!(
                     *heard.lock().unwrap(),

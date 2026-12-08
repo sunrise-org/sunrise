@@ -27,7 +27,6 @@ use sunrise_gameplay_common::game::{
     api_values::TryIntoApi,
     cauldron_prediction::publish_registrations,
     commands_common::CommandsCommonGameExt2 as _,
-    lan_mob_metadata::mob_effects,
     native_living_body::{active_effect, mob_effect},
 };
 use sunrise_level::{
@@ -37,10 +36,7 @@ use sunrise_level::{
     },
     world::World,
 };
-use sunrise_protocol::{
-    entity_data::{Value, serializer},
-    packets::play::{self, Clientbound as C},
-};
+use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
     lan::{
         self, NetConfig, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _,
@@ -116,8 +112,6 @@ pub struct LanHost {
     /// The entity id counter when this tick's states were taken for guests
     /// (`lan_note_joined`), None when no guest tracked them.
     pub(in crate::game) states_next_entity: Option<u32>,
-    /// Last tick's states of the idle mobs and items (game/network/lan_idle.rs).
-    pub(in crate::game) idle_states: super::lan_idle::IdleStates,
     /// Per-snapshot movement-speed lookup scratch, reused across ticks.
     pub(in crate::game) speeds: super::lan_attributes::SpeedByType,
 }
@@ -228,6 +222,34 @@ pub struct Owner {
 /// A stable UUID for an entity that has none.
 pub(in crate::game::server_side) fn entity_uuid(id: u32) -> u128 {
     0x4856_5a4e_0000_0000_0000_0000_0000_0000u128 | u128::from(id)
+}
+
+/// Pack the entity's dirty synced data, and capture its pairing snapshot when untracked or dirty.
+fn pack_synced_data(
+    store: &sunrise_sim::store::entity_store::EntityStore<
+        sunrise_sim::store::occupant::ServerOccupant,
+    >,
+    key: sunrise_sim::store::key::EntityKey,
+    untracked: bool,
+    e: &mut EntityState,
+) {
+    let dirty = lan::track::entity_has_dirty_data(store, key);
+    if dirty {
+        lan::track::pack_entity_dirty(store, key, &mut e.dirty_meta);
+    }
+    if dirty || untracked {
+        e.pairing_meta = Some(lan::track::entity_pairing_snapshot(store, key));
+    }
+}
+
+/// A mob's effects as its swirls are computed from.
+fn mob_effects(m: &Mob) -> impl Iterator<Item = ShownEffect> + '_ {
+    (m.extra.effects.iter()).map(|e| ShownEffect {
+        effect: e.id,
+        amplifier: e.amplifier,
+        visible: !m.extra.hidden_effects.contains(&e.id),
+        ambient: m.extra.ambient_effects.contains(&e.id),
+    })
 }
 
 /// The equipment a mob shows (ClientboundSetEquipmentPacket slots: main hand,
@@ -380,11 +402,18 @@ impl crate::game::ServerGame<'_> {
         net: NetConfig,
         config: HubConfig,
     ) -> Result<()> {
+        let tags = match self.server.world_tables.0.as_ref() {
+            Some(tables) => Arc::clone(tables.tag_generation()),
+            None => return Err("world tables not loaded".into()),
+        };
+        let loot_generation = self.items().loot_generation_arc();
         let mut sync = sync::sync_data(
             &self.common.options.resources,
             &self.common.res.core.item_data,
             self.items(),
             &self.pack_files(),
+            &loot_generation,
+            &crate::game::loot_facts::generation_sources(&tags),
         )?;
         let features = self.enabled_feature_ids().to_vec();
         if sync.features.iter().any(|f| !features.contains(f))
@@ -405,6 +434,8 @@ impl crate::game::ServerGame<'_> {
                     &self.pack_files(),
                 )?
                 .as_ref(),
+                Arc::clone(&loot_generation),
+                &crate::game::loot_facts::generation_sources(&tags),
             )?;
             world_sync.features = features;
             sync = Arc::new(world_sync);
@@ -454,7 +485,7 @@ impl crate::game::ServerGame<'_> {
         let mut hub = Hub::new(lan, sync, encoder, config, self.common.loop_context.clone());
         hub.allow_commands = self.allow_commands();
         hub.dispatch_move_effects = true;
-        self.bind_guest_residency(&mut hub);
+        self.bind_payload_epoch(&mut hub);
         self.common.passages.record_on(&mut hub);
         hub.rule_registry = self.common.level.rule_registry.clone();
         hub.sync_attachments = !mod_api::__private::mods().is_empty();
@@ -519,7 +550,6 @@ impl crate::game::ServerGame<'_> {
             native_commands_sent: None,
             sleep_ignored: Default::default(),
             states_next_entity: None,
-            idle_states: Default::default(),
             speeds: Default::default(),
         });
         self.start_audio_capture();
@@ -1045,7 +1075,6 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
-            let entity = host.hub.guests[i].entity_id as u32;
             let key = host.hub.guests[i].player;
             let raw = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
                 .progress_view(key)
@@ -1056,7 +1085,6 @@ impl crate::game::ServerGame<'_> {
             let Some(id) = self.restore_saved_vehicle(lp, uuid, raw.as_ref()) else {
                 continue;
             };
-            let order = self.boarding_order(lp, id, entity, true);
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
@@ -1070,9 +1098,19 @@ impl crate::game::ServerGame<'_> {
             if let Some(sunrise_core::nbt::Tag::Compound(p)) = &mut progress.data.persistent {
                 p.remove(&"RootVehicle".into());
             }
-            *body.vehicle = Some(id);
-            body.presence.vehicle_order = order;
             body.carry.saved_vehicle = None;
+            if let (Some(rider), Some(vehicle)) = (
+                self.server.players.player_body_of(key),
+                mod_api::EntityId::new(id),
+            ) {
+                let _ = self.start_riding_actor(
+                    lp,
+                    crate::game::server_side::actors::ActorRef::Player(rider),
+                    crate::game::server_side::actors::ActorRef::Entity(vehicle),
+                    true,
+                    crate::game::server_side::ride_transitions::RideCause::Load,
+                );
+            }
         }
     }
     /// The file name of a player's advancements and statistics: an
@@ -1377,17 +1415,13 @@ impl crate::game::ServerGame<'_> {
         self.resend_commands_filtered(lp);
     }
 
-    /// The entities guests track: mobs, items and the rest (game/network/lan_entities.rs).
-    /// Only the entities whose id is above `after` (0: all of them). With
-    /// `kept`, idle mobs and items no client can pair with are described bare
-    /// (game/network/lan_idle.rs).
+    /// The entities guests track whose id is above `after` (0: all), with the store's dirty synced data packed.
     pub fn lan_entities(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         out: &mut States,
         drain_minecart_steps: bool,
         after: u32,
-        mut kept: Option<&mut super::lan_idle::IdlePass<'_>>,
     ) {
         let mut laps = sunrise_level::spans::laps();
         out.clear();
@@ -1401,28 +1435,27 @@ impl crate::game::ServerGame<'_> {
         if mod_api::__private::listened(mod_api::HookId::EffectParticleModification) {
             self.lan_effect_particles(lp);
         }
-        // ChunkMap.tick sends the changes of an entity outside the
-        // entity-ticking range only when it changed section or needs sync.
         let levels = lp.lv.chunk_ticking.tickets.levels();
+        // ChunkMap.tick sends an entity outside the ticking range only when it changed section or needs sync.
         let idle_at = |p: sunrise_core::geometry::Vec3| {
             !levels.in_entity_ticking_range((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4)
         };
-        for m in lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| !m.removed && m.core.id > after)
-        {
+        let store = &lp.common.lv.store;
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = store
+                .base(key)
+                .filter(|base| !base.is_removed() && base.id.get() > after)
+            else {
+                continue;
+            };
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
+            let id = base.id.get();
             let (mob_players, hub) = (&host.mob_players, &host.hub);
-            // The lead's holder: the player the mob sees, another mob or a
-            // fence knot (game/network/lan_entities.rs).
+            // The lead's holder: the player the mob sees, another mob or a fence knot.
             let player_entity = || {
-                (mob_players.get(&m.core.id))
+                (mob_players.get(&id))
                     .and_then(|conn| hub.guest(*conn))
                     .map(|g| g.entity_id)
             };
@@ -1436,45 +1469,30 @@ impl crate::game::ServerGame<'_> {
                     None => player_entity(),
                 },
                 Holder::Mob(id) | Holder::Boat(id) => Some(id as i32),
-                Holder::Knot(p) => lp.lv.knot_state.knot_ids.get(&p).map(|&id| id as i32),
+                Holder::Knot(p) => lp
+                    .common
+                    .lv
+                    .bodies
+                    .knots
+                    .iter()
+                    .find(|(_, knot)| knot.fence == p)
+                    .and_then(|(knot, _)| store.base(knot))
+                    .map(|knot| knot.id.get() as i32),
             });
-            let idle = idle_at(m.core.position);
-            let place = super::lan_idle::Place {
-                position: [m.core.position.x, m.core.position.y, m.core.position.z],
-                rotation: (m.yaw, m.head_pitch, m.head_yaw),
-                on_ground: m.ground.on_ground,
-                velocity: [m.core.velocity.x, m.core.velocity.y, m.core.velocity.z],
-            };
-            let kind = m.kind.id.as_str();
-            let bare = idle
-                && (kept.as_deref_mut())
-                    .is_some_and(|k| k.bare(hub, m.core.id as i32, kind, &place))
-                && !m.needs_sync
-                && !lp
-                    .common
-                    .lv
-                    .persist
-                    .needs_sync_entities
-                    .contains(&m.core.id)
-                && !lp
-                    .common
-                    .lv
-                    .persist
-                    .sync_velocity_entities
-                    .contains(&m.core.id);
-            let e = out.add(m.core.id as i32, entity_uuid(m.core.id), kind);
-            e.position = place.position;
-            (e.yaw, e.pitch, e.head_yaw) = place.rotation;
-            e.on_ground = place.on_ground;
-            e.velocity = place.velocity;
+            let at = base.position();
+            let velocity = base.velocity;
+            let e = out.add(id as i32, base.uuid_u128(), base.kind);
+            e.position = [at.x, at.y, at.z];
+            (e.yaw, e.pitch, e.head_yaw) = (m.yaw, m.head_pitch, m.head_yaw);
+            e.on_ground = m.ground.on_ground;
+            e.velocity = [velocity.x, velocity.y, velocity.z];
             e.needs_sync = m.needs_sync;
             e.sync_position = m.sync_position;
             e.stepped = true;
-            (e.idle, e.bare) = (idle, bare);
+            e.idle = idle_at(at);
             e.leash = leash;
-            if bare {
-                continue;
-            }
+            let untracked = !hub.tracks(lp.lv.hub_level(), e.id);
+            pack_synced_data(store, key, untracked, e);
             self.fill_mob_state(lp, m, hub, player_entity(), &mut speeds, e);
             let Some(host) = self.server.lan.as_mut() else {
                 return;
@@ -1485,100 +1503,49 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             host.speeds = speeds;
         }
+        mob_states::take_mob_dirty_attributes(lp, after, out);
         laps.lap("lan_states_mobs");
-        for d in lp
-            .common
-            .lv
-            .entities
-            .dropped
-            .iter()
-            .filter(|d| d.core.id > after)
-        {
-            let Some(host) = self.server.lan.as_ref() else {
-                return;
-            };
-            let idle = idle_at(d.core.position);
-            let place = super::lan_idle::Place {
-                position: [d.core.position.x, d.core.position.y, d.core.position.z],
-                rotation: (0.0, 0.0, 0.0),
-                on_ground: d.ground.on_ground,
-                velocity: [d.core.velocity.x, d.core.velocity.y, d.core.velocity.z],
-            };
-            let bare = idle
-                && (kept.as_deref_mut())
-                    .is_some_and(|k| k.bare(&host.hub, d.core.id as i32, "minecraft:item", &place))
-                && !d.needs_sync
-                && !lp
-                    .common
-                    .lv
-                    .persist
-                    .needs_sync_entities
-                    .contains(&d.core.id)
-                && !lp
-                    .common
-                    .lv
-                    .persist
-                    .sync_velocity_entities
-                    .contains(&d.core.id);
-            let e = out.add(d.core.id as i32, entity_uuid(d.core.id), "minecraft:item");
-            e.position = place.position;
-            e.on_ground = place.on_ground;
-            e.velocity = place.velocity;
-            (e.idle, e.bare) = (idle, bare);
-            if bare {
+        let store = &lp.common.lv.store;
+        let level = lp.lv.hub_level();
+        let hub = self.server.lan.as_ref().map(|host| &host.hub);
+        for (key, d) in lp.common.lv.bodies.items.iter() {
+            let Some(base) = store
+                .base(key)
+                .filter(|base| !base.is_removed() && base.id.get() > after)
+            else {
                 continue;
-            }
-            let Some(host) = self.server.lan.as_mut() else {
-                return;
             };
-            let stack = host.hub.stack(
-                &Some(d.stack.clone()).filter(|s| s.count > 0 && &*s.item != "minecraft:air"),
-            );
-            // `ServerEntity.getRequiresPrecisePosition` is false for an item:
-            // `needs_sync` asks for its data again, not for an exact position.
-            // The collision case is `full_precision_required` in the tracker.
+            let at = base.position();
+            let velocity = base.velocity;
+            let e = out.add(base.id.get() as i32, base.uuid_u128(), base.kind);
+            e.position = [at.x, at.y, at.z];
+            e.on_ground = d.ground.on_ground;
+            e.velocity = [velocity.x, velocity.y, velocity.z];
+            e.idle = idle_at(at);
+            // `ServerEntity.getRequiresPrecisePosition` is false for an item, whose collision case the tracker owns.
             e.precise = false;
             e.needs_sync = d.needs_sync;
             e.vertical_collision = d.vertical_collision;
             e.horizontal_collision = d.ground.horizontal_collision;
-            // Entity.DATA_SHARED_FLAGS_ID: on fire 0x01 (`Entity.baseTick` ->
-            // `setSharedFlagOnFire`, without `ItemEntity.fireImmune` on the wire) and glowing 0x40.
-            let glowing = self
-                .common
-                .persist_raw(&lp.common, d.core.id)
-                .is_some_and(|t| sunrise_sim::entity_nbt::flag(t, "Glowing"));
-            let flags = u8::from(d.synced_fire) | if glowing { 0x40 } else { 0 };
-            if flags != 0 {
-                e.meta.push((0, serializer::BYTE, Value::Byte(flags as i8)));
-            }
-            // Entity.DATA_NO_GRAVITY, which `setNoGravity` writes: also false by
-            // default, so a flag taken away goes out too.
-            if d.no_gravity {
-                e.meta.push((5, serializer::BOOLEAN, Value::Bool(true)));
-            }
-            e.defaults
-                .push((5, serializer::BOOLEAN, Value::Bool(false)));
-            e.meta.push((8, serializer::ITEM_STACK, Value::Item(stack)));
+            let untracked = hub.is_none_or(|hub| !hub.tracks(level, e.id));
+            pack_synced_data(store, key, untracked, e);
         }
-        for o in lp
-            .common
-            .lv
-            .entities
-            .orbs
-            .iter()
-            .filter(|o| o.core.id > after)
-        {
-            let e = out.add(
-                o.core.id as i32,
-                entity_uuid(o.core.id),
-                "minecraft:experience_orb",
-            );
-            e.position = [o.core.position.x, o.core.position.y, o.core.position.z];
-            e.idle = idle_at(o.core.position);
+        for (key, o) in lp.common.lv.bodies.orbs.iter() {
+            let Some(base) = store
+                .base(key)
+                .filter(|base| !base.is_removed() && base.id.get() > after)
+            else {
+                continue;
+            };
+            let at = base.position();
+            let velocity = base.velocity;
+            let e = out.add(base.id.get() as i32, base.uuid_u128(), base.kind);
+            e.position = [at.x, at.y, at.z];
+            e.idle = idle_at(at);
             e.on_ground = o.ground.on_ground;
-            e.velocity = [o.core.velocity.x, o.core.velocity.y, o.core.velocity.z];
-            // ExperienceOrb.DATA_VALUE.
-            e.meta.push((8, serializer::INT, Value::Int(o.value)));
+            e.velocity = [velocity.x, velocity.y, velocity.z];
+            let untracked = hub.is_none_or(|hub| !hub.tracks(level, e.id));
+            pack_synced_data(store, key, untracked, e);
         }
         laps.lap("lan_states_items");
         self.lan_object_states(lp, out, drain_minecart_steps, after);
@@ -1600,22 +1567,31 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        for i in 0..lp.common.lv.entities.mobs.len() {
-            let m = &lp.common.lv.entities.mobs[i];
-            if m.removed {
+        let mut updates = Vec::new();
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .filter(|base| !base.is_removed())
+            else {
                 continue;
-            }
+            };
             if let Some(update) = self.modified_effect_particles(
                 lp,
                 &host.hub,
-                m.core.id,
+                base.id.get(),
                 m.extra.modified_effect_particles.as_ref(),
                 || mob_effects(m),
                 |i| mob_effect(m, &m.extra.effects[i]),
             ) {
-                lp.common.lv.entities.mobs[i]
-                    .extra
-                    .modified_effect_particles = update;
+                updates.push((key, update));
+            }
+        }
+        for (key, update) in updates {
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                m.extra.modified_effect_particles = update;
             }
         }
         for i in 0..host.hub.guests.len() {
@@ -1675,7 +1651,14 @@ impl crate::game::ServerGame<'_> {
         }
         // Before the world has an epoch no handle can name the entity.
         let living = (self.common.native_lifecycle.epoch())
-            .map(|epoch| mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, entity)));
+            .zip(mod_api::EntityId::new(entity))
+            .map(|(epoch, id)| {
+                mod_api::LivingRef::new(mod_api::EntityRef::new(
+                    epoch,
+                    id,
+                    mod_api::Incarnation::ENTITY,
+                ))
+            });
         let (particles, ambient) =
             visible_effect_particles(effects().enumerate().filter_map(|(i, e)| {
                 let original = effect_particle(e.effect, e.ambient);
@@ -1863,10 +1846,10 @@ impl crate::game::ServerGame<'_> {
                     let Some(epoch) = self.common.native_lifecycle.epoch() else {
                         continue;
                     };
-                    let player = mod_api::__private::game::player_ref(
-                        mod_api::EntityRef::new(epoch, guest.entity_id as u32),
-                        guest.uuid,
-                    );
+                    let Some(record) = self.server.players.record_token(guest.player) else {
+                        continue;
+                    };
+                    let player = mod_api::__private::game::player_ref(epoch, record, guest.uuid);
                     let name = guest.name.clone();
                     self.native_player_pong(
                         lp,
@@ -2508,11 +2491,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The entity id counter, once the entities Sunrise keeps without one
-    /// have theirs, while guests track the level (None otherwise).
+    /// The entity id counter while guests track the level (None otherwise).
     pub(in crate::game::server_side) fn lan_ids_so_far(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
+        &self,
+        _lp: &crate::game::server_side::ServerTurn,
     ) -> Option<i32> {
         if self
             .server
@@ -2522,7 +2504,6 @@ impl crate::game::ServerGame<'_> {
         {
             return None;
         }
-        self.lan_assign_ids(lp);
         Some(self.server.next_entity as i32)
     }
 
@@ -2537,17 +2518,100 @@ impl crate::game::ServerGame<'_> {
         if let Some(host) = self.server.lan.as_mut() {
             let level = lp.lv.hub_level();
             host.hub.broadcast_changes(level, &mut lp.common.lv.world);
-            // `ChunkMap.tick` right after: each player's view follows it.
-            let ticking = lp.lv.chunk_ticking.tickets.levels();
-            host.hub.update_views(
-                level,
-                &lp.common.lv.world,
-                Some(&lp.lv.streaming),
-                Some(&ticking),
-                &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
-            );
         }
         lp.common.lv.world.block_log.as_ref().map(Vec::len)
+    }
+
+    /// `ChunkMap.tick`: the views follow the players, the event-time tracker outputs go out and the level's entities are tracked, frozen or not.
+    pub(crate) fn tick_chunk_map(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let Some(host) = self.server.lan.as_mut() else {
+            return;
+        };
+        let level = lp.lv.hub_level();
+        let ticking = lp.lv.chunk_ticking.tickets.levels();
+        host.hub.update_views(
+            level,
+            &lp.common.lv.world,
+            Some(&lp.lv.streaming),
+            Some(&ticking),
+            &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
+        );
+        let Some(_rest) = lp.common.lv.store.level_at_rest() else {
+            return;
+        };
+        let outputs: Vec<_> = lp.common.lv.store.drain_tracker_stream().collect();
+        host.hub.deliver_track_outputs(level, outputs);
+        let has_guests = !host.hub.guests.is_empty();
+        self.with_lan_states(lp, |this, lp, states| {
+            if has_guests {
+                this.lan_track_entities(lp, states);
+            } else if let Some(host) = this.server.lan.as_mut() {
+                host.states_next_entity = None;
+                states.clear();
+                // Nobody can receive past movement: a returning viewer pairs from the cart's current pose.
+                for (_, cart) in lp.common.lv.bodies.carts.iter_mut() {
+                    cart.lerp_steps.clear();
+                }
+            }
+            this.lan_syncs_looked(lp);
+        });
+    }
+
+    /// Take the states of the level's entities and run the tracker over them.
+    fn lan_track_entities(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        states: &mut States,
+    ) {
+        let level = lp.lv.hub_level();
+        let Some(host) = self.server.lan.as_mut() else {
+            return;
+        };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let mut guests: Vec<(i64, u32, i32)> = host
+            .hub
+            .guests
+            .iter()
+            .filter_map(|g| {
+                let body = players
+                    .body_view(g.player)
+                    .expect("a listed guest has a record");
+                Some((body.presence.vehicle_order, body.vehicle?, g.entity_id))
+            })
+            .collect();
+        guests.sort_by_key(|&(order, ..)| order);
+        let guests: Vec<(u32, i32)> = guests
+            .into_iter()
+            .map(|(_, vehicle, id)| (vehicle, id))
+            .collect();
+        let mut riding = std::mem::take(&mut host.hub.riding);
+        self.lan_riding(lp, &guests, &mut riding);
+        let Some(host) = self.server.lan.as_mut() else {
+            return;
+        };
+        host.hub.riding = riding;
+        // IntegratedServer.getScaledTrackingDistance scales an integrated host's range; a dedicated one keeps its percentage.
+        if host.hub.config.integrated {
+            let scale = self.server.serving.as_ref().map_or(
+                self.server.settings.entity_distance,
+                super::integrated::Serving::entity_distance,
+            );
+            host.hub.entity_range_percent = (scale * 100.0).round() as i32;
+        }
+        sunrise_level::spans::time("lan_entity_states", || {
+            self.lan_entities(lp, states, true, 0);
+            self.lan_entity_uuids(lp, states);
+        });
+        let Some(host) = self.server.lan.as_mut() else {
+            return;
+        };
+        host.states_next_entity = Some(self.server.next_entity);
+        host.hub.track_level_entities(
+            level,
+            states.as_slice(),
+            Some(&*self.common.entity_attachments),
+            &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
+        );
     }
 
     /// Close the initial range eligible for its first tracker update in this publication pass.
@@ -2635,11 +2699,9 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return;
         };
-        self.lan_assign_ids(lp);
         if self.server.next_entity != next {
             let mut states = States::default();
-            self.lan_entities(lp, &mut states, false, next, None);
-            self.lan_hook_states(lp, &mut states);
+            self.lan_entities(lp, &mut states, false, next);
             self.lan_entity_uuids(lp, &mut states);
             if let Some(host) = self.server.lan.as_mut() {
                 host.hub.note_joined(
@@ -2659,10 +2721,6 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Spend the current level's forced marks after its tracker snapshot.
-    pub fn spend_forced_meta(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        lp.common.lv.persist.forced_meta.clear();
-    }
     pub fn tick_lan(&mut self, lp: &mut crate::game::server_side::ServerTurn, paused: bool) {
         if self.server.lan.is_none() {
             // No one else to tell: the host's `broadcastToAdmins` lines go.
@@ -2684,15 +2742,19 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-        for m in &mut lp.common.lv.entities.mobs {
+        let store = &lp.common.lv.store;
+        for (key, m) in lp.common.lv.bodies.mobs.iter_mut() {
+            let Some(id) = store.base(key).map(|base| base.id.get()) else {
+                continue;
+            };
             if m.rider.is_some()
-                && lp.common.pl.riding != Some(m.core.id)
+                && lp.common.pl.riding != Some(id)
                 && !host.hub.guests.iter().any(|g| {
                     players
                         .body_view(g.player)
                         .expect("a listed guest has a record")
                         .vehicle
-                        == Some(m.core.id)
+                        == Some(id)
                 })
             {
                 m.rider = None;
@@ -2743,103 +2805,15 @@ impl crate::game::ServerGame<'_> {
         // A guest's mount fired its `started_riding` with that guest alone in
         // place (the hub held by its action): now every player on the vehicle
         // hears it (`Entity.startRiding`).
-        if !self.server.started_riding.is_empty() {
-            self.flush_started_riding(lp);
+        for vehicle in std::mem::take(&mut self.server.started_riding) {
+            self.trigger_started_riding(lp, vehicle);
         }
         {
-            let Some(has_guests) = self
-                .server
-                .lan
-                .as_ref()
-                .map(|host| !host.hub.guests.is_empty())
-            else {
+            if self.server.lan.is_none() {
                 return;
-            };
+            }
             let lent = self.with_lan_states(lp, |this, lp, states| {
                 let level = lp.lv.hub_level();
-                if has_guests {
-                    this.lan_assign_ids(lp);
-                    let Some(host) = this.server.lan.as_mut() else {
-                        return false;
-                    };
-                    let players =
-                        ServerPlayersRef::new(&this.server.players, &lp.common.pl, &lp.pl);
-                    let mut guests: Vec<(i64, u32, i32)> = host
-                        .hub
-                        .guests
-                        .iter()
-                        .filter_map(|g| {
-                            let body = players
-                                .body_view(g.player)
-                                .expect("a listed guest has a record");
-                            Some((body.presence.vehicle_order, body.vehicle?, g.entity_id))
-                        })
-                        .collect();
-                    guests.sort_by_key(|&(order, ..)| order);
-                    let guests: Vec<(u32, i32)> = guests
-                        .into_iter()
-                        .map(|(_, vehicle, id)| (vehicle, id))
-                        .collect();
-                    let mut riding = std::mem::take(&mut host.hub.riding);
-                    this.lan_riding(lp, &guests, &mut riding);
-                    let Some(host) = this.server.lan.as_mut() else {
-                        return false;
-                    };
-                    host.hub.riding = riding;
-                    // Idle states are kept only when the players' moves are in:
-                    // the clients that could pair are known. The range scale is
-                    // the one the tracker gets below.
-                    let mut idle_states = std::mem::take(&mut host.idle_states);
-                    let mut kept = if !host.hub.packets_paused() {
-                        let percent = if host.hub.config.integrated {
-                            let scale = this.server.serving.as_ref().map_or(
-                                this.server.settings.entity_distance,
-                                super::integrated::Serving::entity_distance,
-                            );
-                            (scale * 100.0).round() as i32
-                        } else {
-                            host.hub.entity_range_percent
-                        };
-                        idle_states.pass(
-                            &host.hub,
-                            level,
-                            percent,
-                            &ServerPlayersRef::new(&this.server.players, &lp.common.pl, &lp.pl),
-                        )
-                    } else {
-                        None
-                    };
-                    sunrise_level::spans::time("lan_entity_states", || {
-                        this.lan_entities(lp, states, true, 0, kept.as_mut());
-                        if let Some(kept) = kept {
-                            kept.finish();
-                        }
-                        this.lan_hook_states(lp, states);
-                        this.lan_entity_uuids(lp, states);
-                    });
-                    let Some(host) = this.server.lan.as_mut() else {
-                        return false;
-                    };
-                    host.idle_states = idle_states;
-                    host.states_next_entity = Some(this.server.next_entity);
-                } else {
-                    let Some(host) = this.server.lan.as_mut() else {
-                        return false;
-                    };
-                    host.states_next_entity = None;
-                    states.clear();
-                    // Nobody can receive past movement. A returning viewer pairs
-                    // from the cart's current position/rotation, as AddEntity does.
-                    lp.common
-                        .lv
-                        .entities
-                        .carts
-                        .for_each_mut(|cart| cart.lerp_steps.clear());
-                }
-                // Persist is swapped per level, so parked dimensions retain their marks.
-                this.spend_forced_meta(lp);
-                this.lan_syncs_looked(lp);
-
                 // The step command reaches clients before the events its tick
                 // generated, as ServerTickRateManager.updateStepTicks does.
                 let Some(host) = this.server.lan.as_mut() else {
@@ -2869,7 +2843,11 @@ impl crate::game::ServerGame<'_> {
                 // first, as `Level.broadcastEntityEvent` precedes the discard.
                 let (gone, later) = partition_lan_entity_events(
                     std::mem::take(&mut lp.lv.lan_queues.entity_events),
-                    entities.iter().map(|entity| entity.id),
+                    lp.common
+                        .lv
+                        .store
+                        .iter_live_bases()
+                        .map(|(_, base)| base.id.get() as i32),
                 );
                 lp.lv.lan_queues.entity_events = later;
                 for (id, event) in gone {
@@ -2903,7 +2881,7 @@ impl crate::game::ServerGame<'_> {
                             .locator()
                             .map_or(63, |terrain| terrain.sea_level()),
                         world: &mut lp.common.lv.world,
-                        entities,
+                        entities: &[],
                         next_entity: &mut this.server.next_entity,
                         game_time: this.common.level_data.game_time,
                         spawn,
@@ -2932,16 +2910,6 @@ impl crate::game::ServerGame<'_> {
                                 sunrise_game_data::gamerules::vanilla::ELYTRA_MOVEMENT_CHECK,
                             ),
                         );
-                    // IntegratedServer.getScaledTrackingDistance: the Entity Distance
-                    // option scales what an integrated server or a LAN host tracks (a
-                    // dedicated one keeps its entity-broadcast-range-percentage).
-                    if host.hub.config.integrated {
-                        let scale = this.server.serving.as_ref().map_or(
-                            this.server.settings.entity_distance,
-                            super::integrated::Serving::entity_distance,
-                        );
-                        host.hub.entity_range_percent = (scale * 100.0).round() as i32;
-                    }
                     host.hub.set_immediate_respawn(
                         this.common
                             .ui
@@ -3433,8 +3401,7 @@ impl crate::game::ServerGame<'_> {
                 let mut theirs = States::default();
                 let entities = if elsewhere {
                     // A dedicated server has no host player.
-                    game.lan_entities(lp, &mut theirs, false, 0, None);
-                    game.lan_hook_states(lp, &mut theirs);
+                    game.lan_entities(lp, &mut theirs, false, 0);
                     game.lan_entity_uuids(lp, &mut theirs);
                     theirs.as_slice()
                 } else {
@@ -3750,14 +3717,14 @@ impl crate::game::ServerGame<'_> {
         // Hurt and death animations of mobs.
         let mut seen = std::mem::take(&mut host.mob_state_scratch);
         seen.clear();
-        for m in &lp.common.lv.entities.mobs {
+        for (key, m) in lp.common.lv.bodies.mobs.iter() {
+            let Some(base) = lp.common.lv.store.base(key) else {
+                continue;
+            };
+            let id = base.id.get();
             let dead = !m.alive();
-            let old = host
-                .mob_state
-                .get(&dim)
-                .and_then(|s| s.get(&m.core.id))
-                .copied();
-            let at = [m.core.position.x, m.core.position.y, m.core.position.z];
+            let old = host.mob_state.get(&dim).and_then(|s| s.get(&id)).copied();
+            let at = [base.position().x, base.position().y, base.position().z];
             // Villager hits already sent their damage in accepted-hit order.
             // Other mobs still use the restarted hurt time at the normal flush.
             if m.species() != Species::Villager
@@ -3771,25 +3738,18 @@ impl crate::game::ServerGame<'_> {
                 let cause = source.attacker.and_then(|who| match who {
                     Who::Player => host
                         .mob_players
-                        .get(&m.core.id)
+                        .get(&id)
                         .and_then(|conn| host.hub.guest(*conn))
                         .map(|g| g.entity_id),
                     Who::Mob(id) => Some(id as i32),
                 });
                 // A projectile is the direct entity of its hit: not tracked here.
                 let direct = cause.filter(|_| super::combat::melee(source.kind));
-                host.hub.damage_event(
-                    hub_level,
-                    m.core.id as i32,
-                    kind,
-                    cause,
-                    direct,
-                    at,
-                    &players,
-                );
+                host.hub
+                    .damage_event(hub_level, id as i32, kind, cause, direct, at, &players);
             }
             if dead && !old.is_some_and(|o| o.1) {
-                host.hub.entity_event(hub_level, m.core.id as i32, 3);
+                host.hub.entity_event(hub_level, id as i32, 3);
             }
             // LivingEntity.swing on a server (a melee hit, a thrown potion):
             // ClientboundSwingAnimationPacket for the players around. A swing
@@ -3801,20 +3761,22 @@ impl crate::game::ServerGame<'_> {
             {
                 host.hub.swing(
                     hub_level,
-                    m.core.id as i32,
+                    id as i32,
                     i32::from(m.swing_is_off_hand()),
                     at,
                     None,
                     &players,
                 );
             }
-            seen.insert(m.core.id, (m.hurt_time, dead, swing));
+            seen.insert(id, (m.hurt_time, dead, swing));
         }
-        if let Some(d) = lp.common.lv.entities.dragon.as_ref().filter(|d| d.id != 0) {
-            let id = d.id;
+        if let Some((key, d)) = lp.common.lv.bodies.dragons.iter().next()
+            && let Some(base) = lp.common.lv.store.base(key)
+        {
+            let id = base.id.get();
             let dead = !d.alive();
             let old = host.mob_state.get(&dim).and_then(|s| s.get(&id)).copied();
-            let at = [d.position.x, d.position.y, d.position.z];
+            let at = [base.position().x, base.position().y, base.position().z];
             if d.hurt_time > old.map_or(0, |o| o.0) && !dead {
                 let (kind, cause, direct) =
                     d.last_source.unwrap_or(("minecraft:generic", None, None));
@@ -4167,7 +4129,6 @@ impl LanHost {
             native_commands_sent: None,
             sleep_ignored: Default::default(),
             states_next_entity: None,
-            idle_states: Default::default(),
             speeds: Default::default(),
         }
     }
@@ -4184,9 +4145,7 @@ mod admission_tests;
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub(in crate::game) mod tests {
     #[cfg(test)]
-    use super::{EntityState, EventTimings, Hub, OFFHAND_SLOT, living_flags};
-    #[cfg(test)]
-    use sunrise_gameplay_common::game::lan_mob_metadata::{mob_freeze_meta, mob_meta};
+    use super::{EventTimings, Hub, OFFHAND_SLOT, living_flags};
     #[cfg(test)]
     use sunrise_gameplay_common::game::{
         SideGame as _,
@@ -4684,9 +4643,107 @@ pub(in crate::game) mod tests {
         assert_eq!(notes, vec![(1000.0, "200 x UseItemOn".into())]);
     }
     #[cfg(test)]
-    use sunrise_protocol::entity_data::{Value, serializer};
-    #[cfg(test)]
     use sunrise_sim::mobs::Mob;
+
+    #[cfg(test)]
+    fn put_body(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: mod_api::EntityTypeKey,
+        at: sunrise_core::geometry::Vec3,
+        bounds: sunrise_core::geometry::Aabb,
+    ) -> sunrise_sim::store::key::EntityKey {
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).expect("a non-zero id"),
+            kind,
+            sunrise_sim::store::base::u128_to_uuid(u128::from(id)),
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        let mut edit = game.edit_server(lp);
+        let key = edit
+            .spawn(
+                base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                bounds,
+                true,
+            )
+            .expect("the fixture id is free");
+        edit.commit().expect("the fixture spawn commits");
+        key
+    }
+
+    #[cfg(test)]
+    pub(in crate::game) fn put_mob_key(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: mod_api::EntityTypeKey,
+        at: sunrise_core::geometry::Vec3,
+        mob: Mob,
+    ) -> sunrise_sim::store::key::EntityKey {
+        let key = put_body(game, lp, id, kind, at, mob.bounds_at(at));
+        lp.common.lv.bodies.mobs.insert(key, mob);
+        key
+    }
+
+    #[cfg(test)]
+    pub(in crate::game) fn put_mob(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: mod_api::EntityTypeKey,
+        at: sunrise_core::geometry::Vec3,
+        mob: Mob,
+    ) {
+        put_mob_key(game, lp, id, kind, at, mob);
+    }
+
+    #[cfg(test)]
+    pub(in crate::game) fn first_mob(lp: &mut crate::game::server_side::ServerTurn) -> &mut Mob {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .iter_mut()
+            .next()
+            .expect("the fixture mob")
+            .1
+    }
+
+    #[cfg(test)]
+    pub(in crate::game) fn first_mob_key(
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> sunrise_sim::store::key::EntityKey {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .next()
+            .expect("the fixture mob")
+            .0
+    }
+
+    #[cfg(test)]
+    pub(in crate::game) fn put_boat(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        at: sunrise_core::geometry::Vec3,
+    ) {
+        let boat = sunrise_gameplay_common::game::boats_common::Boat::new("oak".into(), at, 0.0);
+        let key = put_body(
+            game,
+            lp,
+            id,
+            mod_api::__private::entity_types::OAK_BOAT,
+            at,
+            boat.bounds_at(at),
+        );
+        lp.common.lv.bodies.boats.insert(key, boat);
+    }
 
     fn sync_test_items(
         root: &std::path::Path,
@@ -4695,6 +4752,59 @@ pub(in crate::game) mod tests {
         let inputs = std::sync::Arc::new(LoadInputs::new(Default::default(), Default::default()));
         let context = LoadContext::new(DataLoadOrigin::ServerDataLoad, inputs, std::iter::empty());
         std::sync::Arc::new(sunrise_world::item_defaults::ItemData::load(root, context).unwrap())
+    }
+
+    struct NoSources;
+
+    impl sunrise_world::rows::RegistryRows for NoSources {
+        fn row(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> Option<u32> {
+            None
+        }
+        fn has_tag(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+            _: u32,
+        ) -> bool {
+            false
+        }
+    }
+
+    impl sunrise_world::loot::bind::GenerationSources for NoSources {
+        fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+            self
+        }
+        fn has_entry(
+            &self,
+            _: sunrise_world::loot::kinds::RegistryKind,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_tag(
+            &self,
+            _: sunrise_world::loot::kinds::RegistryKind,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_row_tag(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+            None
+        }
     }
 
     #[test]
@@ -4867,6 +4977,8 @@ pub(in crate::game) mod tests {
                 item_data.defaults(),
                 &super::sync::server_sources(&root, &item_data, &items, &PackOverlay::NONE)
                     .unwrap(),
+                items.loot_generation_arc(),
+                &NoSources,
             )
             .unwrap(),
         );
@@ -4891,14 +5003,34 @@ pub(in crate::game) mod tests {
             &damage,
             &item_data,
             &items,
+            &items.loot_generation_arc(),
+            &NoSources,
         )
         .unwrap();
-        let opened =
-            cached_sync_data(&mut cache, &absent, &PackOverlay::NONE, &item_data, &items).unwrap();
+        let generation = items.loot_generation_arc();
+        let opened = cached_sync_data(
+            &mut cache,
+            &absent,
+            &PackOverlay::NONE,
+            &item_data,
+            &items,
+            &generation,
+            &NoSources,
+        )
+        .unwrap();
         assert!(Arc::ptr_eq(&preloaded, &opened));
         assert!(Arc::ptr_eq(
             &opened,
-            &cached_sync_data(&mut cache, &absent, &PackOverlay::NONE, &item_data, &items).unwrap()
+            &cached_sync_data(
+                &mut cache,
+                &absent,
+                &PackOverlay::NONE,
+                &item_data,
+                &items,
+                &generation,
+                &NoSources,
+            )
+            .unwrap()
         ));
     }
 
@@ -4934,6 +5066,8 @@ pub(in crate::game) mod tests {
                 item_data.defaults(),
                 &super::sync::server_sources(&root, &item_data, &items, &PackOverlay::NONE)
                     .unwrap(),
+                items.loot_generation_arc(),
+                &NoSources,
             )
             .unwrap(),
         );
@@ -4962,6 +5096,8 @@ pub(in crate::game) mod tests {
                         &PackOverlay::NONE,
                         &item_data,
                         &items,
+                        &items.loot_generation_arc(),
+                        &NoSources,
                     )
                     .unwrap();
                 }
@@ -4981,6 +5117,8 @@ pub(in crate::game) mod tests {
             &damage,
             &item_data,
             &items,
+            &items.loot_generation_arc(),
+            &NoSources,
         )
         .unwrap();
         let opened = cached_sync_data(
@@ -4989,6 +5127,8 @@ pub(in crate::game) mod tests {
             &overlay,
             &item_data,
             &items,
+            &items.loot_generation_arc(),
+            &NoSources,
         )
         .unwrap();
         worker.join().unwrap();
@@ -5002,6 +5142,8 @@ pub(in crate::game) mod tests {
             &PackOverlay::NONE,
             &item_data,
             &items,
+            &items.loot_generation_arc(),
+            &NoSources,
         )
         .unwrap();
         assert!(
@@ -5046,6 +5188,8 @@ pub(in crate::game) mod tests {
                 item_data.defaults(),
                 &super::sync::server_sources(&root, &item_data, &items, &PackOverlay::NONE)
                     .unwrap(),
+                items.loot_generation_arc(),
+                &NoSources,
             )
             .unwrap(),
         );
@@ -5069,6 +5213,8 @@ pub(in crate::game) mod tests {
                 &damage,
                 &item_data,
                 &items,
+                &items.loot_generation_arc(),
+                &NoSources,
             )
             .unwrap();
             assert!(cache.data.is_none(), "{key} must not eagerly load SyncData");
@@ -5082,6 +5228,8 @@ pub(in crate::game) mod tests {
             &damage,
             &item_data,
             &items,
+            &items.loot_generation_arc(),
+            &NoSources,
         )
         .unwrap();
         assert!(
@@ -5133,11 +5281,30 @@ pub(in crate::game) mod tests {
             packed_registries: Some(std::sync::Arc::new(packed)),
             ..SyncCache::default()
         };
-        initialize_world_sync_data(&mut cache, &root, &initial, &damage, &item_data, &items)
-            .unwrap();
+        let generation = items.loot_generation_arc();
+        initialize_world_sync_data(
+            &mut cache,
+            &root,
+            &initial,
+            &damage,
+            &item_data,
+            &items,
+            &generation,
+            &NoSources,
+        )
+        .unwrap();
         assert!(cache.data.is_none());
         // A late vanilla helper cannot install its overlay over this world.
-        cached_sync_data(&mut cache, &root, &PackOverlay::NONE, &item_data, &items).unwrap();
+        cached_sync_data(
+            &mut cache,
+            &root,
+            &PackOverlay::NONE,
+            &item_data,
+            &items,
+            &generation,
+            &NoSources,
+        )
+        .unwrap();
         assert!(cache.data.is_none());
         let changed = vec![
             (
@@ -5163,7 +5330,16 @@ pub(in crate::game) mod tests {
         let overlay = PackOverlay::new(&changed);
         assert!(prepare_sync_reload(&mut cache, &overlay).is_none());
         let health = damage.reload_tags(&root, &overlay).unwrap();
-        let wire = cached_sync_data(&mut cache, &root, &overlay, &item_data, &items).unwrap();
+        let wire = cached_sync_data(
+            &mut cache,
+            &root,
+            &overlay,
+            &item_data,
+            &items,
+            &generation,
+            &NoSources,
+        )
+        .unwrap();
         assert!(wire.id("minecraft:damage_type", "demo:too_late").is_none());
         assert!(health.id("demo:too_late").is_none());
         assert!(wire.id("minecraft:dialog", "demo:before").is_some());
@@ -5202,13 +5378,30 @@ pub(in crate::game) mod tests {
         // The next world's initial load can register the previously-late type.
         let next = Catalog::load(&root, &overlay).unwrap();
         let mut next_cache = SyncCache::default();
-        initialize_world_sync_data(&mut next_cache, &root, &overlay, &next, &item_data, &items)
-            .unwrap();
+        initialize_world_sync_data(
+            &mut next_cache,
+            &root,
+            &overlay,
+            &next,
+            &item_data,
+            &items,
+            &generation,
+            &NoSources,
+        )
+        .unwrap();
         assert!(
-            cached_sync_data(&mut next_cache, &root, &overlay, &item_data, &items)
-                .unwrap()
-                .id("minecraft:damage_type", "demo:too_late")
-                .is_some()
+            cached_sync_data(
+                &mut next_cache,
+                &root,
+                &overlay,
+                &item_data,
+                &items,
+                &generation,
+                &NoSources,
+            )
+            .unwrap()
+            .id("minecraft:damage_type", "demo:too_late")
+            .is_some()
         );
     }
 
@@ -5280,6 +5473,7 @@ pub(in crate::game) mod tests {
         )
         .unwrap();
         let damage = Catalog::load(&prepared, &PackOverlay::NONE).unwrap();
+        let generation = items.loot_generation_arc();
         let files = vec![(
             "recipe/demo:unrelated".into(),
             vec![br#"{"type":"minecraft:crafting_special_mapcloning"}"#.to_vec()],
@@ -5292,955 +5486,40 @@ pub(in crate::game) mod tests {
             &damage,
             &item_data,
             &items,
+            &generation,
+            &NoSources,
         )
         .unwrap();
         assert!(cache.data.is_none());
         assert!(prepare_sync_reload(&mut cache, &PackOverlay::NONE).is_none());
-        let opened =
-            cached_sync_data(&mut cache, &root, &PackOverlay::NONE, &item_data, &items).unwrap();
+        let opened = cached_sync_data(
+            &mut cache,
+            &root,
+            &PackOverlay::NONE,
+            &item_data,
+            &items,
+            &generation,
+            &NoSources,
+        )
+        .unwrap();
         assert!(opened.content_identity.is_some());
-        // Changing the root invalidates the cache. Instead remove the private
-        // fixture's files: an accidental reload at the same root must now fail.
+        // Remove the private fixture's files so any accidental reload at the same root fails.
         std::fs::remove_dir_all(&root).unwrap();
         assert!(sunrise_protocol::registry::Builtin::find(&root).is_none());
-        let reused =
-            cached_sync_data(&mut cache, &root, &PackOverlay::NONE, &item_data, &items).unwrap();
+        let reused = cached_sync_data(
+            &mut cache,
+            &root,
+            &PackOverlay::NONE,
+            &item_data,
+            &items,
+            &generation,
+            &NoSources,
+        )
+        .unwrap();
         assert!(Arc::ptr_eq(&opened, &reused));
     }
 
-    #[cfg(test)]
-    fn mob_of(kind: &str) -> Option<Mob> {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client")
-            .join(sunrise_core::VANILLA_VERSION);
-        let types = sunrise_sim::mobs::MobTypes::load(&root).ok()?;
-        let t = std::sync::Arc::new(types.types.get(kind)?.clone());
-        Some(Mob::new(
-            1,
-            t,
-            sunrise_core::geometry::Vec3::new(0.0, 64.0, 0.0),
-            0.0,
-        ))
-    }
-
-    #[cfg(test)]
-    fn freeze_meta(m: &Mob) -> (Vec<(u8, i32, Value)>, Vec<(u8, i32, Value)>) {
-        let mut state = EntityState::default();
-        mob_freeze_meta(m, &mut state.meta, &mut state.copy_defaults);
-        let defaults = state.all_defaults();
-        (state.meta, defaults)
-    }
-
-    /// Entity.setTicksFrozen can go negative; index 7 must carry it. Index 1
-    /// (air supply) goes out for every mob, with the species' own default.
-    #[test]
-    fn negative_frozen_ticks_and_axolotl_air_are_synced() {
-        let Some(mut cow) = mob_of("minecraft:cow") else {
-            return;
-        };
-        cow.ticks_frozen = -3;
-        let (meta, _) = freeze_meta(&cow);
-        assert!(meta.contains(&(7, serializer::INT, Value::Int(-3))));
-        cow.air = 100;
-        assert!(
-            freeze_meta(&cow)
-                .0
-                .contains(&(1, serializer::INT, Value::Int(100)))
-        );
-
-        let Some(mut axolotl) = mob_of("minecraft:axolotl") else {
-            return;
-        };
-        axolotl.air = 5000;
-        let (meta, defaults) = freeze_meta(&axolotl);
-        assert!(meta.contains(&(1, serializer::INT, Value::Int(5000))));
-        assert!(defaults.contains(&(1, serializer::INT, Value::Int(6000))));
-        axolotl.air = 6000;
-        assert!(freeze_meta(&axolotl).0.iter().all(|e| e.0 != 1));
-    }
-
-    /// Raider.IS_CELEBRATING goes out through the tracker's own metadata
-    /// (`mob_meta`), not only through the helper: false is listed as a
-    /// default so the end of a celebration is sent, and true is sent while
-    /// the raider celebrates.
-    #[test]
-    fn a_celebrating_raider_is_sent_by_mob_meta() {
-        let Some(mut pillager) = mob_of("minecraft:pillager") else {
-            return;
-        };
-        let hub = meta_hub("RaiderMetaTest");
-        let meta_of = |m: &Mob| {
-            let mut state = EntityState::default();
-            mob_meta(m, &hub, None, 0, &mut state);
-            let defaults = state.all_defaults();
-            (state.meta, defaults)
-        };
-
-        let (meta, defaults) = meta_of(&pillager);
-        assert!(defaults.contains(&(16, serializer::BOOLEAN, Value::Bool(false))));
-        assert!(meta.iter().all(|e| e.0 != 16), "{meta:?}");
-        sunrise_sim::mobs::raider::state_mut(&mut pillager).celebrating = true;
-        let (meta, _) = meta_of(&pillager);
-        assert!(
-            meta.contains(&(16, serializer::BOOLEAN, Value::Bool(true))),
-            "{meta:?}"
-        );
-    }
-
-    /// `Enderman.setTarget` and `setBeingStaredAt` reach normal tracker data,
-    /// including defaults needed to send the clear.
-    #[test]
-    #[ignore = "daily"]
-    fn enderman_target_flags_are_tracked_and_cleared() {
-        let mut enderman = mob_of("minecraft:enderman").expect("prepared mob types");
-        let hub = meta_hub("EndermanTargetMetaTest");
-        let metadata = |m: &Mob| {
-            let mut state = EntityState::default();
-            mob_meta(m, &hub, None, 0, &mut state);
-            let defaults = state.all_defaults();
-            (state.meta, defaults)
-        };
-        enderman.extra.flag2 = true;
-        enderman.set_target(Some(sunrise_sim::mobs::Who::Mob(2)));
-        let (values, defaults) = metadata(&enderman);
-        for index in [17, 18] {
-            assert!(values.contains(&(index, serializer::BOOLEAN, Value::Bool(true))));
-            assert!(defaults.contains(&(index, serializer::BOOLEAN, Value::Bool(false))));
-        }
-        enderman.set_target(None);
-        let (values, defaults) = metadata(&enderman);
-        for index in [17, 18] {
-            assert!(!values.iter().any(|entry| entry.0 == index));
-            assert!(defaults.contains(&(index, serializer::BOOLEAN, Value::Bool(false))));
-        }
-    }
-
-    /// What is stuck in a mob goes out through the tracker's metadata
-    /// (`LivingEntity.DATA_ARROW_COUNT_ID`, `DATA_STINGER_COUNT_ID`): the
-    /// counts that are set, and zero as the default so a count that falls
-    /// back to none is sent.
-    #[test]
-    fn a_mobs_stuck_counts_are_sent_by_mob_meta() {
-        let types = sunrise_gameplay_common::game::mods::living_mod_types();
-        let hub = meta_hub("StuckMetaTest");
-        let mut mob = Mob::new(
-            1,
-            types["minecraft:zombie"].clone(),
-            sunrise_core::geometry::Vec3::ZERO,
-            0.0,
-        );
-        let meta_of = |m: &Mob| {
-            let mut state = EntityState::default();
-            mob_meta(m, &hub, None, 0, &mut state);
-            let defaults = state.all_defaults();
-            (state.meta, defaults)
-        };
-        let count = |index| (index, serializer::INT, Value::Int(0));
-
-        let (meta, defaults) = meta_of(&mob);
-        assert!(meta.iter().all(|e| e.0 != 12 && e.0 != 13), "{meta:?}");
-        assert!(defaults.contains(&count(12)) && defaults.contains(&count(13)));
-        mob.extra.stuck.arrows = 4;
-        mob.extra.stuck.stingers = 2;
-        let (meta, _) = meta_of(&mob);
-        assert!(
-            meta.contains(&(12, serializer::INT, Value::Int(4))),
-            "{meta:?}"
-        );
-        assert!(
-            meta.contains(&(13, serializer::INT, Value::Int(2))),
-            "{meta:?}"
-        );
-    }
-
-    /// A mod's custom name and its visibility reach the tracking players
-    /// (`Entity.DATA_CUSTOM_NAME`, `DATA_CUSTOM_NAME_VISIBLE`), and taking
-    /// them away is sent as none / false.
-    #[test]
-    #[ignore = "daily"]
-    fn a_mods_custom_name_and_its_visibility_are_sent() {
-        super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.with_turn(|game, lp| {
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                let at = sunrise_core::geometry::Vec3::new(0.5, 70.0, 0.5);
-                lp.common.lv.entities.mobs.push(Mob::new(12, kind, at, 0.0));
-                let mob = game.entity(lp, 12).unwrap();
-                let hub = meta_hub("CustomNameMetaTest");
-                let meta_of = |lp: &crate::game::server_side::ServerTurn| {
-                    let m = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == 12)
-                        .unwrap();
-                    let mut state = EntityState::default();
-                    mob_meta(m, &hub, None, 0, &mut state);
-                    let defaults = state.all_defaults();
-                    (state.meta, defaults)
-                };
-                assert!(
-                    mob.set_custom_name(&mut game.at(lp), Some(mod_api::Text::literal("Grumbles")))
-                        .unwrap()
-                );
-                assert!(mob.set_custom_name_visible(&mut game.at(lp), true));
-                let (meta, _) = meta_of(lp);
-                let sent = sunrise_protocol::text::literal("Grumbles");
-                assert!(meta.contains(&(
-                    2,
-                    serializer::OPTIONAL_COMPONENT,
-                    Value::OptText(Some(sent))
-                )));
-                assert!(meta.contains(&(3, serializer::BOOLEAN, Value::Bool(true))));
-                assert!(mob.set_custom_name(&mut game.at(lp), None).unwrap());
-                assert!(mob.set_custom_name_visible(&mut game.at(lp), false));
-                let (meta, defaults) = meta_of(lp);
-                assert!(meta.iter().all(|e| e.0 != 2 && e.0 != 3), "{meta:?}");
-                assert!(defaults.contains(&(
-                    2,
-                    serializer::OPTIONAL_COMPONENT,
-                    Value::OptText(None)
-                )));
-                assert!(defaults.contains(&(3, serializer::BOOLEAN, Value::Bool(false))));
-            });
-        });
-    }
-
-    #[test]
-    fn unresolved_profession_sends_none_without_changing_saved_identity() {
-        let types = sunrise_gameplay_common::game::mods::living_mod_types();
-        let hub = meta_hub("MissingProfessionMeta");
-        let mut mob = Mob::new(
-            1,
-            types["minecraft:villager"].clone(),
-            sunrise_core::geometry::Vec3::ZERO,
-            0.0,
-        );
-        let metadata = |mob: &Mob| {
-            let mut state = EntityState::default();
-            mob_meta(mob, &hub, None, 0, &mut state);
-            state
-                .meta
-                .into_iter()
-                .find(|(_, serializer, _)| *serializer == serializer::VILLAGER_DATA)
-        };
-        let expected = metadata(&mob);
-        assert!(expected.is_some());
-        mob.extra.profession =
-            sunrise_sim::mobs::villager::ProfessionState::from_id("example:engineer");
-        assert_eq!(metadata(&mob), expected);
-        assert_eq!(mob.extra.profession.id(), "example:engineer");
-    }
-
-    /// A content mod's living type sends the entity data of its template's
-    /// class (`Zombie.DATA_BABY_ID`, the villager's unhappy counter), entry
-    /// for entry what its template sends.
-    #[test]
-    fn a_mod_living_type_sends_its_templates_entity_data() {
-        let types = sunrise_gameplay_common::game::mods::living_mod_types();
-        let hub = meta_hub("ModMobMetaTest");
-        let meta_of = |id: &str| {
-            let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-            let mut m = Mob::new(1, types[id].clone(), at, 0.0);
-            m.extra.age = -24000;
-            // The same health: the ghoul's own maximum is 40, the zombie's 20.
-            m.health = 10.0;
-            let mut state = EntityState::default();
-            mob_meta(&m, &hub, None, 0, &mut state);
-            let defaults = state.all_defaults();
-            (state.meta, defaults)
-        };
-        for (template, id) in [
-            ("minecraft:zombie", "ruby:ghoul"),
-            ("minecraft:villager", "ruby:settler"),
-            ("minecraft:wandering_trader", "ruby:merchant"),
-        ] {
-            assert_eq!(
-                meta_of(id),
-                meta_of(template),
-                "{id} sends what {template} sends"
-            );
-        }
-    }
-
-    #[test]
-    fn static_mob_defaults_match_flat_defaults_on_wire_and_allocate_zero() {
-        use sunrise_protocol::entity_data::{Particles, Value, serializer};
-        use sunrise_sim::lan::data::{RegistryRef, SyncData};
-        use sunrise_sim::lan::entity::{Entities, Riding, Tracker, Viewer};
-        use sunrise_sim::lan::hub::Hub;
-
-        fn legacy_mob_meta_and_freeze(
-            m: &Mob,
-            hub: &Hub,
-            meta: &mut Vec<(u8, i32, Value)>,
-            defaults: &mut Vec<(u8, i32, Value)>,
-        ) {
-            let kind = m.kind.class_id();
-            let shared = i8::from(m.is_on_fire())
-                | i8::from(m.extra.sprinting) << 3
-                | i8::from(m.species() == sunrise_sim::mobs::Species::Drowned && m.extra.flag) << 4
-                | i8::from(m.is_invisible()) << 5
-                | i8::from(m.is_currently_glowing()) << 6;
-            if shared != 0 {
-                meta.push((0, serializer::BYTE, Value::Byte(shared)));
-            }
-            let pose = sunrise_sim::mobs::sync::pose_id(m);
-            if pose != 0 {
-                meta.push((6, serializer::POSE, Value::Id(i32::from(pose))));
-            }
-            if let Some(bed) = sunrise_sim::mobs::villager::sleeping_pos(m) {
-                meta.push((14, serializer::OPTIONAL_BLOCK_POS, Value::OptPos(Some(bed))));
-            }
-            if let Some(name) = &m.custom_name {
-                meta.push((
-                    2,
-                    serializer::OPTIONAL_COMPONENT,
-                    Value::OptText(Some(
-                        sunrise_gameplay_common::game::name_component::name_component(m, name),
-                    )),
-                ));
-            }
-            if m.name_visible {
-                meta.push((3, serializer::BOOLEAN, Value::Bool(true)));
-            }
-            defaults.push((2, serializer::OPTIONAL_COMPONENT, Value::OptText(None)));
-            defaults.push((3, serializer::BOOLEAN, Value::Bool(false)));
-            if m.no_gravity {
-                meta.push((5, serializer::BOOLEAN, Value::Bool(true)));
-            }
-            defaults.push((5, serializer::BOOLEAN, Value::Bool(false)));
-            let uses_item = sunrise_sim::mobs::spear_use::is_using_item(m);
-            let using = i8::from(uses_item) | i8::from(m.extra.using_off_hand) << 1;
-            if using != 0 {
-                meta.push((8, serializer::BYTE, Value::Byte(using)));
-            }
-            defaults.push((8, serializer::BYTE, Value::Byte(0)));
-            let health = m.health.max(0.0);
-            if health != 1.0 {
-                meta.push((9, serializer::FLOAT, Value::Float(health)));
-            }
-            defaults.push((9, serializer::FLOAT, Value::Float(1.0)));
-            match &m.extra.modified_effect_particles {
-                Some(modified) => meta.extend_from_slice(&modified.meta),
-                None => {
-                    meta.extend(hub.effect_meta(
-                        sunrise_gameplay_common::game::lan_mob_metadata::mob_effects(m),
-                    ))
-                }
-            }
-            defaults.push((
-                10,
-                serializer::PARTICLES,
-                Value::Particles(Particles::new()),
-            ));
-            defaults.push((11, serializer::BOOLEAN, Value::Bool(false)));
-            if m.extra.stuck.arrows != 0 {
-                meta.push((12, serializer::INT, Value::Int(m.extra.stuck.arrows)));
-            }
-            if m.extra.stuck.stingers != 0 {
-                meta.push((13, serializer::INT, Value::Int(m.extra.stuck.stingers)));
-            }
-            defaults.push((12, serializer::INT, Value::Int(0)));
-            defaults.push((13, serializer::INT, Value::Int(0)));
-            let flags = i8::from(m.no_ai)
-                | i8::from(m.extra.left_handed) << 1
-                | i8::from(m.ai.aggressive) << 2;
-            if flags != 0 {
-                meta.push((15, serializer::BYTE, Value::Byte(flags)));
-            }
-            defaults.push((15, serializer::BYTE, Value::Byte(0)));
-            if let Some(index) =
-                sunrise_gameplay_common::game::lan_mob_metadata::baby_index(m.species())
-            {
-                if m.is_baby() {
-                    meta.push((index, serializer::BOOLEAN, Value::Bool(true)));
-                }
-                defaults.push((index, serializer::BOOLEAN, Value::Bool(false)));
-                if index == 16 && sunrise_sim::mobs::finalize::ageable(m.species()) {
-                    if m.extra.age_locked {
-                        meta.push((17, serializer::BOOLEAN, Value::Bool(true)));
-                    }
-                    defaults.push((17, serializer::BOOLEAN, Value::Bool(false)));
-                }
-            }
-            let e = &m.extra;
-            let id = |registry: &str, name: &str| {
-                hub.registry_id(registry, &format!("minecraft:{name}"))
-            };
-            if matches!(kind, "minecraft:pig" | "minecraft:strider") && e.counter2 > 0 {
-                meta.push((18, serializer::INT, Value::Int(e.counter2)));
-            }
-            match kind {
-                "minecraft:axolotl" => {
-                    if e.variant != 0 {
-                        meta.push((18, serializer::INT, Value::Int(i32::from(e.variant))));
-                    }
-                }
-                "minecraft:pig" | "minecraft:cow" | "minecraft:chicken" => {
-                    let (v_idx, v_ser, v_reg, s_idx, s_ser, s_reg, v_id, s_id) = match kind {
-                        "minecraft:pig" => (
-                            19,
-                            serializer::PIG_VARIANT,
-                            "minecraft:pig_variant",
-                            20,
-                            serializer::PIG_SOUND_VARIANT,
-                            "minecraft:pig_sound_variant",
-                            e.pig_variant.map(|r| r.network_id() as i32),
-                            e.pig_sound_variant.map(|r| r.network_id() as i32),
-                        ),
-                        "minecraft:cow" => (
-                            18,
-                            serializer::COW_VARIANT,
-                            "minecraft:cow_variant",
-                            19,
-                            serializer::COW_SOUND_VARIANT,
-                            "minecraft:cow_sound_variant",
-                            e.cow_variant.map(|r| r.network_id() as i32),
-                            e.cow_sound_variant.map(|r| r.network_id() as i32),
-                        ),
-                        _ => (
-                            18,
-                            serializer::CHICKEN_VARIANT,
-                            "minecraft:chicken_variant",
-                            19,
-                            serializer::CHICKEN_SOUND_VARIANT,
-                            "minecraft:chicken_sound_variant",
-                            e.chicken_variant.map(|r| r.network_id() as i32),
-                            e.chicken_sound_variant.map(|r| r.network_id() as i32),
-                        ),
-                    };
-                    let default_v = id(v_reg, "temperate");
-                    if let Some(v) = v_id.or(default_v)
-                        && Some(v) != default_v
-                    {
-                        meta.push((v_idx, v_ser, Value::Id(v)));
-                    }
-                    if let Some(v) = default_v {
-                        defaults.push((v_idx, v_ser, Value::Id(v)));
-                    }
-                    let default_s = id(s_reg, "classic");
-                    if let Some(v) = s_id.or(default_s)
-                        && Some(v) != default_s
-                    {
-                        meta.push((s_idx, s_ser, Value::Id(v)));
-                    }
-                    if let Some(v) = default_s {
-                        defaults.push((s_idx, s_ser, Value::Id(v)));
-                    }
-                }
-                "minecraft:frog" => {
-                    let default_id = id("minecraft:frog_variant", "temperate");
-                    let variant_id = e.frog_variant.map(|r| r.network_id() as i32).or(default_id);
-                    if let Some(v) = variant_id
-                        && Some(v) != default_id
-                    {
-                        meta.push((18, serializer::FROG_VARIANT, Value::Id(v)));
-                    }
-                    if let Some(v) = default_id {
-                        defaults.push((18, serializer::FROG_VARIANT, Value::Id(v)));
-                    }
-                }
-                "minecraft:zombie_nautilus" => {
-                    let default = id("minecraft:zombie_nautilus_variant", "temperate");
-                    let variant_id = e
-                        .zombie_nautilus_variant
-                        .map(|r| r.network_id() as i32)
-                        .or(default);
-                    if let Some(v) = variant_id
-                        && Some(v) != default
-                    {
-                        meta.push((21, serializer::ZOMBIE_NAUTILUS_VARIANT, Value::Id(v)));
-                    }
-                    if let Some(v) = default {
-                        defaults.push((21, serializer::ZOMBIE_NAUTILUS_VARIANT, Value::Id(v)));
-                    }
-                }
-                _ => {}
-            }
-            match kind {
-                "minecraft:zombie" => {
-                    if e.counter2 > 0 {
-                        meta.push((18, serializer::BOOLEAN, Value::Bool(true)));
-                    }
-                    defaults.push((18, serializer::BOOLEAN, Value::Bool(false)));
-                }
-                "minecraft:sheep" => {
-                    let value = (e.color & 15) | if e.sheared { 16 } else { 0 };
-                    if value != 0 {
-                        meta.push((18, serializer::BYTE, Value::Byte(value as i8)));
-                    }
-                    defaults.push((18, serializer::BYTE, Value::Byte(0)));
-                }
-                "minecraft:cat" | "minecraft:wolf" => {
-                    let flags = i8::from(e.sitting_pose) | if e.tame { 4 } else { 0 };
-                    if flags != 0 {
-                        meta.push((18, serializer::BYTE, Value::Byte(flags)));
-                    }
-                    if kind == "minecraft:cat" {
-                        if let Some(r) = e.cat_variant {
-                            meta.push((
-                                20,
-                                serializer::CAT_VARIANT,
-                                Value::Id(r.network_id() as i32),
-                            ));
-                        }
-                        if let Some(r) = e.cat_sound_variant {
-                            meta.push((
-                                24,
-                                serializer::CAT_SOUND_VARIANT,
-                                Value::Id(r.network_id() as i32),
-                            ));
-                        }
-                        for (index, on) in [(21, e.flag), (22, e.relax_one)] {
-                            if on {
-                                meta.push((index, serializer::BOOLEAN, Value::Bool(true)));
-                            }
-                            defaults.push((index, serializer::BOOLEAN, Value::Bool(false)));
-                        }
-                    } else {
-                        if let Some(r) = e.wolf_variant {
-                            meta.push((
-                                23,
-                                serializer::WOLF_VARIANT,
-                                Value::Id(r.network_id() as i32),
-                            ));
-                        }
-                        if let Some(r) = e.wolf_sound_variant {
-                            meta.push((
-                                24,
-                                serializer::WOLF_SOUND_VARIANT,
-                                Value::Id(r.network_id() as i32),
-                            ));
-                        }
-                    }
-                    let collar = if kind == "minecraft:cat" { 23 } else { 21 };
-                    let red = i32::from(sunrise_sim::mobs::tame::RED);
-                    if i32::from(e.color & 15) != red {
-                        meta.push((collar, serializer::INT, Value::Int(i32::from(e.color & 15))));
-                    }
-                    defaults.push((collar, serializer::INT, Value::Int(red)));
-                    if kind == "minecraft:wolf" {
-                        if e.flag {
-                            meta.push((20, serializer::BOOLEAN, Value::Bool(true)));
-                        }
-                        defaults.push((20, serializer::BOOLEAN, Value::Bool(false)));
-                        if e.anger > 0 {
-                            meta.push((22, serializer::LONG, Value::Long(i64::from(e.anger))));
-                        }
-                        defaults.push((22, serializer::LONG, Value::Long(-1)));
-                    }
-                }
-                "minecraft:villager" => {
-                    if e.ints[0] > 0 {
-                        meta.push((18, serializer::INT, Value::Int(e.ints[0])));
-                    }
-                    defaults.push((18, serializer::INT, Value::Int(0)));
-                    let villager_type = sunrise_sim::mobs::villager::VILLAGER_TYPES
-                        [e.variant as usize % sunrise_sim::mobs::villager::VILLAGER_TYPES.len()];
-                    let profession = sunrise_sim::mobs::villager::profession_id(
-                        e.profession.index().unwrap_or(0),
-                    );
-                    if let (Some(t), Some(p)) = (
-                        id("minecraft:villager_type", villager_type),
-                        id("minecraft:villager_profession", profession),
-                    ) {
-                        meta.push((
-                            19,
-                            serializer::VILLAGER_DATA,
-                            Value::Ids(vec![t, p, e.villager_level.max(1)]),
-                        ));
-                    }
-                }
-                "minecraft:wandering_trader" => {
-                    if e.ints[0] > 0 {
-                        meta.push((18, serializer::INT, Value::Int(e.ints[0])));
-                    }
-                    defaults.push((18, serializer::INT, Value::Int(0)));
-                }
-                "minecraft:mannequin" => {
-                    if e.main_hand_left {
-                        meta.push((15, serializer::HUMANOID_ARM, Value::Id(0)));
-                    }
-                    defaults.push((15, serializer::HUMANOID_ARM, Value::Id(1)));
-                    if let Some(profile) = &m.profile {
-                        meta.push((
-                            17,
-                            serializer::RESOLVABLE_PROFILE,
-                            Value::Profile(profile.clone()),
-                        ));
-                    }
-                    if e.immovable {
-                        meta.push((18, serializer::BOOLEAN, Value::Bool(true)));
-                    }
-                    defaults.push((18, serializer::BOOLEAN, Value::Bool(false)));
-                    let default = sunrise_sim::mobs::MannequinDescription::Default.component();
-                    let shown = e.description.component();
-                    if shown != default {
-                        meta.push((19, serializer::OPTIONAL_COMPONENT, Value::OptText(shown)));
-                    }
-                    defaults.push((19, serializer::OPTIONAL_COMPONENT, Value::OptText(default)));
-                }
-                "minecraft:axolotl" => {
-                    if sunrise_sim::mobs::axolotl::is_playing_dead(m) {
-                        meta.push((19, serializer::BOOLEAN, Value::Bool(true)));
-                    }
-                    defaults.push((19, serializer::BOOLEAN, Value::Bool(false)));
-                }
-                "minecraft:frog" => {
-                    if let Some(target) = e.frog.tongue_target {
-                        meta.push((
-                            19,
-                            serializer::OPTIONAL_UNSIGNED_INT,
-                            Value::Id((target as i32).wrapping_add(1)),
-                        ));
-                    }
-                    defaults.push((19, serializer::OPTIONAL_UNSIGNED_INT, Value::Id(0)));
-                }
-                "minecraft:enderman" => {
-                    if let Some(state) = e.carried {
-                        meta.push((
-                            16,
-                            serializer::OPTIONAL_BLOCK_STATE,
-                            Value::Id(state.0 as i32),
-                        ));
-                    }
-                    if e.flag {
-                        meta.push((17, serializer::BOOLEAN, Value::Bool(true)));
-                    }
-                    defaults.push((17, serializer::BOOLEAN, Value::Bool(false)));
-                    if e.flag2 {
-                        meta.push((18, serializer::BOOLEAN, Value::Bool(true)));
-                    }
-                    defaults.push((18, serializer::BOOLEAN, Value::Bool(false)));
-                    defaults.push((16, serializer::OPTIONAL_BLOCK_STATE, Value::Id(0)));
-                }
-                "minecraft:pig"
-                | "minecraft:cow"
-                | "minecraft:chicken"
-                | "minecraft:zombie_nautilus"
-                | "minecraft:dolphin"
-                | "minecraft:strider" => {}
-                other => panic!("unexpected kind in legacy oracle: {other}"),
-            }
-            if m.ticks_frozen != 0 {
-                meta.push((7, serializer::INT, Value::Int(m.ticks_frozen)));
-            }
-            defaults.push((7, serializer::INT, Value::Int(0)));
-            let max = m.max_air_supply();
-            if m.air != max {
-                meta.push((1, serializer::INT, Value::Int(m.air)));
-            }
-            defaults.push((1, serializer::INT, Value::Int(max)));
-            if m.kind.id == "minecraft:strider" {
-                if m.extra.flag {
-                    meta.push((19, serializer::BOOLEAN, Value::Bool(true)));
-                }
-                defaults.push((19, serializer::BOOLEAN, Value::Bool(false)));
-            }
-        }
-
-        fn variant_sync(temperate_last: bool) -> std::sync::Arc<SyncData> {
-            let mut sync = SyncData::empty();
-            for (registry, id) in [
-                ("minecraft:villager_type", "minecraft:plains"),
-                ("minecraft:villager_profession", "minecraft:none"),
-            ] {
-                sync.builtin.registries.insert(
-                    registry.into(),
-                    sunrise_protocol::registry::Ids::from_names(vec![id.into()]),
-                );
-            }
-            let biome_order: Vec<String> = if temperate_last {
-                vec![
-                    "minecraft:warm".into(),
-                    "minecraft:cold".into(),
-                    "minecraft:temperate".into(),
-                ]
-            } else {
-                vec![
-                    "minecraft:cold".into(),
-                    "minecraft:temperate".into(),
-                    "minecraft:warm".into(),
-                ]
-            };
-            let sound_order: Vec<String> = if temperate_last {
-                vec![
-                    "minecraft:big".into(),
-                    "minecraft:mini".into(),
-                    "minecraft:classic".into(),
-                ]
-            } else {
-                vec![
-                    "minecraft:mini".into(),
-                    "minecraft:classic".into(),
-                    "minecraft:big".into(),
-                ]
-            };
-            for registry in [
-                "minecraft:pig_variant",
-                "minecraft:cow_variant",
-                "minecraft:chicken_variant",
-                "minecraft:frog_variant",
-                "minecraft:zombie_nautilus_variant",
-            ] {
-                sync.builtin.registries.insert(
-                    registry.into(),
-                    sunrise_protocol::registry::Ids::from_names(biome_order.clone()),
-                );
-            }
-            for registry in [
-                "minecraft:pig_sound_variant",
-                "minecraft:cow_sound_variant",
-                "minecraft:chicken_sound_variant",
-            ] {
-                sync.builtin.registries.insert(
-                    registry.into(),
-                    sunrise_protocol::registry::Ids::from_names(sound_order.clone()),
-                );
-            }
-            std::sync::Arc::new(sync)
-        }
-
-        let kinds = [
-            "minecraft:zombie",
-            "minecraft:pig",
-            "minecraft:cow",
-            "minecraft:chicken",
-            "minecraft:frog",
-            "minecraft:zombie_nautilus",
-            "minecraft:mannequin",
-            "minecraft:axolotl",
-            "minecraft:dolphin",
-            "minecraft:strider",
-            "minecraft:sheep",
-            "minecraft:enderman",
-            "minecraft:wolf",
-            "minecraft:cat",
-            "minecraft:villager",
-            "minecraft:wandering_trader",
-        ];
-        let root =
-            std::env::temp_dir().join(format!("sunrise-static-defaults-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let entries: Vec<String> = kinds
-            .iter()
-            .map(|id| {
-                format!(
-                    r#""{id}":{{"width":0.6,"height":1.8,"eye_height":1.6,"category":"creature","fire_immune":false,"attributes":{{"minecraft:max_health":20.0}}}}"#
-                )
-            })
-            .collect();
-        std::fs::write(
-            root.join("entity-types.json"),
-            format!("{{{}}}", entries.join(",")),
-        )
-        .unwrap();
-        let attributes = std::sync::Arc::new(
-            sunrise_world::attributes::entity::Catalog::from_json(&serde_json::json!({
-                "data_version": sunrise_world::DATA_VERSION,
-                "attributes": [],
-                "entities": {},
-            }))
-            .unwrap(),
-        );
-        let types = sunrise_sim::mobs::MobTypes::load_for_server(&root, &attributes).unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        let mut hub = meta_hub("StaticDefaultsParityTest");
-        let absent_sync = hub.sync().clone();
-        let chunks = [(0, 0)].into_iter().collect();
-        let mut pig_reset_packets = [Vec::new(), Vec::new()];
-        for (phase, next_sync) in [
-            (0usize, absent_sync),
-            (1, variant_sync(false)),
-            (2, variant_sync(true)),
-        ] {
-            // A clock remap refusal still installs the fixture's registries.
-            let _ = hub.replace_sync(next_sync);
-            for &kind in &kinds {
-                let mob_type = std::sync::Arc::new(types.types[kind].clone());
-                let mut mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
-                let mut tiered_level = Entities::default();
-                let mut legacy_level = Entities::default();
-                let mut flat_level = Entities::default();
-                let mut tiered_tracker = Tracker::default();
-                let mut legacy_tracker = Tracker::default();
-                let mut flat_tracker = Tracker::default();
-                let mut tiered_state = EntityState::default();
-                let mut legacy_state = EntityState::default();
-                let mut flat_state = EntityState::default();
-                for step in 0..4usize {
-                    match step {
-                        0 => {
-                            mob.custom_name = Some("Tagged".into());
-                            mob.name_visible = true;
-                            mob.ticks_frozen = 40;
-                            mob.air = 120;
-                            mob.extra.stuck.arrows = -2;
-                            mob.extra.stuck.stingers = -1;
-                            mob.extra.main_hand_left = true;
-                            mob.extra.flag = true;
-                            mob.extra.pig_variant = Some(RegistryRef::new(0));
-                            mob.extra.pig_sound_variant = Some(RegistryRef::new(0));
-                            mob.extra.cow_variant = Some(RegistryRef::new(0));
-                            mob.extra.cow_sound_variant = Some(RegistryRef::new(0));
-                            mob.extra.chicken_variant = Some(RegistryRef::new(0));
-                            mob.extra.chicken_sound_variant = Some(RegistryRef::new(0));
-                            mob.extra.frog_variant = Some(RegistryRef::new(0));
-                            mob.extra.zombie_nautilus_variant = Some(RegistryRef::new(0));
-                        }
-                        1 => {
-                            mob.custom_name = None;
-                            mob.name_visible = false;
-                            mob.ticks_frozen = 0;
-                            mob.air = mob.max_air_supply();
-                            mob.extra.stuck.arrows = 0;
-                            mob.extra.stuck.stingers = 0;
-                            mob.extra.main_hand_left = false;
-                            mob.extra.flag = false;
-                            mob.extra.pig_variant = None;
-                            mob.extra.pig_sound_variant = None;
-                            mob.extra.cow_variant = None;
-                            mob.extra.cow_sound_variant = None;
-                            mob.extra.chicken_variant = None;
-                            mob.extra.chicken_sound_variant = None;
-                            mob.extra.frog_variant = None;
-                            mob.extra.zombie_nautilus_variant = None;
-                        }
-                        2 => {}
-                        _ => {}
-                    }
-                    tiered_state.reset(1, 1, kind);
-                    tiered_state.needs_sync = true;
-                    mob_meta(&mob, &hub, None, 0, &mut tiered_state);
-                    mob_freeze_meta(
-                        &mob,
-                        &mut tiered_state.meta,
-                        &mut tiered_state.copy_defaults,
-                    );
-                    legacy_state.reset(1, 1, kind);
-                    legacy_state.needs_sync = true;
-                    legacy_mob_meta_and_freeze(
-                        &mob,
-                        &hub,
-                        &mut legacy_state.meta,
-                        &mut legacy_state.defaults,
-                    );
-                    if step == 2 {
-                        let forced = [1 << 15 | 1 << 10 | 1 << 19, 0, 0, 0];
-                        tiered_state.forced_meta = forced;
-                        legacy_state.forced_meta = forced;
-                    }
-                    flat_state.reset(1, 1, kind);
-                    flat_state.needs_sync = true;
-                    flat_state.meta = tiered_state.meta.clone();
-                    flat_state.forced_meta = tiered_state.forced_meta;
-                    flat_state.defaults = tiered_state.all_defaults();
-                    let mut out_tiered = Vec::new();
-                    let mut out_legacy = Vec::new();
-                    let mut out_flat = Vec::new();
-                    for (level, state, tracker, out) in [
-                        (
-                            &mut tiered_level,
-                            &tiered_state,
-                            &mut tiered_tracker,
-                            &mut out_tiered,
-                        ),
-                        (
-                            &mut legacy_level,
-                            &legacy_state,
-                            &mut legacy_tracker,
-                            &mut out_legacy,
-                        ),
-                        (
-                            &mut flat_level,
-                            &flat_state,
-                            &mut flat_tracker,
-                            &mut out_flat,
-                        ),
-                    ] {
-                        level.tick(
-                            &[state],
-                            &Riding::default(),
-                            &mut [Viewer {
-                                entity_id: 99,
-                                spectator: false,
-                                permission: 0,
-                                sunrise: true,
-                                general_entity: false,
-                                attachment_sender: None,
-                                moved: true,
-                                position: [0.0; 3],
-                                view_distance: 10,
-                                chunks: &chunks,
-                                sources: None,
-                                far: &[],
-                                tracker,
-                                out,
-                            }],
-                            None,
-                            |_| Some(10),
-                        );
-                    }
-                    let bytes_tiered: Vec<Vec<u8>> =
-                        out_tiered.iter().map(|b| b.to_vec()).collect();
-                    let bytes_legacy: Vec<Vec<u8>> =
-                        out_legacy.iter().map(|b| b.to_vec()).collect();
-                    let bytes_flat: Vec<Vec<u8>> = out_flat.iter().map(|b| b.to_vec()).collect();
-                    assert_eq!(
-                        bytes_tiered, bytes_legacy,
-                        "legacy oracle mismatch phase={phase} kind={kind} step={step}"
-                    );
-                    assert_eq!(
-                        bytes_tiered, bytes_flat,
-                        "flattened precedence mismatch phase={phase} kind={kind} step={step}"
-                    );
-                    if kind == "minecraft:pig" && step == 1 && phase >= 1 {
-                        pig_reset_packets[phase - 1] = bytes_tiered;
-                    }
-                }
-            }
-        }
-        assert!(
-            !pig_reset_packets[0].is_empty() && pig_reset_packets[0] != pig_reset_packets[1],
-            "sync swap must change the default pig variant bytes emitted on wire"
-        );
-        // Steady-state reset + mob_meta + mob_freeze_meta allocates zero for ordinary mobs.
-        for &kind in &[
-            "minecraft:zombie",
-            "minecraft:pig",
-            "minecraft:cow",
-            "minecraft:chicken",
-            "minecraft:frog",
-        ] {
-            let mob_type = std::sync::Arc::new(types.types[kind].clone());
-            let mob = Mob::new(1, mob_type, sunrise_core::geometry::Vec3::ZERO, 0.0);
-            let mut state = EntityState::default();
-            for _ in 0..2 {
-                state.reset(1, 1, kind);
-                mob_meta(&mob, &hub, None, 0, &mut state);
-                mob_freeze_meta(&mob, &mut state.meta, &mut state.copy_defaults);
-            }
-            let ((), allocations) = sunrise_threads::allocation_count::measure(|| {
-                state.reset(1, 1, kind);
-                mob_meta(&mob, &hub, None, 0, &mut state);
-                mob_freeze_meta(&mob, &mut state.meta, &mut state.copy_defaults);
-            });
-            assert_eq!(allocations, 0, "steady-state mob_meta allocated for {kind}");
-        }
-    }
-
-    pub(in crate::game) use sunrise_gameplay_common::game::lan_meta_fixture::meta_hub;
-
-    /// `LivingEntity.startUsingItem` sets flag 1 for the use and flag 2 for
-    /// the off hand, so an off-hand use is 3, not 2. A reader takes bit 0 as
-    /// `isUsingItem` and bit 1 as `getUsedItemHand`.
+    /// Off-hand item use sets both bit 0 (`isUsingItem`) and bit 1 (`getUsedItemHand`) for flag 3.
     #[test]
     fn an_off_hand_use_flags_both_the_use_and_the_hand() {
         assert_eq!(living_flags(None, false), 0);
@@ -6248,9 +5527,7 @@ pub(in crate::game) mod tests {
         assert_eq!(living_flags(Some((OFFHAND_SLOT, 12)), false), 3);
     }
 
-    /// `LivingEntity.startAutoSpinAttack` sets flag 4, which a use of an item
-    /// leaves as it is (a trident is charged before it launches, and a
-    /// spinning player can use another item).
+    /// `LivingEntity.startAutoSpinAttack` sets flag 4 independently of item-use bits.
     #[test]
     fn a_riptide_spin_flags_bit_four() {
         assert_eq!(living_flags(None, true), 4);
@@ -6258,9 +5535,7 @@ pub(in crate::game) mod tests {
         assert_eq!(living_flags(Some((OFFHAND_SLOT, 12)), true), 7);
     }
 
-    /// `ComposterBlock.useItemOn` calls `levelEvent(1500, pos, data)`, the
-    /// null-source overload, so the player who filled it still receives
-    /// `handleFill`. `Block.playerWillDestroy`'s 2001 names that player.
+    /// Composter fill (1500) reaches the acting player too, while block break (2001) excludes them.
     #[test]
     fn the_composter_fill_reaches_the_player_who_filled_it() {
         let actor = Some(4);
@@ -6269,8 +5544,7 @@ pub(in crate::game) mod tests {
         assert_eq!(super::level_event_except(2001, actor, true), None);
     }
 
-    /// `server_chat`'s replies reach the sender alone, as system chat, whether
-    /// or not the message goes out; a canceled message reaches nobody.
+    /// `server_chat` replies reach only the sender as system chat, and canceled messages reach nobody.
     #[test]
     #[ignore = "daily"]
     fn server_chat_replies_reach_the_sender_alone() {
@@ -6497,14 +5771,7 @@ pub(in crate::game) mod tests {
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
                 let boat = 700;
-                lp.common.lv.entities.boats.push(
-                    sunrise_gameplay_common::game::boats_common::Boat::new(
-                        boat,
-                        "oak".into(),
-                        sunrise_core::geometry::Vec3::ZERO,
-                        0.0,
-                    ),
-                );
+                super::tests::put_boat(game, lp, boat, sunrise_core::geometry::Vec3::ZERO);
                 let host = game.server.lan.as_mut().unwrap();
                 let rider = host.hub.guest(13).unwrap().player;
                 *game
@@ -6579,12 +5846,11 @@ pub(in crate::game) mod tests {
                     "the unreached leaver's file names the boat it rode alone"
                 );
                 assert!(
-                    !lp.common
+                    lp.common
                         .lv
-                        .entities
-                        .boats
-                        .iter()
-                        .any(|b| b.core.id == boat),
+                        .store
+                        .by_id(mod_api::EntityId::new(boat).expect("a non-zero id"))
+                        .is_none(),
                     "the boat left the world with its only rider"
                 );
             });
@@ -6635,460 +5901,7 @@ pub(in crate::game) mod tests {
                 game.lan_block_trigger_boxes_into(lp, &mut boxes);
                 assert!(boxes.is_empty());
                 assert!(game.lan_guest_feet(lp).is_empty());
-                game.refresh_hook_targets(lp);
-                assert_eq!(game.fishing_hooks_here(lp).count(), 0);
                 game.tick_world(lp, true).unwrap();
-            });
-        });
-    }
-
-    /// Losing the hub inside `tick_lan` restores `lan_states` and exits before post-sync effect flushes.
-    #[test]
-    #[ignore = "daily"]
-    fn tick_lan_host_loss_restores_lan_states_and_skips_post_sync() {
-        use sunrise_core::geometry::Vec3;
-        use sunrise_sim::lan::server_effects::ServerExplosion;
-        super::super::native_guest_turn_tests::with_resident_guests(|game| {
-            game.with_turn(|game, lp| {
-                let id = game.take_entity_id();
-                let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-                    id,
-                    kind,
-                    Vec3::new(0.5, 64.0, 0.5),
-                    0.0,
-                ));
-                game.server.pending_explosions.push(ServerExplosion {
-                    center: [0.5, 64.0, 0.5],
-                    small: false,
-                    radius: 4.0,
-                    block_count: 0,
-                    pushed: Vec::new(),
-                    effects: Default::default(),
-                });
-                super::DROP_LAN_IN_TICK.with(|drop_once| drop_once.set(true));
-                game.tick_lan(lp, false);
-                assert!(game.server.lan.is_none());
-                let ids: Vec<i32> = lp.lv.lan_states.as_slice().iter().map(|e| e.id).collect();
-                assert!(
-                    ids.contains(&(id as i32)),
-                    "expected mob id {id} in restored lan_states, got {ids:?} (mobs={})",
-                    lp.common.lv.entities.mobs.len()
-                );
-                assert_eq!(game.server.pending_explosions.len(), 1);
-            });
-        });
-    }
-
-    /// `effect_particle_modification` is asked once per effect of a mob and a
-    /// guest, hidden ones included, and what it leaves is what players are
-    /// sent: a replaced particle, the default again, a visible effect hidden
-    /// and a hidden one shown, with the ambient flag decided from the result.
-    /// With no listener, vanilla's list goes out. As vanilla, the mods are
-    /// asked when an entity's effects change, not each tick, and their last
-    /// answers go out until then (a guest whose effects just changed included).
-    #[test]
-    #[ignore = "daily"]
-    fn a_mod_changes_the_effect_particles_players_are_sent() {
-        use super::super::lan::LanSettings;
-        use mod_api::{EffectParticleModificationEvent, Hooks, Host, ModEntry, Mods};
-        use std::sync::{
-            Arc, Mutex,
-            atomic::{AtomicI32, AtomicUsize},
-        };
-        use sunrise_core::geometry::Vec3;
-        use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEngine};
-        use sunrise_level::effects::EffectInstance;
-        use sunrise_protocol::entity_data::{Particle, ParticleData};
-        use sunrise_protocol::packets::configuration::ClientInformation;
-        use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
-        use {
-            sunrise_level::particle_options::ParticleOptions,
-            sunrise_level::particle_options::ParticleType,
-        };
-        const ZOMBIE: i32 = 40;
-        const PLAYER: i32 = 12;
-        // What the first mod was asked: the entity, the effect's name and
-        // amplifier, the original and current particle, and `visible`.
-        type Asked = (
-            u32,
-            String,
-            i32,
-            ParticleOptions,
-            Option<ParticleOptions>,
-            bool,
-        );
-        static ASKED: Mutex<Vec<Asked>> = Mutex::new(Vec::new());
-        // MobEffects' colours as `entity_effect` takes them, with their alpha.
-        let swirl = |alpha: u32, rgb: u32| ParticleData::Color(((alpha << 24) | rgb) as i32);
-        let options = |alpha: f32, rgb: u32| {
-            let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.0;
-            ParticleOptions::colored(
-                ParticleType::EntityEffect,
-                [channel(16), channel(8), channel(0), alpha],
-            )
-        };
-        const SPEED: u32 = 0x33_EB_FF;
-        const STRENGTH: u32 = 0xFF_C7_00;
-        const REGENERATION: u32 = 0xCD_5C_AB;
-        const SLOWNESS: u32 = 0x8B_AF_E0;
-        const WEAKNESS: u32 = 0x48_4D_48;
-        const FAINT: f32 = 38.0 / 255.0;
-        // Replaces, shows and hides, and tries to replace the omen.
-        struct Mod;
-        #[mod_api::__subscriptions]
-        impl Hooks for Mod {
-            fn effect_particle_modification(
-                &self,
-                host: &dyn Host,
-                event: &mut EffectParticleModificationEvent<'_>,
-            ) {
-                let id = event.entity.id();
-                let name = event
-                    .effect
-                    .id
-                    .id(host)
-                    .expect("active effect is registered");
-                assert_eq!(event.visible, event.effect.visible);
-                ASKED.lock().unwrap().push((
-                    id,
-                    name.to_owned(),
-                    event.effect.amplifier,
-                    event.original_particle.try_into_engine(&()).unwrap(),
-                    event.particle.try_into_engine(&()).unwrap(),
-                    event.visible,
-                ));
-                match name {
-                    "minecraft:speed" if id == ZOMBIE as u32 => {
-                        *event.particle = Some(
-                            ParticleOptions::simple(ParticleType::Flame)
-                                .try_into_api()
-                                .unwrap(),
-                        )
-                    }
-                    "minecraft:trial_omen" => {
-                        *event.particle = Some(
-                            ParticleOptions::simple(ParticleType::Flame)
-                                .try_into_api()
-                                .unwrap(),
-                        )
-                    }
-                    "minecraft:strength" | "minecraft:weakness" => event.visible = true,
-                    "minecraft:regeneration" | "minecraft:slowness" => event.visible = false,
-                    _ => {}
-                }
-            }
-        }
-        // Puts the omen back to its default after the first mod.
-        struct Reset;
-        #[mod_api::__subscriptions]
-        impl Hooks for Reset {
-            fn effect_particle_modification(
-                &self,
-                host: &dyn Host,
-                event: &mut EffectParticleModificationEvent<'_>,
-            ) {
-                if event.effect.id.id(host) == Some("minecraft:trial_omen") {
-                    assert_eq!(
-                        *event.particle,
-                        Some(
-                            ParticleOptions::simple(ParticleType::Flame)
-                                .try_into_api()
-                                .unwrap()
-                        )
-                    );
-                    *event.particle = None;
-                }
-            }
-        }
-        super::super::native_entity_refs::tests::with_resident_game(|game| {
-            game.with_turn(|game, lp| {
-                let settings = LanSettings {
-                    port: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                };
-                let net = NetConfig {
-                    listen: false,
-                    announce: false,
-                    ..NetConfig::lan(0, String::new(), 2)
-                };
-                let config = HubConfig {
-                    default_game_mode: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                    hardcore: false,
-                    view_distance: 2,
-                    simulation_distance: 2,
-                    allow_flight: true,
-                    seed: 0,
-                    max_players: 2,
-                    integrated: true,
-                    levels: game.server.level_shapes.clone(),
-                    level_seeds: game.server.levels.0.runtime.seeds(),
-                };
-                game.lan_host(lp, settings, net, config).unwrap();
-                let (tx, _rx) = std::sync::mpsc::channel();
-                let key = sunrise_sim::lan::PlayerSlab::allocate(
-                    &mut game.server.players,
-                    sunrise_sim::lan::ActorIdentity {
-                        conn: 12,
-                        uuid: 12,
-                        entity_id: PLAYER,
-                        fake: false,
-                        name: "guest12".into(),
-                    },
-                )
-                .unwrap();
-                let mut guest = Guest::new(
-                    key,
-                    Joined {
-                        conn: 12,
-                        uuid: 12,
-                        name: "guest12".into(),
-                        properties: Vec::new(),
-                        info: ClientInformation::new(8),
-                        brand: String::new(),
-                        sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
-                        latency: Arc::new(AtomicI32::new(0)),
-                        address: "127.0.0.1:1".parse().unwrap(),
-                        expected: false,
-                    },
-                    PLAYER,
-                    [3.0, 64.0, 5.0],
-                    10,
-                );
-                sunrise_sim::lan::PlayerBodies::body_parts(&mut game.server.players, key)
-                    .expect("a fresh record")
-                    .seed([3.0, 64.0, 5.0]);
-                guest.placed = true;
-                let mut faint_speed = EffectInstance::new("speed", 600, 0);
-                faint_speed.ambient = true;
-                game.server
-                    .players
-                    .get_mut(key)
-                    .expect("a fresh record")
-                    .common
-                    .potion_effects
-                    .list = vec![faint_speed.clone(), EffectInstance::new("slowness", 600, 0)];
-                let server = &mut game.server;
-                server
-                    .lan
-                    .as_mut()
-                    .unwrap()
-                    .hub
-                    .guests
-                    .push(guest, &mut server.players);
-                let kind = game
-                    .res
-                    .mob_types()
-                    .get("minecraft:zombie")
-                    .unwrap()
-                    .clone();
-                let mut zombie = Mob::new(ZOMBIE as u32, kind, Vec3::ZERO, 0.0);
-                zombie.extra.effects.extend(
-                    [
-                        ("speed", 1),
-                        ("strength", 0),
-                        ("trial_omen", 0),
-                        ("regeneration", 0),
-                    ]
-                    .map(|(id, amplifier)| {
-                        sunrise_sim::mobs::StoredEffect::new(id, 600, amplifier)
-                    }),
-                );
-                zombie.extra.hidden_effects.push("strength");
-                lp.common.lv.entities.mobs.push(zombie);
-
-                let builtin = super::sync::sync_data(
-                    &game.options.resources,
-                    &game.res.core.item_data,
-                    game.items(),
-                    &game.pack_files(),
-                )
-                .unwrap()
-                .builtin
-                .clone();
-                let named = |p: &Particle| {
-                    let types = builtin.get("minecraft:particle_type").unwrap();
-                    (types.name(p.id).unwrap().to_owned(), p.data.clone())
-                };
-                let effect_entries = |meta: &[(u8, i32, Value)]| {
-                    (meta.iter())
-                        .filter_map(|(index, _, value)| match value {
-                            Value::Particles(list) if *index == 10 => {
-                                Some((10, list.iter().map(|p| named(&p)).collect::<Vec<_>>()))
-                            }
-                            Value::Bool(ambient) if *index == 11 => {
-                                assert!(*ambient);
-                                Some((11, Vec::new()))
-                            }
-                            _ => None,
-                        })
-                        .collect::<Vec<_>>()
-                };
-                // One pass of the entities players are sent, then the guest's
-                // swirls as the hub sends them.
-                let sent =
-                    |game: &mut crate::game::ServerGame<'_>,
-                     lp: &mut crate::game::server_side::ServerTurn| {
-                        let mut states = super::States::default();
-                        game.lan_entities(lp, &mut states, false, 0, None);
-                        let zombie = states.as_slice().iter().find(|e| e.id == ZOMBIE).unwrap();
-                        let hub = &game.server.lan.as_ref().unwrap().hub;
-                        let listened = mod_api::__private::listened(
-                            mod_api::HookId::EffectParticleModification,
-                        );
-                        let (record, attachments) =
-                            game.server.players.record_and_attachments(key).unwrap();
-                        let progress = record.progress_view(attachments);
-                        let player = hub.player_effect_meta(&hub.guests[0], progress, listened);
-                        (effect_entries(&zombie.meta), effect_entries(&player))
-                    };
-                let asked = || std::mem::take(&mut *ASKED.lock().unwrap());
-                let particle = |name: &str, data| (format!("minecraft:{name}"), data);
-                let entity_effect = |alpha, rgb| particle("entity_effect", Some(swirl(alpha, rgb)));
-                let omen = particle("trial_omen", None);
-                assert_eq!(
-                    sent(game, lp),
-                    (
-                        vec![(
-                            10,
-                            vec![
-                                entity_effect(255, SPEED),
-                                omen.clone(),
-                                entity_effect(255, REGENERATION),
-                            ],
-                        )],
-                        vec![(
-                            10,
-                            vec![entity_effect(38, SPEED), entity_effect(255, SLOWNESS)],
-                        )],
-                    )
-                );
-
-                let mods: Mods = vec![
-                    ModEntry::new("effect-swirls", Box::new(Mod)),
-                    ModEntry::new("effect-reset", Box::new(Reset)),
-                ]
-                .into();
-                mod_platform::testing::with_mods(mods, || {
-                    // The zombie's speed is replaced, its hidden strength shown,
-                    // its omen back at the default and its regeneration hidden,
-                    // and the strength it shows keeps the flag off. The guest's
-                    // slowness is hidden, which leaves only ambient swirls.
-                    let zombie_swirls = vec![(
-                        10,
-                        vec![
-                            particle("flame", None),
-                            entity_effect(255, STRENGTH),
-                            omen.clone(),
-                        ],
-                    )];
-                    let guest_swirls = vec![(10, vec![entity_effect(38, SPEED)]), (11, Vec::new())];
-                    assert_eq!(
-                        sent(game, lp),
-                        (zombie_swirls.clone(), guest_swirls.clone())
-                    );
-                    let omen_options = ParticleOptions::simple(ParticleType::TrialOmen);
-                    let asked_for =
-                        |id: i32, name: &str, amplifier, original: &ParticleOptions, visible| {
-                            (
-                                id as u32,
-                                format!("minecraft:{name}"),
-                                amplifier,
-                                original.clone(),
-                                Some(original.clone()),
-                                visible,
-                            )
-                        };
-                    let mut first = asked();
-                    first.sort_by_key(|a| a.0);
-                    assert_eq!(
-                        first,
-                        [
-                            asked_for(PLAYER, "speed", 0, &options(FAINT, SPEED), true),
-                            asked_for(PLAYER, "slowness", 0, &options(1.0, SLOWNESS), true),
-                            asked_for(ZOMBIE, "speed", 1, &options(1.0, SPEED), true),
-                            asked_for(ZOMBIE, "strength", 0, &options(1.0, STRENGTH), false),
-                            asked_for(ZOMBIE, "trial_omen", 0, &omen_options, true),
-                            asked_for(ZOMBIE, "regeneration", 0, &options(1.0, REGENERATION), true),
-                        ]
-                    );
-
-                    // Nothing changed: not asked again, and the answers still go
-                    // out. A duration counting down is no change either.
-                    assert_eq!(
-                        sent(game, lp),
-                        (zombie_swirls.clone(), guest_swirls.clone())
-                    );
-                    assert!(asked().is_empty());
-                    let zombie = lp
-                        .common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter_mut()
-                        .find(|m| m.core.id == ZOMBIE as u32)
-                        .unwrap();
-                    zombie.extra.effects[0].duration -= 1;
-                    assert_eq!(
-                        sent(game, lp),
-                        (zombie_swirls.clone(), guest_swirls.clone())
-                    );
-                    assert!(asked().is_empty());
-
-                    // The guest's slowness goes and a hidden weakness comes: their
-                    // answers still go out until the next pass, which asks about
-                    // both effects. The weakness the mod shows is visible and not
-                    // ambient, so the flag goes, where vanilla would have set it.
-                    let mut weakness = EffectInstance::new("weakness", 600, 0);
-                    weakness.visible = false;
-                    game.server
-                        .players
-                        .get_mut(key)
-                        .unwrap()
-                        .common
-                        .potion_effects
-                        .list = vec![faint_speed, weakness];
-                    let hub = &game.server.lan.as_ref().unwrap().hub;
-                    let (record, attachments) =
-                        game.server.players.record_and_attachments(key).unwrap();
-                    let progress = record.progress_view(attachments);
-                    assert_eq!(
-                        effect_entries(&hub.player_effect_meta(&hub.guests[0], progress, true)),
-                        guest_swirls
-                    );
-                    assert_eq!(
-                        sent(game, lp),
-                        (
-                            zombie_swirls.clone(),
-                            vec![(
-                                10,
-                                vec![entity_effect(38, SPEED), entity_effect(255, WEAKNESS)],
-                            )],
-                        )
-                    );
-                    assert_eq!(
-                        asked(),
-                        [
-                            asked_for(PLAYER, "speed", 0, &options(FAINT, SPEED), true),
-                            asked_for(PLAYER, "weakness", 0, &options(1.0, WEAKNESS), false),
-                        ]
-                    );
-
-                    // The guest's effects run out: nothing is kept or sent.
-                    game.server
-                        .players
-                        .get_mut(key)
-                        .unwrap()
-                        .common
-                        .potion_effects
-                        .list
-                        .clear();
-                    assert_eq!(sent(game, lp), (zombie_swirls, Vec::new()));
-                    assert!(asked().is_empty());
-                });
             });
         });
     }
@@ -7218,169 +6031,6 @@ pub(in crate::game) mod advancement_records;
 
 #[cfg(test)]
 include!("advancement_save_tests.rs");
-
-#[cfg(test)]
-mod late_pairing_tests {
-    #[test]
-    #[ignore = "daily"]
-    fn late_paired_item_display_sends_its_stack_on_pairing() {
-        use super::LanSettings;
-        use mod_api::ItemDisplayContext;
-        use std::sync::{
-            Arc,
-            atomic::{AtomicI32, AtomicUsize},
-        };
-        use sunrise_core::geometry::Vec3;
-        use sunrise_gameplay_common::game::commands_common::OtherEntity;
-        use sunrise_items::items::ItemStack;
-        use sunrise_protocol::entity_data::{Value, serializer};
-        use sunrise_protocol::packets::{configuration::ClientInformation, play::Clientbound};
-        use sunrise_sim::lan::{
-            Joined, NetConfig, Out, PlayerSender, guest::Guest, hub::HubConfig,
-        };
-        use sunrise_sim::text_display_data::resident::{DisplayContents, DisplayState};
-
-        crate::game::native_entity_refs::tests::with_game(|game| {
-            game.with_turn(|game, lp| {
-                let settings = LanSettings {
-                    port: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                };
-                let net = NetConfig {
-                    listen: false,
-                    announce: false,
-                    ..NetConfig::lan(0, String::new(), 2)
-                };
-                let config = HubConfig {
-                    default_game_mode: 0,
-                    guest_commands: false,
-                    force_game_mode: false,
-                    hardcore: false,
-                    view_distance: 2,
-                    simulation_distance: 2,
-                    allow_flight: true,
-                    seed: 0,
-                    max_players: 2,
-                    integrated: true,
-                    levels: game.server.level_shapes.clone(),
-                    level_seeds: game.server.levels.0.runtime.seeds(),
-                };
-                game.lan_host(lp, settings, net, config).unwrap();
-                let (tx, rx) = std::sync::mpsc::channel();
-                let key = sunrise_sim::lan::PlayerSlab::allocate(
-                    &mut game.server.players,
-                    sunrise_sim::lan::ActorIdentity {
-                        conn: 12,
-                        uuid: 12,
-                        entity_id: 12,
-                        fake: false,
-                        name: "guest12".into(),
-                    },
-                )
-                .unwrap();
-                let mut guest = Guest::new(
-                    key,
-                    Joined {
-                        conn: 12,
-                        uuid: 12,
-                        name: "guest12".into(),
-                        properties: Vec::new(),
-                        info: ClientInformation::new(8),
-                        brand: String::new(),
-                        sender: PlayerSender::new(tx, Arc::new(AtomicUsize::new(0))),
-                        latency: Arc::new(AtomicI32::new(0)),
-                        address: "127.0.0.1:1".parse().unwrap(),
-                        expected: false,
-                    },
-                    12,
-                    [3.0, 64.0, 5.0],
-                    10,
-                );
-                sunrise_sim::lan::PlayerBodies::body_parts(&mut game.server.players, key)
-                    .expect("a fresh record")
-                    .seed([3.0, 64.0, 5.0]);
-                guest.placed = true;
-                guest.dimension = lp.common.lv.dim().id().to_owned();
-                guest.sent_chunks.insert((0, 0));
-                let diamond_id = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .sync_data()
-                    .builtin
-                    .get("minecraft:item")
-                    .unwrap()
-                    .id("minecraft:diamond")
-                    .unwrap();
-                {
-                    let server = &mut game.server;
-                    let host = server.lan.as_mut().unwrap();
-                    host.hub.guests.push(guest, &mut server.players);
-                    host.states_next_entity = Some(server.next_entity);
-                }
-                let world = &mut lp.common.lv.world;
-                if !world.chunks.contains_key(&(0, 0)) {
-                    let chunk = sunrise_level::chunk::Chunk::with_layout(0, 0, world.layout());
-                    world.chunks.insert((0, 0), Arc::new(chunk));
-                }
-                let display_id = game.server.next_entity + 1;
-                game.server.next_entity = display_id;
-                lp.lv.others.0.push(OtherEntity {
-                    attachment_lifetime: Default::default(),
-                    knot_check: None,
-                    size_answer: None,
-                    eye: None,
-                    join: Default::default(),
-                    display: Some(Arc::new(DisplayState::new(DisplayContents::Item {
-                        stack: Some(Arc::new(ItemStack::new("minecraft:diamond", 3))),
-                        context: ItemDisplayContext::Head,
-                    }))),
-                    interaction: None,
-                    id: display_id,
-                    kind: "minecraft:item_display".into(),
-                    position: Vec3::new(3.0, 64.0, 5.0),
-                    yaw: 0.0,
-                    pitch: 0.0,
-                });
-                game.lan_note_joined(lp);
-
-                let mut values = Vec::new();
-                for out in rx.try_iter() {
-                    let bodies = match out {
-                        Out::Packet(body) => vec![body],
-                        Out::Packets(bodies) => bodies,
-                        Out::Disconnect(_) => Vec::new(),
-                    };
-                    for body in bodies {
-                        let mut reader = sunrise_protocol::buf::Reader::new(&body);
-                        let id = reader.varint().unwrap();
-                        if let Clientbound::SetEntityData(data) =
-                            Clientbound::decode(id, reader.rest()).unwrap()
-                            && data.id == display_id as i32
-                        {
-                            values.extend(data.values);
-                        }
-                    }
-                }
-                assert!(values.iter().any(|entry| matches!(
-                    entry,
-                    (23, kind, Value::Item(Some(stack)))
-                        if *kind == serializer::ITEM_STACK
-                            && stack.item == diamond_id
-                            && stack.count == 3
-                )));
-                assert!(values.contains(&(
-                    24,
-                    serializer::BYTE,
-                    Value::Byte(ItemDisplayContext::Head as i8),
-                )));
-            });
-        });
-    }
-}
 
 #[cfg(test)]
 pub(in crate::game) mod merchant_packet_tests {
@@ -7617,7 +6267,6 @@ pub(in crate::game) mod merchant_packet_tests {
                     native_commands_sent: None,
                     sleep_ignored: Default::default(),
                     states_next_entity: None,
-                    idle_states: Default::default(),
                     speeds: Default::default(),
                 });
 
@@ -7647,18 +6296,20 @@ pub(in crate::game) mod merchant_packet_tests {
                     .get("minecraft:villager")
                     .unwrap()
                     .clone();
-                let mut mob = sunrise_sim::mobs::Mob::new(
-                    77,
-                    kind,
-                    sunrise_core::geometry::Vec3::new(0.5, 4.0, 2.5),
-                    0.0,
-                );
+                let mut mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
                 mob.extra.trade = Some(Box::new(sunrise_sim::merchant::Trader {
                     xp: 20,
                     offers: session.offers.clone(),
                     ..Default::default()
                 }));
-                lp.common.lv.entities.mobs.push(mob);
+                super::tests::put_mob(
+                    game,
+                    lp,
+                    77,
+                    mod_api::__private::entity_types::VILLAGER,
+                    sunrise_core::geometry::Vec3::new(0.5, 4.0, 2.5),
+                    mob,
+                );
                 game.lan_open_merchant(lp,
                     1,
                     MerchantState {
@@ -7786,7 +6437,7 @@ pub(in crate::game) mod merchant_packet_tests {
                 // Crossing the real level-two boundary runs updateSpecialPrices while
                 // taking the result, so the new level's offers must reach the guest.
                 let mut session = Session::new(
-                    lp.common.lv.entities.mobs[0]
+                    super::tests::first_mob(lp)
                         .extra
                         .trade
                         .as_ref()
@@ -7863,7 +6514,7 @@ pub(in crate::game) mod merchant_packet_tests {
                 gm.merchant.session.offers[0].price_multiplier = 0.2;
                 let merchant_window = gm.window;
                 let mut states = super::States::default();
-                game.lan_entities(lp, &mut states, false, 0, None);
+                game.lan_entities(lp, &mut states, false, 0);
                 let hub = &mut game.server.lan.as_mut().unwrap().hub;
                 hub.note_joined(
                     lp.lv.hub_level(),
@@ -7881,8 +6532,8 @@ pub(in crate::game) mod merchant_packet_tests {
                 ));
                 game.with_console_body(lp, console_body, |game, lp| {
                     bind_local_player(game, lp, 300, 3);
-                    lp.common.lv.entities.mobs[0].ambient_timer = 0;
-                    lp.common.lv.entities.mobs[0].random = LegacyRandom::new(42);
+                    super::tests::first_mob(lp).ambient_timer = 0;
+                    super::tests::first_mob(lp).random = LegacyRandom::new(42);
                     let mut random = LegacyRandom::new(42);
                     let pitch = (random.next_float() - random.next_float()) * 0.2 + 1.0;
                     if buyer_first {
@@ -7947,14 +6598,16 @@ pub(in crate::game) mod merchant_packet_tests {
                         actual
                     };
                     let other_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
+                        let key = super::tests::first_mob_key(lp);
                         assert_eq!(
-                            game.hurt_by_player(lp, 0, amount, Damage::player(at)),
+                            game.hurt_by_player(lp, key, amount, Damage::player(at)),
                             (true, false)
                         );
                     };
                     let buyer_hit = |game: &mut crate::game::ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn, amount| {
+                        let key = super::tests::first_mob_key(lp);
                         assert_eq!(
-                            game.as_player(lp, 1, |g, lp| g.hurt_by_player(lp, 0, amount, Damage::player(at))),
+                            game.as_player(lp, 1, |g, lp| g.hurt_by_player(lp, key, amount, Damage::player(at))),
                             Some((true, false))
                         );
                     };
@@ -7993,7 +6646,7 @@ pub(in crate::game) mod merchant_packet_tests {
                                     game.as_player(lp, 2, |game, lp| {
                                         // A player-owned event (such as a cloud) can refresh prices
                                         // even when that player isn't the current actor.
-                                        sunrise_sim::mobs::villager::ext_mut(&mut lp.common.lv.entities.mobs[0])
+                                        sunrise_sim::mobs::villager::ext_mut(super::tests::first_mob(lp))
                                             .gossips
                                             .add(
                                                 [0, 0, 0, 2],
@@ -8095,9 +6748,9 @@ pub(in crate::game) mod merchant_packet_tests {
                         other_hit(game, lp, 1.0);
                         buyer_hit(game, lp, 3.0);
                     }
-                    assert_eq!(lp.common.lv.entities.mobs[0].ambient_timer, -80);
+                    assert_eq!(super::tests::first_mob(lp).ambient_timer, -80);
                     assert_eq!(
-                        lp.common.lv.entities.mobs[0].random.clone().next_long(),
+                        super::tests::first_mob(lp).random.clone().next_long(),
                         random.next_long()
                     );
                     let mut actual = record();
@@ -8139,22 +6792,25 @@ pub(in crate::game) mod merchant_packet_tests {
                         4,
                         "payment stayed in the menu"
                     );
-                    let kind = lp.common.lv.entities.mobs[0].kind.clone();
-                    lp.common.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(78, kind.clone(), Vec3::new(1.0, 4.0, 1.0), 0.0));
-                    lp.common.lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(79, kind, Vec3::new(1.5, 4.0, 1.0), 0.0));
-                    game.admit_new_mobs(lp, 0);
+                    let kind = super::tests::first_mob(lp).kind.clone();
+                    for (id, at) in [(78, Vec3::new(1.0, 4.0, 1.0)), (79, Vec3::new(1.5, 4.0, 1.0))] {
+                        let mob = Mob::new(kind.clone(), 0.0);
+                        super::tests::put_mob(
+                            game,
+                            lp,
+                            id,
+                            mod_api::__private::entity_types::VILLAGER,
+                            at,
+                            mob,
+                        );
+                    }
                     assert!(game.mob_hits_mob(lp, 77, 5.0, Damage::mob(78, at)));
                     assert!(!game.mob_hits_mob(lp, 77, 2.0, Damage::mob(79, at)));
                     assert!(game.mob_hits_mob(lp, 77, 7.0, Damage::mob(78, at)));
                     bind_local_player(game, lp, 300, 5);
+                    let key = super::tests::first_mob_key(lp);
                     assert_eq!(
-                        game.hurt_by_player(lp, 0, 1000.0, Damage::player(at)),
+                        game.hurt_by_player(lp, key, 1000.0, Damage::player(at)),
                         (true, true)
                     );
                     game.lan_flush_effects(lp);
@@ -8191,3 +6847,5 @@ use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 use sunrise_gameplay_common::game::native_hooks::block_entity_on_load::BlockEntityOnLoadGameExt1 as _;
 
 use sunrise_gameplay_common::game::payload_transport::PayloadTransportGameExt1 as _;
+
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;

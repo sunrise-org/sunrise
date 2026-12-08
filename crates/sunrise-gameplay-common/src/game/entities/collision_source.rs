@@ -3,11 +3,14 @@
 //! `sunrise_client::entity_solids` (which a mob's own move reads too).
 use super::{boats_common::Boat, commands_common::Target, minecarts::Minecart};
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_sim::entity_solids::{Candidate, Mover as Rule, Side, SolidKind, Solids};
+use sunrise_sim::{
+    entity_solids::{Candidate, Mover as Rule, Side, SolidKind, Solids},
+    store::{base::EntityBase, key::EntityKey},
+};
 
 /// The mover asking, as the game's callers name it.
 #[derive(Clone, Copy)]
-pub enum Mover<'a> {
+pub enum Mover {
     /// The window's player.
     Player,
     /// Any player that is not riding, by the height of its feet: a guest the server holds.
@@ -15,22 +18,32 @@ pub enum Mover<'a> {
     /// A mover that is neither a player nor a vehicle: an item, a stand, an orb, TNT, a
     /// falling block, a body a piston pushes.
     Passive,
-    /// A minecart, within two blocks of itself.
-    Cart(&'a Minecart),
+    /// Minecart `id` within `area`.
+    Cart { id: u32, area: Aabb },
     /// Boat `id` within `area`.
     Boat { id: u32, area: Aabb },
 }
 
 /// A boat as a solid, in the box a client's copy takes from its `entity_size` answer.
-pub fn boat(copy_box: impl FnOnce(u32, Vec3, Aabb) -> Aabb, b: &Boat) -> Candidate {
-    let bounds = copy_box(b.core.id, b.core.position, b.bounds());
-    Candidate::fixed(SolidKind::Boat, b.core.id, bounds)
+pub fn boat(
+    copy_box: impl FnOnce(u32, Vec3, Aabb) -> Aabb,
+    base: &EntityBase,
+    b: &Boat,
+) -> Candidate {
+    let (id, position) = (base.id.get(), base.position());
+    let bounds = copy_box(id, position, b.bounds_at(position));
+    Candidate::fixed(SolidKind::Boat, id, bounds)
 }
 
 /// [`boat`] for a minecart.
-pub fn cart(copy_box: impl FnOnce(u32, Vec3, Aabb) -> Aabb, c: &Minecart) -> Candidate {
-    let bounds = copy_box(c.core.id, c.core.position, c.bounds());
-    Candidate::fixed(SolidKind::Cart, c.core.id, bounds)
+pub fn cart(
+    copy_box: impl FnOnce(u32, Vec3, Aabb) -> Aabb,
+    base: &EntityBase,
+    c: &Minecart,
+) -> Candidate {
+    let (id, position) = (base.id.get(), base.position());
+    let bounds = copy_box(id, position, c.bounds_at(position));
+    Candidate::fixed(SolidKind::Cart, id, bounds)
 }
 
 /// A player the rule may offer; the rule never reads its id.
@@ -38,30 +51,26 @@ pub fn player(bounds: Aabb) -> Candidate {
     Candidate::fixed(SolidKind::Player, 0, bounds)
 }
 
-/// What a moving cart asks about: two blocks around itself.
-pub fn cart_reach(c: &Minecart) -> Aabb {
-    c.bounds().inflate(Vec3::new(2.0, 2.0, 2.0))
+/// What a moving cart at `position` asks about: two blocks around itself.
+pub fn cart_reach(c: &Minecart, position: Vec3) -> Aabb {
+    c.bounds_at(position).inflate(Vec3::new(2.0, 2.0, 2.0))
 }
 
 pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The boxes of the solid entities for `mover`, in the order its inputs are read.
-    fn entity_collisions(
-        &self,
-        lp: &crate::game::Turn<Self::TurnSide>,
-        mover: Mover<'_>,
-    ) -> Vec<Aabb> {
+    fn entity_collisions(&self, lp: &crate::game::Turn<Self::TurnSide>, mover: Mover) -> Vec<Aabb> {
         let mut boxes = Vec::new();
         self.each_solid(lp, mover, |c, _| boxes.push(c.bounds));
         boxes
     }
 
     /// Asks the rule about every entity `mover` may meet, and hands the solid ones to `each`
-    /// with the index of its mob.
+    /// with the key of its mob.
     fn each_solid(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
-        mover: Mover<'_>,
-        mut each: impl FnMut(&Candidate, Option<usize>),
+        mover: Mover,
+        mut each: impl FnMut(&Candidate, Option<EntityKey>),
     ) {
         let (rule, area) = match mover {
             Mover::Player => {
@@ -90,7 +99,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 None,
             ),
             Mover::Passive => (Rule::Passive, None),
-            Mover::Cart(c) => (Rule::Cart { id: c.core.id }, Some(cart_reach(c))),
+            Mover::Cart { id, area } => (Rule::Cart { id }, Some(area)),
             Mover::Boat { id, area } => (
                 Rule::Boat {
                     id,
@@ -102,28 +111,33 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let solids = Solids::new(rule, area);
         match mover {
             Mover::Player | Mover::PlayerAt { .. } | Mover::Passive => {
-                for (j, m) in lp.common.lv.entities.mobs.iter().enumerate() {
+                let store = &lp.common.lv.store;
+                for (key, m) in lp.common.lv.bodies.mobs.iter() {
+                    let Some(base) = store.base(key) else {
+                        continue;
+                    };
                     if solids.takes(m.solid_kind()) {
-                        let c = m.solid_candidate();
+                        let c = m.solid_candidate(base);
                         if solids.accepts(&c, || None) {
-                            each(&c, Some(j));
+                            each(&c, Some(key));
                         }
                     }
                 }
-                for b in lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .map(|b| boat(|id, p, bounds| self.client_copy_box(lp, id, p, bounds), b))
-                {
+                for (key, b) in lp.common.lv.bodies.boats.iter() {
+                    let Some(base) = store.base(key) else {
+                        continue;
+                    };
+                    let b = boat(
+                        |id, p, bounds| self.client_copy_box(lp, id, p, bounds),
+                        base,
+                        b,
+                    );
                     if solids.accepts(&b, || None) {
                         each(&b, None);
                     }
                 }
             }
-            Mover::Cart(_) | Mover::Boat { .. } => {
+            Mover::Cart { .. } | Mover::Boat { .. } => {
                 self.side_vehicle_solids(lp, mover, &solids, &mut each);
             }
         }

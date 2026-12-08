@@ -81,14 +81,8 @@ pub(in crate::game) fn run_local_player_and_camera_entity_draw_like_the_real_cli
                     _ => CameraType::ThirdPersonFront,
                 };
                 lp.common.pl.sleeping = (f[2] == "1").then_some([0, 64, 0]);
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == 31)
-                    .unwrap();
+                let key = game.client.replicas.key_by_wire_i32(31).unwrap();
+                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                 mob.extra.ints[1] = i32::from(f[3] == "1");
                 actual.push(format!(
                     "{} {} {} {} {} {}",

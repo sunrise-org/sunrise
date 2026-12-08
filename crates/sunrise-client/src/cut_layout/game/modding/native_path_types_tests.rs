@@ -390,7 +390,14 @@ fn a_block_part_gives_its_block_a_path_type() {
                 .get("minecraft:zombie")
                 .unwrap()
                 .clone();
-            let mut zombie = Mob::new(50, kind, Vec3::new(0.5, 65.0, 1.5), 0.0).path_mob();
+            let base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(50).unwrap(),
+                kind.type_key,
+                [0; 4],
+                Vec3::new(0.5, 65.0, 1.5),
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            let mut zombie = Mob::new(kind, 0.0).path_mob(&base);
             zombie.on_ground = true;
             let path =
                 Finder::new(&world, &zombie, Evaluator::Walk).find(&[[8, 65, 1]], 16.0, 0, 256);

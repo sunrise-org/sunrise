@@ -34,9 +34,63 @@ fn advancement_icons_reach_local_and_remote_ui_surfaces() {
         // Process-isolated: never changes another test's installed codec table.
         custom::install(1_000_000, vec!["sunrise_test:refused".into()]).unwrap();
     }
+    struct NoSources;
+    impl sunrise_world::rows::RegistryRows for NoSources {
+        fn row(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> Option<u32> {
+            None
+        }
+        fn has_tag(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+            _: u32,
+        ) -> bool {
+            false
+        }
+    }
+    impl sunrise_world::loot::bind::GenerationSources for NoSources {
+        fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+            self
+        }
+        fn has_entry(
+            &self,
+            _: sunrise_world::loot::kinds::RegistryKind,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_tag(
+            &self,
+            _: sunrise_world::loot::kinds::RegistryKind,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_row_tag(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+            None
+        }
+    }
     with_client_game(|game| {
         game.with_here(|game, lp| {
-            let tree = Tree::load(&fixture().join("data"));
+            let tree = Tree::load(
+                &fixture().join("data"),
+                sunrise_world::loot::default_generation(),
+                &NoSources,
+            );
             if case == "local" {
                 use sunrise_game_data::text::Text;
                 use sunrise_gameplay_common::game::advancements_common::text_of;
@@ -76,6 +130,8 @@ fn advancement_icons_reach_local_and_remote_ui_surfaces() {
                     &fixture(),
                     &sunrise_world::loot::PackOverlay::NONE,
                     Default::default(),
+                    sunrise_world::loot::default_generation(),
+                    &NoSources,
                 );
                 let mut visible = Vec::new();
                 let mut progress = Progress::default();

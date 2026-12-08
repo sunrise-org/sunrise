@@ -4,12 +4,28 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use mod_api::{self, ServerHost};
+    use mod_api::{self, EntityId, ServerHost};
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::native_entity_refs::tests::collect_entities_in;
     use sunrise_gameplay_common::game::lightning_common::Bolt;
     use sunrise_sim::mobs::Mob;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    };
+
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<EntityKey> {
+        lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+    }
+
+    fn live_mob(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<&Mob> {
+        lp.common.lv.bodies.mobs.get(entity_key(lp, id)?)
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -127,17 +143,20 @@ pub(crate) mod tests {
                     .get("minecraft:piglin")
                     .unwrap()
                     .clone();
-                game.server.next_entity += 1;
-                let mut old = Mob::new(
-                    game.server.next_entity,
-                    piglin_type,
-                    Vec3::new(100.0, 64.0, 100.0),
-                    0.0,
-                );
+                let mut old = Mob::new(piglin_type, 0.0);
                 old.removed = true; // The tick loop has already taken this mob out.
+                let old_base = EntityBase::new(
+                    EntityId::new(900).unwrap(),
+                    old.kind.type_key,
+                    [0, 0, 0, 900],
+                    Vec3::new(100.0, 64.0, 100.0),
+                    DEFAULT_MAX_AIR,
+                );
+                let old_key = game.admit_new_mob(lp, old_base, ColdBase::new(), old.clone());
                 let converted = game
                     .convert_to(
                         lp,
+                        old_key,
                         &old,
                         "minecraft:zombified_piglin",
                         sunrise_sim::mobs::conversion::Params::KEEP_ALL,
@@ -145,46 +164,43 @@ pub(crate) mod tests {
                         |_, _lp, _| {},
                     )
                     .unwrap();
-                assert!(game.entity(lp, old.core.id).is_none());
+                assert!(game.entity(lp, 900).is_none());
                 assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == converted)
+                    live_mob(lp, converted)
                         .unwrap()
                         .has_effect("minecraft:nausea")
                 );
 
                 let pig_type = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                game.server.next_entity += 1;
-                let pig_id = game.server.next_entity;
-                lp.common.lv.entities.mobs.push(Mob::new(
-                    pig_id,
-                    pig_type.clone(),
+                let pig = Mob::new(pig_type.clone(), 0.0);
+                let pig_base = EntityBase::new(
+                    EntityId::new(901).unwrap(),
+                    pig.kind.type_key,
+                    [0, 0, 0, 901],
                     Vec3::new(0.0, 64.0, 0.0),
-                    0.0,
-                ));
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
                 game.ui.difficulty = 2;
-                let mut bolt = Bolt::struck_at(0, [0.0, 64.0, 0.0]);
-                game.thunder_hit(lp, &mut bolt);
-                assert!(game.entity(lp, pig_id).is_none());
+                let mut bolt = Bolt::struck_at();
+                game.thunder_hit(lp, 0, [0.0, 64.0, 0.0], &mut bolt);
+                assert!(game.entity(lp, 901).is_none());
                 let mushroom_type = game
                     .res
                     .mob_types()
                     .get("minecraft:mooshroom")
                     .unwrap()
                     .clone();
-                for (x, player) in [(5, true), (10, false)] {
-                    game.server.next_entity += 1;
-                    let id = game.server.next_entity;
-                    lp.common.lv.entities.mobs.push(Mob::new(
-                        id,
-                        mushroom_type.clone(),
+                for (id, x, player) in [(902, 5, true), (903, 10, false)] {
+                    let mushroom = Mob::new(mushroom_type.clone(), 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(id).unwrap(),
+                        mushroom.kind.type_key,
+                        [0, 0, 0, id as i32],
                         Vec3::new(f64::from(x) + 0.5, 64.0, 0.5),
-                        0.0,
-                    ));
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mushroom);
                     if player {
                         lp.common.pl.inventory[lp.common.pl.selected] =
                             Some(sunrise_items::items::ItemStack::new("minecraft:shears", 1));
@@ -211,18 +227,29 @@ pub(crate) mod tests {
                     assert_eq!(seen[3].mushrooms, 10);
                 }
                 cancel_cow.store(true, Ordering::SeqCst);
-                game.server.next_entity += 1;
-                let old_id = game.server.next_entity;
-                let old = Mob::new(old_id, mushroom_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
-                lp.common.lv.entities.mobs.push(old.clone());
-                game.server.next_entity += 1;
-                let rider_id = game.server.next_entity;
-                let mut rider = Mob::new(rider_id, pig_type, Vec3::new(15.0, 64.0, 0.0), 0.0);
-                rider.extra.mount = Some(old_id);
-                lp.common.lv.entities.mobs.push(rider);
+                let old = Mob::new(mushroom_type, 0.0);
+                let old_base = EntityBase::new(
+                    EntityId::new(904).unwrap(),
+                    old.kind.type_key,
+                    [0, 0, 0, 904],
+                    Vec3::new(15.0, 64.0, 0.0),
+                    DEFAULT_MAX_AIR,
+                );
+                let old_key = game.admit_new_mob(lp, old_base, ColdBase::new(), old.clone());
+                let mut rider = Mob::new(pig_type, 0.0);
+                rider.extra.mount = Some(904);
+                let rider_base = EntityBase::new(
+                    EntityId::new(905).unwrap(),
+                    rider.kind.type_key,
+                    [0, 0, 0, 905],
+                    Vec3::new(15.0, 64.0, 0.0),
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
                 assert!(
                     game.convert_to(
                         lp,
+                        old_key,
                         &old,
                         "minecraft:cow",
                         sunrise_sim::mobs::conversion::Params::KEEP_ALL,
@@ -231,28 +258,8 @@ pub(crate) mod tests {
                     )
                     .is_none()
                 );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == rider_id)
-                        .unwrap()
-                        .extra
-                        .mount,
-                    Some(old_id)
-                );
-                assert!(
-                    !lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|m| m.core.id == old_id)
-                        .unwrap()
-                        .removed
-                );
+                assert_eq!(live_mob(lp, 905).unwrap().extra.mount, Some(904));
+                assert!(!live_mob(lp, 904).unwrap().removed);
                 let seen = seen.lock().unwrap();
                 assert_eq!(seen.len(), 4);
                 assert_eq!(seen[0].old.as_deref(), Some("minecraft:piglin"));

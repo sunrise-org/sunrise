@@ -151,7 +151,15 @@ pub(crate) mod tests {
 
                 // A player and that player's entity are one holder, keyed by the name.
                 let as_player = ScoreHolder::Player(player);
-                let as_entity = ScoreHolder::Entity(player.entity());
+                let as_entity = ScoreHolder::Entity(
+                    player
+                        .body(&sunrise_gameplay::game::server_side::ServerAtRef {
+                            g: game,
+                            lp: &*lp,
+                        })
+                        .unwrap()
+                        .entity(),
+                );
                 kills
                     .set_score(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -256,7 +264,8 @@ pub(crate) mod tests {
                 // A holder that is not on the server is not a stale handle.
                 let offline = ScoreHolder::Entity(mod_api::EntityRef::new(
                     game.native_lifecycle.epoch().unwrap(),
-                    9_999_999,
+                    mod_api::EntityId::new(9_999_999).unwrap(),
+                    mod_api::Incarnation::ENTITY,
                 ));
                 assert_eq!(
                     kills.set_score(

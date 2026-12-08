@@ -1,7 +1,13 @@
 use crate::game::load_resources;
 use crate::settings::Settings;
+use mod_api::EntityId;
+use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::{Options, Progress};
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+};
 
 #[test]
 #[ignore = "daily"]
@@ -41,12 +47,15 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        lp.common.lv.entities.mobs.push(sunrise_sim::mobs::Mob::new(
-            42,
-            kind,
-            sunrise_core::geometry::Vec3::new(0.0, 0.0, 0.0),
-            0.0,
-        ));
+        let mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
+        let base = EntityBase::new(
+            EntityId::new(42).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, 42],
+            Vec3::new(0.0, 0.0, 0.0),
+            DEFAULT_MAX_AIR,
+        );
+        let zombie = game.admit_new_mob(lp, base, ColdBase::new(), mob);
         for (rotation, expected) in [
             ([40.0, f32::NAN], [40.0, 20.0]),
             ([f32::INFINITY, 30.0], [10.0, 30.0]),
@@ -64,8 +73,9 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
                 true,
             );
             assert_eq!([lp.common.pl.yaw, lp.common.pl.pitch], expected);
-            lp.common.lv.entities.mobs[0].yaw = 10.0;
-            lp.common.lv.entities.mobs[0].head_pitch = 20.0;
+            let mob = lp.common.lv.bodies.mobs.get_mut(zombie).unwrap();
+            mob.yaw = 10.0;
+            mob.head_pitch = 20.0;
             game.teleport_to_in_level(
                 lp,
                 Target::Mob(42),
@@ -74,13 +84,8 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
                 [false; 3],
                 true,
             );
-            assert_eq!(
-                [
-                    lp.common.lv.entities.mobs[0].yaw,
-                    lp.common.lv.entities.mobs[0].head_pitch
-                ],
-                expected
-            );
+            let mob = lp.common.lv.bodies.mobs.get(zombie).unwrap();
+            assert_eq!([mob.yaw, mob.head_pitch], expected);
         }
         game.build_registries();
         game.set_allow_commands(true);
@@ -91,7 +96,8 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
         ] {
             assert!(game.run_command(lp, command), "{command}");
             assert_eq!(
-                lp.common.lv.entities.mobs[0].head_pitch, expected,
+                lp.common.lv.bodies.mobs.get(zombie).unwrap().head_pitch,
+                expected,
                 "{command}"
             );
         }
@@ -102,28 +108,33 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
             (0.0, 90.0, "~-100", 90.0),
         ] {
             lp.common.pl.pitch = source;
-            lp.common.lv.entities.mobs[0].head_pitch = target;
+            lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().head_pitch = target;
             assert!(game.run_command(
                 lp,
                 &format!("tp @e[type=minecraft:zombie,limit=1] 0 0 0 0 {angle}")
             ));
-            assert_eq!(lp.common.lv.entities.mobs[0].head_pitch, expected);
+            assert_eq!(
+                lp.common.lv.bodies.mobs.get(zombie).unwrap().head_pitch,
+                expected
+            );
         }
         lp.common.pl.yaw = 190.0;
-        lp.common.lv.entities.mobs[0].yaw = 170.0;
+        lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().yaw = 170.0;
         assert!(game.run_command(lp, "tp @e[type=minecraft:zombie,limit=1] 0 0 0 ~ ~"));
         assert_eq!(
-            lp.common.lv.entities.mobs[0].yaw, 190.0,
+            lp.common.lv.bodies.mobs.get(zombie).unwrap().yaw,
+            190.0,
             "relative yaw wraps the delta"
         );
 
-        lp.common.lv.entities.mobs[0].head_pitch = 360.0;
+        lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().head_pitch = 360.0;
         assert!(game.run_command(
             lp,
             "tp @e[type=minecraft:zombie,limit=1] @e[type=minecraft:zombie,limit=1]"
         ));
         assert_eq!(
-            lp.common.lv.entities.mobs[0].head_pitch, 0.0,
+            lp.common.lv.bodies.mobs.get(zombie).unwrap().head_pitch,
+            0.0,
             "destination rotation wraps too"
         );
 
@@ -133,25 +144,24 @@ fn teleport_and_rotate_resolve_pitch_at_their_own_boundary() {
                 lp,
                 &format!("rotate @e[type=minecraft:zombie,limit=1] 0 {pitch}")
             ));
-            assert_eq!(lp.common.lv.entities.mobs[0].head_pitch, expected);
+            assert_eq!(
+                lp.common.lv.bodies.mobs.get(zombie).unwrap().head_pitch,
+                expected
+            );
         }
         for (yaw, pitch, expected) in [
             ("40", overflow.as_str(), [40.0, 20.0]),
             (overflow.as_str(), "30", [10.0, 30.0]),
         ] {
-            lp.common.lv.entities.mobs[0].yaw = 10.0;
-            lp.common.lv.entities.mobs[0].head_pitch = 20.0;
+            let mob = lp.common.lv.bodies.mobs.get_mut(zombie).unwrap();
+            mob.yaw = 10.0;
+            mob.head_pitch = 20.0;
             assert!(game.run_command(
                 lp,
                 &format!("tp @e[type=minecraft:zombie,limit=1] 0 0 0 {yaw} {pitch}")
             ));
-            assert_eq!(
-                [
-                    lp.common.lv.entities.mobs[0].yaw,
-                    lp.common.lv.entities.mobs[0].head_pitch
-                ],
-                expected
-            );
+            let mob = lp.common.lv.bodies.mobs.get(zombie).unwrap();
+            assert_eq!([mob.yaw, mob.head_pitch], expected);
         }
     })
 }

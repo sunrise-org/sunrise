@@ -3,7 +3,7 @@
 use super::clock_sync::ClockBinding;
 use super::{LevelSync, Waiters};
 use crate::chunk::LevelShape;
-use crate::lan::entity::{Entities, EntityState};
+use crate::lan::entity::Entities;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -70,8 +70,6 @@ pub struct HubLevel {
     pub(in crate::lan) state: HubRowState,
     pub(in crate::lan) entities: Entities,
     pub(in crate::lan) held: Waiters,
-    pub(in crate::lan) joined: (u64, Vec<EntityState>),
-    pub(in crate::lan) fresh_joined: Vec<EntityState>,
 }
 
 impl HubLevel {
@@ -93,8 +91,6 @@ impl HubLevel {
             state,
             entities: Entities::default(),
             held: Waiters::default(),
-            joined: (0, Vec::new()),
-            fresh_joined: Vec::new(),
         }
     }
 
@@ -128,8 +124,6 @@ impl HubLevel {
         self.binding = None;
         self.entities = Entities::default();
         self.held = Waiters::default();
-        self.joined = (0, Vec::new());
-        self.fresh_joined = Vec::new();
     }
 }
 

@@ -2,6 +2,7 @@
 //! `ConversionParams.AfterConversion` step the converting mob asked for.
 use super::*;
 use sunrise_sim::mobs::conversion;
+use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 impl crate::game::ServerGame<'_> {
     /// A mob turned into `kind` in its place (`conversion::single`). The
@@ -13,7 +14,9 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn convert_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        from_key: EntityKey,
         from: &Mob,
+        from_base: &EntityBase,
         kind: &str,
         params: conversion::Params,
         after: conversion::After,
@@ -23,11 +26,12 @@ impl crate::game::ServerGame<'_> {
         // which the event's snapshot holds; any other, the live mob's.
         self.convert_to_moved(
             lp,
+            from_key,
             from,
             kind,
             params,
             after.pre_checked(),
-            before_travel.then_some(from),
+            before_travel.then_some((from, from_base)),
             |_, _lp, _| {},
         );
     }

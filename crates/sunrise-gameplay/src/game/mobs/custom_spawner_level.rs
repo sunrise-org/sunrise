@@ -9,7 +9,8 @@ impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn parts(&mut self) -> SpawnerParts<'_> {
         SpawnerParts {
             world: &mut self.lp.common.lv.world,
-            mobs: &mut self.lp.common.lv.entities.mobs,
+            store: &self.lp.common.lv.store,
+            mobs: &mut self.lp.common.lv.bodies.mobs,
             facts: self.g.common.res.facts(),
         }
     }

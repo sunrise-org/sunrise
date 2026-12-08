@@ -15,7 +15,6 @@ pub trait NativeLifecycleCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.attachment_indexes.clear();
         self.passages.retire_world();
         close_server_chunk_state(self, lp);
-        self.resident_entities.table.get_mut().reset();
         crate::game::cauldron_interactions::clear();
         self.clear_world_parts();
     }

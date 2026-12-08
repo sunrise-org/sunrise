@@ -10,17 +10,20 @@ use super::{GoalCx, Resolved};
 use mod_api::{EntityReadError, EntityRef, EntityTags, MobCategory};
 use std::ops::ControlFlow;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::store::base::EntityBase;
 
 impl GoalCx<'_, '_> {
     pub(super) fn r_entity_tags(&self, entity: EntityRef) -> Option<EntityTags<'_>> {
-        self.w.goal_host?.mob_tags(self.entity_mob(entity)?)
+        let (mob, base) = self.entity_row(entity)?;
+        self.w.goal_host?.mob_tags(mob, base)
     }
 
     pub(super) fn r_entity_name(&self, entity: EntityRef) -> Option<String> {
+        let (mob, base) = self.entity_row(entity)?;
         Some(
             self.w
                 .goal_host?
-                .mob_name(self.entity_mob(entity)?, self.m, self.w),
+                .mob_name(mob, base, self.m, self.base, self.w),
         )
     }
 
@@ -42,18 +45,15 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_entity_added_to_level(&self, entity: EntityRef) -> bool {
-        match (self.w.goal_host, self.entity_mob(entity)) {
-            (Some(host), Some(mob)) => host.mob_added_to_level(mob),
+        match (self.w.goal_host, self.entity_row(entity)) {
+            (Some(host), Some((mob, base))) => host.mob_added_to_level(mob, base),
             _ => false,
         }
     }
 
     pub(super) fn r_entity_portal_cooldown(&self, entity: EntityRef) -> Option<i32> {
-        Some(
-            self.w
-                .goal_host?
-                .mob_portal_cooldown(self.entity_mob(entity)?),
-        )
+        let (mob, base) = self.entity_row(entity)?;
+        Some(self.w.goal_host?.mob_portal_cooldown(mob, base))
     }
 
     pub(super) fn r_entity_invulnerable_to_damage(
@@ -61,18 +61,23 @@ impl GoalCx<'_, '_> {
         entity: EntityRef,
         damage_type: &str,
     ) -> Option<bool> {
+        let (mob, base) = self.entity_row(entity)?;
         Some(
             self.w
                 .goal_host?
-                .mob_invulnerable_to_damage(self.entity_mob(entity)?, damage_type),
+                .mob_invulnerable_to_damage(mob, base, damage_type),
         )
     }
-    pub(super) fn entity_mob(&self, entity: EntityRef) -> Option<&Mob> {
+    pub(super) fn entity_row(&self, entity: EntityRef) -> Option<(&Mob, &EntityBase)> {
         match self.resolve(entity)? {
-            Resolved::Own => Some(self.m),
-            Resolved::Live(mob) => Some(mob),
+            Resolved::Own => Some((&*self.m, &*self.base)),
+            Resolved::Live(mob, base) => Some((mob, base)),
             _ => None,
         }
+    }
+
+    pub(super) fn entity_mob(&self, entity: EntityRef) -> Option<&Mob> {
+        self.entity_row(entity).map(|(mob, _)| mob)
     }
 
     pub(super) fn r_entity_custom_name_visible(&self, entity: EntityRef) -> Option<bool> {
@@ -182,7 +187,7 @@ impl GoalCx<'_, '_> {
     pub(super) fn live_entity_for_read(&self, entity: EntityRef) -> Result<&Mob, EntityReadError> {
         match self.resolve(entity) {
             Some(Resolved::Own) => Ok(self.m),
-            Some(Resolved::Live(mob)) => Ok(mob),
+            Some(Resolved::Live(mob, _)) => Ok(mob),
             Some(Resolved::Player | Resolved::Seen(_) | Resolved::Dragon(_)) => {
                 Err(EntityReadError::Unavailable)
             }
@@ -200,7 +205,8 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_entity_dimensions(&self, entity: EntityRef) -> Option<[f64; 2]> {
-        let bounds = self.entity_mob(entity)?.bounds();
+        let (mob, base) = self.entity_row(entity)?;
+        let bounds = mob.bounds(base);
         use sunrise_core::geometry::Axis;
         Some([
             bounds.max(Axis::X) - bounds.min(Axis::X),
@@ -274,11 +280,7 @@ impl GoalCx<'_, '_> {
             ),
             Some(Holder::Player) => {
                 let uuid = sunrise_sim::lan::playerdata::ints_uuid(mob.extra.leash_player?);
-                mod_api::LeashHolder::Entity(
-                    self.lookup_player(uuid)
-                        .or_else(|| self.host.player(uuid))?
-                        .entity(),
-                )
+                mod_api::LeashHolder::Entity(self.lookup_player(uuid)?.body(self.host)?.entity())
             }
         })
     }
@@ -292,8 +294,8 @@ impl GoalCx<'_, '_> {
         if !distance.is_finite() {
             return None;
         }
-        let mob = self.entity_mob(entity)?;
-        let from = [mob.core.position.x, mob.eye_y(), mob.core.position.z];
+        let (mob, base) = self.entity_row(entity)?;
+        let from = [base.position().x, mob.eye_y(base), base.position().z];
         // LivingEntity.getViewYRot(1.0F) is head yaw, not body yaw.
         let v = sunrise_world::view_direction::view_vector(mob.head_pitch, mob.head_yaw);
         let look = [v.x, v.y, v.z];
@@ -328,6 +330,7 @@ pub(in crate::game) fn test_goal_pick(
     game: &crate::game::ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
     mob: &mut Mob,
+    base: &mut EntityBase,
     entity: EntityRef,
     distance: f64,
     include_fluids: bool,
@@ -338,6 +341,7 @@ pub(in crate::game) fn test_goal_pick(
     world.goal_host = Some(&at);
     let context = GoalCx {
         m: mob,
+        base,
         w: &world,
         host: &at,
     };

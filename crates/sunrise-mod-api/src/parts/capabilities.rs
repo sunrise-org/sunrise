@@ -465,7 +465,11 @@ pub mod tests {
                 assert!(has_entity_providers(&UNSIDED));
                 assert!(!has_entity_providers(&SIDED));
                 let mut host = player_world(None);
-                let pig = EntityRef::new(WorldEpoch::new(1), 2);
+                let pig = EntityRef::new(
+                    WorldEpoch::new(1),
+                    EntityId::new(2).unwrap(),
+                    Incarnation::ENTITY,
+                );
                 let found = pig.capability(&mut host, &UNSIDED, ()).unwrap();
                 assert_eq!(found.owner(), "first");
                 assert_eq!(found.size(&mut host), 3);
@@ -1014,7 +1018,11 @@ pub mod tests {
             side: None,
         };
         let direct_block = || block_providers(&ITEMS, &ordered_world(), at).unwrap();
-        let robot = EntityRef::new(WorldEpoch::new(1), 3);
+        let robot = EntityRef::new(
+            WorldEpoch::new(1),
+            EntityId::new(3).unwrap(),
+            Incarnation::ENTITY,
+        );
         let mut player = player_world(None);
         let direct_entity =
             || entity_providers(&ENTITY_ITEMS, &player_world(None), robot, ()).unwrap();

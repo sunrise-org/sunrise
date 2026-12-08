@@ -1,10 +1,9 @@
-//! Read-only saves of materialised client entities. The family encoders also
-//! serve the authoritative save paths; no saved server compound is requested.
+//! Read-only saves of materialised client entities; family encoders also serve the server save paths.
 use crate::game::{
     ClientGame,
     client_side::{remote_client::Remote, text_displays::Shows},
 };
-use mod_api::{Compound, EntityRef};
+use mod_api::{Compound, EntityId, EntityRef};
 use sunrise_core::{geometry::Vec3, nbt::Tag};
 use sunrise_gameplay_common::game::{
     commands_common::Target, dragon_common::Breath, general::general_type_catalog,
@@ -16,6 +15,7 @@ use sunrise_sim::{
     entity_nbt::{self, Base, EntityTagWriter, MobSave},
     lan::playerdata::uuid_ints,
     mobs::leash::{self, Holder},
+    store::{entity_store::FamilyBody, occupant::ClientOccupant},
 };
 
 impl ClientGame<'_> {
@@ -26,7 +26,7 @@ impl ClientGame<'_> {
     ) -> Option<Compound> {
         let (remote, _) = self.native_client_entity_context(entity).ok()?;
         let target = self.native_client_entity_target(lp, entity);
-        let mut tag = self.client_entity_own_nbt(lp, remote, entity.id(), target)?;
+        let mut tag = self.client_entity_own_nbt(lp, remote, entity.id().get(), target)?;
         // Match ServerGame::entity_tag_in_level by omitting Passengers for these targets.
         if !matches!(
             target,
@@ -42,14 +42,27 @@ impl ClientGame<'_> {
             entity_nbt::write_passenger_tree(
                 &mut game,
                 &mut tag,
-                entity.id(),
-                |_, vehicle| {
-                    let mut seats: Vec<_> = remote.passenger_seats(vehicle).collect();
+                entity.id().get(),
+                |game, vehicle| {
+                    let Some(vehicle_key) = EntityId::new(vehicle)
+                        .and_then(|wire| game.client.replicas.key_by_wire(wire))
+                    else {
+                        return Vec::new();
+                    };
+                    let riding = game.client.replica_store.view().riding();
+                    let mut seats: Vec<_> = riding
+                        .passengers_of(ClientOccupant(vehicle_key))
+                        .iter()
+                        .filter_map(|rider| {
+                            let wire = game.client.replicas.wire_of_key(rider.0)?;
+                            Some((wire.get(), riding.seat_of(*rider)?))
+                        })
+                        .collect();
                     seats.sort_unstable_by_key(|&(_, index)| index);
                     seats.into_iter().map(|(id, _)| id).collect()
                 },
                 |game, id| {
-                    let rider = EntityRef::new(entity.epoch(), id);
+                    let rider = game.client_entity_ref_by_wire(id)?;
                     let target = game.native_client_entity_target(lp, rider)?;
                     // Server put_passengers_for writes only mob and saved general rows.
                     match target {
@@ -97,13 +110,10 @@ impl ClientGame<'_> {
         if kind == Some("minecraft:player") {
             return None;
         }
-        // AddEntity already stored this identity; the general spawn route has
-        // its own UUID, also recorded at admission. Missing identity is not a
-        // reason to invent UUIDs for packet-only tracking entries.
-        let uuid = if let Some(row) = remote.general.rows.get(&wire_id) {
-            uuid_ints(row.uuid)
-        } else {
-            uuid_ints(*remote.level_entity_uuids.get(&wire_id)?)
+        let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
+        let uuid = match remote.general.rows.get(&wire_id) {
+            Some(row) => uuid_ints(row.uuid),
+            None => uuid_ints(self.client.replica_store.base(key)?.uuid_u128()),
         };
         let items = self.items();
         let registry = c.pack.assets.registry;
@@ -121,14 +131,15 @@ impl ClientGame<'_> {
 
         let mut tag = match target {
             Some(Target::Mob(_)) => {
-                let m = c.mob_index.get_ref(&lp.common.lv.entities.mobs, id)?;
+                let m = lp.common.lv.bodies.mobs.get(key)?;
+                let base = self.client.replica_store.base(key)?;
                 let mut out = EntityTagWriter::new(None);
                 if let Some(value) = m.extra.leash.and_then(holder_tag) {
                     out.insert("leash".into(), value);
                 }
                 entity_nbt::write_mob(
                     m,
-                    uuid,
+                    base,
                     &mut out,
                     Some(registry),
                     stored_uuid,
@@ -142,107 +153,73 @@ impl ClientGame<'_> {
                 out.finish()
             }
             Some(Target::Stand(_)) => entity_nbt::armor_stand_to_nbt(
-                lp.common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter()
-                    .find(|a| a.core.id == id)?,
-                uuid,
+                lp.common.lv.bodies.armor_stands.get(key)?,
+                self.client.replica_store.base(key)?,
                 None,
                 items,
             ),
             Some(Target::Frame(_)) => entity_nbt::item_frame_to_nbt(
-                lp.common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .find(|f| f.id == id)?,
+                lp.common.lv.bodies.item_frames.get(key)?,
                 uuid,
                 None,
                 items,
             ),
-            Some(Target::Painting(_)) => entity_nbt::painting_to_nbt(
-                lp.common
-                    .lv
-                    .entities
-                    .paintings
-                    .iter()
-                    .find(|p| p.id == id)?,
-                uuid,
-                None,
-            ),
+            Some(Target::Painting(_)) => {
+                entity_nbt::painting_to_nbt(lp.common.lv.bodies.paintings.get(key)?, uuid, None)
+            }
             Some(Target::Item(_)) => entity_nbt::item_entity_to_nbt(
-                lp.common
-                    .lv
-                    .entities
-                    .dropped
-                    .iter()
-                    .find(|e| e.core.id == id)?,
-                uuid,
+                lp.common.lv.bodies.items.get(key)?,
+                self.client.replica_store.base(key)?,
                 None,
                 items,
             ),
             Some(Target::Boat(_)) => {
-                let b = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == id)?;
+                let b = lp.common.lv.bodies.boats.get(key)?;
                 let raw = b
                     .leash
                     .and_then(holder_tag)
                     .map(|v| Tag::compound([("leash", v)]));
-                b.to_nbt(uuid, raw.as_ref(), items)
+                b.to_nbt(self.client.replica_store.base(key)?, raw.as_ref(), items)
             }
-            Some(Target::Cart(_)) => lp
-                .common
-                .lv
-                .entities
-                .carts
-                .iter()
-                .find(|c| c.core.id == id)?
-                .to_nbt(uuid, None, items),
+            Some(Target::Cart(_)) => {
+                let base = self.client.replica_store.base(key)?;
+                lp.common.lv.bodies.carts.get(key)?.to_nbt(
+                    (base.position(), base.velocity),
+                    uuid,
+                    None,
+                    items,
+                )
+            }
             Some(Target::Orb(_)) => entity_nbt::orb_to_nbt(
-                lp.common
-                    .lv
-                    .entities
-                    .orbs
-                    .iter()
-                    .find(|o| o.core.id == id)?,
-                uuid,
+                lp.common.lv.bodies.orbs.get(key)?,
+                self.client.replica_store.base(key)?,
             ),
             Some(Target::Projectile(_)) => {
-                let p = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id)?;
+                let p = lp.common.lv.bodies.projectiles.get(key)?;
+                let base = self.client.replica_store.base(key)?;
                 let block = p
                     .arrow
                     .as_ref()
                     .and_then(|a| a.last_state)
                     .map(|s| c.state_to_nbt(s));
-                let owner = p.owner_uuid;
-                entity_nbt::arrow_to_nbt(p, uuid, owner, block, None, items)
-                    .or_else(|| entity_nbt::fireball_to_nbt(p, uuid, owner, None, items))
-                    .or_else(|| entity_nbt::throwable_to_nbt(p, uuid, owner, None, items))
-                    .or_else(|| entity_nbt::spit_or_bullet_to_nbt(p, uuid, owner, None, None))?
+                let owner = p
+                    .owner_ref
+                    .map(|owner| sunrise_sim::store::base::u128_to_uuid(owner.uuid()));
+                entity_nbt::arrow_to_nbt(p, base, owner, block, None, items)
+                    .or_else(|| entity_nbt::fireball_to_nbt(p, base, owner, None, items))
+                    .or_else(|| entity_nbt::throwable_to_nbt(p, base, owner, None, items))
+                    .or_else(|| entity_nbt::spit_or_bullet_to_nbt(p, base, owner, None, None))?
             }
             Some(Target::Trident(_)) => {
-                let t = lp
-                    .common
-                    .lv
-                    .entities
-                    .tridents
-                    .iter()
-                    .find(|t| t.core.id == id)?;
-                let mut tag = t.to_nbt(uuid, registry, None, items);
+                let t = lp.common.lv.bodies.tridents.get(key)?;
+                let base = self.client.replica_store.base(key)?;
+                let mut tag = t.to_nbt(
+                    uuid,
+                    (base.position(), base.velocity),
+                    registry,
+                    None,
+                    items,
+                );
                 if let Some(owner) = stored_uuid(t.owner).or_else(|| {
                     (t.owner as i32 == remote.entity_id).then(|| uuid_ints(remote.profile))
                 }) && let Tag::Compound(fields) = &mut tag
@@ -251,27 +228,24 @@ impl ClientGame<'_> {
                 }
                 tag
             }
-            Some(Target::Rocket(_)) => lp
-                .common
-                .lv
-                .entities
-                .rockets
-                .iter()
-                .find(|r| r.core.id == id)?
-                .to_nbt(uuid, None, None, items),
+            Some(Target::Rocket(_)) => {
+                let base = self.client.replica_store.base(key)?;
+                lp.common.lv.bodies.rockets.get(key)?.to_nbt(
+                    uuid,
+                    (base.position(), base.velocity),
+                    None,
+                    None,
+                    items,
+                )
+            }
             Some(Target::Tnt(_)) => {
-                let t = lp
-                    .common
-                    .lv
-                    .entities
-                    .tnts
-                    .iter()
-                    .find(|t| t.core.id == id)?;
+                let t = lp.common.lv.bodies.tnts.get(key)?;
+                let b = self.client.replica_store.base(key)?;
                 entity_nbt::tnt_to_nbt(
-                    t.core.position,
-                    t.core.velocity,
+                    b.position(),
+                    b.velocity,
                     t.ground.on_ground,
-                    t.fall_distance,
+                    b.fall_distance,
                     t.fuse,
                     t.power,
                     t.block_state_nbt(registry),
@@ -282,103 +256,68 @@ impl ClientGame<'_> {
                 )
             }
             Some(Target::Falling(_)) => {
-                let f = lp
-                    .common
-                    .lv
-                    .entities
-                    .falling
-                    .iter()
-                    .find(|f| f.core.id == id)?;
+                let f = lp.common.lv.bodies.falling.get(key)?;
+                let b = self.client.replica_store.base(key)?;
                 let mut tag = entity_nbt::falling_block_to_nbt(
                     c.state_to_nbt(f.state),
-                    f.core.position,
-                    f.core.velocity,
+                    b.position(),
+                    b.velocity,
                     f.age,
                     f.drop_item,
                     f.damage,
-                    f.fall_distance,
+                    b.fall_distance,
                     f.ground.on_ground,
                     f.rotation,
                     uuid,
                 );
                 if let Tag::Compound(fields) = &mut tag {
-                    fields.insert("Fire".into(), Tag::Short(f.fire_ticks as i16));
+                    fields.insert("Fire".into(), Tag::Short(b.fire_ticks as i16));
                 }
                 tag
             }
             Some(Target::Fangs(_)) => {
-                let f = lp
-                    .common
-                    .lv
-                    .entities
-                    .fangs
-                    .list
-                    .iter()
-                    .find(|f| f.id == id)?;
+                let f = lp.common.lv.bodies.fangs.get(key)?;
+                let b = self.client.replica_store.base(key)?;
                 entity_nbt::evoker_fangs_to_nbt(
-                    vec3(f.pos),
-                    f.motion,
-                    f.fire_ticks,
-                    f.yaw,
+                    b.position(),
+                    b.velocity,
+                    b.fire_ticks,
+                    b.yaw,
                     f.warmup,
                     stored_uuid(f.owner),
                     uuid,
                     None,
                 )
             }
-            Some(Target::Crystal(_)) => lp
-                .common
-                .lv
-                .entities
-                .crystals
-                .iter()
-                .find(|e| e.id == id)?
-                .to_nbt(uuid, None),
+            Some(Target::Crystal(_)) => lp.common.lv.bodies.crystals.get(key)?.to_nbt(uuid, None),
             Some(Target::Dragon(_)) => lp
                 .common
                 .lv
-                .entities
-                .dragon
-                .as_ref()
-                .filter(|d| d.id == id)?
+                .bodies
+                .dragons
+                .get(key)?
                 .to_nbt(uuid, None, items),
             Some(Target::Cushion(_)) => entity_nbt::cushion_to_nbt(
-                lp.common.lv.entities.cushions.iter().find(|e| e.id == id)?,
-                uuid,
+                lp.common.lv.bodies.cushions.get(key)?,
+                self.client.replica_store.base(key)?,
                 None,
             ),
             Some(Target::Spawner(_)) => {
-                let s = lp
-                    .common
-                    .lv
-                    .entities
-                    .ominous_spawners
-                    .iter()
-                    .find(|s| s.id == id)?;
+                let s = lp.common.lv.bodies.ominous_spawners.get(key)?;
+                let b = self.client.replica_store.base(key)?;
                 entity_nbt::ominous_item_spawner_to_nbt(
                     &s.item,
-                    vec3(s.position),
+                    b.position(),
                     s.spawn_item_after,
-                    s.fire_ticks,
+                    b.fire_ticks,
                     uuid,
                     None,
                     items,
                 )
             }
-            Some(Target::Bolt(_)) => {
-                let b = lp.common.lv.entities.bolts.iter().find(|b| b.id == id)?;
-                b.to_nbt(b.at, uuid, true, None)
+            Some(Target::Cloud(_)) => {
+                area_effect_cloud_to_nbt(lp.common.lv.bodies.clouds.get(key)?, uuid, None)
             }
-            Some(Target::Cloud(_)) => area_effect_cloud_to_nbt(
-                lp.common
-                    .lv
-                    .entities
-                    .breath_clouds
-                    .iter()
-                    .find(|c| c.id == id)?,
-                uuid,
-                None,
-            ),
             Some(Target::General(_)) => {
                 let row = remote.general.rows.get(&wire_id)?;
                 entity_nbt::entity_base_tag(
@@ -428,7 +367,12 @@ impl ClientGame<'_> {
                             uuid,
                             None,
                         );
-                        display.save_state().write_nbt(&mut tag, registry, items);
+                        let body = self
+                            .client
+                            .replica_store
+                            .body(key)
+                            .and_then(FamilyBody::display_body)?;
+                        display.write_nbt(&mut tag, body, registry, items);
                         tag
                     }
                     "minecraft:area_effect_cloud" => {
@@ -438,8 +382,6 @@ impl ClientGame<'_> {
                         area_effect_cloud_to_nbt(
                             &Breath {
                                 attachment_lifetime: Default::default(),
-                                join: Default::default(),
-                                id,
                                 at: cloud.at,
                                 motion: [0.0; 3],
                                 fall_distance: 0.0,
@@ -456,34 +398,12 @@ impl ClientGame<'_> {
                             None,
                         )
                     }
-                    "minecraft:splash_potion"
-                    | "minecraft:lingering_potion"
-                    | "minecraft:experience_bottle" => {
-                        let p = c.potions.thrown.iter().find(|p| p.id == id)?;
-                        entity_nbt::thrown_item_to_nbt(
-                            Base {
-                                id: &t.kind,
-                                uuid,
-                                position: p.position,
-                                motion: p.velocity,
-                                rotation,
-                                on_ground: false,
-                                fall_distance: 0.0,
-                            },
-                            &p.stack,
-                            t.tick_count > 0,
-                            None,
-                            None,
-                            None,
-                            items,
-                        )
-                    }
                     "minecraft:eye_of_ender" => {
-                        let e = c.end.eyes.iter().find(|e| e.id == id)?;
+                        let b = self.client.replica_store.base(key)?;
                         let mut tag = entity_nbt::entity_base_tag(
                             &t.kind,
-                            vec3(e.position.to_array()),
-                            vec3(e.velocity.to_array()),
+                            b.position(),
+                            b.velocity,
                             rotation,
                             uuid,
                             None,
@@ -504,38 +424,53 @@ impl ClientGame<'_> {
                     _ => return None,
                 }
             }
-            Some(Target::Player | Target::Guest(_) | Target::DragonPart(_) | Target::Hook(_)) => {
+            Some(
+                Target::Player
+                | Target::Guest(_)
+                | Target::DragonPart(_)
+                | Target::Hook(_)
+                | Target::Bolt(_),
+            ) => {
                 return None;
             }
         };
 
         if let Tag::Compound(fields) = &mut tag {
-            // These are the inherited metadata values independent of body
-            // family. Pose is not saved; shared fire/glow bits are visual
-            // state, not Fire, Glowing or HasVisualFire.
-            if let Some(t) = tracked {
-                if let Some(air) = t.air_supply {
-                    fields.insert("Air".into(), Tag::Short(air as i16));
-                }
-                if let Some(name) = &t.custom_name {
+            // Pose is not saved; shared fire/glow bits are not Fire, Glowing or HasVisualFire.
+            if let Some(b) = self.client.replica_store.base(key) {
+                let synced = b.synced();
+                fields.insert("Air".into(), Tag::Short(synced.air as i16));
+                if let Some(name) = self
+                    .client
+                    .replica_store
+                    .cold(key)
+                    .and_then(|cold| cold.custom_name.as_deref())
+                {
                     fields.insert("CustomName".into(), name.clone());
                 }
-                for (key, on) in [
-                    ("CustomNameVisible", t.custom_name_visible),
-                    ("Silent", t.silent),
-                    ("NoGravity", t.no_gravity),
+                for (name, on) in [
+                    ("CustomNameVisible", synced.custom_name_visible()),
+                    ("Silent", synced.silent()),
+                    ("NoGravity", synced.no_gravity()),
                 ] {
                     if on {
-                        fields.insert(key.into(), Tag::Byte(1));
+                        fields.insert(name.into(), Tag::Byte(1));
                     }
                 }
-                if t.ticks_frozen > 0 {
-                    fields.insert("TicksFrozen".into(), Tag::Int(t.ticks_frozen));
+                if synced.ticks_frozen > 0 {
+                    fields.insert("TicksFrozen".into(), Tag::Int(synced.ticks_frozen));
                 }
             }
-            // Entity.saveWithoutId writes the vehicle's horizontal position
-            // for a rider while retaining the rider's vertical position.
-            if let Some(vehicle) = remote.passenger_vehicle(id) {
+            // Entity.saveWithoutId writes the vehicle's horizontal position for a rider.
+            let vehicle = self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .vehicle_of(ClientOccupant(key))
+                .and_then(|vehicle| self.client.replicas.wire_of_key(vehicle.0))
+                .map(|wire| wire.get());
+            if let Some(vehicle) = vehicle {
                 let position = if vehicle as i32 == remote.entity_id {
                     lp.common
                         .pl

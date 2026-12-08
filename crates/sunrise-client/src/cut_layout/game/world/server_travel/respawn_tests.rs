@@ -672,7 +672,7 @@ fn with_anchor_death(
             let game = fixture.game_mut();
             let other = game.with_turn(|game, lp| {
                 light_spawn_chunks(game, lp);
-                *lp.common.lv.world.random = LegacyRandom::new(12345);
+                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(12345);
                 if matches!(rules, AnchorRules::SetInCompletion) {
                     game.set_root_dim(lp, Dim::End).unwrap();
                     let [x, y, z] = LATE_ANCHOR;

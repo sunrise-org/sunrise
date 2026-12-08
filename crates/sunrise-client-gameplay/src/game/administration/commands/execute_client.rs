@@ -1,5 +1,5 @@
 //! Client-side entity eye-height lookup (`Entity.getEyeHeight`).
-use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::commands_common::{Target, entity_key_of};
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn target_eye_height(
@@ -7,6 +7,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         t: Target,
     ) -> f64 {
+        let level = &lp.common.lv;
         match t {
             Target::Player => lp
                 .common
@@ -18,23 +19,17 @@ impl crate::game::ClientGame<'_> {
                 debug_assert!(false, "client target_eye_height called with Target::Guest");
                 1.62
             }
-            Target::Mob(id) => lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .find(|m| m.core.id == id)
-                .map_or(0.0, |m| m.eye_y() - m.core.position.y),
+            Target::Mob(id) => entity_key_of(&level.store, id)
+                .and_then(|key| {
+                    let base = level.store.base(key)?;
+                    let m = level.bodies.mobs.get(key)?;
+                    Some(m.eye_y(base) - base.position().y)
+                })
+                .unwrap_or(0.0),
             // ArmorStand.getDefaultDimensions: a marker's are empty, a small
             // stand's are BABY_DIMENSIONS, whose eye height is 0.9875F.
-            Target::Stand(id) => match lp
-                .common
-                .lv
-                .entities
-                .armor_stands
-                .iter()
-                .find(|a| a.core.id == id)
+            Target::Stand(id) => match entity_key_of(&level.store, id)
+                .and_then(|key| level.bodies.armor_stands.get(key))
             {
                 Some(a) if a.marker => 0.0,
                 Some(a) if a.small => f64::from(0.9875f32),
@@ -55,24 +50,15 @@ impl crate::game::ClientGame<'_> {
                 self.common.type_eye_height(ty)
             }
             Target::Projectile(id) => {
-                let ty = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|p| p.core.id == id)
+                let ty = entity_key_of(&level.store, id)
+                    .and_then(|key| level.bodies.projectiles.get(key))
                     .map_or("", |p| p.entity_type());
                 self.common.type_eye_height(ty)
             }
             Target::Frame(id) => {
-                let ty = if lp
-                    .common
-                    .lv
-                    .entities
-                    .item_frames
-                    .iter()
-                    .any(|f| f.id == id && f.glow)
+                let ty = if entity_key_of(&level.store, id)
+                    .and_then(|key| level.bodies.item_frames.get(key))
+                    .is_some_and(|f| f.glow)
                 {
                     "minecraft:glow_item_frame"
                 } else {
@@ -81,24 +67,14 @@ impl crate::game::ClientGame<'_> {
                 self.common.type_eye_height(ty)
             }
             Target::Boat(id) => {
-                let ty = lp
-                    .common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .find(|b| b.core.id == id)
+                let ty = entity_key_of(&level.store, id)
+                    .and_then(|key| level.bodies.boats.get(key))
                     .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type());
                 self.common.type_eye_height(&ty)
             }
             Target::Cart(id) => {
-                let ty = lp
-                    .common
-                    .lv
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|c| c.core.id == id)
+                let ty = entity_key_of(&level.store, id)
+                    .and_then(|key| level.bodies.carts.get(key))
                     .map_or("minecraft:minecart", |c| c.kind.id());
                 self.common.type_eye_height(ty)
             }

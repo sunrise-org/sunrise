@@ -1,11 +1,84 @@
 //! Removing entities a server dropped (`RemoveEntities`), out of remote.rs,
 //! which may not grow.
+use super::replicas::{DetachedCamera, OwnedPose};
 use crate::game::ClientGame;
+use mod_api::EntityId;
 use sunrise_gameplay_common::game::native_hooks::entity_leave_level::GameHooks as _;
+use sunrise_sim::store::{base::RemovalReason, classes_generated::kind_spec, key::EntityKey};
 
 impl ClientGame<'_> {
     pub fn remove_entity(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
         self.remove_entities(lp, &[id]);
+    }
+
+    /// Retires the replica holding `wire` with its family body; a camera subject leaves its last pose behind.
+    pub(in crate::game::client_side) fn retire_replica(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        wire: i32,
+    ) -> bool {
+        let Some(id) = EntityId::from_wire(wire) else {
+            return false;
+        };
+        let Some(key) = self.client.replicas.key_by_wire(id) else {
+            return false;
+        };
+        self.detach_camera_if_matching(lp, |camera| camera == wire);
+        self.snapshot_detached_pose(wire, id, key);
+        let family = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .and_then(|base| kind_spec(base.kind))
+            .map(|spec| spec.family);
+        self.client.replicas.retire_local(
+            &mut self.client.replica_store,
+            &mut self.client.endpoint_facts,
+            &mut self.client.riding,
+            id,
+            RemovalReason::Discarded,
+        );
+        if let Some(family) = family {
+            lp.common.lv.bodies.remove(family, key);
+        }
+        true
+    }
+
+    /// `Minecraft.cameraEntity` outlives its removal until `SetCamera`: its owned pose is kept for the view.
+    fn snapshot_detached_pose(&mut self, wire: i32, id: EntityId, key: EntityKey) {
+        let Some(eye_height) = self.client.remote.as_ref().and_then(|r| {
+            (r.camera == Some(wire) && r.detached_camera_pose.is_none())
+                .then(|| r.detached_camera.as_deref().map(|d| d.camera.eye_height))
+                .flatten()
+        }) else {
+            return;
+        };
+        let Some(subject) = self.client.replicas.mint_by_wire(id) else {
+            return;
+        };
+        let view = self.client.replica_store.view();
+        let (Some(base), Some(pose)) = (view.base(key), self.client.replicas.live_pose(key)) else {
+            return;
+        };
+        let snapshot = OwnedPose {
+            pos: base.position(),
+            old_pos: pose.old_pos,
+            yaw: base.yaw,
+            old_yaw: pose.old_yaw,
+            pitch: base.pitch,
+            old_pitch: pose.old_pitch,
+            head_yaw: pose.head_yaw,
+            old_head_yaw: pose.old_head_yaw,
+            eye_height,
+            kind: base.kind,
+        };
+        if let Some(r) = self.client.remote.as_mut() {
+            r.detached_camera_pose = Some(DetachedCamera {
+                subject: Some(subject),
+                snapshot,
+            });
+        }
     }
 
     /// `ClientboundRemoveEntitiesPacket`: a packet's ids go together, the big
@@ -23,21 +96,17 @@ impl ClientGame<'_> {
                 vehicles.insert(id);
             }
         };
-        if let Some(r) = &self.client.remote {
-            for seat in r.passenger_vehicles.values() {
-                include(seat.vehicle);
+        for &id in ids {
+            if self
+                .client
+                .replicas
+                .key_by_wire_i32(id)
+                .is_some_and(|key| self.client.riding.has_passengers(key))
+            {
+                include(id as u32);
             }
         }
-        // Shared/server riding paths can also set these links without a
-        // SetPassengers entry. Preserve their cleanup, scanning once per packet.
-        for m in &lp.common.lv.entities.mobs {
-            if let Some(id) = m.extra.mount {
-                include(id);
-            }
-            if m.extra.rider.is_some() {
-                include(m.core.id);
-            }
-        }
+        // Passenger caches of other entities can name a vehicle the graph no longer holds.
         for id in self
             .client
             .text_displays
@@ -47,21 +116,12 @@ impl ClientGame<'_> {
             .chain(
                 lp.common
                     .lv
-                    .entities
+                    .bodies
                     .armor_stands
                     .iter()
-                    .filter_map(|a| a.vehicle),
+                    .filter_map(|(_, a)| a.vehicle),
             )
             .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
-            .chain(
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .filter(|b| b.paddle_controller)
-                    .map(|b| b.core.id),
-            )
             .chain(lp.common.pl.riding)
         {
             include(id);
@@ -79,11 +139,10 @@ impl ClientGame<'_> {
             // SetPassengers packet preceded the vehicle's removal. Otherwise
             // mobs and other players keep their passenger pose after it is gone.
             if vehicles.contains(&(id as u32)) {
-                self.remote_clear_passengers(lp, id);
+                self.remote_clear_passengers(id);
             }
             // Before the crystals go: the dragon's beam index follows them.
             self.remove_remote_dragon(lp, id);
-            lp.common.lv.entities.crystals.retain(|c| c.id != id as u32);
             self.remove_remote_object(lp, id as u32);
             self.remove_remote_small_projectiles(lp, id as u32);
             lp.common.lv.persist.uuids.remove(&(id as u32));
@@ -101,28 +160,11 @@ impl ClientGame<'_> {
                     left.push((id as u32, tracked.kind));
                 }
                 r.synced_attributes.remove(&id);
-                r.passenger_vehicles.remove(&(id as u32));
                 r.lerps.remove(&id);
                 r.cart_lerps.remove(&id);
-                r.stepped.remove(&id);
-                r.head_lerps.remove(&id);
                 r.pending_items.remove(&id);
             }
-        }
-        let keep = |id: u32| {
-            if ids.len() > 1 {
-                !removed.contains(&id)
-            } else {
-                ids.first().is_none_or(|&removed| id != removed as u32)
-            }
-        };
-        lp.common.lv.entities.mobs.retain(|m| keep(m.core.id));
-        lp.common.lv.entities.orbs.retain(|o| keep(o.core.id));
-        lp.common.lv.entities.dropped.retain(|d| keep(d.core.id));
-        lp.common.lv.entities.falling.retain(|f| keep(f.core.id));
-        lp.common.lv.entities.tnts.retain(|t| keep(t.core.id));
-        if let Some(r) = self.client.remote.as_mut() {
-            r.passenger_vehicles.retain(|_, seat| keep(seat.vehicle));
+            self.retire_replica(lp, id);
         }
         if !left.is_empty()
             && let Some(dimension) = self

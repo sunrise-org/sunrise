@@ -10,9 +10,10 @@
 //! hits, explosions, and a burning row's fire tick. ENDS-WHEN: never.
 
 use crate::game::ServerGame;
-use mod_api::EntityRef;
+use mod_api::{EntityId, EntityRef, Incarnation};
 use sunrise_gameplay_common::game::{
-    general::general_type_catalog, transactions::TransactionsGameExt as _,
+    general::{general_key, general_type_catalog},
+    transactions::TransactionsGameExt as _,
 };
 use sunrise_items::items::EntityTypeTags;
 use sunrise_sim::health::{BodyImmunity, HurtSource};
@@ -67,10 +68,18 @@ impl ServerGame<'_> {
         let Some(epoch) = self.common.native_lifecycle.epoch() else {
             return false;
         };
+        let Some(entity) = EntityId::new(id) else {
+            return false;
+        };
         let failures = mod_api::runtime::isolated_failures();
         let Ok(answer) = self.storage_transaction_settled(lp, |game, lp, _| {
-            let answer =
-                game.hurt_general_row_scoped(lp, kind, EntityRef::new(epoch, id), &source, amount);
+            let answer = game.hurt_general_row_scoped(
+                lp,
+                kind,
+                EntityRef::new(epoch, entity, Incarnation::ENTITY),
+                &source,
+                amount,
+            );
             if mod_api::runtime::isolated_failures() == failures {
                 Ok(answer)
             } else {
@@ -79,12 +88,11 @@ impl ServerGame<'_> {
         }) else {
             return false;
         };
-        if let Some(row) = self.common.general_row(&lp.common, id) {
-            let at = [
-                row.core.position.x,
-                row.core.position.y,
-                row.core.position.z,
-            ];
+        if let Some(base) =
+            general_key(&lp.common.lv, id).and_then(|key| lp.common.lv.store.base(key))
+        {
+            let at = base.position();
+            let at = [at.x, at.y, at.z];
             if answer.mark_hurt {
                 lp.common.lv.persist.sync_velocity_entities.insert(id);
             }

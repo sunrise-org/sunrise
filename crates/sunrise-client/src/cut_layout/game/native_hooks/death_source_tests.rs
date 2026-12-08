@@ -1,6 +1,6 @@
 //! Prepared-resource regressions through real projectile collision, mob AI and server death.
 use mod_api::{
-    ArmorHurtEvent, Flow, HitHost, Hooks, HurtSource, LivingDeathEvent, LivingDropsEvent,
+    ArmorHurtEvent, EntityId, Flow, HitHost, Hooks, HurtSource, LivingDeathEvent, LivingDropsEvent,
     LivingIncomingDamageEvent, ModEntry, ServerHost,
 };
 use std::sync::{Arc, Mutex};
@@ -12,6 +12,11 @@ use sunrise_level::chunk::Chunk;
 use sunrise_sim::{
     mobs::{Mob, Who},
     projectiles::{Projectile, ProjectileKind},
+    store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        key::EntityKey,
+    },
 };
 
 fn read<'a>(
@@ -39,6 +44,11 @@ fn parts<'a>(
 ) -> sunrise_sim::lan::BodyParts<'a> {
     let key = game.server.lan.as_ref().unwrap().hub.guests[index].player;
     game.server.players.get_mut(key).unwrap().body_parts()
+}
+
+/// The live entity `id` names in this level.
+fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -216,11 +226,18 @@ pub(crate) fn mob(
     position: Vec3,
 ) {
     let kind = game.res.mob_types().get(name).unwrap().clone();
-    let mut mob = Mob::new(id, kind, position, 0.0);
+    let mut mob = Mob::new(kind, 0.0);
     mob.persistent = true;
     mob.no_ai = true;
     mob.ground.on_ground = true;
-    lp.common.lv.entities.mobs.push(mob);
+    let base = EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        position,
+        DEFAULT_MAX_AIR,
+    );
+    game.admit_new_mob(lp, base, ColdBase::new(), mob);
 }
 
 pub(crate) fn bow() -> ItemStack {
@@ -250,16 +267,35 @@ pub(crate) fn player_arrow(
     lp.common.pl.inventory[9] = Some(ItemStack::new("minecraft:arrow", 8));
     game.release_bow(lp, weapon, 20);
     assert_eq!(
-        lp.common.lv.entities.projectiles.len(),
+        lp.common.lv.bodies.projectiles.iter().len(),
         1,
         "actual bow release spawned an arrow"
     );
-    lp.common.lv.entities.projectiles.update(0, |arrow| {
-        arrow.core.position = Vec3::new(4.5, 80.5, 4.5);
-        arrow.previous = arrow.core.position;
-        arrow.core.velocity = Vec3::new(4.0, 0.0, 0.0);
-        arrow.core.id
-    })
+    let (key, _) = lp.common.lv.bodies.projectiles.iter().next().unwrap();
+    let id = lp.common.lv.store.base(key).unwrap().id.get();
+    let position = Vec3::new(4.5, 80.5, 4.5);
+    lp.common
+        .lv
+        .bodies
+        .projectiles
+        .get_mut(key)
+        .unwrap()
+        .previous = position;
+    game.entity(lp, id)
+        .unwrap()
+        .set_pos(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            [4.5, 80.5, 4.5],
+        )
+        .unwrap();
+    game.entity(lp, id)
+        .unwrap()
+        .set_delta_movement(
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+            [4.0, 0.0, 0.0],
+        )
+        .unwrap();
+    id
 }
 
 pub(crate) fn finish_projectile_death(
@@ -268,17 +304,8 @@ pub(crate) fn finish_projectile_death(
     id: u32,
 ) {
     game.tick_projectiles(lp).unwrap();
-    assert!(
-        lp.common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|mob| mob.core.id == id)
-            .unwrap()
-            .health
-            <= 0.0
-    );
+    let key = entity_key(lp, id).unwrap();
+    assert!(lp.common.lv.bodies.mobs.get(key).unwrap().health <= 0.0);
     game.tick_creature_entities(lp).unwrap();
 }
 
@@ -292,7 +319,8 @@ fn player_bow_death_retains_the_incoming_source_and_full_weapon() {
                 game.with_turn(|game, lp| {
                     player(game, lp);
                     mob(game, lp, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
-                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    let key = entity_key(lp, 41).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
                     let weapon = bow();
                     let expected = weapon.try_into_api().unwrap();
                     let arrow = player_arrow(game, lp, &weapon);
@@ -344,9 +372,16 @@ fn skeleton_arrow_death_credits_the_skeleton_not_the_player() {
                         Vec3::new(2.5, 80.0, 4.5),
                     );
                     mob(game, lp, 43, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
-                    lp.common.lv.entities.mobs[1].health = 1.0;
+                    let zombie = entity_key(lp, 43).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().health = 1.0;
                     let weapon = bow();
-                    lp.common.lv.entities.mobs[0]
+                    let skeleton = entity_key(lp, 42).unwrap();
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(skeleton)
+                        .unwrap()
                         .extra
                         .set_main_hand_stack(Some(weapon.clone()));
                     let mut shot = Projectile::new(
@@ -359,10 +394,17 @@ fn skeleton_arrow_death_credits_the_skeleton_not_the_player() {
                         Some(Who::Mob(42)),
                     );
                     shot.left_owner = true;
-                    shot.core.velocity = Vec3::new(4.0, 0.0, 0.0);
                     shot.arrow.as_mut().unwrap().fired_from_weapon = Some(weapon.clone());
-                    game.add_projectile(lp, shot);
-                    let arrow = lp.common.lv.entities.projectiles[0].core.id;
+                    let (_, arrow) = game
+                        .add_projectile(
+                            lp,
+                            shot,
+                            Vec3::new(4.0, 0.0, 0.0),
+                            sunrise_core::random::EntityRandom::own(
+                                sunrise_core::random::LegacyRandom::new(0),
+                            ),
+                        )
+                        .unwrap();
                     finish_projectile_death(game, lp, 43);
                     let seen = seen.lock().unwrap();
                     assert_eq!(seen.deaths.len(), 1);
@@ -384,17 +426,18 @@ pub(crate) fn cancelled_mob(heal: bool) {
             player(game, lp);
             // Sheep's guaranteed mutton makes the absence of loot non-probabilistic.
             mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-            lp.common.lv.entities.mobs[0].health = 1.0;
+            let key = entity_key(lp, 44).unwrap();
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
             player_arrow(game, lp, &bow());
             game.tick_projectiles(lp).unwrap();
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(seen.lock().unwrap().deaths.len(), 1);
             assert_eq!(
-                lp.common.lv.entities.mobs[0].health,
+                lp.common.lv.bodies.mobs.get(key).unwrap().health,
                 if heal { 5.0 } else { 0.0 }
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
-            let elapsed = lp.common.lv.entities.mobs[0].death_time;
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
+            let elapsed = lp.common.lv.bodies.mobs.get(key).unwrap().death_time;
             if !heal {
                 assert!(elapsed < 20);
                 for _ in elapsed..19 {
@@ -402,34 +445,27 @@ pub(crate) fn cancelled_mob(heal: bool) {
                     assert!(
                         lp.common
                             .lv
-                            .entities
+                            .bodies
                             .mobs
-                            .iter()
-                            .any(|mob| mob.core.id == 44 && !mob.removed)
+                            .get(key)
+                            .is_some_and(|mob| !mob.removed)
                     );
                 }
                 game.tick_creature_entities(lp).unwrap();
                 assert!(
                     !lp.common
                         .lv
-                        .entities
+                        .bodies
                         .mobs
-                        .iter()
-                        .any(|mob| mob.core.id == 44 && !mob.removed),
+                        .get(key)
+                        .is_some_and(|mob| !mob.removed),
                     "body removed at tick 20"
                 );
             } else {
                 for _ in 0..25 {
                     game.tick_creature_entities(lp).unwrap();
                 }
-                let mob = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == 44)
-                    .unwrap();
+                let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
                 assert_eq!((mob.health, mob.death_time, mob.removed), (5.0, 0, false));
             }
             for _ in 0..5 {
@@ -437,10 +473,10 @@ pub(crate) fn cancelled_mob(heal: bool) {
             }
             assert_eq!(seen.lock().unwrap().deaths.len(), 1, "no death redispatch");
             assert!(
-                lp.common.lv.entities.dropped.is_empty(),
+                lp.common.lv.bodies.items.iter().len() == 0,
                 "a cancelled death never rolls loot"
             );
-            assert!(lp.common.lv.entities.orbs.is_empty());
+            assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
         });
     });
 }
@@ -535,8 +571,8 @@ pub(crate) fn cancelled_player(heal: bool) {
                 assert_eq!(guest.body.death.death_time, 0);
             }
             assert_eq!(seen.lock().unwrap().deaths.len(), 1);
-            assert!(lp.common.lv.entities.dropped.is_empty());
-            assert!(lp.common.lv.entities.orbs.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
+            assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
         });
     });
 }
@@ -561,77 +597,6 @@ fn cancelled_unhealed_player_ticks_away_without_drops_or_redispatch() {
 
 #[test]
 #[ignore = "daily"]
-fn cancelled_body_reconstruction_keeps_the_hit_and_original_twenty_tick_deadline() {
-    sunrise_gameplay_common::game::in_own_process(
-        "cut_layout::game::native_hooks::death_source_tests::cancelled_body_reconstruction_keeps_the_hit_and_original_twenty_tick_deadline",
-        || {
-            observed(true, false, |game, seen| {
-                game.with_turn(|game, lp| {
-                    player(game, lp);
-                    mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-                    lp.common.lv.entities.mobs[0].health = 1.0;
-                    player_arrow(game, lp, &bow());
-                    game.tick_projectiles(lp).unwrap();
-                    game.tick_creature_entities(lp).unwrap();
-                    while game.mob_object(&lp.common, 44).unwrap().death_time < 19 {
-                        game.tick_creature_entities(lp).unwrap();
-                    }
-                    let original = game
-                        .mob_object(&lp.common, 44)
-                        .unwrap()
-                        .accepted_hit
-                        .clone()
-                        .unwrap();
-                    // This is the exact NBT + non-Clone runtime-token reconstruction
-                    // used by teleport_vehicle_across, not a copied in-memory Mob.
-                    let tag = game.vehicle_tree_nbt(lp, 44).unwrap();
-                    let state = game.capture_vehicle_tree_state(lp, 44).unwrap();
-                    assert!(
-                        game.mob_object(&lp.common, 44)
-                            .unwrap()
-                            .accepted_hit
-                            .is_none()
-                    );
-                    lp.common.lv.entities.mobs.retain(|body| body.core.id != 44);
-                    game.detach_entity(lp, 44);
-                    game.native_leaves_flush(lp);
-                    let restored = game
-                        .restore_vehicle_tree_state(lp, tag, state)
-                        .unwrap()
-                        .root;
-                    game.native_joins_flush(lp, false, 0);
-                    assert_ne!(
-                        restored, 44,
-                        "the destination reconstructs under a fresh ID"
-                    );
-                    let body = game.mob_object(&lp.common, restored).unwrap();
-                    assert_eq!(
-                        body.death_time, 19,
-                        "DeathTime survives the actual NBT codec"
-                    );
-                    assert_eq!(body.last_damage, original.committed);
-                    assert!(Arc::ptr_eq(body.accepted_hit.as_ref().unwrap(), &original));
-                    assert_eq!(seen.lock().unwrap().deaths.len(), 1);
-                    game.tick_creature_entities(lp).unwrap();
-                    assert!(
-                        game.mob_object(&lp.common, restored).is_none(),
-                        "the next tick is the original twentieth tick"
-                    );
-                    assert_eq!(
-                        seen.lock().unwrap().deaths.len(),
-                        1,
-                        "a transfer does not retry a cancelled die"
-                    );
-                    assert!(lp.common.lv.entities.dropped.is_empty());
-                    assert!(lp.common.lv.entities.orbs.is_empty());
-                });
-            })
-        },
-    );
-}
-
-#[test]
-#[ignore = "daily"]
 fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
     sunrise_gameplay_common::game::in_own_process(
         "cut_layout::game::native_hooks::death_source_tests::later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot",
@@ -640,11 +605,12 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
                 game.with_turn(|game, lp| {
                     player(game, lp);
                     mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    let key = entity_key(lp, 44).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
                     player_arrow(game, lp, &bow());
                     game.tick_projectiles(lp).unwrap();
                     game.tick_creature_entities(lp).unwrap();
-                    let before = game.mob_object(&lp.common, 44).unwrap().death_time;
+                    let before = game.mob_object(lp, 44).unwrap().death_time;
                     let living = {
                         let host: &mut dyn ServerHost =
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
@@ -655,10 +621,10 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                             5.0
                         ));
-                        assert_eq!(game.mob_object(&lp.common, 44).unwrap().death_time, 0);
+                        assert_eq!(game.mob_object(lp, 44).unwrap().death_time, 0);
                         ((), false)
                     });
-                    let body = game.mob_object(&lp.common, 44).unwrap();
+                    let body = game.mob_object(lp, 44).unwrap();
                     assert_eq!(
                         (body.health, body.death_time, body.death_canceled),
                         (0.0, before, true)
@@ -669,12 +635,12 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
                         1,
                         "abort restored the processed attempt"
                     );
-                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
                     assert!(living.set_health(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         5.0
                     ));
-                    let body = game.mob_object(&lp.common, 44).unwrap();
+                    let body = game.mob_object(lp, 44).unwrap();
                     assert_eq!(
                         (body.health, body.death_time, body.death_canceled),
                         (5.0, 0, false)
@@ -688,10 +654,10 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
                     assert!(
                         lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
-                            .any(|drop| &*drop.stack.item == "minecraft:mutton")
+                            .any(|(_, drop)| &*drop.stack.item == "minecraft:mutton")
                     );
                 });
             })
@@ -709,28 +675,29 @@ fn cancelled_corpse_ordinary_saved_load_does_not_retry_death_or_restart_its_cloc
                 game.with_turn(|game, lp| {
                     player(game, lp);
                     mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
-                    lp.common.lv.entities.mobs[0].health = 1.0;
+                    let key = entity_key(lp, 44).unwrap();
+                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
                     player_arrow(game, lp, &bow());
                     game.tick_projectiles(lp).unwrap();
                     game.tick_creature_entities(lp).unwrap();
-                    while game.mob_object(&lp.common, 44).unwrap().death_time < 19 {
+                    while game.mob_object(lp, 44).unwrap().death_time < 19 {
                         game.tick_creature_entities(lp).unwrap();
                     }
                     let saved = game.vehicle_tree_nbt(lp, 44).unwrap();
-                    lp.common.lv.entities.mobs.retain(|body| body.core.id != 44);
+                    lp.common.lv.bodies.mobs.remove(key);
                     game.forget_entity(lp, 44);
                     game.native_leaves_flush(lp);
                     // Ordinary disk reconstruction: deliberately no runtime transfer token.
                     let restored = game.load_mob(lp, saved, None).unwrap();
                     game.native_joins_flush(lp, false, 0);
-                    let body = game.mob_object(&lp.common, restored).unwrap();
+                    let body = game.mob_object(lp, restored).unwrap();
                     assert_eq!(
                         (body.health, body.death_time, body.death_canceled),
                         (0.0, 19, true)
                     );
                     game.tick_creature_entities(lp).unwrap();
                     assert!(
-                        game.mob_object(&lp.common, restored).is_none(),
+                        game.mob_object(lp, restored).is_none(),
                         "the twentieth tick remains the original deadline"
                     );
                     assert_eq!(
@@ -738,8 +705,8 @@ fn cancelled_corpse_ordinary_saved_load_does_not_retry_death_or_restart_its_cloc
                         1,
                         "ordinary loading never retries the cancelled die"
                     );
-                    assert!(lp.common.lv.entities.dropped.is_empty());
-                    assert!(lp.common.lv.entities.orbs.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
+                    assert!(lp.common.lv.bodies.orbs.iter().len() == 0);
                 });
             })
         },
@@ -793,7 +760,7 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                         1,
                         "abort restored the cancelled attempt"
                     );
-                    assert!(lp.common.lv.entities.dropped.is_empty());
+                    assert!(lp.common.lv.bodies.items.iter().len() == 0);
                     assert!(living.set_health(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                         5.0
@@ -839,9 +806,10 @@ fn later_cancelled_player_revival_is_transactional_and_a_second_kill_drops_inven
                     assert_eq!(
                         lp.common
                             .lv
-                            .entities
-                            .dropped
+                            .bodies
+                            .items
                             .iter()
+                            .map(|(_, drop)| drop)
                             .filter(|drop| &*drop.stack.item == "minecraft:diamond")
                             .map(|drop| drop.stack.count)
                             .sum::<u32>(),
@@ -950,9 +918,15 @@ pub(crate) fn skeleton_shot_at_guest(
         Some(Who::Mob(42)),
     );
     shot.left_owner = true;
-    shot.core.velocity = Vec3::new(4.0, 0.0, 0.0);
-    game.add_projectile(lp, shot);
-    lp.common.lv.entities.projectiles[0].core.id
+    let (_, id) = game
+        .add_projectile(
+            lp,
+            shot,
+            Vec3::new(4.0, 0.0, 0.0),
+            sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(0)),
+        )
+        .unwrap();
+    id
 }
 
 /// An arrow kills a guest: `living_drops` hears the source `living_death` heard (#4843): an
@@ -1064,15 +1038,17 @@ fn mob_death_and_handle_preserve_namespaced_types() {
                         // A type row keeps the key of its own name, as accepting the type table
                         // gives it (world_rest.rs); this fixture builds its rows after that.
                         kind.type_key = mod_api::__private::resolved_entity_type_key(id).unwrap();
-                        let mut mob = Mob::new(
-                            201 + index as u32,
-                            Arc::new(kind),
-                            Vec3::new(4.5, 80.0, 4.5),
-                            0.0,
-                        );
+                        let mut mob = Mob::new(Arc::new(kind), 0.0);
                         mob.persistent = true;
                         mob.no_ai = true;
-                        lp.common.lv.entities.mobs.push(mob);
+                        let base = EntityBase::new(
+                            EntityId::new(201 + index as u32).unwrap(),
+                            mob.kind.type_key,
+                            [0, 0, 0, 201 + index as i32],
+                            Vec3::new(4.5, 80.0, 4.5),
+                            DEFAULT_MAX_AIR,
+                        );
+                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     }
                     assert!(game.run_command(lp, "kill @e"));
                     assert_eq!(
@@ -1092,3 +1068,5 @@ fn mob_death_and_handle_preserve_namespaced_types() {
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
+
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

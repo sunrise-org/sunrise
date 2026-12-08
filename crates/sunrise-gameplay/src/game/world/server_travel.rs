@@ -7,26 +7,29 @@
 //! another level: a Respawn packet keeping all data, then a teleport to the
 //! exit once the destination has loaded around them.
 
+use super::Dim;
+use super::actors::ActorRef;
 use super::admission::{LevelChoice, PortalKind, SavedDim, SavedLevelField, SavedUse};
+use super::nether_portal::ArrivalMotion;
 use super::nether_portal::Plan;
 use super::respawn_anchor::RespawnConfig;
 use super::respawn_position::Respawn;
 use super::respawn_scope::{
     ActorLock, ArrivalRefused, RespawnStale, StaleWhich, Transit, TransitScope,
 };
-use super::{Dim, Mob, lan::LanHost, minecarts};
+use super::transfer::{TransferCause, TransferIntent};
 use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::{EnterFailure, LevelId};
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use crate::game::state_seam::{ActorInLevel, PlayerId, active_views};
-use std::ops::ControlFlow;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_gameplay_common::game::end_state::GatewayJob;
-use sunrise_gameplay_common::game::entity_memory::OffLevel;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::join_seq::JoinSeq;
 use sunrise_sim::lan::{PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
 use sunrise_sim::nether_portal::PLAYER_DELAY;
+use sunrise_sim::store::{
+    classes_generated::kind_spec, family::Family, occupant::ServerOccupant, owner::ServerTarget,
+};
 use sunrise_sim::{lan::hub::TickCtx, world_spawn::PlayerSpawnFinder};
 
 /// Why an entity changes level (`entity_travel_to_dimension`'s `cause`).
@@ -56,6 +59,15 @@ impl TravelCause {
             Self::EndPortal
         } else {
             Self::NetherPortal
+        }
+    }
+
+    /// The cause a transfer raised without a portal's own note is told as.
+    pub(in crate::game) fn of_transfer(cause: TransferCause) -> Self {
+        match cause {
+            TransferCause::Portal => Self::NetherPortal,
+            TransferCause::End => Self::EndPortal,
+            TransferCause::Command | TransferCause::Mod | TransferCause::Respawn => Self::Teleport,
         }
     }
 }
@@ -128,64 +140,6 @@ pub struct SpawnTrip {
     legacy_personal_point: bool,
 }
 
-/// A vehicle a player rides: an animal, a boat or a minecart. It travels
-/// with the player through a portal (`Entity.teleportCrossDimension` carries
-/// the passengers, and they ride the vehicle that is recreated in the other
-/// dimension).
-trait Rideable {
-    fn id(&self) -> u32;
-    /// The vehicle stands where its rider arrives, with the motion it crossed
-    /// with (none for the kinds that keep none).
-    fn arrive(&mut self, at: Vec3, yaw: f32, motion: Vec3);
-}
-
-impl Rideable for Mob {
-    fn id(&self) -> u32 {
-        self.core.id
-    }
-    fn arrive(&mut self, at: Vec3, yaw: f32, _motion: Vec3) {
-        sunrise_sim::mobs::living::teleports::snap_to(self, at);
-        self.core.velocity = Vec3::ZERO;
-        self.yaw = yaw;
-        self.previous_yaw = yaw;
-        self.fall_distance = 0.0;
-    }
-}
-
-impl Rideable for sunrise_gameplay_common::game::boats_common::Boat {
-    fn id(&self) -> u32 {
-        self.core.id
-    }
-    fn arrive(&mut self, at: Vec3, yaw: f32, _motion: Vec3) {
-        self.core.position = at;
-        self.previous = at;
-        self.core.velocity = Vec3::ZERO;
-        self.yaw = yaw;
-        self.previous_yaw = yaw;
-        self.delta_rotation = 0.0;
-    }
-}
-
-impl Rideable for minecarts::Minecart {
-    fn id(&self) -> u32 {
-        self.core.id
-    }
-    fn arrive(&mut self, at: Vec3, yaw: f32, motion: Vec3) {
-        self.core.position = at;
-        self.previous = at;
-        // `PositionMoveRotation.of(this)` takes the cart's `getKnownMovement`
-        // (`OldMinecartBehavior` clamps it to 0.4 either way along x and z):
-        // it rolls on at that speed instead of arriving at rest.
-        self.core.velocity = Vec3::new(
-            motion.x.clamp(-0.4, 0.4),
-            motion.y,
-            motion.z.clamp(-0.4, 0.4),
-        );
-        self.yaw = yaw;
-        self.previous_yaw = yaw;
-    }
-}
-
 /// The hub's view of the server for packets sent outside its own tick.
 macro_rules! server_ctx {
     ($lp:expr; $s:ident) => {{
@@ -219,38 +173,6 @@ macro_rules! server_ctx {
             ticking: Some($lp.lv.chunk_ticking.tickets.levels()),
         }
     }};
-}
-
-/// The vehicle `id` leaves the level it is in, at the point its rider
-/// arrives. It keeps its entity id, so the ride is never broken.
-/// A guest leaving for another level leaves its fishing hook behind in the
-/// old one, where vanilla's hook stays until its distance check ends it. A
-/// guest's hook lives on the guest here, so it ends now: it must not act on
-/// the blocks of the level the guest arrives in.
-fn drop_hook(players: &mut crate::game::server_side::players::Players, host: &LanHost, conn: u32) {
-    if let Some(play) = players.by_conn_mut(host, conn) {
-        play.common.hook.discard();
-    }
-}
-
-fn extract_vehicle_root_for_transfer<
-    T: Rideable
-        + sunrise_sim::join_seq::Joined
-        + sunrise_mod_runtime::attachments::HasAttachmentLifetime,
-    const DIRECT: bool,
->(
-    list: &mut sunrise_sim::join_seq::JoinList<T, DIRECT>,
-    id: u32,
-    at: Vec3,
-    yaw: f32,
-    motion: Vec3,
-) -> Option<(T, JoinSeq)> {
-    let i = list.iter().position(|v| v.id() == id)?;
-    let mut v = list.remove_for_transfer(i);
-    v.arrive(at, yaw, motion);
-    let source_join = v.join_seq();
-    v.set_join_seq(sunrise_sim::join_seq::JoinSeq::UNJOINED);
-    Some((v, source_join))
 }
 
 /// `TeleportCommand` into another level for a server's player: where, and
@@ -755,8 +677,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or(false)
     }
 
-    /// Whether this guest's dimension change may start
-    /// (`entity_may_travel`).
+    /// Whether this guest's dimension change may start (`travel_veto`).
     pub fn server_player_travel_allowed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -773,29 +694,16 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let entity = g.entity_id;
-        self.entity_may_travel(lp, entity as u32, target, cause)
+        self.travel_veto(lp, entity as u32, target, cause)
     }
 
-    /// `EntityTravelToDimensionEvent`: whether the entity `id` (the network
-    /// id its handle names) may travel to the level `to`, asked before
-    /// anything of it moves. Only a server asks, and only when a mod listens.
-    pub fn entity_may_travel(
+    /// `EntityTravelToDimensionEvent` for one entity: true when `id` (the network id its handle names) may travel to `to`; only a server asks, and only when a mod listens.
+    pub(in crate::game) fn travel_veto(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         to: Dim,
         cause: TravelCause,
-    ) -> bool {
-        self.entity_tree_may_travel(lp, id, to, cause, &mut Vec::new())
-    }
-
-    fn entity_tree_may_travel(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        id: u32,
-        to: Dim,
-        cause: TravelCause,
-        visited: &mut Vec<u32>,
     ) -> bool {
         if !self.native_authoritative()
             || !mod_api::__private::listened(mod_api::HookId::EntityTravelToDimension)
@@ -805,82 +713,18 @@ impl crate::game::ServerGame<'_> {
         let Some(epoch) = self.common.native_lifecycle.epoch() else {
             return true;
         };
-        if visited.contains(&id)
-            || (!self.server.held_out.contains(&id)
-                && self
-                    .native_entity_target(lp, mod_api::EntityRef::new(epoch, id))
-                    .is_none())
-        {
-            return false;
-        }
-        let entity = mod_api::EntityRef::new(epoch, id);
-        // A callback can reparent a participant into a later subtree.
-        // Keep the whole transition's visited set, not only its active path.
-        visited.push(id);
-        let mut riders = Vec::new();
-        let _ = self.entity_visit_passengers(lp, entity, &mut |rider| {
-            riders.push(rider);
-            ControlFlow::Continue(())
-        });
-        let mut cancel = false;
-        self.native_entity_travel_to_dimension(
-            lp,
-            mod_api::EntityRef::new(epoch, id),
-            to.id(),
-            cause.id(),
-            &mut cancel,
-        );
-        // A discard hides the handle immediately, even when physical removal
-        // waits for the entity sweep. Never serialize that deferred copy.
-        // Falling blocks tick held out of the level and cannot be addressed
-        // through a handle during this callback.
-        if cancel {
-            return false;
-        }
-        if self.server.held_out.contains(&id) {
+        let Some(entity) = mod_api::EntityId::new(id) else {
             return true;
-        }
-        if self
-            .native_entity_target(lp, mod_api::EntityRef::new(epoch, id))
-            .is_none()
-        {
+        };
+        let entity = mod_api::EntityRef::new(epoch, entity, mod_api::Incarnation::ENTITY);
+        let held_out = self.server.held_out.contains(&id);
+        if !held_out && self.native_entity_target(lp, entity).is_none() {
             return false;
         }
-        // One snapshot in the shared player/mob boarding order. Ejection can
-        // itself call mods; refuse changed edges instead of overriding them.
-        for &rider in riders.iter().rev() {
-            if self.entity_vehicle(lp, rider) != Some(entity) {
-                continue;
-            }
-            if !self.entity_stop_riding(lp, rider) && self.entity_vehicle(lp, rider) == Some(entity)
-            {
-                return false;
-            }
-        }
-        let accepted: Vec<_> = riders
-            .into_iter()
-            .filter(|rider| {
-                self.entity_is_passenger(lp, *rider) == Some(false)
-                    && self.entity_tree_may_travel(lp, rider.id(), to, cause, visited)
-            })
-            .collect();
-        for rider in accepted {
-            if self.entity_is_passenger(lp, rider) == Some(false)
-                && !lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .any(|m| m.core.id == rider.id() && !m.alive())
-            {
-                // Reject callback topology changes: the shared mount path
-                // checks live handles, dimension, cycles and vehicle capacity.
-                let _ = self.entity_start_riding(lp, rider, entity, true);
-            }
-        }
-        self.native_entity_target(lp, mod_api::EntityRef::new(epoch, id))
-            .is_some()
+        let mut cancel = false;
+        self.native_entity_travel_to_dimension(lp, entity, to.id(), cause.id(), &mut cancel);
+        // A discard in the callback hides the handle at once: a discarded entity does not travel.
+        !cancel && (held_out || self.native_entity_target(lp, entity).is_some())
     }
 
     /// `Entity.handlePortal` for one player, on its own portal state.
@@ -1081,7 +925,7 @@ impl crate::game::ServerGame<'_> {
             }
             // Refused passengers are detached and stay in the source level.
             let cause = TravelCause::of_plan(&plan);
-            if !self.entity_may_travel(lp, vehicle, plan.dim, cause) {
+            if !self.travel_veto(lp, vehicle, plan.dim, cause) {
                 continue;
             }
             // An End portal's exit is found as a player's (its own respawn
@@ -1131,6 +975,33 @@ impl crate::game::ServerGame<'_> {
         None
     }
 
+    /// A guest leaving for another level ends its fishing hook here, so it never acts on the new level's blocks.
+    fn drop_guest_hook(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
+        let Some(uuid) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .map(|g| g.uuid)
+        else {
+            return;
+        };
+        let Some((key, _)) = self.common.own_hook(&lp.common, uuid) else {
+            return;
+        };
+        let Some(id) = lp.common.lv.store.base(key).map(|b| b.id.get()) else {
+            return;
+        };
+        #[cfg(feature = "state-digest")]
+        crate::game::record_departure!(
+            lp.common.lv.dim(),
+            id,
+            "minecraft:fishing_bobber",
+            Some("changed_dimension")
+        );
+        self.remove_fishing_hook(lp, id);
+    }
+
     /// The player moves to `target`'s level at the approximate exit while its chunks load.
     pub fn start_server_trip(
         &mut self,
@@ -1164,26 +1035,12 @@ impl crate::game::ServerGame<'_> {
         {
             self.eject_player_riders(lp, Some(carrier));
         }
+        if target != lp.common.lv.dim() {
+            self.drop_guest_hook(lp, conn);
+        }
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
-        if target != lp.common.lv.dim() {
-            #[cfg(feature = "state-digest")]
-            if let Some(hook) = self
-                .server
-                .players
-                .by_conn(host, conn)
-                .and_then(|play| play.common.hook.as_ref())
-            {
-                crate::game::record_departure!(
-                    lp.common.lv.dim(),
-                    hook.id,
-                    "minecraft:fishing_bobber",
-                    Some("changed_dimension")
-                );
-            }
-            drop_hook(&mut self.server.players, host, conn);
-        }
         let Some(g) = host.hub.guest(conn) else {
             return;
         };
@@ -1197,12 +1054,19 @@ impl crate::game::ServerGame<'_> {
         // where they ride it again (`Entity.teleportCrossDimension`). It
         // keeps its entity id, so the ride is never broken.
         let direct_vehicle = state.vehicle;
-        let vehicle = direct_vehicle.filter(|id| {
-            self.common
-                .mob_object(&lp.common, *id)
-                .is_some_and(|mob| !mob.removed)
-                || lp.common.lv.entities.boats.iter().any(|b| b.core.id == *id)
-                || lp.common.lv.entities.carts.iter().any(|c| c.core.id == *id)
+        let store = &lp.common.lv.store;
+        let vehicle = direct_vehicle.filter(|&id| {
+            let base = mod_api::EntityId::new(id)
+                .and_then(|id| store.by_id(id))
+                .and_then(|o| match o {
+                    ServerOccupant::Entity(key) => store.base(key),
+                    ServerOccupant::Player(_) => None,
+                })
+                .filter(|base| !base.is_removed());
+            base.and_then(|base| kind_spec(base.kind))
+                .is_some_and(|spec| {
+                    matches!(spec.family, Family::Mob | Family::Boat | Family::Cart)
+                })
         });
         let player = (target == Dim::End
             && plan.is_none()
@@ -1816,6 +1680,11 @@ impl crate::game::ServerGame<'_> {
             // passengers).
             if let Some(vehicle) = trip.vehicle {
                 let vehicle_yaw = if nether { source_yaw + yaw } else { yaw };
+                let cause = if nether {
+                    TravelCause::NetherPortal
+                } else {
+                    TravelCause::EndPortal
+                };
                 self.arrive_vehicle(
                     lp,
                     trip.departure,
@@ -1823,6 +1692,8 @@ impl crate::game::ServerGame<'_> {
                     vehicle,
                     position,
                     vehicle_yaw,
+                    cause,
+                    &[trip.conn],
                 );
             }
             // Player.getDimensionChangingDelay.
@@ -1876,10 +1747,8 @@ impl crate::game::ServerGame<'_> {
         self.release_held_arrivals();
     }
 
-    /// The vehicle the player rode arrives with it, at the point the player
-    /// arrives: it keeps its entity id, so the ride is never broken
-    /// (`Entity.teleportCrossDimension` recreates the vehicle in the other
-    /// dimension, and its passengers ride it again).
+    /// The vehicle the player rode follows it to where it arrived, its riders boarding it again there (`Entity.teleportCrossDimension` carries the passengers); the mods were asked about it when the trips started.
+    #[allow(clippy::too_many_arguments)]
     pub fn arrive_vehicle(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1888,127 +1757,97 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         at: Vec3,
         yaw: f32,
+        cause: TravelCause,
+        riders: &[u32],
     ) {
-        use crate::game::server_side::levels::LevelResidence;
-        let (Some(LevelResidence::Home(source)), Some(LevelResidence::Installed)) =
-            (departure.residence(lp, self), arrival.residence(lp, self))
-        else {
+        let levels = &self.server.levels.0;
+        let (Some(from), Some(to), Some(vehicle)) = (
+            levels.lifetime_of_key(departure.key),
+            levels.lifetime_of_key(arrival.key),
+            mod_api::EntityId::new(id),
+        ) else {
             return;
         };
-        let destination = arrival.key.dim;
-        let Some(id) = self.parked_vehicle_root(source, id) else {
+        let Some(ServerTarget::Entity(entry)) = levels.directory().resolve(vehicle) else {
             return;
         };
-        let motion = self
+        let root = ActorRef::Entity(vehicle);
+        if entry.level == to.instance {
+            // Another rider's trip already brought it: board it again here.
+            let Some(epoch) = self.common.native_lifecycle.epoch() else {
+                return;
+            };
+            for &conn in riders {
+                let Some(rider) = self
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guest(conn))
+                    .and_then(|g| mod_api::EntityId::new(g.entity_id as u32))
+                    .map(|id| mod_api::EntityRef::new(epoch, id, mod_api::Incarnation::ENTITY))
+                else {
+                    continue;
+                };
+                let vehicle = mod_api::EntityRef::new(epoch, vehicle, mod_api::Incarnation::ENTITY);
+                if let Err(refusal) = self.entity_start_riding(lp, rider, vehicle, true) {
+                    log::warn!("rider {conn} could not board its vehicle again: {refusal:?}");
+                }
+            }
+            return;
+        }
+        if entry.level != from.instance {
+            return;
+        }
+        let ServerOccupant::Entity(key) = entry.occupant else {
+            return;
+        };
+        let store = if lp.common.lv.store.lifetime() == from {
+            &lp.common.lv.store
+        } else {
+            let Some(store) = levels
+                .parked_stores()
+                .find(|store| store.lifetime() == from)
+            else {
+                return;
+            };
+            store
+        };
+        let Some(base) = store.base(key).filter(|base| !base.is_removed()) else {
+            return;
+        };
+        let pitch = base.pitch;
+        let cart = kind_spec(base.kind).is_some_and(|spec| spec.family == Family::Cart);
+        let carried = self.server.portals.carried_motion.remove(&id);
+        // A boat or mob arrives still; a cart rolls on at the known motion it crossed with.
+        let motion = ArrivalMotion::Set(if cart {
+            crate::teleport_transition::cart_known_movement(carried.unwrap_or(Vec3::ZERO))
+        } else {
+            Vec3::ZERO
+        });
+        let effects = super::nether_portal::ArrivalEffects {
+            motion,
+            tnt_used_portal: false,
+        };
+        if !self
             .server
             .portals
-            .carried_motion
-            .remove(&id)
-            .unwrap_or(Vec3::ZERO);
-        let carried = self.server.portals.carried_cooldown.remove(&id);
-        let Some(parked) = self.server.levels.0.home_mut(source) else {
-            return;
-        };
-        let before = parked
-            .common
-            .entities
-            .boats
-            .iter()
-            .find(|body| body.core.id == id)
-            .map(|body| (body.core.position, [body.yaw, 0.0]))
-            .or_else(|| {
-                parked
-                    .common
-                    .entities
-                    .carts
-                    .iter()
-                    .find(|body| body.core.id == id)
-                    .map(|body| (body.core.position, [body.yaw, 0.0]))
-            })
-            .or_else(|| {
-                parked
-                    .common
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|body| body.core.id == id)
-                    .map(|body| (body.core.position, [body.yaw, body.head_pitch]))
-            });
-        let Some((from, rotation)) = before else {
-            return;
-        };
-        // Keep the root out of both levels until its passengers have been
-        // admitted: teleportCrossDimension copies passengers before the root.
-        let (vehicle, source_join) = if let Some((body, join)) = extract_vehicle_root_for_transfer(
-            &mut parked.common.entities.boats,
-            id,
-            at,
-            yaw,
-            motion,
-        ) {
-            crate::game::record_departure!(
-                source,
-                id,
-                sunrise_gameplay_common::game::entity::Entity::native_type(&body).as_ref(),
-                Some("changed_dimension")
-            );
-            (OffLevel::Boat(body), join)
-        } else if let Some((body, join)) = extract_vehicle_root_for_transfer(
-            &mut parked.common.entities.carts,
-            id,
-            at,
-            yaw,
-            motion,
-        ) {
-            crate::game::record_departure!(source, id, body.kind.id(), Some("changed_dimension"));
-            (OffLevel::Cart(body), join)
-        } else if let Some((body, join)) =
-            extract_vehicle_root_for_transfer(&mut parked.common.entities.mobs, id, at, yaw, motion)
+            .note_asked(root, cause, Some(effects), riders)
         {
-            crate::game::record_departure!(
-                source,
-                id,
-                crate::game::native_hooks::mob_kind(&body),
-                Some("changed_dimension")
-            );
-            (OffLevel::Mob(body), join)
-        } else {
             return;
-        };
-        let root_membership =
-            parked.transfer_root_membership(source, destination, id, source_join, &vehicle);
-        let left = parked
-            .server
-            .portal_states
-            .entities
-            .remove(&id)
-            .map_or(0, |state| state.cooldown);
-        // All object-owned metadata moves, including rejected intermediate bodies;
-        // ordinary destination queries still expose only admitted objects.
-        let passengers = self.move_entity_memory(lp, source, id);
-        let mut transfers = std::mem::take(&mut lp.common.lv.persist.passenger_transfers);
-        for mut mob in passengers {
-            let destination =
-                super::vehicle_teleport::passenger_destination(from, at, mob.core.position);
-            sunrise_sim::mobs::living::teleports::snap_to(&mut mob, destination);
-            let [turned_yaw, pitch] = super::vehicle_teleport::passenger_rotation(
-                rotation,
-                [yaw, rotation[1]],
-                [mob.yaw, mob.head_pitch],
-            );
-            mob.yaw = turned_yaw;
-            mob.previous_yaw = turned_yaw;
-            mob.body_yaw = turned_yaw;
-            mob.head_yaw = turned_yaw;
-            mob.head_pitch = pitch;
-            mob.previous_head_pitch = pitch;
-            transfers.remove(&mob.core.id);
-            self.admit_transferred_object(lp, OffLevel::Mob(mob));
         }
-        drop(root_membership);
-        self.admit_transferred_object(lp, vehicle);
-        // The source may have ticked while the player's destination was loading.
-        lp.lv.portal_states.entities.entry(id).or_default().cooldown = carried.unwrap_or(left);
+        self.request_transfer(
+            lp,
+            TransferIntent {
+                root,
+                to,
+                at: crate::teleport_transition::Transition::to_level(
+                    at,
+                    crate::teleport_transition::TeleportMotion::Stop,
+                    Some([yaw, pitch]),
+                ),
+                cause: TransferCause::Portal,
+            },
+        );
     }
 
     /// Tells the mods of the teleports a command made inside a level, with
@@ -2116,9 +1955,7 @@ impl crate::game::ServerGame<'_> {
             let (retired_window, mut menu_hold) = if dest_dim != source {
                 let ((window, hold), fresh) = scope.step(|g, lp, conn| {
                     let closed = g.guest_close_menus_for_travel(lp, conn);
-                    if let Some(host) = g.server.lan.as_ref() {
-                        drop_hook(&mut g.server.players, host, conn);
-                    }
+                    g.drop_guest_hook(lp, conn);
                     closed
                 });
                 if let Err(stale) = fresh {
@@ -2429,114 +2266,6 @@ impl crate::game::ServerGame<'_> {
             },
             &mut self.server.players,
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-
-    /// A minecart a player rides through a portal rolls on at the motion it
-    /// crossed with, clamped to 0.4 along x and z (`PositionMoveRotation.of`
-    /// takes `OldMinecartBehavior.getKnownMovement`), not at rest. Vanilla
-    /// 26.3 sent the client a cart arriving with motion (0.4, 0, 0).
-    #[test]
-    fn a_minecart_a_player_rides_keeps_its_clamped_motion_through_a_portal() {
-        let mut carts: sunrise_sim::join_seq::JoinList<_> = [minecarts::Minecart::new(
-            3,
-            minecarts::CartKind::Rideable,
-            Vec3::new(9.9, 100.0, 4.5),
-        )]
-        .into_iter()
-        .collect();
-        let at = Vec3::new(1.5, 100.0, 0.5);
-        let (cart, _) =
-            extract_vehicle_root_for_transfer(&mut carts, 3, at, 0.0, Vec3::new(1.6, -0.1, -0.7))
-                .expect("the cart travels");
-        assert_eq!(cart.core.position, at);
-        assert_eq!(cart.core.velocity, Vec3::new(0.4, -0.1, -0.4));
-    }
-
-    /// The vehicle a player rides travels with it through a portal: it
-    /// leaves the level the player came from, keeps its entity id (so the
-    /// ride is never broken) and stands where its rider arrives
-    /// (`Entity.teleportCrossDimension` carries the passengers, and they
-    /// ride the vehicle that is recreated in the other dimension).
-    #[test]
-    fn the_vehicle_a_player_rides_travels_with_it() {
-        let mut boats: sunrise_sim::join_seq::JoinList<_> =
-            [sunrise_gameplay_common::game::boats_common::Boat::new(
-                7,
-                Arc::from("oak"),
-                Vec3::new(0.0, 64.0, 0.0),
-                0.0,
-            )]
-            .into_iter()
-            .collect();
-        let mut carts = sunrise_sim::join_seq::JoinList::<minecarts::Minecart>::default();
-        let mut mobs = sunrise_sim::join_seq::JoinList::<Mob>::default();
-        let at = Vec3::new(1.5, 65.0, -2.5);
-        let (boat, _) = extract_vehicle_root_for_transfer(&mut boats, 7, at, 90.0, Vec3::ZERO)
-            .expect("the vehicle the player rides travels with it");
-        assert!(
-            boats.is_empty(),
-            "the vehicle left the level the player came from"
-        );
-        assert_eq!(boat.core.id, 7, "the vehicle keeps its entity id");
-        assert_eq!(boat.core.position, at, "it stands where its rider arrives");
-        assert_eq!(boat.yaw, 90.0, "it looks where its rider looks");
-        assert_eq!(boat.core.velocity, Vec3::ZERO, "it comes with no motion");
-        // A vehicle that is not in the level does not travel.
-        assert!(extract_vehicle_root_for_transfer(&mut carts, 9, at, 0.0, Vec3::ZERO).is_none());
-        assert!(carts.is_empty());
-        assert!(extract_vehicle_root_for_transfer(&mut mobs, 9, at, 0.0, Vec3::ZERO).is_none());
-        assert!(mobs.is_empty());
-    }
-}
-
-#[cfg(test)]
-mod transfer_lifetime_tests {
-    use sunrise_gameplay_common::game::server_side::server_travel::transfer_lifetime_tests::VALUE;
-
-    use super::*;
-    use std::sync::{Arc, Mutex};
-    use sunrise_mod_runtime::attachments::{
-        Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,
-    };
-
-    fn removal<T: Rideable + sunrise_sim::join_seq::Joined + HasAttachmentLifetime>(mut owner: T) {
-        let index = Arc::new(Mutex::new(AttachmentIndex::default()));
-        let mut map = Attachments::default();
-        VALUE.set(&mut map, Holder::Entity(owner.id()), 17).unwrap();
-        owner.attachment_lifetime().bind(&mut map, &index, 42u32);
-        let mut list: sunrise_sim::join_seq::JoinList<T> = [owner].into_iter().collect();
-        let id = list[0].id();
-        let key = ("test".into(), "transfer".into());
-        let retained = index.lock().unwrap().snapshot(&key);
-        let moved =
-            extract_vehicle_root_for_transfer(&mut list, id, Vec3::ZERO, 0.0, Vec3::ZERO).unwrap();
-        assert!(list.is_empty());
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        VALUE.set(&mut map, Holder::Entity(id), 18).unwrap();
-        assert!(index.lock().unwrap().snapshot(&key).is_empty());
-        assert_eq!(retained[0].entry.read(&VALUE), Ok(&17));
-        drop(moved);
-    }
-
-    #[test]
-    fn transfer_removal_retires_before_returning_the_vehicle() {
-        removal(minecarts::Minecart::new(
-            71,
-            minecarts::CartKind::Rideable,
-            Vec3::ZERO,
-        ));
-        removal(sunrise_gameplay_common::game::boats_common::Boat::new(
-            72,
-            Arc::from("oak"),
-            Vec3::ZERO,
-            0.0,
-        ));
     }
 }
 

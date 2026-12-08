@@ -164,15 +164,15 @@ pub(crate) mod tests {
         let kind = game.res.mob_types()["minecraft:pig"].clone();
         let (unidentified, identified) = (12500, 12501);
         for id in [unidentified, identified] {
-            lp.common.lv
-                .entities
-                .mobs
-                .push(sunrise_sim::mobs::Mob::new(
-                    id,
-                    kind.clone(),
-                    sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
-                    0.0,
-                ));
+            let mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
+            let base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(id).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, id as i32],
+                sunrise_core::geometry::Vec3::new(4.5, 200.0, 4.5),
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
         }
         let mob_context = |id| ComputeContext {
             target: Some(Target::Mob(id)),

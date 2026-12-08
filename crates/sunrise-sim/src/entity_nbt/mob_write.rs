@@ -10,7 +10,7 @@
 /// such map passes `|_| None` and writes no reference.
 pub fn mob_to_nbt(
     m: &Mob,
-    uuid: [i32; 4],
+    base: &EntityBase,
     raw: Option<&Tag>,
     registry: Option<&BlockRegistry>,
     uuid_of: impl FnMut(u32) -> Option<[i32; 4]>,
@@ -24,7 +24,7 @@ pub fn mob_to_nbt(
     let mut out = EntityTagWriter::from_saved(retained);
     write_mob(
         m,
-        uuid,
+        base,
         &mut out,
         registry,
         uuid_of,
@@ -54,7 +54,7 @@ impl Default for MobSave<'_> {
 /// The world supplies its live leash and hurt-by projection before writing.
 pub fn write_mob(
     m: &Mob,
-    uuid: [i32; 4],
+    entity: &EntityBase,
     map: &mut EntityTagWriter,
     registry: Option<&BlockRegistry>,
     mut uuid_of: impl FnMut(u32) -> Option<[i32; 4]>,
@@ -69,9 +69,9 @@ pub fn write_mob(
     use crate::mobs::Species as S;
     let base = Base {
         id: &m.kind.id,
-        uuid,
-        position: m.core.position,
-        motion: m.core.velocity,
+        uuid: entity.uuid,
+        position: entity.position(),
+        motion: entity.velocity,
         rotation: [m.yaw, m.head_pitch],
         on_ground: m.ground.on_ground,
         fall_distance: m.fall_distance,

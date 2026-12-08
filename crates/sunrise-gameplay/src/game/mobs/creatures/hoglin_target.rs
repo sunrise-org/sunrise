@@ -1,5 +1,6 @@
 //! Apply a hoglin broadcast after its vanilla target selection and mod approval.
 use super::{Vec3, Who};
+use crate::game::native_mob_refs;
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn hoglin_attack_target(
@@ -9,39 +10,32 @@ impl crate::game::ServerGame<'_> {
         target: Who,
         player: Option<u32>,
     ) {
-        let places: Vec<(u32, Vec3)> = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .filter(|m| m.alive())
-            .map(|m| (m.core.id, m.core.position))
-            .collect();
         let current_player = self
             .server
             .lan
             .as_ref()
             .and_then(|host| host.mob_players.get(&mob).copied());
         let position = |who: Who, current: bool| match who {
-            Who::Mob(id) => places.iter().find(|(i, _)| *i == id).map(|(_, p)| *p),
+            Who::Mob(id) => {
+                let (m, base) = native_mob_refs::mob_row(lp, id)?;
+                m.alive().then(|| base.position())
+            }
             Who::Player => {
                 let connection = if current { current_player } else { player };
-                let id =
-                    u32::try_from(self.player_entity_id_by_connection(lp, connection)?).ok()?;
+                let id = mod_api::EntityId::new(
+                    u32::try_from(self.player_entity_id_by_connection(lp, connection)?).ok()?,
+                )?;
                 let epoch = self.common.native_lifecycle.epoch()?;
-                let p = self.entity_position(lp, mod_api::EntityRef::new(epoch, id))?;
+                let p = self.entity_position(
+                    lp,
+                    mod_api::EntityRef::new(epoch, id, mod_api::Incarnation::ENTITY),
+                )?;
                 Some(Vec3::new(p[0], p[1], p[2]))
             }
         };
-        let proposal = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == mob)
-            .and_then(|m| sunrise_sim::mobs::piglin::receive_attack_target(m, target, position));
+        let proposal = self.mob_and_base(lp, mob).and_then(|(_, m, base)| {
+            sunrise_sim::mobs::piglin::receive_attack_target(m, base, target, position)
+        });
         if let Some(target) = proposal {
             self.set_event_ai_target(lp, mob, Some(target), player);
         }

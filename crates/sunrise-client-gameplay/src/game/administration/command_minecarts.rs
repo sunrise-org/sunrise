@@ -4,6 +4,7 @@
 //! `ServerboundSetCommandMinecartPacket` with `handleSetCommandMinecart`.
 use super::{command_blocks::CommandBlockScreen, minecarts::CartKind};
 use sunrise_game_data::text::Text;
+use sunrise_gameplay_common::game::commands_common::entity_key_of;
 use sunrise_level::command_block::Mode;
 use sunrise_protocol::packets::play::{self, Serverbound as S};
 
@@ -15,13 +16,9 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
-        let Some(block) = lp
-            .common
-            .lv
-            .entities
-            .carts
-            .iter()
-            .find(|c| c.core.id == id && c.kind == CartKind::CommandBlock)
+        let Some(block) = entity_key_of(&lp.common.lv.store, id)
+            .and_then(|key| lp.common.lv.bodies.carts.get(key))
+            .filter(|c| c.kind == CartKind::CommandBlock)
             .map(|c| c.command.clone())
         else {
             return;

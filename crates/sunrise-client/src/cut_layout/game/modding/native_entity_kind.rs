@@ -10,13 +10,18 @@ mod tests {
     #[cfg(feature = "client")]
     use super::*;
     #[cfg(feature = "client")]
-    use mod_api::EntityRef;
+    use mod_api::{EntityId, EntityRef};
     #[cfg(feature = "client")]
     use sunrise_core::geometry::Vec3;
     #[cfg(feature = "client")]
     use sunrise_sim::entities::ArmorStand;
     #[cfg(feature = "client")]
     use sunrise_sim::mobs::Mob;
+    #[cfg(feature = "client")]
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
     #[cfg(feature = "client")]
     use {
         crate::game::server_side::native_entity_refs::tests::with_client_game,
@@ -46,14 +51,25 @@ mod tests {
             game.with_turn(|game, lp| {
                 game.build_registries();
                 let pig_ty = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .push(Mob::new(10, pig_ty, Vec3::ZERO, 0.0));
-                let mut stand = ArmorStand::new(11, Vec3::ZERO, 0.0);
+                let mob = Mob::new(pig_ty, 0.0);
+                let base = EntityBase::new(
+                    EntityId::new(10).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, 10],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let mut stand = ArmorStand::new(Vec3::ZERO, 0.0);
                 stand.marker = true;
-                lp.common.lv.entities.armor_stands.push(stand);
+                let base = EntityBase::new(
+                    EntityId::new(11).unwrap(),
+                    mod_api::__private::entity_types::ARMOR_STAND,
+                    [0, 0, 0, 11],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_armor_stand(lp, base, ColdBase::new(), stand);
                 assert!(game.as_console(lp, |game, lp| {
                     game.run_command(
                         lp,
@@ -62,8 +78,9 @@ mod tests {
                 }));
                 assert_eq!(read(game, lp, 10), (PushPull, false));
                 assert_eq!(read(game, lp, 11), (IgnoreEntity, false));
+                let frame = lp.common.lv.bodies.item_frames.iter().next().unwrap().0;
                 assert_eq!(
-                    read(game, lp, lp.common.lv.entities.item_frames[0].id),
+                    read(game, lp, lp.common.lv.store.base(frame).unwrap().id.get()),
                     (PushPull, true)
                 );
             });
@@ -123,7 +140,11 @@ mod tests {
                 assert_eq!(read(game, lp, 13), (PushPull, false));
                 assert_eq!(read(game, lp, 14), (IgnoreEntity, false));
 
-                let stale = EntityRef::new(mod_api::WorldEpoch::new(0), 11);
+                let stale = EntityRef::new(
+                    mod_api::WorldEpoch::new(0),
+                    EntityId::new(11).unwrap(),
+                    mod_api::Incarnation::ENTITY,
+                );
                 assert_eq!(
                     stale.piston_push_reaction(
                         &sunrise_client_gameplay::game::client_side::ClientAtRef {

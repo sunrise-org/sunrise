@@ -678,36 +678,32 @@ pub(in crate::game) fn run_spectated_rider_mount_attributes_26_3() {
 
                 // Pin exact unquantized yaw/pitch to match the oracle's (45.0, 22.5).
                 let pos = Vec3::new(at[0], at[1], at[2]);
-                if let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == rider_id as u32)
-                {
-                    (m.core.position, m.previous) = (pos, pos);
-                    (m.yaw, m.previous_yaw, m.head_yaw, m.previous_head_yaw) =
-                        (45.0, 45.0, 45.0, 45.0);
-                    (m.head_pitch, m.previous_head_pitch) = (22.5, 22.5);
-                }
-                if let Some(a) = lp
-                    .common
-                    .lv
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == rider_id as u32)
-                {
-                    (a.core.position, a.previous) = (pos, pos);
-                    (a.yaw, a.previous_yaw, a.pitch) = (45.0, 45.0, 22.5);
-                }
-                lp.common.lv.entities.boats.for_each_mut(|b| {
-                    if b.core.id == rider_id as u32 {
-                        (b.core.position, b.previous, b.yaw, b.previous_yaw, b.pitch) =
-                            (pos, pos, 45.0, 45.0, 22.5);
+                if let Some(key) = game.client.replicas.key_by_wire_i32(rider_id) {
+                    {
+                        let mut edit = game.client.replica_store.edit();
+                        let _ = edit
+                            .set_position(sunrise_sim::store::occupant::ClientOccupant(key), pos);
+                        if let Some((mut live, _)) = edit.turn_view(key) {
+                            live.set_rotation(45.0, 22.5);
+                        }
+                        edit.flush();
                     }
-                });
+                    if let Some(pose) = game.client.replicas.live_pose_mut(key) {
+                        (pose.old_pos, pose.old_yaw, pose.old_pitch) = (pos, 45.0, 22.5);
+                        (pose.head_yaw, pose.old_head_yaw) = (45.0, 45.0);
+                    }
+                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                        (m.previous, m.yaw, m.previous_yaw) = (pos, 45.0, 45.0);
+                        (m.head_yaw, m.previous_head_yaw) = (45.0, 45.0);
+                        (m.head_pitch, m.previous_head_pitch) = (22.5, 22.5);
+                    }
+                    if let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) {
+                        (a.previous, a.previous_yaw, a.previous_pitch) = (pos, 45.0, 22.5);
+                    }
+                    if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
+                        (b.previous, b.yaw, b.previous_yaw, b.pitch) = (pos, 45.0, 45.0, 22.5);
+                    }
+                }
 
                 let snap = game
                     .spectated_camera_snapshot(lp)

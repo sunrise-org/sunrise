@@ -76,14 +76,14 @@ pub(in crate::game) fn player_tracking_body(player: &PlayerMotion) -> TrackingBo
     }
 }
 
-pub(in crate::game) fn mob_tracking_body(mob: &Mob) -> TrackingBody {
+pub(in crate::game) fn mob_tracking_body(
+    mob: &Mob,
+    base: &sunrise_sim::store::base::EntityBase,
+) -> TrackingBody {
     let (width, height, _) = mob.dims();
+    let p = base.position();
     TrackingBody {
-        feet: [
-            mob.core.position.x,
-            mob.core.position.y,
-            mob.core.position.z,
-        ],
+        feet: [p.x, p.y, p.z],
         width,
         height,
     }
@@ -1122,10 +1122,9 @@ impl crate::game::ClientGame<'_> {
                     if self.client.remote.is_some() {
                         return self.remote_entity_tracking_body(lp, id);
                     }
-                    self.common
-                        .mob_index
-                        .find_ref(&lp.common.lv.entities.mobs, id as u32)
-                        .map(|i| mob_tracking_body(&lp.common.lv.entities.mobs[i]))
+                    let key = self.client.replicas.key_by_wire_i32(id)?;
+                    let mob = lp.common.lv.bodies.mobs.get(key)?;
+                    Some(mob_tracking_body(mob, self.client.replica_store.base(key)?))
                 }
             });
         self.client.particles.0.tick_tracking(&level, bodies);

@@ -4,7 +4,7 @@
 //! `Level.broadcastEntityEvent`, `getSoundSource` and `isSpectator`. They
 //! return None or false for a stale handle, on a client, and for an entity
 //! that is not in the level in place (a player in a parked level).
-use super::commands::Target;
+use super::commands::{Target, body_by_id};
 use mod_api::{EntityRef, SoundSource};
 use sunrise_sim::mobs::Species;
 
@@ -55,13 +55,7 @@ impl crate::game::ServerGame<'_> {
         Some(match target {
             Target::Player | Target::Guest(_) => SoundSource::Players,
             Target::Mob(id) => {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == id)?;
+                let m = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)?;
                 let evil = m.species() == Species::Rabbit
                     && m.extra.variant == sunrise_sim::mobs::rabbit::EVIL;
                 if evil || hostile_species(m.species()) {
@@ -170,8 +164,7 @@ impl crate::game::ServerGame<'_> {
         if !self.native_entity_here(lp, entity) {
             return None;
         }
-        let entity_id = sunrise_gameplay_common::game::entity_ids::wire_entity_id(entity.id());
-        Some((entity_id, at))
+        Some((entity.wire_id(), at))
     }
     /// `Level.broadcastEntityEvent(entity, id)`: sends entity event `id` (the
     /// byte `Entity.handleEntityEvent` reads: `2` is a hurt flash, `3` a
@@ -259,7 +252,7 @@ mod issue_6335_tests {
             _: HostSide<'_>,
             e: &mut mod_api::PlayLevelSoundAtEntityEvent,
         ) -> Flow {
-            self.seen.lock().unwrap().push(e.entity.id());
+            self.seen.lock().unwrap().push(e.entity.id().get());
             Flow::Continue
         }
 
@@ -332,7 +325,8 @@ mod issue_6335_tests {
                         assert_eq!(id, 0x8000_0001, "the mob's stored id has the high bit");
                         let entity = mod_api::EntityRef::new(
                             game.common.native_lifecycle.epoch().unwrap(),
-                            id,
+                            mod_api::EntityId::new(id).expect("non-zero entity id"),
+                            mod_api::Incarnation::ENTITY,
                         );
                         let wire = -2_147_483_647;
 

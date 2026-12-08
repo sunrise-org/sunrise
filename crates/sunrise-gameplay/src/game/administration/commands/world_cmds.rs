@@ -2,6 +2,7 @@
 //! `/particle`, `/attribute`, `/ride` and `/spreadplayers`.
 use super::{Arg, Context, R, Target, err, wrap_degrees};
 use crate::game::living_attributes::AttributeWrite;
+use crate::game::server_side::native_mob_refs::mob_row;
 use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::Text;
 use sunrise_level::sim_settings::SOUND_SOURCES;
@@ -241,25 +242,15 @@ impl crate::game::ServerGame<'_> {
                 });
         match direct {
             Some(Target::Projectile(id)) => {
-                if let Some(shot) = lp
-                    .common
-                    .lv
-                    .entities
-                    .projectiles
-                    .iter()
-                    .find(|shot| shot.core.id == id)
+                if let Some(shot) =
+                    super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
                 {
-                    self.set_projectile_attack(&mut attack, shot);
+                    self.set_projectile_attack(&mut attack, id, shot);
                 }
             }
             Some(Target::Trident(id)) => {
-                if let Some(shot) = lp
-                    .common
-                    .lv
-                    .entities
-                    .tridents
-                    .iter()
-                    .find(|shot| shot.core.id == id)
+                if let Some(shot) =
+                    super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.tridents, id)
                 {
                     attack.projectile = Some(id as i32);
                     attack.projectile_kind = DirectEntity::Arrow;
@@ -269,16 +260,13 @@ impl crate::game::ServerGame<'_> {
             }
             _ => {}
         }
-        attack.direct_kind = Some(Self::target_direct_entity(
-            direct,
-            &lp.common.lv.entities.projectiles,
-        ));
+        attack.direct_kind = Some(Self::target_direct_entity(direct, &lp.common.lv));
         attack
     }
     /// Classify an explicit `/damage` or `EntityRef::hurt` direct entity target.
     pub fn target_direct_entity(
         direct: Option<Target>,
-        projectiles: &[sunrise_sim::projectiles::Projectile],
+        lv: &sunrise_gameplay_common::game::CommonLevel,
     ) -> sunrise_sim::health::DirectEntity {
         use sunrise_sim::health::DirectEntity;
         match direct {
@@ -289,12 +277,14 @@ impl crate::game::ServerGame<'_> {
                 | Target::Dragon(_)
                 | Target::Stand(_),
             ) => DirectEntity::Living,
-            Some(Target::Projectile(id)) => projectiles
-                .iter()
-                .find(|shot| shot.core.id == id)
-                .map_or(DirectEntity::Projectile, |shot| {
-                    sunrise_gameplay_common::game::CommonGame::projectile_direct_entity(&shot.kind)
-                }),
+            Some(Target::Projectile(id)) => super::body_by_id(
+                &lv.store,
+                &lv.bodies.projectiles,
+                id,
+            )
+            .map_or(DirectEntity::Projectile, |shot| {
+                sunrise_gameplay_common::game::CommonGame::projectile_direct_entity(&shot.kind)
+            }),
             Some(Target::Trident(_)) => DirectEntity::Arrow,
             Some(Target::Rocket(_) | Target::Hook(_)) => DirectEntity::Projectile,
             _ => DirectEntity::Other,
@@ -337,7 +327,7 @@ impl crate::game::ServerGame<'_> {
         );
         let range = if volume > 1.0 { 16.0 * volume } else { 16.0 };
         // PlaySoundCommand: one seed for every player.
-        let seed = lp.common.lv.world.random.next_long();
+        let seed = lp.common.lv.world.random.get_mut().next_long();
         let here = lp.common.lv.dim().id();
         let mut tracker = Tracker::default();
         for t in targets {
@@ -736,13 +726,8 @@ impl crate::game::ServerGame<'_> {
                 .map(Some)
             }
             Target::Mob(mob_id) => {
-                let Some(m) = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == mob_id)
+                let Some(m) =
+                    super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, mob_id)
                 else {
                     return Ok(None);
                 };
@@ -797,14 +782,12 @@ impl crate::game::ServerGame<'_> {
                     }
                     "attribute.base.reset" => {
                         self.write_attribute(lp, target, attribute, AttributeWrite::ResetBase);
-                        let v = lp
-                            .common
-                            .lv
-                            .entities
-                            .mobs
-                            .iter()
-                            .find(|m| m.core.id == mob_id)
-                            .map_or(0.0, |m| finalize::base_value(m, attr));
+                        let v = super::body_by_id(
+                            &lp.common.lv.store,
+                            &lp.common.lv.bodies.mobs,
+                            mob_id,
+                        )
+                        .map_or(0.0, |m| finalize::base_value(m, attr));
                         Ok(Some((
                             1,
                             Text::translate(
@@ -903,13 +886,8 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         sunrise_sim::mobs::sulfur_cube::ARCHETYPE_ATTRIBUTES.contains(&attribute)
-            && lp
-                .common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == id && m.species() == sunrise_sim::mobs::Species::SulfurCube)
+            && super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
+                .is_some_and(|m| m.species() == sunrise_sim::mobs::Species::SulfurCube)
     }
     /// AttributeCommand on a living entity through its generic attribute map.
     pub(in crate::game::server_side) fn generic_attribute(
@@ -1078,15 +1056,8 @@ impl crate::game::ServerGame<'_> {
                 Target::Player => self.stop_riding(lp),
                 Target::Mob(rider) => self.dismount_mob(lp, rider),
                 Target::Bolt(rider) => {
-                    if let Some(i) = lp
-                        .common
-                        .lv
-                        .entities
-                        .bolts
-                        .iter()
-                        .position(|b| b.id == rider)
-                    {
-                        lp.common.lv.entities.bolts.update(i, |b| b.mount = None);
+                    if let Some(actor) = self.mint_wire_actor(lp, rider) {
+                        let _ = self.stop_riding_actor(lp, actor, true);
                     }
                 }
                 _ => {}
@@ -1208,9 +1179,10 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         rider: u32,
+        cart_id: u32,
         cart: &super::super::minecarts::Minecart,
     ) {
-        self.dismount_mob_with_cart(lp, rider, Some(cart), None, false);
+        self.dismount_mob_with_cart(lp, rider, Some((cart_id, cart)), None, false);
     }
 
     pub(in crate::game::server_side) fn dismount_mob_reentrant(
@@ -1234,18 +1206,18 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         rider: u32,
-        cart: Option<&super::super::minecarts::Minecart>,
+        cart: Option<(u32, &super::super::minecarts::Minecart)>,
         removed_y: Option<f64>,
         notified: bool,
     ) {
-        let Some(mob) = self.common.mob_object(&lp.common, rider) else {
+        let Some((mob, _)) = mob_row(lp, rider) else {
             return;
         };
         let removing_rider = mob.removed;
         let Some(v) = mob.extra.mount else {
             return;
         };
-        if cart.is_some_and(|cart| cart.core.id != v) {
+        if cart.is_some_and(|(id, _)| id != v) {
             return;
         }
         if !notified && !self.native_mob_may_ride(lp, rider, v, false) {
@@ -1253,8 +1225,7 @@ impl crate::game::ServerGame<'_> {
         }
         // A callback can remove or remount the rider. Do not overwrite its decision.
         if self
-            .common
-            .mob_object(&lp.common, rider)
+            .mob_object(lp, rider)
             .is_none_or(|mob| mob.removed != removing_rider || mob.extra.mount != Some(v))
         {
             return;
@@ -1262,11 +1233,22 @@ impl crate::game::ServerGame<'_> {
         if let Some(mob) = self.mob_object_mut(lp, rider) {
             mob.extra.mount = None;
         }
-        let remaining = self
-            .mob_objects(lp)
-            .filter(|m| m.extra.mount == Some(v))
-            .min_by_key(|m| (m.extra.vehicle_order, m.core.id))
-            .map(|m| m.core.id);
+        let remaining = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .filter(|(_, m)| m.extra.mount == Some(v))
+            .filter_map(|(key, m)| {
+                lp.common
+                    .lv
+                    .store
+                    .base(key)
+                    .map(|base| (m.extra.vehicle_order, base.id.get()))
+            })
+            .min()
+            .map(|(_, id)| id);
         if let Some(vehicle) = self.mob_object_mut(lp, v) {
             vehicle.extra.rider = remaining;
         }
@@ -1275,37 +1257,44 @@ impl crate::game::ServerGame<'_> {
             if let Some(mob) = self.mob_object_mut(lp, rider) {
                 mob.extra.passenger = false;
             }
-            self.release_removed_vehicle(lp, v);
             return;
         }
         let at = if let Some(y) = removed_y {
-            self.common.mob_object(&lp.common, rider).map(|mob| {
+            mob_row(lp, rider).map(|(mob, base)| {
                 self.common.removed_vehicle_dismount_point(
                     &lp.common,
-                    mob.core.position,
+                    base.position(),
                     f64::from(mob.width()),
                     f64::from(mob.height()),
                     y,
                 )
             })
         } else {
-            match cart.filter(|cart| cart.core.id == v) {
-                Some(cart) => self
-                    .common
-                    .mob_object(&lp.common, rider)
-                    .and_then(|rider| self.cart_dismount_point_from(lp, cart, rider)),
+            match cart.filter(|(id, _)| *id == v) {
+                Some((_, cart)) => super::entity_key_of(&lp.common.lv.store, v)
+                    .and_then(|key| lp.common.lv.store.base(key))
+                    .zip(mob_row(lp, rider))
+                    .and_then(|(cart_base, (rider, _))| {
+                        self.cart_dismount_point_from(lp, (cart, cart_base), rider)
+                    }),
                 None => self.mob_dismount_point(lp, v, rider),
             }
         };
-        let Some(m) = self.mob_object_mut(lp, rider) else {
+        let Some(key) = self.mob_key_by_id(lp, rider) else {
             return;
         };
-        let at = at.unwrap_or(m.core.position);
+        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
+            return;
+        };
+        let at = at.unwrap_or(base.position());
+        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
         m.extra.passenger = false;
         m.extra.boarding_cooldown = super::super::boat_passengers::BOARDING_COOLDOWN;
-        sunrise_sim::mobs::living::teleports::snap_to(m, at);
+        sunrise_sim::mobs::living::teleports::snap_to(m, &mut base, at);
+        self.commit_base(lp, key, &base);
         self.snap_mob_passengers(lp, rider);
-        self.release_removed_vehicle(lp, v);
     }
     /// Where `dismount_mob` sets object `rider` down off the vehicle `v`: None when
     /// `v` is no boat, cart or mob.
@@ -1315,73 +1304,55 @@ impl crate::game::ServerGame<'_> {
         v: u32,
         rider: u32,
     ) -> Option<sunrise_core::geometry::Vec3> {
-        let mob = self.common.mob_object(&lp.common, rider)?;
-        if let Some(vehicle) = self
-            .common
-            .mob_object(&lp.common, v)
-            .filter(|vehicle| vehicle.removed)
-        {
+        let (mob, mob_base) = mob_row(lp, rider)?;
+        if let Some((_, vehicle_base)) = mob_row(lp, v).filter(|(vehicle, _)| vehicle.removed) {
             return Some(self.common.removed_vehicle_dismount_point(
                 &lp.common,
-                mob.core.position,
+                mob_base.position(),
                 f64::from(mob.width()),
                 f64::from(mob.height()),
-                vehicle.core.position.y,
+                vehicle_base.position().y,
             ));
         }
+        let (store, bodies) = (&lp.common.lv.store, &lp.common.lv.bodies);
         let removed_y = lp
             .common
             .lv
             .persist
-            .removed_vehicles
-            .get(&v)
-            .map(|vehicle| vehicle.position().y)
-            .or_else(|| {
-                lp.common
-                    .lv
-                    .persist
-                    .removals
-                    .iter()
-                    .chain(lp.common.lv.persist.destroying_vehicles.iter())
-                    .find_map(|target| match *target {
-                        Target::Boat(id) if id == v => lp
-                            .common
-                            .lv
-                            .entities
-                            .boats
-                            .iter()
-                            .find(|b| b.core.id == v)
-                            .map(|b| b.core.position.y),
-                        Target::Cart(id) if id == v => lp
-                            .common
-                            .lv
-                            .entities
-                            .carts
-                            .iter()
-                            .find(|c| c.core.id == v)
-                            .map(|c| c.core.position.y),
-                        _ => None,
-                    })
+            .removals
+            .iter()
+            .chain(lp.common.lv.persist.destroying_vehicles.iter())
+            .find_map(|target| match *target {
+                Target::Boat(id) if id == v => super::entity_key_of(store, v)
+                    .filter(|&key| bodies.boats.contains(key))
+                    .and_then(|key| store.base(key))
+                    .map(|b| b.position().y),
+                Target::Cart(id) if id == v => super::entity_key_of(store, v)
+                    .filter(|&key| bodies.carts.contains(key))
+                    .and_then(|key| store.base(key))
+                    .map(|b| b.position().y),
+                _ => None,
             });
         if let Some(y) = removed_y {
             return Some(self.common.removed_vehicle_dismount_point(
                 &lp.common,
-                mob.core.position,
+                mob_base.position(),
                 f64::from(mob.width()),
                 f64::from(mob.height()),
                 y,
             ));
         }
         let (width, yaw) = (f64::from(mob.width()), mob.yaw);
-        if let Some(b) = self.boat_object(lp, v) {
-            return Some(self.boat_dismount_target(lp, b, width, yaw));
+        if let Some(key) = super::entity_key_of(store, v).filter(|&key| bodies.boats.contains(key))
+        {
+            return Some(self.boat_dismount_target(lp, key, width, yaw));
         }
         self.horse_dismount_point(lp, v, rider)
             .or_else(|| self.cart_dismount_point(lp, v, rider))
             .or_else(|| {
                 // Entity.getDismountLocationForPassenger: on top of the vehicle.
-                let vehicle = self.common.mob_object(&lp.common, v)?;
-                Some(super::super::mounts::on_top(vehicle))
+                let (vehicle, vehicle_base) = mob_row(lp, v)?;
+                Some(super::super::mounts::on_top(vehicle, vehicle_base))
             })
     }
 

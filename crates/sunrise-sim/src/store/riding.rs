@@ -298,6 +298,54 @@ impl<O: RideAddress> RidingGraph<O> {
         out
     }
 
+    /// Vanilla `startRiding`'s checks with `rider` still on any previous vehicle, which the transition stops first.
+    pub fn preflight_start_riding(
+        &self,
+        rider: O,
+        vehicle: O,
+        force: bool,
+        rules: &dyn RideRules<O>,
+    ) -> Result<(), RideRefusal> {
+        if rider == vehicle {
+            return Err(RideRefusal::SelfRide);
+        }
+        if !rules.same_level(rider, vehicle) {
+            return Err(RideRefusal::DifferentLevel);
+        }
+        if self.up_of(rider) == Some(vehicle) {
+            return Err(RideRefusal::AlreadyRiding);
+        }
+        self.check_attach(rider, vehicle, force, rules)
+    }
+
+    fn check_attach(
+        &self,
+        rider: O,
+        vehicle: O,
+        force: bool,
+        rules: &dyn RideRules<O>,
+    ) -> Result<(), RideRefusal> {
+        if !rules.accepts_passengers(vehicle) {
+            return Err(RideRefusal::Disallowed);
+        }
+        let mut cur = vehicle;
+        let mut depth = 0;
+        while let Some(parent) = self.up_of(cur) {
+            if parent == rider || depth >= MAX_RIDE_DEPTH {
+                return Err(RideRefusal::Cycle);
+            }
+            cur = parent;
+            depth += 1;
+        }
+        let permitted = force
+            || (rules.can_ride(rider, vehicle) && rules.can_add_passenger(self, vehicle, rider));
+        if permitted {
+            Ok(())
+        } else {
+            Err(RideRefusal::Disallowed)
+        }
+    }
+
     /// Vanilla `startRiding` after its checks: seats `rider` on `vehicle`, a player ahead of a non-player first passenger on the server.
     pub fn start_riding(
         &mut self,
@@ -315,23 +363,7 @@ impl<O: RideAddress> RidingGraph<O> {
         if self.up_of(rider).is_some() {
             return Err(RideRefusal::AlreadyRiding);
         }
-        if !rules.accepts_passengers(vehicle) {
-            return Err(RideRefusal::Disallowed);
-        }
-        let mut cur = vehicle;
-        let mut depth = 0;
-        while let Some(parent) = self.up_of(cur) {
-            if parent == rider || depth >= MAX_RIDE_DEPTH {
-                return Err(RideRefusal::Cycle);
-            }
-            cur = parent;
-            depth += 1;
-        }
-        let permitted = force
-            || (rules.can_ride(rider, vehicle) && rules.can_add_passenger(self, vehicle, rider));
-        if !permitted {
-            return Err(RideRefusal::Disallowed);
-        }
+        self.check_attach(rider, vehicle, force, rules)?;
         let ahead = matches!(rules.side(), Side::Server)
             && rules.is_player(rider)
             && self
@@ -461,6 +493,47 @@ impl<O: RideAddress> RidingGraph<O> {
 
     pub fn controlled_root(&self, rider: O, facts: &dyn ControlFacts<O>) -> Option<O> {
         authority::controlled_root(self, rider, facts)
+    }
+
+    /// Vanilla `getControlledVehicle`: the rider's own vehicle when it controls it, never the root.
+    pub fn direct_controlled_vehicle(&self, rider: O, facts: &dyn ControlFacts<O>) -> Option<O> {
+        authority::direct_controlled_vehicle(self, rider, facts)
+    }
+
+    /// Vanilla `getIndirectPassengersStream().filter(Player).count()` without allocating.
+    pub fn count_player_passengers(&self, root: O, is_player: impl Fn(O) -> bool) -> usize {
+        let mut count = 0;
+        let mut next = self.first_passenger(root);
+        while let Some(o) = next {
+            if is_player(o) {
+                count += 1;
+            }
+            next = self.next_preorder(root, o);
+        }
+        count
+    }
+
+    fn next_preorder(&self, root: O, o: O) -> Option<O> {
+        if let Some(first) = self.first_passenger(o) {
+            return Some(first);
+        }
+        let mut cur = o;
+        for _ in 0..MAX_RIDE_DEPTH {
+            if cur == root {
+                return None;
+            }
+            let parent = self.up_of(cur)?;
+            let seat = usize::from(self.seat_of(cur)?);
+            if let Some(&sibling) = self.down_of(parent).get(seat + 1) {
+                return Some(sibling);
+            }
+            cur = parent;
+        }
+        None
+    }
+
+    pub fn seat_count(&self, vehicle: O) -> usize {
+        self.down_of(vehicle).len()
     }
 }
 

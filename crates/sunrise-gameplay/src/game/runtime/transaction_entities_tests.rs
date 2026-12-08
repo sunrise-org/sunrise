@@ -12,10 +12,12 @@ use mod_api::{
     ServerHost,
 };
 use sunrise_core::nbt::{Tag, parse_snbt};
+use sunrise_gameplay_common::game::commands_common::{body_by_id, entity_key_of};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::mobs::StoredEffect;
+use sunrise_sim::store::key::EntityKey;
 
 use super::{Dim, commands::Target, lan_entities::ENTITY_ID_HEADROOM};
 use crate::game::server_side::{ServerAt, ServerTurn};
@@ -84,11 +86,12 @@ impl Hooks for Observer {
         host: &mut dyn ServerHost,
         event: &mut EntityJoinLevelEvent<'_>,
     ) -> Flow {
+        let subject = event.subject.id().get();
         let mut heard = HEARD.lock().unwrap();
-        heard.joined.push(event.subject.id());
-        heard.order.push((true, event.subject.id()));
+        heard.joined.push(subject);
+        heard.order.push((true, subject));
         if event.loaded_from_disk {
-            heard.from_disk.push(event.subject.id());
+            heard.from_disk.push(subject);
         }
         drop(heard);
         let pending = PENDING.lock().unwrap().take();
@@ -102,7 +105,7 @@ impl Hooks for Observer {
         }
         let answers = {
             let mut on_join = ON_JOIN.lock().unwrap();
-            (on_join.0 == Some(event.subject.id())).then(|| on_join.0.take())
+            (on_join.0 == Some(subject)).then(|| on_join.0.take())
         };
         if answers.is_some() {
             let removes = ON_JOIN.lock().unwrap().2.take();
@@ -112,7 +115,7 @@ impl Hooks for Observer {
                     let spawned = level
                         .summon(host, "minecraft:pig", [1.5, 70.0, 1.5], Default::default())
                         .unwrap()
-                        .map(EntityRef::id);
+                        .map(|spawned| spawned.id().get());
                     ON_JOIN.lock().unwrap().1.extend(spawned);
                     entity.remove(host, RemovalReason::Discarded);
                     *PENDING.lock().unwrap() = Some(entity);
@@ -123,7 +126,7 @@ impl Hooks for Observer {
                 let spawned = level
                     .summon(host, "minecraft:pig", [1.5, 70.0, 1.5], Default::default())
                     .unwrap()
-                    .map(EntityRef::id);
+                    .map(|spawned| spawned.id().get());
                 ON_JOIN.lock().unwrap().1.extend(spawned);
             }
         }
@@ -203,7 +206,18 @@ fn summon(game: &mut Game<'_>, lp: &mut ServerTurn, kind: &str, nbt: &str) -> Op
     let level = game.level(lp, dim).unwrap();
     game.level_summon(lp, level, kind, [1.5, 70.0, 1.5], nbt)
         .unwrap()
-        .map(EntityRef::id)
+        .map(|entity| entity.id().get())
+}
+
+/// The key of the live mob with wire id `id`.
+fn mob_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    entity_key_of(&lp.common.lv.store, id).filter(|&key| lp.common.lv.bodies.mobs.contains(key))
+}
+
+/// Whether the boat with wire id `id` still holds its row in the level's boat column.
+fn boat_row(lp: &ServerTurn, id: u32) -> bool {
+    let lv = &lp.common.lv;
+    body_by_id(&lv.store, &lv.bodies.boats, id).is_some()
 }
 
 /// Takes what the observer heard so far.
@@ -229,7 +243,10 @@ fn boat_with_rider(game: &mut Game<'_>, lp: &mut ServerTurn) -> (EntityRef, Enti
 fn a_spawn_then_abort_leaves_no_entity_map_or_hook() {
     const NAME: &str = "game::server_side::transaction_entities_tests::a_spawn_then_abort_leaves_no_entity_map_or_hook";
     with_observer(NAME, |game, lp| {
-        let (mobs, next) = (lp.common.lv.entities.mobs.len(), game.server.next_entity);
+        let (mobs, next) = (
+            lp.common.lv.bodies.mobs.iter().len(),
+            game.server.next_entity,
+        );
         let pig = game.storage_scope(lp, |game, lp, _| {
             let pig = summon(game, lp, "minecraft:pig", "{}").unwrap();
             assert!(
@@ -245,7 +262,7 @@ fn a_spawn_then_abort_leaves_no_entity_map_or_hook() {
         });
 
         assert_eq!(game.entity(lp, pig), None);
-        assert_eq!(lp.common.lv.entities.mobs.len(), mobs);
+        assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
         assert!(!game.entity_attachments.contains_key(&pig));
         assert!(!lp.common.lv.persist.uuids.contains_key(&pig));
         game.native_joins_flush(lp, false, 0);
@@ -330,7 +347,7 @@ fn a_join_cancelled_at_commit_leaves_a_stale_handle() {
             "kept out at once"
         );
         heard();
-        let sheep_before = lp.common.lv.entities.mobs.len();
+        let sheep_before = lp.common.lv.bodies.mobs.iter().len();
         let sheep = game.storage_scope(lp, |game, lp, _| {
             let sheep =
                 summon(game, lp, "minecraft:sheep", "{}").expect("the handle comes back at once");
@@ -338,7 +355,7 @@ fn a_join_cancelled_at_commit_leaves_a_stale_handle() {
             (sheep, true)
         });
         assert_eq!(game.entity(lp, sheep), None);
-        assert_eq!(lp.common.lv.entities.mobs.len(), sheep_before);
+        assert_eq!(lp.common.lv.bodies.mobs.iter().len(), sheep_before);
         game.native_leaves_flush(lp);
         let heard = heard();
         assert_eq!(heard.joined, [sheep]);
@@ -362,7 +379,7 @@ fn a_thrown_spawn_joins_at_the_call_or_the_root_commit() {
             let spawn = EntitySpawn::new(SpawnBody::Thrown { item });
             game.level_spawn_entity(lp, level, kind, [1.5, 70.0, 1.5], &spawn)
         };
-        let projectiles = lp.common.lv.entities.projectiles.len();
+        let projectiles = lp.common.lv.bodies.projectiles.iter().len();
         let next = game.server.next_entity;
         assert_eq!(
             thrown(game, lp, "minecraft:snowball"),
@@ -370,9 +387,9 @@ fn a_thrown_spawn_joins_at_the_call_or_the_root_commit() {
             "kept out at once"
         );
         assert_eq!(heard().joined, [next + 1]);
-        assert_eq!(lp.common.lv.entities.projectiles.len(), projectiles);
+        assert_eq!(lp.common.lv.bodies.projectiles.iter().len(), projectiles);
         let egg = thrown(game, lp, "minecraft:egg").unwrap();
-        assert_eq!(heard().joined, [egg.id()]);
+        assert_eq!(heard().joined, [egg.id().get()]);
 
         let (held, kept_out) = game.storage_scope(lp, |game, lp, _| {
             let held = thrown(game, lp, "minecraft:egg").unwrap();
@@ -381,9 +398,9 @@ fn a_thrown_spawn_joins_at_the_call_or_the_root_commit() {
             assert!(heard().joined.is_empty(), "the joins wait");
             ((held, kept_out), true)
         });
-        assert_eq!(heard().joined, [held.id(), kept_out.id()]);
-        assert!(game.entity(lp, held.id()).is_some());
-        assert_eq!(game.entity(lp, kept_out.id()), None);
+        assert_eq!(heard().joined, [held.id().get(), kept_out.id().get()]);
+        assert!(game.entity(lp, held.id().get()).is_some());
+        assert_eq!(game.entity(lp, kept_out.id().get()), None);
     });
 }
 
@@ -420,43 +437,32 @@ fn a_removal_then_abort_keeps_the_row_map_and_rider() {
         let pig = summon(game, lp, "minecraft:pig", "{}").unwrap();
         let pig = game.entity(lp, pig).unwrap();
         mark_key()
-            .set(&mut at(game, lp), Holder::Entity(boat.id()), 7)
+            .set(&mut at(game, lp), Holder::Entity(boat.id().get()), 7)
             .unwrap();
         heard();
         game.storage_scope(lp, |game, lp, _| {
             assert!(game.entity_discard(lp, boat));
             assert!(game.entity_remove(lp, pig, RemovalReason::Killed));
-            assert_eq!(game.entity(lp, boat.id()), None, "stale at once");
-            assert_eq!(game.entity(lp, pig.id()), None);
+            assert_eq!(game.entity(lp, boat.id().get()), None, "stale at once");
+            assert_eq!(game.entity(lp, pig.id().get()), None);
             assert!(!game.entity_discard(lp, boat), "not removed twice");
-            assert!(
-                lp.common
-                    .lv
-                    .entities
-                    .boats
-                    .iter()
-                    .any(|b| b.core.id == boat.id()),
-                "the row stays"
-            );
+            assert!(boat_row(lp, boat.id().get()), "the row stays");
             let mount = |lp: &ServerTurn| {
-                lp.common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == cow.id())
-                    .unwrap()
-                    .extra
-                    .mount
+                let key = mob_key(lp, cow.id().get()).unwrap();
+                lp.common.lv.bodies.mobs.get(key).unwrap().extra.mount
             };
-            assert_eq!(mount(lp), Some(boat.id()), "the rider stays on");
+            assert_eq!(mount(lp), Some(boat.id().get()), "the rider stays on");
             ((), false)
         });
 
-        assert_eq!(game.entity(lp, boat.id()), Some(boat));
-        assert_eq!(game.entity(lp, pig.id()), Some(pig));
+        assert_eq!(game.entity(lp, boat.id().get()), Some(boat));
+        assert_eq!(game.entity(lp, pig.id().get()), Some(pig));
         assert_eq!(
-            mark_key().get(&mut at(game, lp), Holder::Entity(boat.id()), Clone::clone),
+            mark_key().get(
+                &mut at(game, lp),
+                Holder::Entity(boat.id().get()),
+                Clone::clone
+            ),
             Ok(7)
         );
         assert_eq!(game.entity_vehicle(lp, cow), Some(boat));
@@ -477,21 +483,14 @@ fn a_removal_then_commit_runs_each_effect_once() {
             ((), true)
         });
 
-        assert_eq!(game.entity(lp, boat.id()), None);
+        assert_eq!(game.entity(lp, boat.id().get()), None);
         assert_eq!(game.entity_vehicle(lp, cow), None, "the rider got off");
-        let boat_target = Target::Boat(boat.id());
+        let boat_target = Target::Boat(boat.id().get());
         let queued = lp.common.lv.persist.removals.iter();
         assert_eq!(queued.filter(|t| **t == boat_target).count(), 1);
         game.native_leaves_flush(lp);
-        assert!(
-            !lp.common
-                .lv
-                .entities
-                .boats
-                .iter()
-                .any(|b| b.core.id == boat.id())
-        );
-        assert_eq!(heard().left, [boat.id()], "told once");
+        assert!(!boat_row(lp, boat.id().get()));
+        assert_eq!(heard().left, [boat.id().get()], "told once");
     });
 }
 
@@ -502,27 +501,15 @@ fn a_killed_mobs_oozing_spawns_only_at_commit() {
         "game::server_side::transaction_entities_tests::a_killed_mobs_oozing_spawns_only_at_commit";
     with_observer(NAME, |game, lp| {
         let zombie = summon(game, lp, "minecraft:zombie", "{}").unwrap();
-        let at = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == zombie)
-            .unwrap();
-        (lp.common.lv.entities.mobs[at].extra.effects).push(StoredEffect::new(
-            "minecraft:oozing",
-            600,
-            0,
-        ));
+        let key = mob_key(lp, zombie).unwrap();
+        let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+        mob.extra
+            .effects
+            .push(StoredEffect::new("minecraft:oozing", 600, 0));
         let slimes = |lp: &ServerTurn| {
             let slime = sunrise_sim::mobs::Species::Slime;
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .filter(|m| m.species() == slime)
+            (lp.common.lv.bodies.mobs.iter())
+                .filter(|(_, m)| m.species() == slime)
                 .count()
         };
         let zombie = game.entity(lp, zombie).unwrap();
@@ -532,14 +519,14 @@ fn a_killed_mobs_oozing_spawns_only_at_commit() {
             ((), true)
         });
         assert_eq!(slimes(lp), 2);
-        assert!(
-            lp.common
-                .lv
-                .entities
-                .mobs
-                .iter()
-                .any(|m| m.core.id == zombie.id() && m.removed)
-        );
+        let lv = &lp.common.lv;
+        assert!(lv.bodies.mobs.iter().any(|(key, m)| {
+            m.removed
+                && lv
+                    .store
+                    .base(key)
+                    .is_some_and(|base| base.id == zombie.id())
+        }));
     });
 }
 
@@ -560,7 +547,7 @@ fn a_nested_commit_goes_with_its_parents_abort() {
         });
 
         assert_eq!(game.entity(lp, pig), None);
-        assert_eq!(game.entity(lp, boat.id()), Some(boat));
+        assert_eq!(game.entity(lp, boat.id().get()), Some(boat));
         assert_eq!(game.entity_vehicle(lp, cow), Some(boat));
         game.native_joins_flush(lp, false, 0);
         game.native_leaves_flush(lp);
@@ -583,7 +570,7 @@ fn a_nested_abort_takes_back_only_its_own() {
                 (dropped, false)
             });
             assert_eq!(game.entity(lp, dropped), None);
-            assert_eq!(game.entity(lp, boat.id()), Some(boat));
+            assert_eq!(game.entity(lp, boat.id().get()), Some(boat));
             ((kept, dropped), true)
         });
 
@@ -676,12 +663,13 @@ fn late_id_kinds_spawned_then_aborted_are_removed() {
     const NAME: &str = "game::server_side::transaction_entities_tests::late_id_kinds_spawned_then_aborted_are_removed";
     with_observer(NAME, |game, lp| {
         let counts = |lp: &ServerTurn| {
+            let bodies = &lp.common.lv.bodies;
             [
-                lp.common.lv.entities.tnts.len(),
-                lp.common.lv.entities.falling.len(),
-                lp.common.lv.entities.rockets.len(),
-                lp.common.lv.entities.tridents.len(),
-                lp.common.lv.entities.projectiles.len(),
+                bodies.tnts.iter().len(),
+                bodies.falling.iter().len(),
+                bodies.rockets.iter().len(),
+                bodies.tridents.iter().len(),
+                bodies.projectiles.iter().len(),
             ]
         };
         let before = counts(lp);
@@ -726,8 +714,8 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
         );
         game.set_root_dim(lp, Dim::Overworld).unwrap();
         let diamonds = |lp: &ServerTurn| {
-            (lp.common.lv.entities.dropped.iter())
-                .filter(|d| &*d.stack.item == "minecraft:diamond")
+            (lp.common.lv.bodies.items.iter())
+                .filter(|(_, d)| &*d.stack.item == "minecraft:diamond")
                 .count()
         };
         game.storage_scope(lp, |game, lp, _| {
@@ -759,7 +747,7 @@ fn an_aborted_spawn_is_in_no_tracking_pass() {
         let _rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);
         let tracked = |game: &mut Game<'_>, lp: &mut ServerTurn, id: u32| {
             let mut states = sunrise_sim::lan::entity::States::default();
-            game.lan_entities(lp, &mut states, false, 0, None);
+            game.lan_entities(lp, &mut states, false, 0);
             states.as_slice().iter().any(|e| e.id == id as i32)
         };
         let aborted = game.storage_scope(lp, |game, lp, _| {
@@ -814,9 +802,9 @@ fn exhausted_ids_refuse_every_mod_spawn() {
                 .is_some()
         }),
         ("drop_at", |game, lp, _| {
-            let before = lp.common.lv.entities.dropped.len();
+            let before = lp.common.lv.bodies.items.iter().len();
             game.drop_at(lp, [1, 70, 1], ItemStack::new("minecraft:stone", 1));
-            lp.common.lv.entities.dropped.len() > before
+            lp.common.lv.bodies.items.iter().len() > before
         }),
         ("level_spawn_mob", |game, lp, f| {
             let reason = mod_api::SpawnReason::Command;
@@ -966,7 +954,7 @@ fn a_held_join_keeps_loaded_from_disk() {
         let fresh = game.storage_scope(lp, |game, lp, _| {
             let fresh = summon(game, lp, "minecraft:pig", "{}").unwrap();
             let (saved, _) = parse_snbt(r#"{id:"minecraft:cow",Pos:[1.5d,70.0d,1.5d]}"#).unwrap();
-            game.spawn_loaded_entity(lp, (0, 0), saved, None);
+            game.spawn_loaded_entity(lp, (0, 0), saved);
             assert!(heard().joined.is_empty(), "both joins wait");
             (fresh, true)
         });
@@ -988,19 +976,11 @@ fn commit_tells_the_joins_before_the_effects_of_the_removals() {
     const NAME: &str = "game::server_side::transaction_entities_tests::commit_tells_the_joins_before_the_effects_of_the_removals";
     with_observer(NAME, |game, lp| {
         let zombie = summon(game, lp, "minecraft:zombie", "{}").unwrap();
-        let at = lp
-            .common
-            .lv
-            .entities
-            .mobs
-            .iter()
-            .position(|m| m.core.id == zombie)
-            .unwrap();
-        (lp.common.lv.entities.mobs[at].extra.effects).push(StoredEffect::new(
-            "minecraft:oozing",
-            600,
-            0,
-        ));
+        let key = mob_key(lp, zombie).unwrap();
+        let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+        mob.extra
+            .effects
+            .push(StoredEffect::new("minecraft:oozing", 600, 0));
         let zombie = game.entity(lp, zombie).unwrap();
         heard();
         let pig = game.storage_scope(lp, |game, lp, _| {
@@ -1270,7 +1250,7 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
         lp.common.lv.world.set(at[0], at[1], at[2], poppy).unwrap();
         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         let water = mod_api::__private::fluid_key("minecraft:water").unwrap();
-        let items = lp.common.lv.entities.dropped.len();
+        let items = lp.common.lv.bodies.items.iter().len();
         let pig = game
             .storage_transaction(lp, |game, lp, tx| {
                 let pig = summon(game, lp, "minecraft:pig", "{}").unwrap();
@@ -1281,7 +1261,7 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
                     Ok(true)
                 );
                 assert_eq!(
-                    lp.common.lv.entities.dropped.len(),
+                    lp.common.lv.bodies.items.iter().len(),
                     items,
                     "the drop waits for the commit"
                 );
@@ -1289,7 +1269,7 @@ fn a_block_break_at_the_commit_never_announces_a_mob_the_transaction_removed() {
             })
             .unwrap();
         assert_eq!(
-            lp.common.lv.entities.dropped.len(),
+            lp.common.lv.bodies.items.iter().len(),
             items + 1,
             "the broken poppy dropped"
         );
@@ -1316,13 +1296,16 @@ fn an_exhausted_level_pop_draws_nothing_from_the_level_random() {
     with_observer(NAME, |game, lp| {
         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
         game.server.next_entity = u32::MAX - ENTITY_ID_HEADROOM;
-        let expected = lp.common.lv.world.random.clone().next_long();
+        let expected = lp.common.lv.world.random.get().clone().next_long();
         let stack = ItemStack::new("minecraft:stone", 1);
         assert!(
             game.level_pop_resource(lp, level, [1, 70, 1], stack)
                 .is_none()
         );
-        assert_eq!(lp.common.lv.world.random.clone().next_long(), expected);
+        assert_eq!(
+            lp.common.lv.world.random.get().clone().next_long(),
+            expected
+        );
         assert_eq!(game.server.next_entity, u32::MAX - ENTITY_ID_HEADROOM);
     });
 }
@@ -1330,7 +1313,6 @@ fn an_exhausted_level_pop_draws_nothing_from_the_level_random() {
 #[test]
 #[ignore = "daily"]
 fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts() {
-    use sunrise_sim::join_seq::residency::table::EntityLookup;
     const NAME: &str = "game::server_side::transaction_entities_tests::a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts";
     with_observer(NAME, |game, lp| {
         game.set_root_dim(lp, Dim::Nether).unwrap();
@@ -1344,10 +1326,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
         // nothing).
         game.set_root_dim(lp, Dim::Nether).unwrap();
         assert!(
-            matches!(
-                game.server_resident_entity(lp, boat),
-                EntityLookup::Found { .. }
-            ),
+            game.side_server_resident_entity(lp, boat).is_some(),
             "the parked boat is in the resident table"
         );
         assert!(game.resident_source_target_visible(lp, mod_api::DimensionKey::OVERWORLD, target));
@@ -1365,7 +1344,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
             assert!(game.entity_discard(lp, entity));
             game.set_root_dim(lp, Dim::Nether).unwrap();
             assert!(
-                matches!(game.server_resident_entity(lp, boat), EntityLookup::Missing),
+                game.side_server_resident_entity(lp, boat).is_none(),
                 "the parked level's boat reads as gone while its removal is pending"
             );
             assert!(!game.resident_source_target_visible(
@@ -1383,10 +1362,7 @@ fn a_parked_levels_pending_removal_is_hidden_from_another_level_until_it_aborts(
         });
         game.set_root_dim(lp, Dim::Nether).unwrap();
         assert!(
-            matches!(
-                game.server_resident_entity(lp, boat),
-                EntityLookup::Found { .. }
-            ),
+            game.side_server_resident_entity(lp, boat).is_some(),
             "the abort put it back"
         );
         assert!(game.resident_source_target_visible(lp, mod_api::DimensionKey::OVERWORLD, target));
@@ -1441,3 +1417,5 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
 
 use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
+
+use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;

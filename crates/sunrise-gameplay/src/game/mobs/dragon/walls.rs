@@ -9,7 +9,7 @@ impl crate::game::ServerGame<'_> {
     /// does not bypass; any other puts the dragon in a wall.
     pub fn dragon_check_walls(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let mut in_wall = false;
-        let Some(d) = lp.common.lv.entities.dragon.as_ref() else {
+        let Some(d) = dragon_ref(lp) else {
             return;
         };
         let griefing = self.can_entity_grief(lp, Some(d.id));
@@ -65,7 +65,7 @@ impl crate::game::ServerGame<'_> {
         for (p, _) in removed {
             let _ = self.level_set(lp, p, air);
         }
-        if broke && let Some(d) = lp.common.lv.entities.dragon.as_ref() {
+        if broke && let Some(d) = dragon_ref(lp) {
             let p = d.parts[0].0;
             // Level event 2008: an explosion puff where a block broke.
             self.server_particle_at(
@@ -75,7 +75,7 @@ impl crate::game::ServerGame<'_> {
                 [0.0; 3],
             );
         }
-        if let Some(d) = lp.common.lv.entities.dragon.as_mut() {
+        if let Some(d) = dragon_mut(lp) {
             d.in_wall = in_wall;
         }
     }

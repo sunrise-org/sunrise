@@ -160,30 +160,43 @@ impl crate::game::ClientGame<'_> {
         id: u32,
         spot: Vec3,
     ) {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
+            return;
+        };
+        let Some(copy) = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(|base| base.position())
+        else {
+            return;
+        };
         let Some(m) = lp
             .common
             .lv
-            .entities
+            .bodies
             .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && m.species() == sunrise_sim::mobs::Species::HappyGhast)
+            .get_mut(key)
+            .filter(|m| m.species() == sunrise_sim::mobs::Species::HappyGhast)
         else {
             return;
         };
         let at = Vec3::new(spot.x, spot.y - f64::from(m.height()), spot.z);
         // Only a teleport that is that dismount: right above the ghast.
-        if (at.x - m.core.position.x).powi(2) + (at.z - m.core.position.z).powi(2) > 25.0
-            || (at.y - m.core.position.y).abs() > 5.0
-        {
+        if (at.x - copy.x).powi(2) + (at.z - copy.z).powi(2) > 25.0 || (at.y - copy.y).abs() > 5.0 {
             return;
         }
-        m.core.position = at;
         m.previous = at;
+        self.client
+            .replica_store
+            .edit()
+            .set_position(sunrise_sim::store::occupant::ClientOccupant(key), at);
         if let Some(handler) = self
             .client
-            .remote
-            .as_mut()
-            .and_then(|r| r.stepped.get_mut(&(id as i32)))
+            .replicas
+            .live_pose_mut(key)
+            .and_then(|pose| pose.stepped.as_mut())
         {
             handler.cancel();
         }
@@ -411,19 +424,16 @@ impl crate::game::ClientGame<'_> {
             .entity
             .as_ref()
             .and_then(|e| {
-                let m = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|m| m.core.id == e.id as u32)?;
+                let key = self.client.replicas.key_by_wire_i32(e.id)?;
+                let m = lp.common.lv.bodies.mobs.get(key)?;
+                let base = self.client.replica_store.view().base(key)?;
+                let at = base.position();
                 let y = if e.anchor == EYES {
-                    m.eye_y()
+                    m.eye_y(base)
                 } else {
-                    m.core.position.y
+                    at.y
                 };
-                Some([m.core.position.x, y, m.core.position.z])
+                Some([at.x, y, at.z])
             })
             .unwrap_or(p.target);
         (lp.common.pl.yaw, lp.common.pl.pitch) = look_at_rotation(from, to);

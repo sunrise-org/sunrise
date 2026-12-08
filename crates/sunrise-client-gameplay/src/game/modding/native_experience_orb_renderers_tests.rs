@@ -3,16 +3,17 @@
 //! value; with no renderer the family's own geometry is unchanged; a failing renderer leaves that
 //! quad until a resource reload resolves it again.
 use super::native_entity_renderers::{EntityRendererTable, RegisteredEntityRenderer};
+use crate::game::client_side::world_ops_client::OrbPlace;
 use mod_api::{
-    BlockEntityDrawContext, EntityRenderState, EntityRenderer, Hooks, RegisterEntityRenderersEvent,
-    RegistrationContext,
+    BlockEntityDrawContext, EntityId, EntityRenderState, EntityRenderer, Hooks,
+    RegisterEntityRenderersEvent, RegistrationContext,
 };
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU32, Ordering},
 };
 use sunrise_client::mesher::Vertex;
-use sunrise_core::geometry::Vec3;
+use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_sim::entities::ExperienceOrb;
 
 /// One stone quad a block wide, `height` blocks above the entity.
@@ -92,26 +93,15 @@ fn verts(out: &[Vertex]) -> Vec<([f32; 3], [f32; 2], u32, u32, u32, [i8; 4], [f3
         .collect()
 }
 
-fn hanging(id: u32, previous: Vec3) -> ExperienceOrb {
-    let at = Vec3::new(FEET[0], FEET[1], FEET[2]);
+fn hanging(previous: Vec3) -> ExperienceOrb {
     ExperienceOrb {
         size_answer: None,
         attachment_lifetime: Default::default(),
-        fall_distance: 0.0,
-        rotation: [90.0, -10.0],
-        core: sunrise_sim::entity_core::EntityCore::new(
-            mod_api::__private::entity_types::EXPERIENCE_ORB,
-            id,
-            at,
-            Vec3::ZERO,
-        ),
         previous,
         value: VALUE,
         age: AGE,
         ground: sunrise_world::ground_support::GroundState::from_ground_flag(true),
         count: 1,
-        fire_ticks: 0,
-        ticks: 0,
         health: 5,
         air: 300,
         no_gravity: true,
@@ -135,15 +125,48 @@ fn orb_frame_from(
     id: u32,
     previous: Vec3,
 ) -> Vec<Vertex> {
-    lp.common.lv.entities.orbs.clear();
-    lp.common.lv.entities.orbs.push(hanging(id, previous));
-    let live = lp.common.lv.entities.orbs.iter().map(|o| {
+    let key = match game
+        .client
+        .replicas
+        .key_by_wire(EntityId::new(id).expect("orb wire id"))
+    {
+        Some(key) => key,
+        None => {
+            let at = Vec3::new(FEET[0], FEET[1], FEET[2]);
+            let bounds = Aabb::new(
+                Vec3::new(at.x - 0.25, at.y, at.z - 0.25),
+                Vec3::new(at.x + 0.25, at.y + 0.5, at.z + 0.25),
+            );
+            game.admit_object_replica(
+                lp,
+                id,
+                mod_api::__private::entity_types::EXPERIENCE_ORB,
+                at,
+                [90.0, -10.0],
+                bounds,
+            )
+        }
+    };
+    lp.common.lv.bodies.orbs.insert(key, hanging(previous));
+    let live = lp.common.lv.bodies.orbs.iter().map(|(key, o)| {
+        let (id, to, rotation) = game
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(|base| (base.id.get(), base.position(), [base.yaw, base.pitch]))
+            .expect("orb base");
+        let place = OrbPlace {
+            id,
+            pos: to,
+            rotation,
+        };
         let at = [
-            o.previous.x + (o.core.position.x - o.previous.x) * f64::from(ALPHA),
-            o.previous.y + (o.core.position.y - o.previous.y) * f64::from(ALPHA),
-            o.previous.z + (o.core.position.z - o.previous.z) * f64::from(ALPHA),
+            o.previous.x + (to.x - o.previous.x) * f64::from(ALPHA),
+            o.previous.y + (to.y - o.previous.y) * f64::from(ALPHA),
+            o.previous.z + (to.z - o.previous.z) * f64::from(ALPHA),
         ];
-        (o, at, ALPHA)
+        (o, place, at, ALPHA)
     });
     let mut out = Vec::new();
     let frame = game.orb_frame(lp);

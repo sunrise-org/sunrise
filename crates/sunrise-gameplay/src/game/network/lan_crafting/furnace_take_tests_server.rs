@@ -53,8 +53,9 @@ impl mod_api::Hooks for FurnaceProbe {
     }
 
     fn item_smelted(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::ItemSmeltedEvent<'_>) {
-        let (is_client, xp_seen, player_name, item, projected) = match host {
+        let (is_client, entity_id, xp_seen, player_name, item, projected) = match host {
             mod_api::HostSide::Server(host) => {
+                let entity_id = player_entity_id(&*host, event.player);
                 let mut xp_seen = 0;
                 let level = host.level("minecraft:overworld").unwrap();
                 let _ = level
@@ -70,6 +71,7 @@ impl mod_api::Hooks for FurnaceProbe {
                     .map(|stack| (stack.item().id(host).map(str::to_owned), stack.count()));
                 (
                     false,
+                    entity_id,
                     xp_seen,
                     event.player.name(host).map(str::to_owned),
                     event.stack.item().id(host).map(str::to_owned),
@@ -83,6 +85,7 @@ impl mod_api::Hooks for FurnaceProbe {
                     .map(|stack| (stack.item().id(host).map(str::to_owned), stack.count()));
                 (
                     true,
+                    player_entity_id(&*host, event.player),
                     0,
                     None,
                     event.stack.item().id(host).map(str::to_owned),
@@ -97,7 +100,7 @@ impl mod_api::Hooks for FurnaceProbe {
             .push(SmeltedCall {
                 is_client,
                 uuid: event.player.uuid(),
-                entity_id: event.player.entity().id(),
+                entity_id,
                 player_name,
                 item,
                 count: event.stack.count(),
@@ -200,11 +203,15 @@ fn recipes_used_empty(lp: &crate::game::server_side::ServerTurn) -> bool {
 fn total_orb_xp(lp: &crate::game::server_side::ServerTurn) -> i64 {
     lp.common
         .lv
-        .entities
+        .bodies
         .orbs
         .iter()
-        .map(|orb| i64::from(orb.value) * i64::from(orb.count))
+        .map(|(_, orb)| i64::from(orb.value) * i64::from(orb.count))
         .sum()
+}
+
+fn player_entity_id(host: &dyn mod_api::Host, player: mod_api::PlayerRef) -> u32 {
+    player.body(host).map_or(0, |body| body.entity().id().get())
 }
 
 #[test]

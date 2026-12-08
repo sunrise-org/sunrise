@@ -37,6 +37,21 @@ use {
 };
 
 pub(crate) const POS: Pos = (1, 64, 1);
+
+fn live_items(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+) -> Vec<(u32, &sunrise_sim::entities::ItemEntity)> {
+    lp.common
+        .lv
+        .bodies
+        .items
+        .iter()
+        .filter_map(|(key, item)| {
+            let base = lp.common.lv.store.base(key)?;
+            (!base.is_removed()).then_some((base.id.get(), item))
+        })
+        .collect()
+}
 pub(crate) const CHUNK: (i32, i32) = (0, 0);
 pub(crate) const AT: [i32; 3] = [POS.0, POS.1, POS.2];
 pub(crate) const KIND: &str = "view_tick:subscribed";
@@ -251,7 +266,7 @@ fn a_scope_transaction_aborts_subject_and_dropped_item_edits_together() {
                 [0.0; 3],
                 0,
             );
-            let drop_id = lp.common.lv.entities.dropped[0].core.id;
+            let drop_id = live_items(lp)[0].0;
             let item = game
                 .item_entity(lp, game.entity(lp, drop_id).unwrap())
                 .unwrap();
@@ -567,7 +582,8 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
                 assert_eq!(lp.common.lv.world.block(POS.0, POS.1, POS.2), replacement);
                 assert!(lp.common.lv.world.block_entities.get(&POS).is_none());
                 assert_eq!(lp.common.pl.inventory[0], Some(taken));
-                let [drop] = lp.common.lv.entities.dropped.as_ref() else {
+                let drops = live_items(lp);
+                let [(_, drop)] = drops.as_slice() else {
                     panic!("expected exactly the item left in the replaced container");
                 };
                 assert_eq!(drop.stack, left);
@@ -578,7 +594,7 @@ pub(crate) fn check_edit_then_replace(commit: bool, observer: Option<ModEntry>) 
                     [Some(taken), Some(left)]
                 );
                 assert!(lp.common.pl.inventory[0].is_none());
-                assert!(lp.common.lv.entities.dropped.is_empty());
+                assert!(live_items(lp).is_empty());
             }
         })
     });
@@ -727,22 +743,15 @@ fn reentrant_removal_does_not_spill_the_same_saved_pot_twice() {
                     lp.common.lv.world.air
                 );
                 assert!(crate::game::spill_common::saved_entity(&lp.common.lv.world, AT).is_none());
-                assert!(lp.common.lv.entities.dropped.len() > 1);
+                assert!(live_items(lp).len() > 1);
                 assert!(
-                    lp.common
-                        .lv
-                        .entities
-                        .dropped
+                    live_items(lp)
                         .iter()
-                        .all(|drop| drop.stack.item == stock.item)
+                        .all(|(_, drop)| drop.stack.item == stock.item)
                 );
-                let spilled: u32 = lp
-                    .common
-                    .lv
-                    .entities
-                    .dropped
+                let spilled: u32 = live_items(lp)
                     .iter()
-                    .map(|drop| drop.stack.count)
+                    .map(|(_, drop)| drop.stack.count)
                     .sum();
                 assert_eq!(spilled, 64);
             });
@@ -893,7 +902,8 @@ fn spill_join_keeps_the_replacement_furnace_and_its_contents() {
                     }),
                     Some(&lock)
                 );
-                let [spilled_drop] = lp.common.lv.entities.dropped.as_ref() else {
+                let drops = live_items(lp);
+                let [(_, spilled_drop)] = drops.as_slice() else {
                     panic!("expected exactly one drop, from the original chest");
                 };
                 assert_eq!(spilled_drop.stack, spilled);
@@ -998,7 +1008,7 @@ fn strict_bulk_replacement_aborts_the_block_handle_and_inventory_together() {
                 lp.common.lv.world.block_entities.get(&POS).unwrap().slots(),
                 [Some(stack)]
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(live_items(lp).is_empty());
             assert!(lp.common.lv.world.bulk_log.is_empty());
             assert!(lp.common.lv.world.modified.is_empty());
         });
@@ -1055,7 +1065,7 @@ fn strict_bulk_commit_publishes_whole_chunks_without_drops() {
                 lp.common.lv.world.block_entities.get(&POS),
                 Some(BlockEntity::Chest(_))
             ));
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(live_items(lp).is_empty());
             assert!(lp.common.lv.world.bulk_log.contains(&CHUNK));
             assert!(lp.common.lv.world.block_log.as_ref().unwrap().is_empty());
         });
@@ -1160,7 +1170,8 @@ fn ordinary_replacement_between_strict_edits_uses_its_own_resident_row() {
                     .all(Option::is_none)
             );
             assert!(lp.common.lv.world.bulk_log.contains(&CHUNK));
-            let [drop] = lp.common.lv.entities.dropped.as_ref() else {
+            let drops = live_items(lp);
+            let [(_, drop)] = drops.as_slice() else {
                 panic!("one ordinary spill, none from strict")
             };
             assert_eq!(

@@ -310,7 +310,7 @@ fn dropper_skips_a_refused_slot() {
                     .slots()[0],
                 Some(ItemStack::new("minecraft:stone", 1))
             );
-            assert!(lp.common.lv.entities.dropped.is_empty());
+            assert!(lp.common.lv.bodies.items.iter().len() == 0);
         });
     });
 }

@@ -431,13 +431,20 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn panicking_scheduled_task_captures_do_not_interrupt_cancellation_or_close() {
+        use mod_api::EntityId;
         use mod_api::{
             __private::{HookPanicReport, enter, take_hook_panics},
             content::crash::current_native_mod,
         };
         use std::{cell::RefCell, rc::Rc};
         use sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases;
-        use sunrise_sim::{join_seq::residency::table::EntityLookup, mobs::Mob};
+        use sunrise_sim::{
+            mobs::Mob,
+            store::{
+                base::{DEFAULT_MAX_AIR, EntityBase},
+                cold::ColdBase,
+            },
+        };
 
         if run_fresh_cases(
             "cut_layout::game::server_side::native_lifecycle::tests::panicking_scheduled_task_captures_do_not_interrupt_cancellation_or_close",
@@ -504,22 +511,32 @@ pub(crate) mod tests {
                         .unwrap();
 
                     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .push(Mob::new(410, pig, Default::default(), 0.0));
-                    assert!(matches!(
-                        game.server_resident_entity(lp, 410),
-                        EntityLookup::Found { .. }
-                    ));
+                    let mob = Mob::new(pig, 0.0);
+                    let base = EntityBase::new(
+                        EntityId::new(410).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, 410],
+                        Default::default(),
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    assert!(
+                        lp.common
+                            .lv
+                            .store
+                            .by_id(EntityId::new(410).unwrap())
+                            .is_some()
+                    );
                     game.native_lifecycle.begin_close();
                     game.native_lifecycle_world_closed(lp);
                     assert!(game.native_lifecycle.epoch().is_none());
-                    assert!(matches!(
-                        game.server_resident_entity(lp, 410),
-                        EntityLookup::Missing
-                    ));
+                    assert!(
+                        lp.common
+                            .lv
+                            .store
+                            .by_id(EntityId::new(410).unwrap())
+                            .is_none()
+                    );
                     assert_eq!(Rc::strong_count(&healthy_capture), 1);
 
                     assert_eq!(

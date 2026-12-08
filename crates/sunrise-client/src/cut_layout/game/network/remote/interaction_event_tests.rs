@@ -206,7 +206,12 @@ impl Hooks for Observer {
             && let HostSide::Server(host) = host
         {
             let player = host.player(event.click.player).unwrap();
-            let items = player.entity().capability(host, &ENTITY_ITEMS, ()).unwrap();
+            let items = player
+                .body(host)
+                .unwrap()
+                .entity()
+                .capability(host, &ENTITY_ITEMS, ())
+                .unwrap();
             let slot = player.selected_slot(host).unwrap();
             let resource = ItemResource::of(event.click.stack.unwrap());
             host.transaction(|host, tx| {

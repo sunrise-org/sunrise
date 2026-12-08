@@ -1,8 +1,9 @@
 use crate::game::creatures::breeding_tests::Bred;
 use crate::game::creatures::breeding_tests::SeededBreed;
-use mod_api::ServerHost;
+use mod_api::{EntityId, ServerHost};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::random::RandomSource;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::MobEvent;
 use sunrise_sim::mobs::MobWorld;
@@ -11,6 +12,50 @@ use sunrise_sim::mobs::{
     finalize::{Attr, set_base},
     goals::Breed,
 };
+use sunrise_sim::store::{
+    base::{DEFAULT_MAX_AIR, EntityBase},
+    cold::ColdBase,
+    key::EntityKey,
+};
+
+fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+fn mob_body(lp: &ServerTurn, id: u32) -> &Mob {
+    lp.common
+        .lv
+        .bodies
+        .mobs
+        .get(entity_key(lp, id).unwrap())
+        .unwrap()
+}
+
+fn mob_body_mut(lp: &mut ServerTurn, id: u32) -> &mut Mob {
+    let key = entity_key(lp, id).unwrap();
+    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
+fn mob_base(id: u32, mob: &Mob, position: Vec3) -> EntityBase {
+    EntityBase::new(
+        EntityId::new(id).unwrap(),
+        mob.kind.type_key,
+        [0, 0, 0, id as i32],
+        position,
+        DEFAULT_MAX_AIR,
+    )
+}
+
+fn admit_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut ServerTurn,
+    id: u32,
+    mob: Mob,
+    position: Vec3,
+) -> EntityKey {
+    let base = mob_base(id, &mob, position);
+    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
 
 #[test]
 #[ignore = "daily"]
@@ -46,7 +91,7 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
             self.joins
                 .lock()
                 .unwrap()
-                .push((event.subject.id(), event.kind.into()));
+                .push((event.subject.id().get(), event.kind.into()));
             Flow::Continue
         }
     }
@@ -74,28 +119,23 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 let cow = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                 let base = game.server.next_entity;
                 game.server.next_entity += 2;
-                lp.common.lv.entities.mobs.push(Mob::new(
+                admit_mob(
+                    game,
+                    lp,
                     base + 1,
-                    cow.clone(),
+                    Mob::new(cow.clone(), 0.0),
                     Vec3::new(0.0, 64.0, 0.0),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs.push(Mob::new(
+                );
+                admit_mob(
+                    game,
+                    lp,
                     base + 2,
-                    cow,
+                    Mob::new(cow, 0.0),
                     Vec3::new(1.0, 64.0, 0.0),
-                    0.0,
-                ));
+                );
                 game.native_joins_skip(lp);
                 let warm = game.world_variants().cow.lookup("minecraft:warm").unwrap();
-                let parent = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == base + 1)
-                    .unwrap();
+                let parent = mob_body_mut(lp, base + 1);
                 parent.extra.cow_variant = Some(warm);
                 parent.random = sunrise_core::random::LegacyRandom::new(0);
                 parent.extra.age = 6000;
@@ -110,42 +150,9 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                     true,
                 );
                 assert_eq!(child, Some(base + 3));
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == base + 3)
-                        .unwrap()
-                        .extra
-                        .age,
-                    -24000
-                );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == base + 1)
-                        .unwrap()
-                        .extra
-                        .age,
-                    6000
-                );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == base + 2)
-                        .unwrap()
-                        .extra
-                        .age,
-                    6000
-                );
+                assert_eq!(mob_body(lp, base + 3).extra.age, -24000);
+                assert_eq!(mob_body(lp, base + 1).extra.age, 6000);
+                assert_eq!(mob_body(lp, base + 2).extra.age, 6000);
                 assert_eq!(
                     *joins.lock().unwrap(),
                     vec![
@@ -153,46 +160,26 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                         (base + 3, "minecraft:cow".into())
                     ]
                 );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == base + 3)
-                        .unwrap()
-                        .extra
-                        .cow_variant,
-                    Some(warm)
-                );
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == base + 1)
-                        .unwrap()
-                        .random
-                        .state(),
-                    234_029_835_660_143
-                );
+                assert_eq!(mob_body(lp, base + 3).extra.cow_variant, Some(warm));
+                assert_eq!(mob_body(lp, base + 1).random.state(), 234_029_835_660_143);
                 joins.lock().unwrap().clear();
                 let fox = game.res.mob_types().get("minecraft:fox").unwrap().clone();
                 let fox_base = game.server.next_entity;
                 game.server.next_entity += 2;
-                lp.common.lv.entities.mobs.push(Mob::new(
+                admit_mob(
+                    game,
+                    lp,
                     fox_base + 1,
-                    fox.clone(),
+                    Mob::new(fox.clone(), 0.0),
                     Vec3::new(0.0, 64.0, 0.0),
-                    0.0,
-                ));
-                lp.common.lv.entities.mobs.push(Mob::new(
+                );
+                admit_mob(
+                    game,
+                    lp,
                     fox_base + 2,
-                    fox,
+                    Mob::new(fox, 0.0),
                     Vec3::new(1.0, 64.0, 0.0),
-                    0.0,
-                ));
+                );
                 game.native_joins_skip(lp);
                 lp.common
                     .pl
@@ -214,14 +201,7 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                     true,
                 );
                 assert_eq!(fox_child, Some(fox_base + 3));
-                let fox_child = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter()
-                    .find(|mob| mob.core.id == fox_base + 3)
-                    .unwrap();
+                let fox_child = mob_body(lp, fox_base + 3);
                 assert!(sunrise_sim::mobs::fox::trusts(fox_child, feeder));
                 assert_eq!(
                     *joins.lock().unwrap(),
@@ -232,14 +212,7 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 );
                 joins.lock().unwrap().clear();
                 let next = game.server.next_entity;
-                let parent = lp
-                    .common
-                    .lv
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|mob| mob.core.id == base + 1)
-                    .unwrap();
+                let parent = mob_body_mut(lp, base + 1);
                 let mut expected = parent.random.clone();
                 let choice = parent.random.next_boolean();
                 assert_eq!(choice, expected.next_boolean());
@@ -256,21 +229,9 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                     true,
                 );
                 assert_eq!(child, None);
-                // The baby is built before the hook now (its draws and entity number are spent), so a
-                // veto keeps the number vanilla's constructor took but spawns nothing.
+                // A veto keeps the entity number vanilla's constructor took, but spawns nothing.
                 assert_eq!(game.server.next_entity, next + 1);
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .entities
-                        .mobs
-                        .iter()
-                        .find(|mob| mob.core.id == base + 1)
-                        .unwrap()
-                        .random
-                        .state(),
-                    random
-                );
+                assert_eq!(mob_body(lp, base + 1).random.state(), random);
                 assert!(joins.lock().unwrap().is_empty());
             });
         });
@@ -285,25 +246,17 @@ pub(crate) fn tick_breeding(
     seed: i64,
     mob_drops: bool,
 ) -> Bred {
-    lp.common.lv.entities.mobs.clear();
+    lp.common.lv.bodies.mobs = Default::default();
     game.ui.rules.set(
         "mob_drops",
         sunrise_game_data::gamerules::Value::Bool(mob_drops),
     );
     let base = game.server.next_entity;
     game.server.next_entity += 2;
-    let mut parent = Mob::new(
-        base + 1,
-        game.res.mob_types().get(parent_kind).unwrap().clone(),
-        Vec3::new(0.0, 64.0, 0.0),
-        0.0,
-    );
-    let mut partner = Mob::new(
-        base + 2,
-        game.res.mob_types().get(partner_kind).unwrap().clone(),
-        Vec3::new(1.0, 64.0, 0.0),
-        0.0,
-    );
+    let mut parent = Mob::new(game.res.mob_types().get(parent_kind).unwrap().clone(), 0.0);
+    let mut partner = Mob::new(game.res.mob_types().get(partner_kind).unwrap().clone(), 0.0);
+    let mut parent_base = mob_base(base + 1, &parent, Vec3::new(0.0, 64.0, 0.0));
+    let partner_base = mob_base(base + 2, &partner, Vec3::new(1.0, 64.0, 0.0));
     parent.persistent = true;
     parent.extra.in_love = 600;
     partner.extra.in_love = 600;
@@ -341,7 +294,7 @@ pub(crate) fn tick_breeding(
             seed,
         },
     );
-    let others = [partner.seen(None, game.items())];
+    let others = [partner.seen(&partner_base, None, game.items())];
     let mut events = Vec::new();
     let mut test_level = sunrise_sim::health::TestLevel::new(321);
     let mut experience = None;
@@ -358,8 +311,17 @@ pub(crate) fn tick_breeding(
         assert!(!world.asks_baby_spawn);
         for _ in 0..200 {
             // No floor in this fixture: keep the pair in breeding range.
-            parent.core.position = Vec3::new(0.0, 64.0, 0.0);
-            parent.tick(&world, &mut test_level.level(), &mut events);
+            sunrise_sim::mobs::living::teleports::set_pos(
+                &mut parent,
+                &mut parent_base,
+                Vec3::new(0.0, 64.0, 0.0),
+            );
+            parent.tick(
+                &mut parent_base,
+                &world,
+                &mut test_level.level(),
+                &mut events,
+            );
             experience = events.iter().find_map(|event| match event {
                 MobEvent::Breed { experience, .. } => Some(*experience),
                 _ => None,
@@ -372,16 +334,10 @@ pub(crate) fn tick_breeding(
     }
     let experience = experience.expect("the goal must breed");
     let tick_random = parent.random.state();
-    lp.common.lv.entities.mobs.extend([parent, partner]);
+    game.admit_new_mob(lp, parent_base, ColdBase::new(), parent);
+    game.admit_new_mob(lp, partner_base, ColdBase::new(), partner);
     game.handle_mob_events(lp, events).unwrap();
-    let parent = lp
-        .common
-        .lv
-        .entities
-        .mobs
-        .iter_mut()
-        .find(|m| m.core.id == base + 1)
-        .unwrap();
+    let parent = mob_body_mut(lp, base + 1);
     assert_eq!(
         parent.random.state(),
         tick_random,
@@ -391,11 +347,12 @@ pub(crate) fn tick_breeding(
     let child = lp
         .common
         .lv
-        .entities
+        .bodies
         .mobs
         .iter()
-        .find(|m| m.extra.age < 0)
+        .find(|(_, m)| m.extra.age < 0)
         .unwrap()
+        .1
         .clone();
     Bred {
         child,

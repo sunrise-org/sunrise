@@ -3,7 +3,7 @@
 //! inside the player's own turn (`ServerPlayer.closeContainer`, which vanilla's `openMenu`
 //! calls from inside the player's use action), through the handles a mod calls.
 
-use mod_api::{EntityRef, Host, MenuReplace, ServerHost, WorldEpoch};
+use mod_api::{Host, MenuReplace, ServerHost, WorldEpoch};
 use std::sync::{Arc, mpsc};
 use sunrise_gameplay_common::game::server_side::native_menus::tests::sent;
 use sunrise_items::items::ItemStack;
@@ -111,10 +111,8 @@ fn the_container_counter_is_the_last_window_and_advances_as_an_open_does() {
                 assert_eq!(open(game, lp), 2);
 
                 let stale = mod_api::__private::game::player_ref(
-                    EntityRef::new(
-                        WorldEpoch::new(player.entity().epoch().get() + 1),
-                        player.entity().id(),
-                    ),
+                    WorldEpoch::new(player.epoch().get() + 1),
+                    player.record(),
                     player.uuid(),
                 );
                 let host: &mut dyn ServerHost = &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
